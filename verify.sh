@@ -104,8 +104,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
-  python -u -m tests.library.clients
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
+  python -u -m tests.library.clients
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
   dotnet build comparison/boundary/csharp -c Release
@@ -122,6 +122,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-client-boundary.py
   python evidence/check-download.py
   python evidence/check-source-read.py
+  python evidence/check-source-native.py
   python evidence/check-handoff-gate.py
   python evidence/check-blood-handoff.py
   python evidence/check-blood-server.py
@@ -135,8 +136,14 @@ if [[ ${1:-native} == native ]]; then
   python conformance/test_runner.py
   python conformance/framing.py ../scratch/{direct,blood,rattle}-modes
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"
+  # The CIL checks inspect the test adapter's copy. Require the same
+  # library in each .NET application exercised by the portable suite.
+  for app in examples/csharp examples/client/csharp comparison/boundary/csharp; do
+    cmp tests/library/csharp/bin/Release/net11.0/Http11.dll "$app/bin/Release/net11.0/Http11.dll"
+  done
   python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \

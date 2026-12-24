@@ -132,7 +132,20 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted ignoring a CONNECT Host mismatch under the weakened contract', digest(out))
+        # Erasing the source cursor obligation leaves the other clauses
+        # satisfied even though the same failed upload consumes an extra byte.
+        probe = 'if chunked && left == 0 { 1 }'
+        two = 'if chunked && left == 0 { 2 }'
+        cursor = '    ensures { left ≡ 0 → chunked ≡ true → result ≡ 1 }\n'
+        if source.count(probe) != 1 or source.count(cursor) != 1:
+            raise ValueError("missing cursor obligation")
+        weak.write_text(source.replace(cursor, '').replace(probe, two))
+        out = work / 'greedy_source.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted reading two bytes at the cap under the weakened contract', digest(out))
         controls=[
+            ('greedy_source', probe, two, ['left ≡ 0 → chunked ≡ true → result ≡ 1']),
             ('ignore_connect_host', match, '1', ['destination ≡ false → result ≡ 0']),
             ('ignore_upgrade_nomination', 'get && nominated && offered', 'get && offered',
              ['tunnel ≡ false → nominated ≡ false → result ≡ 0']),

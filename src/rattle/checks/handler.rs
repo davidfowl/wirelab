@@ -1,3 +1,4 @@
+mod source;
 mod server_handoff;
 mod window;
 mod handoff;
@@ -143,6 +144,8 @@ fn main() -> std::io::Result<()> {
             None => handoff::run(),
         };
     }
+    if port == "--upload-echo" { return source::echo(&args.next().unwrap()); }
+    if port == "--source" { return source::observe(args.collect()); }
     if port == "--download" { return window::run(true); }
     if port == "--window" { return window::run(false); }
     if port == "--eof" {

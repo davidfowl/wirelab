@@ -87,6 +87,25 @@ std.sys.Stdio.write_out(res.body.view_of())?
 
 [send](../../src/blood/connection.blood) propagates I/O failures and returns `.None` on rejection. A failed exchange leaves the connection unusable. Use a Tasks provider such as `std.tasks.PoolTasks` for concurrent sends. The shared body reader currently requires the Stdio capability even when the response goes only to memory.
 
+### Stream a request in Blood
+
+Leave the request body empty. This example supplies one byte, then EOF. The source runs on a scoped worker. Use shared state suitable for that worker, as in the [binary echo test](../../tests/library/blood/source.blood).
+
+```blood
+let req = wire.ClientRequest { method: "POST", target: "/echo" }
+let sent = std.sync.Atomic.new(0u64)
+let .Some(reply) = wire.ClientConnection.upload(mut client, req, .None,
+    |mut data: std.bytes.Bytes, window: u64| -> bool {
+        if sent.load(.Acquire) == 0 {
+            data.push_byte(97)
+            sent.store(1, .Release)
+        }
+        true
+    }, write)? else { return 1 }
+```
+
+Supply a destination `write` of type `[u8] -> bool`. The source gets an empty buffer and a positive window. Append at most that many bytes. Return true with an empty buffer at EOF or false on failure. Use `.Some(n)` for an exact prefix. A successful reply reports the decoded response length in `bytes_written`.
+
 ### Taking ownership in Blood
 
 For CONNECT, open a stream to your proxy. Set the destination authority, including the port, on the new client. The example closes an invalid local request immediately. You can also correct the request and retry with `original`.
@@ -125,6 +144,21 @@ println!("{} {}", reply.status, reply.body.len());
 
 [send](../../src/rattle/src/connection.rs) needs exclusive access. A partial write or a failed read drops the socket. The [example](../../src/rattle/examples/client_example.rs) links the native library and reads the result as a `Response`.
 
+### Stream a request in Rattle
+
+Use a source implementing `Read + Send` and a separate `Write` destination. For example, with the connection above and two open files,
+
+```rust
+let req = ClientRequest::new("POST", "/echo");
+let body = http11::ClientUpload { source: &mut input, length: None };
+let reply = client.upload(&req, body, &mut output)?;
+println!("{} {}", reply.status, reply.bytes_written);
+```
+
+Use `Some(n)` to send exactly the next `n` bytes. With `None` the [writer](../../src/rattle/src/source.rs) reads through EOF and sends chunks. The [binary echo test](../../src/rattle/checks/source.rs) checks the cursor and reuses the connection.
+
+Both Blood and Rattle expose `ClientOptions.max_request_body_bytes` to lower the 16 MiB limit. An unknown length allows [one extra read of one byte](../../spec/UPLOAD-SOURCE.md) at the limit. Bound the wait inside both callbacks. A transport deadline cannot interrupt application code.
+
 ### Taking ownership in Rattle
 
 Given a fresh connection to an origin that understands your protocol, propose one name with an optional version. Here the application protocol expects a ping and a four-byte reply.
@@ -154,7 +188,7 @@ Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes loc
 
 | Choice | Current public profile |
 | --- | --- |
-| Requests | Origin-form targets and OPTIONS *. The library generates Host and any Content-Length. It reserves framing and connection fields. GET, HEAD, TRACE, DELETE and OPTIONS require an empty body here. |
+| Requests | Origin-form targets and OPTIONS *. The library generates Host and chooses Content-Length or chunked framing when needed. It reserves framing and connection fields. GET, HEAD, TRACE, DELETE and OPTIONS require an empty body here. |
 | Bounds | 16 MiB decoded body, 100 fields per head, 64 KiB head, 8192 bytes per line before CRLF. ClientOptions permits 16 interim responses by default. |
 | Timing | C# and Blood default to 30 seconds per exchange with cooperative enforcement. Rattle defaults to a 30-second read phase and a 30-second socket write timeout per operation. Connection establishment belongs to the caller. |
 | Completion | A 103 preserves the method. A 205 must finish framing and decode to zero bytes. A close-delimited reply ends at orderly EOF. A reported read error leaves it incomplete. A buffered suffix without an outstanding request prevents reuse. The reader cannot account for unseen bytes still in the kernel. |
@@ -176,14 +210,14 @@ The default wait is one second. A 103 leaves that deadline intact. A complete ac
 The library starts reading while a body write is pending. A 103 or an early 200 lets the upload continue. On a 4xx or 5xx in this concurrent path, the library stops transmitting, finishes reading the response and retires the connection. Even an error must be fully framed to reach the caller. If the body went out immediately, ordinary response persistence rules apply. See the [decision and experiment](../../evidence/DUPLEX.md#public-client-connections).
 
 - C# requires a stream that supports one read and one write concurrently and honors cancellation. A NetworkStream can half-close the TCP socket. With a general stream, cancellation alone cannot signal FIN. A peer waiting for FIN can still exhaust the deadline.
-- Blood needs the Tasks effect and a task provider. Its first vectored send can include content. A scoped writer resumes at the first unsent byte.
-- Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
+- Blood needs the Tasks effect and a task provider. For a buffered request its first vectored send can include content. A scoped writer resumes at the first unsent byte.
+- For a buffered request Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
 
-The request head must be written before this monitoring starts. Blood and Rattle still require buffered request bodies. All three public clients allow one outstanding request. Both public roles support [scoped protocol switches](../../spec/HANDOFF.md). The public connection performs no DNS selection, TLS negotiation or pooling.
+The request head must be written before this monitoring starts. For streaming uploads Blood and Rattle start a scoped writer for a nonempty or unknown length and wait for it to exit before returning. All three public clients allow one outstanding request. Both public roles support [scoped protocol switches](../../spec/HANDOFF.md). The public connection performs no DNS selection, TLS negotiation or pooling.
 
 ## Repeat the checks
 
-Build all three server and client examples, then run `python -m tests.library.clients` for [nine pairs](../../tests/library/clients.py). Use the [portable kit](../../conformance#client-library-adapter) to test a fourth implementation against an independent origin.
+Build the [examples and library test adapters](../../tests/library#client-and-server-pairs), then run `python -m tests.library.clients` for [nine pairs](../../tests/library/clients.py). Use the [portable kit](../../conformance#client-library-adapter) to test a fourth implementation against an independent origin.
 
 ```sh
 for profile in client client-api duplex expect; do

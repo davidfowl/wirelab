@@ -1,0 +1,59 @@
+namespace checks
+
+priv fn source_byte(i: u64) -> u8 { ((97 + i) % 256).to_u8() }
+
+priv fn source_once(mut client: wire.ClientConnection, length: Option<u64>, size: u64, width: u64, expect: bool, echo: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let req = wire.ClientRequest { method: "POST", target: "/echo", expect_continue: expect }
+    let consumed = std.sync.Atomic.new(0u64)
+    let count: u64 = 0
+    let result = try wire.ClientConnection.upload(mut client, req, length,
+        |mut data: std.bytes.Bytes, window: u64| -> bool {
+            let cursor = consumed.load(.Acquire)
+            assert window > 0 && data.len() == 0
+            let n = if width < window { width } else { window }
+            if n > size - cursor { n = size - cursor }
+            for i in 0..n { data.push_byte(source_byte(cursor + i)) }
+            consumed.store(cursor + n, .Release)
+            true
+        },
+        |data: [u8]| -> bool {
+            if echo {
+                for i in 0..data.len { assert data[i] == source_byte(count + i) }
+            }
+            count += data.len
+            true
+        })
+    let cursor = consumed.load(.Acquire)
+    let ready: u64 = if wire.ClientConnection.can_send(client) { 1 } else { 0 }
+    let status: u16 = match move result {
+        .Ok(.Some(reply)) => {
+            assert reply.bytes_written == count
+            reply.status
+        },
+        _ => 0,
+    }
+    if echo { assert ready == 1 && status == 200 && cursor == size && count == size }
+    else { std.sys.Stdio.write_out("$status $cursor $ready $count\n")? }
+}
+
+priv fn source_echo(port: u16) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let size: u64 = 262171
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions { max_request_body_bytes: size })
+    defer { wire.ClientConnection.close(move client) ?? () }
+    for i in 0..4 {
+        let length: Option<u64> = if i < 2 { .Some(size) } else { .None }
+        source_once(mut client, length, size, 4093, i % 2 == 1, true)?
+    }
+    let req = wire.ClientRequest { method: "GET", target: "/" }
+    let .Some(reply) = wire.ClientConnection.send(mut client, req)? else { fail unused() }
+    if reply.status != 200 || !std.bytes.eq(reply.body.view_of(), b"Hello World!") { fail unused() }
+    std.sys.Stdio.write_out("Four streamed uploads and downloads of $size bytes plus successor passed\n")?
+}
+
+priv fn source_probe(port: u16, length: Option<u64>, limit: u64, size: u64, width: u64, expect: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions { max_request_body_bytes: limit })
+    defer { wire.ClientConnection.close(move client) ?? () }
+    source_once(mut client, length, size, width, expect, false)?
+}

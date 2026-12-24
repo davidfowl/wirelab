@@ -1,0 +1,69 @@
+use http11::{ClientConnection, ClientOptions, ClientRequest, ClientUpload};
+use std::io::{self, Read};
+use std::net::TcpStream;
+
+struct Source {
+    size: usize,
+    width: usize,
+    cursor: usize,
+}
+
+fn byte(i: usize) -> u8 { (97 + i) as u8 }
+
+impl Read for Source {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        assert!(!buffer.is_empty());
+        let n = (self.size - self.cursor).min(self.width).min(buffer.len());
+        for (i, b) in buffer[..n].iter_mut().enumerate() { *b = byte(self.cursor + i); }
+        self.cursor += n;
+        Ok(n)
+    }
+}
+
+fn connect(port: &str, limit: usize) -> io::Result<ClientConnection> {
+    let authority = format!("127.0.0.1:{port}");
+    let peer = TcpStream::connect(&authority)?;
+    let options = ClientOptions { max_request_body_bytes: limit, ..ClientOptions::default() };
+    ClientConnection::new(peer, &authority, options)
+}
+
+fn request(expect: bool) -> ClientRequest<'static> {
+    let mut post = ClientRequest::new("POST", "/echo");
+    post.expect_continue = expect;
+    post
+}
+
+pub fn echo(port: &str) -> io::Result<()> {
+    let size = 262171;
+    let mut client = connect(port, size)?;
+    for length in [Some(size), None] {
+        for expect in [false, true] {
+            let mut source = Source { size, width: 4093, cursor: 0 };
+            let mut result = Vec::new();
+            let body = ClientUpload { source: &mut source, length };
+            let reply = client.upload(&request(expect), body, &mut result)?;
+            assert!(client.can_send() && reply.status == 200 && reply.bytes_written == size);
+            assert_eq!(source.cursor, size);
+            assert_eq!(result.len(), size);
+            for (i, b) in result.iter().enumerate() { assert_eq!(*b, byte(i)); }
+        }
+    }
+    let reply = client.send(&ClientRequest::new("GET", "/"))?;
+    assert!(reply.status == 200 && reply.body == b"Hello World!");
+    println!("Four streamed uploads and downloads of {size} bytes plus successor passed");
+    Ok(())
+}
+
+// Harness inputs are source properties. Only the HTTP library constructs the wire image.
+pub fn observe(args: Vec<String>) -> io::Result<()> {
+    assert_eq!(args.len(), 6);
+    let length = if args[1] == "-" { None } else { Some(args[1].parse().unwrap()) };
+    let mut client = connect(&args[0], args[2].parse().unwrap())?;
+    let mut source = Source { size: args[3].parse().unwrap(), width: args[4].parse().unwrap(), cursor: 0 };
+    let body = ClientUpload { source: &mut source, length };
+    let mut result = Vec::new();
+    let reply = client.upload(&request(args[5] == "1"), body, &mut result);
+    let status = reply.map(|r| r.status).unwrap_or(0);
+    println!("{} {} {} {}", status, source.cursor, client.can_send() as usize, result.len());
+    Ok(())
+}

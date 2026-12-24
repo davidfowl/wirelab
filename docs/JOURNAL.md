@@ -1726,3 +1726,13 @@ We borrowed a stream containing `abcd` and limited an unknown-length upload to t
 Changing one literal in the [compiled read decision](../evidence/check-source-read.py) consumed it. Both builds sent exactly the same bytes, rejected the upload and retired the connection. Monitoring the wire alone missed the difference. We now check the [application cursor](../spec/UPLOAD-SOURCE.md) as well. A fixed-length upload of two bytes has a different contract again. It can stop at `b` without checking EOF.
 
 The [Lean argument](../lean/SourceRead.lean) applies to arbitrary finite sequences of successful writes followed by at most one overflow read. A pending read can consume a larger slice when a write fails or the caller cancels. The .NET checks exercise those ownership boundaries. We still need to verify the loop and bring the public source API to Blood and Rattle.
+
+## 134 · Who owns the upload cursor?
+
+The first Blood source callback tried to advance a captured local variable. The compiler rejected that write because the callback can run on a worker. The [test producer](../tests/library/blood/source.blood) now shares its cursor through an atomic and observes it after the writer joins. That resolved how to share the cursor. We still had to specify how far it may move.
+
+We [changed the native Rattle reader](../spec/UPLOAD-SOURCE.md#what-if-the-contract-forgets-a-byte) to request two bytes at the limit. Rattle rejected that implementation. Removing just the clause for chunked uploads at zero remaining bytes let the same change pass. Lean caught the missing obligation by comparing the contract with an independent definition of the requested count. It also caught a changed return value in the Blood IR.
+
+We made the cursor observable in the [portable suite](../conformance#how-far-can-a-client-read-from-an-upload). Each of the three clients passed 67 schedules. All nine client/server pairings also completed four streamed echoes and a follow-up GET on one connection. The remaining ownership problem is on the server. Today the handler receives an already buffered request. A streaming handler could stop early, leaving the server to decide whether it can safely finish reading the request before dispatching the next one.
+
+The first replay used .NET examples carrying an older assembly revision than the test adapter inspected by Lean. The read decision was unchanged, but the assembly hashes differed. We rebuilt the examples and pressure adapter, then repeated the suite. [Verification](../verify.sh) now compares each application’s copy of `Http11.dll` with the one used by the CIL checks. This guards against combining results from different builds.

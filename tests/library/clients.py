@@ -1,4 +1,4 @@
-"""Use only the public API examples in the nine buffered client/server pairs."""
+"""Exercise all nine public client/server pairs with buffered and streaming bodies."""
 from pathlib import Path
 import socket
 import subprocess
@@ -10,6 +10,11 @@ CLIENTS = {
     "csharp": ["dotnet", "examples/client/csharp/bin/Release/net11.0/ClientExample.dll"],
     "blood": ["examples/client/blood/client"],
     "rattle": ["src/rattle/bazel-bin/client_example"],
+}
+STREAMING = {
+    "csharp": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll"],
+    "blood": ["tests/library/blood/checks"],
+    "rattle": ["src/rattle/bazel-bin/handler_checks"],
 }
 REQUESTS = ["GET", "/", "HEAD", "/", "POST", "/echo", "GET", "/", "GET", "/missing"]
 EXPECTED = (b"200 12\nHello World!200 0\n200 5\na\x00\xff\r\n"
@@ -41,7 +46,7 @@ def invalid(command):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O for socket assertions")
-    for entry in (CLIENTS["rattle"][0], EXAMPLES["rattle"][0][0]):
+    for entry in (CLIENTS["rattle"][0], STREAMING["rattle"][0], EXAMPLES["rattle"][0][0]):
         binary = Path(entry)
         assert binary.read_bytes() == binary.with_suffix(".verdict").read_bytes()
     for name, command in CLIENTS.items():
@@ -49,9 +54,12 @@ if __name__ == "__main__":
         print(name, "seven invalid requests rejected before any output")
     for origin, (program, port) in EXAMPLES.items():
         with server([*program, str(port)], port):
-            echo = subprocess.run(["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll",
-                                   "--upload-echo", str(port)], check=True, capture_output=True, timeout=40)
-            print("C# to", origin, echo.stdout.decode().strip())
+            for name, command in STREAMING.items():
+                echo = subprocess.run([*command, "--upload-echo", str(port)], capture_output=True, timeout=40)
+                assert echo.returncode == 0 and echo.stdout == (
+                    b"Four streamed uploads and downloads of 262171 bytes plus successor passed\n"
+                ), (name, origin, echo.returncode, echo.stdout[:120], echo.stderr[:400])
+                print(name, "to", origin, echo.stdout.decode().strip())
             for name, command in CLIENTS.items():
                 result = run_client(command, port, REQUESTS)
                 assert result.returncode == 0 and result.stdout == EXPECTED, (

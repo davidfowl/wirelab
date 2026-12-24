@@ -5,6 +5,7 @@ pub struct ClientOptions {
     pub exchange_timeout_ms: u64 = 30000,
     pub continue_timeout_ms: u64 = 1000,
     pub max_interim: u64 = 16,
+    pub max_request_body_bytes: u64 = MAX_BODY_BYTES,
 }
 
 pub struct ClientRequest {
@@ -37,15 +38,21 @@ pub fn ClientConnection.close(move client: ClientConnection) needs { std.sys.Net
 
 pub fn ClientConnection.can_send(client: ClientConnection) -> bool { client.ready }
 
-priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest) -> bool {
+priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest, source: Option<Stream>, limit: u64) -> bool {
     let method = req.method
     let path = req.target
     if authority.len + 6 > MAX_LINE_BYTES || !valid_host(authority, false) { return false }
     let size = req.body.len()
-    if size > MAX_BODY_BYTES || method == "CONNECT" { return false }
-    if size != 0 && (method == "GET" || method == "HEAD" || method == "TRACE" || method == "DELETE" || method == "OPTIONS") { return false }
-    if req.expect_continue && size == 0 { return false }
-    let sized = size > 0 || method == "POST" || method == "PUT" || method == "PATCH"
+    let chunked = false
+    if source is .Some(body) {
+        if size != 0 { return false }
+        size = body.length ?? 0
+        chunked = body.length is .None
+    }
+    if limit > MAX_BODY_BYTES || size > limit || method == "CONNECT" { return false }
+    if (chunked || size != 0) && (method == "GET" || method == "HEAD" || method == "TRACE" || method == "DELETE" || method == "OPTIONS") { return false }
+    if req.expect_continue && !chunked && size == 0 { return false }
+    let sized = source is .Some(_) || size > 0 || method == "POST" || method == "PUT" || method == "PATCH"
     let generated: u64 = if sized { 2 } else { 1 }
     if req.expect_continue { generated += 1 }
     if req.headers.len() > MAX_FIELDS - generated { return false }
@@ -76,7 +83,8 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
         if tx.len() > MAX_SECTION_BYTES { return false }
     }
     if req.expect_continue { tx.push_str("Expect: 100-continue\r\n") }
-    if sized { tx.push_str("Content-Length: $size\r\n") }
+    if chunked { tx.push_str("Transfer-Encoding: chunked\r\n") }
+    else if sized { tx.push_str("Content-Length: $size\r\n") }
     tx.push_str("\r\n")
     tx.len() <= MAX_SECTION_BYTES
 }
@@ -91,7 +99,7 @@ priv struct ClientRead {
 }
 
 pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
-    client_send(mut client, req, false, |_bytes: [u8]| -> bool { false })?
+    client_send(mut client, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, false, |_bytes: [u8]| -> bool { false })?
 }
 
 pub struct ClientDownload {
@@ -104,8 +112,18 @@ pub struct ClientDownload {
 /// Writes borrow decoded bytes only for the call. Return false to abort.
 /// Publish the destination only after a successful receipt, including trailers.
 pub fn ClientConnection.download(mut client: ClientConnection, req: ClientRequest, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    client_transfer(mut client, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, write)?
+}
+
+/// Append at most the requested number of bytes to the empty buffer.
+/// True with no bytes means EOF. False aborts the exchange.
+pub fn ClientConnection.upload(mut client: ClientConnection, req: ClientRequest, length: Option<u64>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    client_transfer(mut client, req, .Some(Stream { length }), read, write)?
+}
+
+priv fn client_transfer(mut client: ClientConnection, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let count: u64 = 0
-    let result = client_send(mut client, req, true, |data: [u8]| -> bool {
+    let result = client_send(mut client, req, source, read, true, |data: [u8]| -> bool {
         if !write(data) { return false }
         count += data.len
         true
@@ -118,12 +136,12 @@ pub fn ClientConnection.download(mut client: ClientConnection, req: ClientReques
     })
 }
 
-priv fn client_send(mut client: ClientConnection, req: ClientRequest, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let ms = client.options.exchange_timeout_ms
     let pause = client.options.continue_timeout_ms
     if pause == 0 || pause > MAX_TIMEOUT_MS { return .None }
     let tx = std.bytes.Bytes.new()
-    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req) { return .None }
+    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req, source, client.options.max_request_body_bytes) { return .None }
     client.ready = false
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
@@ -133,12 +151,17 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, streaming:
         transmit(client.peer, tx, until)?
         let limit = deadline(pause)
         state.wait_until = if limit < until { limit } else { until }
-        let reply = client_reply(client.peer, false, false, until, mut state, streaming, write)?
+        let reply = client_reply(client.peer, false, false, until, mut state, streaming, write, .None)?
         if !state.release { return move reply }
         if std.sys.Clock.now() >= until || std.tasks.scope_cancelled() { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
         state.wait_until = 0
     } else {
         sent = transmit_head(client.peer, tx.view_of(), req.body, until)?
+    }
+    if source is .Some(body) && !(body.length is .Some(0)) {
+        let result = source_exchange(client.peer, until, client.options.max_request_body_bytes, req.expect_continue, body.length, mut state, read, write)?
+        if result is .Some(_) { client.ready = state.ready }
+        return move result
     }
     let result = client_exchange(client.peer, req, sent, until, mut state, streaming, write)?
     client.ready = state.ready
@@ -158,11 +181,11 @@ priv fn client_reuse(closing: bool, buffered: u64) -> bool {
 priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let head = req.method == "HEAD"
     if sent == req.body.len() {
-        return client_reply(peer, head, false, until, mut state, streaming, write)?
+        return client_reply(peer, head, false, until, mut state, streaming, write, .None)?
     }
     scope {
         let writer = fork { try transmit_from(peer, req.body, sent, until) }
-        let read = try client_reply(peer, head, true, until, mut state, streaming, write)
+        let read = try client_reply(peer, head, true, until, mut state, streaming, write, .None)
         let reply = match read {
             .Err(e) => {
                 std.sys.Net.shutdown_write(peer) ?? ()
@@ -192,7 +215,7 @@ priv fn continue_action(status: u64, remaining: u64) -> ContinueAction {
     .Wait
 }
 
-priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool, stop: Option<view std.sync.WaitFlag>) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let waiting = state.wait_until != 0
     loop {
         // RFC 9110 §10.1.1. Wait only between complete heads. A partial
@@ -221,6 +244,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         // RFC 9112 §9.5. A 413 may withhold content until our FIN.
         // Retire the connection even without an explicit close field.
         let refused = stop_upload(status, writing)
+        if refused && stop is .Some(flag) { flag.notify_all() }
         if waiting || refused { std.sys.Net.shutdown_write(peer) ?? () }
         let body = std.bytes.Bytes.new()
         // RFC 9110 §15.3.6. Apply the content prohibition before

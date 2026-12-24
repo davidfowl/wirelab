@@ -4,6 +4,8 @@ use crate::{client_handoff, message, phase, target, ClientHandoff, Fields, Respo
 use crate::outbound;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
+use crate::ClientUpload;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
@@ -12,6 +14,7 @@ pub struct ClientOptions {
     pub read_timeout: Duration,
     pub write_timeout: Duration,
     pub max_interim: usize,
+    pub max_request_body_bytes: usize,
 }
 
 impl Default for ClientOptions {
@@ -21,6 +24,7 @@ impl Default for ClientOptions {
             read_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(phase::BODY_SECONDS),
             max_interim: 16,
+            max_request_body_bytes: message::MAX_BODY,
         }
     }
 }
@@ -34,6 +38,7 @@ pub struct ClientDownload {
 }
 
 struct Delivery<'a> {
+    stopped: &'a AtomicBool,
     sink: &'a mut dyn Write,
     count: usize,
     error: Option<io::Error>,
@@ -67,18 +72,24 @@ impl<'a> ClientRequest<'a> {
         Self { method, target, headers: Vec::new(), body: &[], expect_continue: false }
     }
 
-    fn encode(&self, authority: &str) -> Option<Vec<u8>> {
+    fn encode(&self, authority: &str, upload: Option<&ClientUpload<'_>>, limit: usize) -> Option<Vec<u8>> {
+        let length = match upload {
+            Some(source) if self.body.is_empty() => source.length,
+            Some(_) => return None,
+            None => Some(self.body.len()),
+        };
+        let content = length != Some(0);
         let method = self.method;
         let path = self.target;
         if method.is_empty() || !method.bytes().all(message::token) || method == "CONNECT"
             || !(path.starts_with('/') || path == "*")
             || method.len() > message::LINE_WIRE || path.len() > message::LINE_WIRE
-            || self.body.len() > message::MAX_BODY
-            || (!self.body.is_empty() && matches!(method, "HEAD" | "GET" | "TRACE" | "DELETE" | "OPTIONS"))
+            || length.unwrap_or(0) > limit
+            || (content && matches!(method, "HEAD" | "GET" | "TRACE" | "DELETE" | "OPTIONS"))
         { return None; }
         target::resolve(method, path, authority)?;
-        if self.expect_continue && self.body.is_empty() { return None; }
-        let sized = !self.body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH");
+        if self.expect_continue && !content { return None; }
+        let sized = upload.is_some() || content || matches!(method, "POST" | "PUT" | "PATCH");
         if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize - self.expect_continue as usize { return None; }
         // RFC 9112 §§3.2, 6.3. The connection generates Host and framing.
         let mut head = format!("{method} {path} HTTP/1.1\r\n").into_bytes();
@@ -94,7 +105,10 @@ impl<'a> ClientRequest<'a> {
             Response::append_field(&mut head, "Expect", b"100-continue", 0)?;
         }
         if sized {
-            Response::append_field(&mut head, "Content-Length", self.body.len().to_string().as_bytes(), 0)?;
+            match length {
+                Some(n) => Response::append_field(&mut head, "Content-Length", n.to_string().as_bytes(), 0)?,
+                None => Response::append_field(&mut head, "Transfer-Encoding", b"chunked", 0)?,
+            }
         }
         head.extend_from_slice(b"\r\n");
         if head.len() > message::SECTION { return None; }
@@ -112,6 +126,9 @@ pub trait ClientTransport: phase::TimedRead + Write {
     fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize>;
     fn upload_writer(&self) -> io::Result<Self::Writer>;
     fn shutdown_write(&self) -> io::Result<()>;
+    /// On a local producer failure, wake a concurrent response read.
+    /// Transports without a wakeup rely on the configured read deadline.
+    fn abort_upload(_writer: &Self::Writer) {}
 }
 
 impl ClientTransport for TcpStream {
@@ -132,6 +149,7 @@ impl ClientTransport for TcpStream {
         }
     }
 
+    fn abort_upload(writer: &TcpStream) { let _ = writer.shutdown(Shutdown::Both); }
     fn upload_writer(&self) -> io::Result<TcpStream> { self.try_clone() }
     fn shutdown_write(&self) -> io::Result<()> { self.shutdown(Shutdown::Write) }
 }
@@ -146,6 +164,7 @@ impl<T: ClientTransport> ClientConnection<T> {
     pub fn new(socket: T, authority: &str, options: ClientOptions) -> io::Result<Self> {
         if authority.len() > message::LINE_WIRE - 8 || target::resolve("GET", "/", authority).is_none()
             || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
+            || options.max_request_body_bytes > message::MAX_BODY
             || options.write_timeout.is_zero() || options.continue_timeout.is_zero()
         { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.configure(options.write_timeout)?;
@@ -182,16 +201,29 @@ impl<T: ClientTransport> ClientConnection<T> {
     /// Stream decoded content, including error responses. The sink can
     /// contain a prefix on failure. Do not commit it until this returns Ok.
     pub fn download(&mut self, request: &ClientRequest<'_>, sink: &mut dyn Write) -> io::Result<ClientDownload> {
-        let mut delivery = Delivery { sink, count: 0, error: None };
-        let result = self.deliver(request, &mut delivery);
+        self.transfer(request, None, sink)
+    }
+
+    /// Borrow the source through completion and stream the reply into sink.
+    /// Both callbacks must bound their own waits. Do not publish sink until success.
+    pub fn upload(&mut self, request: &ClientRequest<'_>, upload: ClientUpload<'_>,
+                  sink: &mut dyn Write) -> io::Result<ClientDownload> {
+        self.transfer(request, Some(upload), sink)
+    }
+
+    fn transfer(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>,
+                sink: &mut dyn Write) -> io::Result<ClientDownload> {
+        let stop = AtomicBool::new(false);
+        let mut delivery = Delivery { stopped: &stop, sink, count: 0, error: None };
+        let result = self.deliver(request, upload, &mut delivery);
         match delivery.error {
             Some(error) => Err(error),
             None => result,
         }
     }
 
-    fn deliver(&mut self, request: &ClientRequest<'_>, out: &mut Delivery<'_>) -> io::Result<ClientDownload> {
-        let head = request.encode(&self.authority).ok_or(io::ErrorKind::InvalidInput)?;
+    fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>) -> io::Result<ClientDownload> {
+        let head = request.encode(&self.authority, upload.as_ref(), self.options.max_request_body_bytes).ok_or(io::ErrorKind::InvalidInput)?;
         // Take before writing. Every failure drops the socket, including a
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
         let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
@@ -203,7 +235,11 @@ impl<T: ClientTransport> ClientConnection<T> {
                 return Ok(response);
             }
         }
-        let (response, close) = exchange(&mut reader, request, &options, out)?;
+        let (response, close) = match upload {
+            Some(source) if source.length != Some(0) =>
+                stream_exchange(&mut reader, request, source, &options, out)?,
+            _ => exchange(&mut reader, request, &options, out)?,
+        };
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
         if outbound::client_reuse(close, reader.buffer().len()) == 1 {
@@ -252,6 +288,30 @@ fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str
     options.read_timeout = options.read_timeout.saturating_sub(start.elapsed());
     if options.read_timeout.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
     Ok(None)
+}
+
+// A borrowed source may block before its first byte. Keep reading
+// concurrently and join it even if parsing fails or the sink stops.
+fn stream_exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>,
+    upload: ClientUpload<'_>, options: &ClientOptions, out: &mut Delivery<'_>) -> io::Result<(ClientDownload, bool)> {
+    let mut writer = reader.get_ref().upload_writer()?;
+    let stop = out.stopped;
+    let expect = request.expect_continue;
+    std::thread::scope(|scope| {
+        let sending = std::thread::Builder::new().spawn_scoped(scope, move || {
+            let sent = upload.send(&mut writer, options.max_request_body_bytes, expect, stop);
+            if sent.is_err() && !stop.load(Ordering::Acquire) { T::abort_upload(&writer); }
+            sent
+        })?;
+        let reply = read_response(reader, request.method, options, true, out);
+        if reply.is_err() {
+            stop.store(true, Ordering::Release);
+            let _ = reader.get_ref().shutdown_write();
+        }
+        let sent = sending.join().map_err(|_| io::ErrorKind::Other)?;
+        if !stop.load(Ordering::Acquire) { sent?; }
+        reply
+    })
 }
 
 // Give a small body one nonblocking write. Only a short send needs a
@@ -319,6 +379,7 @@ fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, m
         // the error body. This profile retires every concurrent 4xx/5xx.
         let refused = outbound::stop_upload(h.status, writing) == 1;
         if refused {
+            out.stopped.store(true, Ordering::Release);
             let _ = reader.transport().shutdown_write();
         }
         let close = h.close || refused;

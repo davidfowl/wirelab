@@ -198,6 +198,38 @@ static class SourceChecks
         Console.WriteLine("Upload preflight, refusal, ownership, underflow and overflow passed");
     }
 
+    // Generate only the requested slice. The same source pattern runs in
+    // all three clients, including the process memory experiment.
+    sealed class Pattern(int size, int width) : Source([], 1)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            if (buffer.IsEmpty) throw new Exception("Empty source read");
+            int n = Math.Min(Math.Min(buffer.Length, width), size - Consumed);
+            for (int i = 0; i < n; i++) buffer.Span[i] = (byte)(97 + Consumed + i);
+            Consumed += n;
+            return ValueTask.FromResult(n);
+        }
+    }
+
+    internal static async Task Observe(string[] args)
+    {
+        int port = int.Parse(args[1]);
+        int? length = args[2] == "-" ? null : int.Parse(args[2]);
+        var options = new ClientOptions { MaxRequestBodyBytes = int.Parse(args[3]) };
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}", options);
+        var source = new Pattern(int.Parse(args[4]), int.Parse(args[5]));
+        var sink = new Peer("");
+        int status;
+        try { status = (await client.DownloadAsync(Request(source, length, args[6] == "1"), sink)).StatusCode; }
+        catch (Exception e) when (e is IOException or InvalidDataException) { status = 0; }
+        if (source.Closed) throw new Exception("Closed caller-owned input");
+        Console.WriteLine($"{status} {source.Consumed} {(client.CanSend ? 1 : 0)} {sink.Sent.Length}");
+    }
+
     internal static async Task Echo(int port)
     {
         using var socket = new TcpClient();

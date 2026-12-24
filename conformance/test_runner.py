@@ -14,6 +14,7 @@ import suite
 import upgrade_fields
 import window
 import download
+import source
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
 
@@ -563,6 +564,30 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("timed out", first["error"])
         self.assertEqual(second["status"], "passed")
         self.assertEqual(result["passedReadSchedules"], 1572)
+
+    def test_source_requires_its_own_adapter(self):
+        with self.assertRaisesRegex(ValueError, "missing required source"):
+            suite.plans(self.config, [], [], sources=["demo"])
+        self.config["candidates"][0].update(adapters=[], source=["probe"])
+        with patch("source.check", side_effect=ValueError("extra read")):
+            result = self.report()
+        self.assertEqual(result["failedSources"], 1)
+        self.assertEqual(result["sources"]["demo"]["error"], "extra read")
+        self.assertEqual(result["untestedDownloads"], 1)
+
+    def test_source_cursor_is_separate_from_wire(self):
+        cases = list(source.schedules())
+        self.assertEqual(len(set(cases)), len(cases))
+        fixed = source.Case(2, 2, 4, 17, False)
+        over = source.Case(None, 2, 4, 17, False)
+        full = source.Case(None, 2, 2, 17, False)
+        refused = source.Case(None, 2, 4, 17, True, True)
+        for case, body, expected in ((fixed, b"ab", "200 2 1 2"),
+                                     (over, b"2\r\nab\r\n", "0 3 0 0"),
+                                     (full, b"2\r\nab\r\n0\r\n\r\n", "200 2 1 2"),
+                                     (refused, b"", "413 0 0 2")):
+            self.assertIn(case, cases)
+            self.assertEqual(case.oracle(8080)[1:], (body, expected))
 
     def test_download_required_and_distinct_from_buffered(self):
         with self.assertRaisesRegex(ValueError, "missing required download"):

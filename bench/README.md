@@ -4,6 +4,8 @@ Start with [CPU, memory and latency across seven servers](LIBRARY.md). That comp
 
 The [.NET 11 allocation study](csharp) separates request reading, handler execution and response writing. It includes the before and after socket measurements.
 
+[Streaming client uploads](SOURCES.md) measures CPU and RSS between a 100 Continue grant and receipt of the request body in 60 fresh processes.
+
 [Writing response bodies](WRITERS.md) compares the three native libraries and measures the .NET 11 callback against new and reused arrays.
 
 [The .NET 11 writer investigation](csharp/writer_cost) separates library changes, handler allocations and socket scheduling with an identical-binary control.

@@ -196,3 +196,18 @@ pub fn server_handoff(tunnel: bool, get: bool, closing: bool, expect: bool, payl
     } else if get && nominated && offered { 1 }
     else { 0 }
 }
+
+// The application lends a prefix for Content-Length. At a chunked
+// limit borrow exactly one byte to distinguish overflow from EOF.
+// This cursor policy is independent of the RFC 9112 §7.1 wire image.
+#[total]
+pub fn source_window(chunked: bool, left: usize, cap: usize) -> usize
+    ensures { left ≡ 0 → chunked ≡ true → result ≡ 1 }
+    ensures { left ≡ 0 → chunked ≡ false → result ≡ 0 }
+    ensures { 0 < left → left ≤ cap → result ≡ left }
+    ensures { 0 < left → cap < left → result ≡ cap }
+{
+    if chunked && left == 0 { 1 }
+    else if left < cap { left }
+    else { cap }
+}

@@ -1,0 +1,79 @@
+namespace wire
+
+// Borrow exactly a fixed prefix. At a chunked body limit only one
+// additional source byte is needed to distinguish overflow from EOF.
+priv fn source_window(chunked: bool, left: u64, cap: u64) -> u64 {
+    if chunked && left == 0 { return 1 }
+    if left < cap { left } else { cap }
+}
+
+priv fn source_pump(peer: std.os.Fd, until: u64, limit: u64, expect: bool, length: Option<u64>, stop: std.sync.WaitFlag, read: (mut std.bytes.Bytes, u64) -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let chunked = length is .None
+    let left = length ?? limit
+    let data = std.bytes.Bytes.new()
+    let output = Output { remaining: length, chunked, until }
+    let overhead: u64 = MAX_CHUNK_OVERHEAD - 5
+    loop {
+        if stop.is_set() || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { return false }
+        let window = source_window(chunked, left, IO_BLOCK_BYTES)
+        if window == 0 { return true }
+        data.clear()
+        if !read(mut data, window) || stop.is_set() || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { return false }
+        let n = data.len()
+        if n > window || n > left { return false }
+        if n == 0 {
+            // RFC 9112 §§6.3, 7.1 and 8. Only EOF on a successful chunked
+            // source can commit the last chunk. Short fixed data fails.
+            if !chunked || (expect && left == limit) { return false }
+            let _ = transmit_prefix(peer, b"0\r\n\r\n", b"", until)?
+            return true
+        }
+        if chunked {
+            // Count the size line and both delimiters before transmission.
+            let cost: u64 = 5
+            let value = n
+            while value >= 16 { cost += 1; value /= 16 }
+            if cost > overhead { return false }
+            overhead -= cost
+        }
+        if !write_segment(peer, mut output, data.view_of())? { return false }
+        left -= n
+    }
+}
+
+priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, length: Option<u64>, mut state: ClientRead, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    // A source error must wake the response reader. Keep this token
+    // alive through the writer join. A peer refusal stops just the writer.
+    let stop = std.sync.WaitFlag.new()
+    scope {
+        let cancel = std.tasks.scope_token()
+        scope {
+            let writer = fork {
+                let sent = source_pump(peer, until, limit, expect, length, stop, read) ?? false
+                if !sent && !stop.is_set() {
+                    std.sys.Net.shutdown_write(peer) ?? ()
+                    cancel.cancel()
+                }
+                sent
+            }
+            let incoming = try client_reply(peer, false, true, until, mut state, true, write, .Some(stop))
+            let reply = match incoming {
+                .Err(e) => {
+                    stop.notify_all()
+                    std.sys.Net.shutdown_write(peer) ?? ()
+                    std.tasks.Task.cancel(move writer)
+                    fail e
+                },
+                .Ok(res) => move res,
+            }
+            if reply is .None {
+                stop.notify_all()
+                std.sys.Net.shutdown_write(peer) ?? ()
+            }
+            let sent = std.tasks.Task.join_ok(move writer)
+            let .Some(res) = move reply else { return .None }
+            if !sent && !stop_upload(res.status.to_u64(), true) { return .None }
+            return .Some(move res)
+        }
+    }
+}

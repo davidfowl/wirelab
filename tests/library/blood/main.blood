@@ -143,6 +143,18 @@ impl wire.Handler for App {
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
+        if args.len() == 2 && args[0] == "--upload-echo" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            source_echo(port)?
+            return 0
+        }
+        if args.len() == 7 && args[0] == "--source" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            let length: Option<u64> = if args[2] == "-" { .None } else { .Some(std.num.parse_u64(args[2]) ?? 0) }
+            source_probe(port, length, std.num.parse_u64(args[3]) ?? 0,
+                std.num.parse_u64(args[4]) ?? 0, std.num.parse_u64(args[5]) ?? 0, args[6] == "1")?
+            return 0
+        }
         if args.len() == 1 && args[0] == "--server-handoff" { server_probe()?; return 0 }
         if args.len() == 2 && args[0] == "--server-handoff" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

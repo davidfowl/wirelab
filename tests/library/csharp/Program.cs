@@ -54,6 +54,12 @@ if (args is [var port, "--dispatch", var mode])
     return;
 }
 
+if (args is ["--source", _, _, _, _, _, _])
+{
+    await SourceChecks.Observe(args);
+    return;
+}
+
 if (args is ["--source-probe"])
 {
     try { await SourceChecks.CheckProbe(); }

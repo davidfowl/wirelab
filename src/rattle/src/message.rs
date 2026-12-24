@@ -11,7 +11,7 @@ use std::io::BufRead;
 
 pub const MAX_BODY: usize = 16 * 1024 * 1024;
 pub const MAX_FIELDS: usize = 100;
-const CHUNK_OVERHEAD: usize = 1024 * 1024;
+pub(super) const CHUNK_OVERHEAD: usize = 1024 * 1024;
 
 pub struct Head {
     pub method: String,

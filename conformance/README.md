@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 65 behaviors across eleven network profiles. Scripted [download](#stream-a-reply), [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 65 behaviors across eleven network profiles. [Source cursor](#how-far-can-a-client-read-from-an-upload), [download](#stream-a-reply), [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -138,6 +138,7 @@ The [project manifest](project.json) is a worked example. Its programs come from
 ```sh
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
@@ -272,6 +273,12 @@ The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurat
 [SourceRead.lean](../lean/SourceRead.lean) supplies a read-window contract and a counterexample for clients borrowing a stream. For a known length, stop at the end of the prefix. For an unknown length with a decoded size limit, request at most one byte at the limit to distinguish EOF from overflow. Reject any overflow without writing the extra byte or a zero chunk. These source ownership rules are library policy.
 
 Try a stream containing `abcd` with a two-byte limit. A fixed upload of length two consumes `ab` and leaves `cd`. An unknown length upload consumes `abc` and fails, leaving `d`. Record the source cursor in addition to the outgoing bytes. A client that also reads `d` can send the same bytes and report the same error. The proof assumes a conforming source, successful frame writes and a stop at the first excess read. It excludes pending operations and failed writes. The network profiles do not observe the source cursor.
+
+[source.py](source.py) checks 67 loopback exchanges. Set `"source": ["./my-client", "--source"]` beside `adapters` and require it with `--require-source-for my-client`. To run this observer alone, use `python conformance/source.py -- ./my-client --source`.
+
+The observer appends six arguments, `PORT LENGTH LIMIT SIZE WIDTH EXPECT`. Use a fresh connection to IPv4 loopback and a POST to `/echo`. A dash in LENGTH selects chunked output. The source has SIZE bytes starting at 97 and increasing by one modulo 256. Return up to WIDTH bytes per read. LIMIT caps the decoded request. EXPECT is 1 for a 100-continue request. After completion or failure, report `STATUS CONSUMED READY RECEIVED` and close. Use status zero for failure. READY is 1 if a second send is permitted. RECEIVED counts downloaded bytes.
+
+The observer expects this project's exact field order, lowercase hex and one chunk per positive read. These are test fixture choices. An implementation with different legal chunk boundaries needs a separate serialization profile. Cases include short and long sources, fragmented binary data, zero budgets, early refusals and a 103 followed by a grant. The three direct fixtures have no source adapter.
 
 ### Stream a reply
 

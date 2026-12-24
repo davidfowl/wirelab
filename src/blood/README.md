@@ -1,6 +1,6 @@
 # HTTP/1.1 in Blood
 
-The [client API](connection.blood) accepts an owned descriptor and sends one `ClientRequest` at a time. It requires a Tasks provider to read responses during blocked uploads. See the [client application](../../examples/client#blood) for effects, cleanup and response ownership.
+The [client API](connection.blood) accepts an owned descriptor and sends one `ClientRequest` at a time. Use [upload](../../examples/client#stream-a-request-in-blood) to [stream the request](client_upload.blood) from a callback. It requires a Tasks provider to read responses during blocked uploads. See the [client application](../../examples/client#blood) for effects, cleanup and response ownership.
 
 [ClientConnection.download](../../examples/client#download-into-a-destination) borrows each decoded slice for a synchronous callback. Return false to stop. Check the final status before publishing the output. A failure can leave a prefix.
 

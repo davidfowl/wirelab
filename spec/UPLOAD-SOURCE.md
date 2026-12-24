@@ -14,7 +14,7 @@ The table assumes the source fills each requested slice and the transport accept
 
 ## HTTP rules and application policy
 
-[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) determines framing. A fixed body ending early is incomplete. With [chunked framing](https://www.rfc-editor.org/rfc/rfc9112#section-7.1), writing the zero chunk would tell a peer that the body ended normally. The client emits it only after observing EOF and accepting the body. An empty read on a positive-length source request means EOF by the Stream contract.
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) determines framing. A fixed body ending early is incomplete. With [chunked framing](https://www.rfc-editor.org/rfc/rfc9112#section-7.1), writing the zero chunk would tell a peer that the body ended normally. The client emits it only after observing EOF and accepting the body. An empty read on a positive-length source request means EOF for all three source APIs.
 
 The RFC leaves the source cursor to the library. We borrow exactly a prefix for Content-Length. With an unknown length, each read is bounded by the remaining budget and the available buffer. At the limit we ask for one byte. EOF permits completion. A byte means overflow, and we cannot put it back into a general stream. This policy applies even at a zero-byte limit.
 
@@ -42,19 +42,37 @@ The diagram covers normal sends, the Expect wait and source length errors. [RFC 
 
 The [concurrent reader](../src/csharp/ClientWire.cs) can receive a response while a source read or a write is suspended. A 4xx or 5xx on that path cancels the writer. A pending read must release its buffer before the exchange returns. The [source pump](../src/csharp/ClientUpload.cs) checks cancellation again after each read. If the producer fails first, the pump cancels the response read. This handles a [deadlock previously observed in the one-shot clients](../evidence/SOURCE-END.md). An application source that ignores cancellation can still hold the exchange open.
 
+## What if the contract forgets a byte?
+
+[Blood](../src/blood/client_upload.blood) passes the application a byte buffer and a maximum count. [Rattle](../src/rattle/src/source.rs) lends a slice of that size to a reader. Both start a scoped writer for a nonempty or unknown-length source after permission. A refusal can signal the writer to stop. A callback already running must return before the caller gets control back. Both libraries also cap chunk framing overhead, so very short reads can exhaust that budget before reaching the payload limit.
+
+Try changing the read at the limit from one byte to two. The [native Rattle experiment](../evidence/check-native-grant.py) runs that same implementation against two contracts.
+
+| Contract at zero remaining bytes | Rattle verifies the changed implementation | Lean proves the contract specifies the required read |
+|---|---|---|
+| Fixed must stop, chunked must ask for one | No | Yes |
+| Only fixed must stop | Yes | No |
+
+Both contracts still determine the read for a positive remaining budget. The second leaves the overflow case unspecified. A proof of the implementation against that contract can succeed while the caller loses a byte. The [independent Lean check](../lean/SourceReadNative.lean) asks whether satisfying the translated clauses is equivalent to returning the required count for every positive buffer size. It also checks a model of the [matched Blood LLVM function](../verification/ir/source_window.template). Changing the probe in a temporary copy of the IR breaks the Blood check.
+
+These are local decisions. The caller could still pass a stale budget, call the source twice or fail to join a worker. The translation, IR recognition, compilers, runtimes and transport remain trusted.
+
 ## How do we know?
 
 * [The portable Lean contract](../lean/SourceRead.lean) bounds the requested window. Across any finite sequence of successful slice writes, the source cursor advances with the payload except for the single overflow byte. The trace assumes a conforming source, the reported remaining budget, and termination on overflow. It excludes transport write failures and cancellation.
 * [The .NET check](../lean/SourceReadIL.lean) recognizes the complete 16-byte Release CIL decision for nonnegative arguments. It proves the modeled decision satisfies the contract exactly when the EOF probe width is one. This leaves the async caller, framing, runtime and source outside that proof.
 * [A temporary build](../evidence/check-source-read.py) changes the probe to two. Both builds must produce exactly the same outgoing bytes and fail. Only the original passes the cursor assertion and the Lean check.
-* [Application tests](../tests/library/csharp/SourceChecks.cs) compare 200 complete wire images, check cancellation and refusal, and stream to [each of the three servers](../tests/library/clients.py). Each connection carries four 262,171-byte echoes across both framing choices and both Expect settings, followed by a GET. The servers still buffer incoming requests.
+* [Application tests](../tests/library/csharp/SourceChecks.cs) compare 200 complete wire images, check cancellation and refusal, and observe pending reads in C#.
+* [Portable tests](../conformance#how-far-can-a-client-read-from-an-upload) compare the exact request, source cursor, response length and reuse decision in 67 schedules per client. The [nine client/server pairs](../tests/library/clients.py) also exercise real loopback sockets. Each connection carries four 262,171-byte echoes across both framing choices and both Expect settings, followed by a GET. The servers still buffer incoming requests.
 
-[Use the C# API](../examples/client#stream-a-request-in-c) · [Measure allocation](../bench/csharp#client-upload-sources) · [Build all three example servers](../tests/library)
+[C#](../examples/client#stream-a-request-in-c) · [Blood](../examples/client#stream-a-request-in-blood) · [Rattle](../examples/client#stream-a-request-in-rattle) · [Measure CPU and memory](../bench/SOURCES.md) · [Measure allocation](../bench/csharp#client-upload-sources) · [Build examples and adapters first](../tests/library#client-and-server-pairs)
 
 ```sh
 dotnet build verification/inspect -c Release
 dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
 python evidence/check-source-read.py
+python evidence/check-source-native.py
+python evidence/check-native-grant.py --outbound
 python -m tests.library.clients
 ```

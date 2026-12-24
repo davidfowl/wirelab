@@ -1,6 +1,6 @@
 # HTTP/1.1 in Rattle
 
-The [client API](src/connection.rs) takes a connected TCP stream and sends one `ClientRequest` at a time. A short body write starts a scoped writer so the reader can observe refusals. See the [native client](../../examples/client#native-rattle) and [executable](examples/client_example.rs).
+The [client API](src/connection.rs) takes a connected TCP stream and sends one `ClientRequest` at a time. Use [upload](../../examples/client#stream-a-request-in-rattle) to [stream the request](src/source.rs) from a borrowed reader. A short body write starts a scoped writer so the reader can observe refusals. See the [native client](../../examples/client#native-rattle) and [executable](examples/client_example.rs).
 
 [ClientConnection::download](../../examples/client#download-into-a-destination) writes decoded content into a borrowed `Write` destination. The call is synchronous. Check the final status before publishing the output. A failure can leave a prefix.
 
@@ -65,6 +65,8 @@ A transport implements `Read`, `Write`, [TimedRead](src/phase.rs) and [ClientTra
 - Configure a write timeout. Make writes visible without waiting for an explicit flush. A caller wrapping another buffered protocol must provide that guarantee.
 - Attempt one nonblocking upload write. Report the number accepted, including zero when blocked. Return an independent writer for any unsent tail, sharing the same send direction. The library joins it before releasing the borrowed request.
 - Interrupt that writer on `shutdown_write` while leaving the receive direction available. A peer can wait for that signal before sending a refusal body.
+
+For streaming sources, the TCP writer uses `abort_upload` to wake a pending reader on source failure. Custom transports should provide an equivalent wakeup or bound their read wait. The default hook does nothing.
 
 The test transport covers GET and HEAD. It rejects uploads. The TCP implementation uses the [duplex tests](../../conformance#uploads-with-simultaneous-responses) to exercise partial uploads, refusal and half-close.
 
