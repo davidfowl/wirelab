@@ -43,7 +43,38 @@ def summarize(rows):
               f"| {mid('rps'):,.0f} | {mid('p50_us'):,.1f} | {mid('p99_us'):,.1f} |")
 
 
+def allocations(rows):
+    groups = defaultdict(dict)
+    sizes = {}
+    for row in rows:
+        k = row["workload"]
+        group = groups[k, row["server"]]
+        trial = int(row["trial"])
+        v = {name: int(value) for name, value in row.items() if name not in ("server", "workload")}
+        size = v["requests"], v["read_bytes"], v["write_bytes"]
+        if (trial in group or min(*size, trial, v["cpu_ticks"], v["wall_ticks"]) <= 0 or
+                sizes.setdefault(k, size) != size or
+                sum(v[key + "_alloc"] for key in ("receive", "handler", "send", "other")) != v["total_alloc"]):
+            raise ValueError(f"Inconsistent allocation measurement for {k}")
+        group[trial] = v
+    count = max(max(g) for g in groups.values())
+    if any(set(groups[k, build]) != set(range(1, count + 1))
+           for k in ("links", "wide", "many", "split") for build in ("before", "after")):
+        raise ValueError("Incomplete allocation pairs")
+    print("| Input | Build | Receive B | Handler B | Send B | Other B | Total B | CPU µs |")
+    print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for (name, label), runs in groups.items():
+        def per(key):
+            return median(r[key] / r["requests"] for r in runs.values())
+        totals = " | ".join(f"{per(k + '_alloc'):,.0f}" for k in ("receive", "handler", "send", "other", "total"))
+        print(f"| {name} | {label} | {totals} | {per('cpu_ticks')/10:.2f} |")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=argparse.FileType("r"), default=sys.stdin, nargs="?")
-    summarize(csv.DictReader(parser.parse_args().csv))
+    rows = csv.DictReader(parser.parse_args().csv)
+    if "total_alloc" in (rows.fieldnames or ()):
+        allocations(rows)
+    else:
+        summarize(rows)

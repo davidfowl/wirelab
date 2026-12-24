@@ -49,7 +49,7 @@ sealed partial class Wire
         int k = s.IndexOf(':');
         if (k < 1) throw new InvalidDataException();
         for (int i = 0; i < k; i++) if (!Token(s[i])) throw new InvalidDataException();
-        return (s[..k].ToLowerInvariant(), s[(k + 1)..].Trim(' ', '\t'));
+        return (s[..k].ToLowerInvariant(), s.AsSpan(k + 1).Trim(" \t").ToString());
     }
 
     public sealed class Rejection(int status) : Exception

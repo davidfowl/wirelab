@@ -1392,3 +1392,15 @@ Our library comparison started with a small GET and a puzzle. The Rattle applica
 Changing only that socket option brought the paired median to 50 µs. The process now used 33% of a CPU. Dividing server CPU time by completed requests told a different story. Each response cost 32 µs of CPU, down from 131 µs. We kept the same framing checks and deadlines. [The four pairs](../bench/nodelay.csv) measure this particular workload on loopback.
 
 [All seven servers](../bench/LIBRARY.md) served 40,960 measured responses each. The order of Blood and Rattle by median CPU cost changed when we extended warmup. C# had the largest CPU cost and resident footprint of our three libraries, and its numbers were especially sensitive to warmup. The next useful distinction is how much time and allocation go to the runtime, parsing, application code and socket I/O. This experiment measures their combined cost.
+
+## 95 · The cost of a complete line
+
+[Our first CPU comparison](../bench/LIBRARY.md) included the whole runtime. To locate managed allocations, we exercised the public .NET 11 server over a stream with synchronous completions. A request with a 4 KiB field cost 45,347 allocated bytes. Of those, 43,248 appeared between the first read and entry to the handler. The reader grew a string builder for every line. The field parser then created a substring and trimmed it into a second string.
+
+[The new reader](../src/csharp/Wire.cs) searches the buffer for the first byte outside the content alphabet derived from the checked line table. If it finds CRLF within the limit it creates one string directly. Otherwise the old loop begins at the same offset. The field parser now trims a span first. On the wide request, total allocation fell to 19,419 bytes. The [paired socket measurements](../bench/csharp) showed less CPU time in all six wide-field pairs but only two of six short GET pairs. We cannot claim an improvement across workloads.
+
+One useful distinction emerged from [the new Lean proof](../lean/BufferedLine.lean). Replacing an inclusive length bound with a strict one can send every valid line at the limit to the fallback. Even the empty chunk delimiter takes the slow path. The fallback still produces the right bytes. An obligation to recognize **every** complete in-budget line in the available buffer detects this change. That is a property of the search decision, separate from a timing guarantee.
+
+## 96 · When a compiler detail breaks the proof
+
+Rerunning EOF checks exposed two problems with our evidence. A standalone run depended on Lean objects left by a previous build. With fresh imports, the proof then failed because the current Release assembly used different local numbers. We now rebuild the dependencies in isolation and [bind the typed stores](../evidence/HEAD-EOF.md#which-parts-of-the-compiled-code-should-stay-fixed). Lean requires the subsequent loads to read those same slots. A control changes a single reload operand and demonstrates rejection. We kept the original reversed-filter and wrong-caller experiments.

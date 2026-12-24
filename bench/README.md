@@ -2,6 +2,8 @@
 
 Start with [CPU, memory and latency across seven servers](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
 
+The [.NET 11 allocation study](csharp) separates request reading, handler execution and response writing. It includes the before and after socket measurements.
+
 ## Protocol fixtures
 
 From the project root, use the builds that passed the conformance suite.

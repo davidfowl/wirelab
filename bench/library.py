@@ -17,8 +17,6 @@ from tests.interop import server
 from tests.library.consumers import request
 
 PER_CONNECTION = 64
-GET = request(b"GET", b"/control/links")
-LAST = request(b"GET", b"/control/links", b"Connection: close\r\n")
 VALID_LINKS = (LINKS, (b", ".join(LINKS),), (b",".join(LINKS),))
 
 
@@ -65,7 +63,7 @@ def exchange(reader, engine, before, last):
         assert reader.read(1) == b""
 
 
-def drive(engine, rounds):
+def drive(engine, rounds, regular, closing):
     samples = []
     for _ in range(rounds):
         start = time.perf_counter_ns()
@@ -73,7 +71,7 @@ def drive(engine, rounds):
             for i in range(PER_CONNECTION):
                 last = i == PER_CONNECTION - 1
                 before = int(time.time())
-                peer.sendall(LAST if last else GET)
+                peer.sendall(closing if last else regular)
                 exchange(reader, engine, before, last)
                 end = time.perf_counter_ns()
                 samples.append(end - start)
@@ -81,18 +79,20 @@ def drive(engine, rounds):
     return samples
 
 
-def measure(engine, cmd, warmup, rounds):
+def measure(engine, cmd, warmup, rounds, *, fields=b""):
+    regular = request(b"GET", b"/control/links", fields)
+    closing = request(b"GET", b"/control/links", fields + b"Connection: close\r\n")
     with server(cmd, PORTS[engine]) as proc:
         cpu = process_clock(proc.pid)
         def rss():
             return memory(proc.pid, "smaps_rollup", "Rss")
 
         idle = rss()
-        drive(engine, warmup)
+        drive(engine, warmup, regular, closing)
         warm = rss()
         cpu_start = cpu()
         start = time.perf_counter_ns()
-        times = drive(engine, rounds)
+        times = drive(engine, rounds, regular, closing)
         wall_ns = time.perf_counter_ns() - start
         cpu_ns = cpu() - cpu_start
         end = rss()

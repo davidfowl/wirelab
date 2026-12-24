@@ -20,6 +20,8 @@ How much work does each server do to send the same small response? We ran the [s
 
 [All 35 trials](library.csv) cover **286,720 measured responses**. Blood and Rattle have overlapping CPU ranges. C# spends considerably more CPU per response on this workload. Before attributing that difference to parsing, we need to separate runtime work, allocations, handler execution and socket I/O.
 
+The [follow-up C# experiment](csharp) measures managed allocations and compares two versions of the line reader on the same host.
+
 ## Does more warmup matter?
 
 We repeated the library runs with eight times as many warmup requests. Everything else in the workload stayed the same.

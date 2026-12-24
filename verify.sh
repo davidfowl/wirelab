@@ -39,6 +39,7 @@ python evidence/case_index.py --check
 python evidence/check-switch-screen.py
 python tools/generate.py
 bash verification/prove.sh
+python -u evidence/check-buffered-line.py
 python -u evidence/check-request-fields.py
 python -u evidence/check-outbound.py
 (cd src/blood && blood check && blood lint)

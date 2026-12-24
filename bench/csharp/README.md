@@ -1,0 +1,75 @@
+[Performance experiments](../README.md) / [.NET 11](../../src/csharp)
+
+# How much does reading a line cost?
+
+The [first comparison](../LIBRARY.md) showed a large gap between C# and the other libraries on a short GET. To find out where the C# library allocates memory, we used its public connection API with a stream that completes every read and write synchronously. Then we repeated the comparison with real sockets.
+
+**A 4 KiB field was the clearest result.** Managed allocation fell from 45,347 to 19,419 bytes per request. On loopback, median CPU time per request fell by 30% and median peak resident memory fell by 15.87 MiB. The smaller GET also allocated less, but its socket trials showed no consistent speed improvement.
+
+## What changed?
+
+The [original reader](https://github.com/davidfowl/http11/blob/0f737dd/src/csharp/Wire.cs) allocated a string builder and checked the input buffer through an asynchronous call on every byte. The [new reader](../../src/csharp/Wire.cs) searches for the first delimiter or forbidden octet using a set derived from the verified classification table. For a complete valid line it decodes one span directly. For a miss it keeps the cursor in place and runs the byte loop. The [field parser](../../src/csharp/Server.cs) trims only spaces and tabs from a span before creating the value string.
+
+The two changes were measured together. We kept the limits, field validation and phase deadlines. The [proof and negative controls](../../evidence/LINES.md#can-the-c-reader-skip-the-byte-loop) explain why finding any CRLF somewhere in the buffer would be insufficient.
+
+## Where allocations occur
+
+The [probe](Program.cs) runs 64 sequential GET requests per connection. Every response contains two ordered Link values, a label and the three bytes `abc`. Each cell is a median per request across six trials of 8,192 requests, following 2,048 warmup requests per workload. CPU covers the entire in-process run, including the stream, request checks and response checks. It excludes startup and warmup.
+
+| Input | Build | Receive B | Handler B | Send B | Other B | Total B | CPU µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| links | before | 1,384 | 240 | 1,726 | 133 | 3,483 | 6.44 |
+| wide | before | 43,248 | 240 | 1,726 | 133 | 45,347 | 111.51 |
+| many | before | 20,200 | 240 | 1,726 | 133 | 22,299 | 37.64 |
+| split | before | 1,384 | 240 | 1,726 | 133 | 3,483 | 4.92 |
+| links | after | 808 | 240 | 1,726 | 133 | 2,907 | 4.11 |
+| wide | after | 17,320 | 240 | 1,726 | 133 | 19,419 | 6.79 |
+| many | after | 10,824 | 240 | 1,726 | 133 | 12,923 | 12.95 |
+| split | after | 1,304 | 240 | 1,726 | 133 | 3,403 | 4.57 |
+
+[Raw counters](inline.csv) use the same input bytes and write counts in each pair. `links` is the short GET. `wide` adds one 4,096-byte field value. `many` adds 50 fields of eight value bytes each. `split` returns the short request one byte per read.
+
+- **Receive** starts at the first read of a request and ends on entry to the handler.
+- **Handler** checks the request and builds the response.
+- **Send** covers handler return through validation of the final body write.
+- **Other** is the remainder, including connection setup, cleanup and work between requests.
+
+We use `GC.GetAllocatedBytesForCurrentThread` only with synchronous completions. A pending connection task aborts measurement. The probe checks request fields, delivered values, status, Date syntax, field order, length, body and close placement. It disables tiered compilation, records processor and wall time in 100 ns ticks and counts managed allocation, including objects already collected. Resident memory is a different measurement. The inline probe omits kernel networking and actual asynchronous continuations.
+
+## What happens on a socket?
+
+[The driver](../allocations.py) alternates which build starts first. Both use the same [store handler](../../comparison/boundary/csharp/Program.cs) and [response checks](../library.py). These are closed-loop, one-connection trials in the [shared Linux environment](../LIBRARY.md#what-the-numbers-count). Each server process starts fresh. CPU covers every server thread, excluding the client and warmup. Peak is process RSS including runtime and startup. Each row gives the median of six trials.
+
+| Workload | Build | CPU µs/req | Peak MiB | Req/s | p50 µs | p99 µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Short GET](socket.csv) | before | 297.5 | 52.84 | 3,764 | 153.5 | 1,959.3 |
+| [Short GET](socket.csv) | after | 353.7 | 53.24 | 3,491 | 156.3 | 2,358.4 |
+| [Short GET, tiering disabled](socket-no-tiering.csv) | before | 178.3 | 61.01 | 5,318 | 95.7 | 1,571.2 |
+| [Short GET, tiering disabled](socket-no-tiering.csv) | after | 179.3 | 61.22 | 5,241 | 102.0 | 1,587.3 |
+| [4 KiB field](socket-wide.csv) | before | 483.5 | 69.38 | 2,698 | 237.9 | 2,585.6 |
+| [4 KiB field](socket-wide.csv) | after | 339.0 | 53.51 | 3,758 | 148.2 | 2,152.5 |
+
+CPU fell in all six wide-field pairs and only two of six default short GET pairs. The default short GET range was 185–487 µs before and 198–534 µs after. Disabling tiered compilation brought the short GET medians close together, with each build winning three pairs. These trials cannot isolate a cause for the variation. We retained the change for its lower allocations and the wide-field results. A general speed claim would require dedicated hardware, sustained load and multiple connection counts.
+
+## Reproduce
+
+Use Linux, Python 3.12 and the [pinned .NET SDK](../../global.json). Run from the project root. The commands use the current probe with a copy of the baseline server source. Both builds use the same handler. The current branch may have moved since this measurement, so use the commit that introduced this page to reproduce the recorded comparison.
+
+```sh
+source env.sh
+tmp=$(mktemp -d)
+git archive 0f737dd global.json src/csharp comparison/boundary/csharp | tar -x -C "$tmp"
+mkdir -p "$tmp/bench/csharp"
+cp bench/csharp/*.cs bench/csharp/*.csproj "$tmp/bench/csharp/"
+dotnet build "$tmp/bench/csharp" -c Release -o "$tmp/before"
+dotnet build "$tmp/comparison/boundary/csharp" -c Release -o "$tmp/before"
+dotnet build bench/csharp -c Release
+dotnet build comparison/boundary/csharp -c Release
+python evidence/check-buffered-line.py
+python -m unittest bench.test_library
+python -m bench.allocations "$tmp/before" > "$tmp/inline.csv"
+python -m bench.allocations "$tmp/before" --socket > "$tmp/socket.csv"
+DOTNET_TieredCompilation=0 python -m bench.allocations "$tmp/before" --socket > "$tmp/socket-no-tiering.csv"
+python -m bench.allocations "$tmp/before" --socket --wide > "$tmp/socket-wide.csv"
+for file in "$tmp"/*.csv; do python -m bench.report "$file"; done
+```

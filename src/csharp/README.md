@@ -2,6 +2,8 @@
 
 Use the [Http11 library](Http11) with your own [request handler](../../examples/csharp). The library and command-line fixture share the parser and body reader.
 
+See [how the buffered reader preserves line boundaries](../../evidence/LINES.md#can-the-c-reader-skip-the-byte-loop) and [what it costs](../../bench/csharp).
+
 ## Protocol fixture
 
 Run `dotnet run --project src/csharp -c Release -- serve` from the repository root with .NET 11. The server listens on `127.0.0.1:18094`.

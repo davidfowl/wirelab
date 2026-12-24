@@ -27,6 +27,12 @@ def compile_project(work):
 
 def run(tmp):
     shutil.copy(root/'global.json',tmp)
+    # Rebuild the EOF model's imports once. Standalone runs should never
+    # require objects left behind by the full verification suite.
+    for module in ('Chunks', 'Writes', 'ChunkStream'):
+        shutil.copy(root/'lean'/(module+'.lean'),tmp)
+        subprocess.run(['lean','-o',module+'.olean',module+'.lean'],cwd=tmp,
+                       env=dict(os.environ,LEAN_PATH=str(tmp)),check=True)
     build(root/'verification/inspect',tmp/'inspect')
     inspector=compile_project(tmp/'inspect')/'Inspect.dll'
     eof_path.INSPECT=inspector
@@ -44,7 +50,7 @@ def run(tmp):
         print(name,hashlib.sha256(dll.read_bytes()).hexdigest())
         eof_path.extract(dll,work/'EOFBytes.lean')
         head_path.extract(inspector,dll,work/'HeadBytes.lean')
-        env=dict(os.environ,LEAN_PATH=str(work)+os.pathsep+str(root/'lean'))
+        env=dict(os.environ,LEAN_PATH=str(work)+os.pathsep+str(tmp))
         for module in ('EOFBytes','HeadBytes','EOFIL'):
             if module=='EOFIL': shutil.copy(root/'lean/EOFIL.lean',work)
             subprocess.run(['lean','-o',module+'.olean',module+'.lean'],cwd=work,env=env,check=True)

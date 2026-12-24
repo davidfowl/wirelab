@@ -27,7 +27,10 @@ def check(work):
     assert p.read_text().count(original)==1
     p.write_text(p.read_text().replace(original,original.replace('!committed','committed')))
     subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
-    env=dict(os.environ,LEAN_PATH=str(work)+os.pathsep+str(ROOT/'lean'))
+    env=dict(os.environ,LEAN_PATH=str(work))
+    for module in ('Chunks', 'Writes', 'ChunkStream'):
+        shutil.copy(ROOT/'lean'/(module+'.lean'),work)
+        subprocess.run(['lean','-o',module+'.olean',module+'.lean'],cwd=work,env=env,check=True)
     proof=ROOT/'lean/EOFIL.lean'
     for changed,project in [(False,cs),(True,work)]:
         extract(project/dll,work/'EOFBytes.lean')

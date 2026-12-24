@@ -7,6 +7,11 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
 
+if (args is ["buffered-line", var bufferedLibrary]) {
+    BufferedLine.Inspect(bufferedLibrary);
+    return;
+}
+
 if (args is ["field", var fieldLibrary]) {
     var type = Assembly.LoadFile(Path.GetFullPath(fieldLibrary)).GetType("Wire", true)!;
     var helper = type.GetMethod("FieldFits", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -97,6 +102,7 @@ if (args is ["allow",var path]) {
     return;
 }
 
+bool buffered=args is ["buffered-body",_];
 bool declaration=args is ["declaration" or "declaration-caller",_];
 bool delivery=args is ["delivery",_];
 bool switching=args is ["switch",_];
@@ -104,10 +110,17 @@ bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload",_];
-var asm=Assembly.LoadFile(Path.GetFullPath(declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
+var asm=Assembly.LoadFile(Path.GetFullPath(buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
-if (declaration) {
+if (buffered) {
+    method = wire.GetMethod("BufferedLength", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var info = method.GetMethodBody()!;
+    if (method.IsGenericMethod || method.ReturnType != typeof(int) ||
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ReadOnlySpan<byte>), typeof(int) }) ||
+        info.ExceptionHandlingClauses.Count != 0 || info.LocalVariables.Count != 1 || info.LocalVariables[0].LocalType != typeof(int))
+        throw new InvalidDataException("Unexpected buffered line method");
+} else if (declaration) {
     var flags = BindingFlags.Static | BindingFlags.NonPublic;
     var append = wire.GetMethod("AppendDeclaredName", flags)!;
     if (append.IsGenericMethod || append.ReturnType != typeof(void) ||
@@ -177,7 +190,7 @@ foreach(var clause in body.ExceptionHandlingClauses) {
     roots.Add(clause.HandlerOffset);
     if(clause.Flags==ExceptionHandlingClauseOptions.Filter) roots.Add(clause.FilterOffset);
 }
-if (declaration) {
+if (buffered || declaration) {
     Console.WriteLine(JsonSerializer.Serialize(new { bytes=Convert.ToHexString(bytes), rows }));
     return;
 }
@@ -250,6 +263,7 @@ if(!lookup.IsStatic || lookup.ReturnType!=typeof(int) || lookup.Module!=method.M
    rejection.Module!=method.Module) throw new InvalidDataException();
 Console.WriteLine(JsonSerializer.Serialize(new {
     bytes=Convert.ToHexString(bytes),rows,roots,
+    locals=body.LocalVariables.Select(v => v.LocalType.FullName),
     catches=body.ExceptionHandlingClauses.Where(c=>c.Flags==ExceptionHandlingClauseOptions.Clause)
         .Select(c=>new {c.TryOffset,c.TryLength,c.HandlerOffset,c.HandlerLength,type=c.CatchType!.FullName}),
     filters=body.ExceptionHandlingClauses.Where(c=>c.Flags==ExceptionHandlingClauseOptions.Filter)

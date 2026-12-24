@@ -64,3 +64,19 @@ python bench/eof/summarize.py
 
 [Recorded results](../bench/eof/results.log) list cut positions in
 ascending order from 0 to 50. The last command checks those saved data.
+
+## Which parts of the compiled code should stay fixed?
+
+A rerun against the current .NET 11 build broke an older EOF check. The compiler stored the exception and the rejection in local slots 35 and 36. Our decoder expected 33 and 34. None of those numbers has HTTP meaning.
+
+The [extractor](../verification/eof_path.py) now binds each short local store to its actual slot after checking its type against method metadata. [Lean](../lean/EOFIL.lean) still checks the complete instruction patterns, including the branches, constants, calls and every matching reload. The `wrongReload` control changes just the operand of the load before `get_Status`. Reading the exception slot instead of the rejection slot fails recognition. A different instruction shape still needs review.
+
+The [head check](check-head-eof.py) and [body check](check-eof.py) rebuild their Lean dependencies in a temporary directory. Run from the project root.
+
+```sh
+source env.sh
+dotnet build verification/inspect -c Release
+dotnet build src/csharp -c Release
+python evidence/check-eof.py
+python evidence/check-head-eof.py
+```

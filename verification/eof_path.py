@@ -30,6 +30,19 @@ def extract(assembly,path):
             l==k+64 and b['HandlerLength']==10 and rows[l+32]['targets']==[l+180]):
         raise ValueError('Unexpected exception regions')
     print('Session pump',pump,'GetResult',result,'inner region',a,'outer region',b)
+    # Local numbering follows compiler allocation. Bind only the typed
+    # stores here. Lean checks the opcodes, all reloads and branch targets.
+    def store(pc, expected):
+        if rows[pc]['name'] != 'stloc.s' or rows[pc]['end'] != pc + 2:
+            raise ValueError('Unexpected store for ' + expected)
+        slot = raw[pc+1]
+        if d['locals'][slot] != expected:
+            raise ValueError('Wrong local type for ' + expected)
+        return slot
+    slots = dict(eofLocal=store(i+12, 'System.IO.EndOfStreamException'),
+                 exceptionLocal=store(k+12, 'System.Exception'),
+                 selectorLocal=store(k+80, 'System.Int32'),
+                 rejectionLocal=store(k+113, 'Wire+Rejection'))
     values=dict(inner=list(raw[i:end]),outer=list(raw[k:l+90]),
         eof=token(i,'System.IO.EndOfStreamException'),
         committed=field(r'Boolean <committed>5__\d+'),
@@ -44,6 +57,7 @@ def extract(assembly,path):
         write=token(l+85,'Wire::System.Threading.Tasks.ValueTask Write(System.String)'))
     with path.open('w') as f:
         print('namespace EOFBytes',file=f)
+        for name,v in slots.items(): print(f'def {name} : Nat := {v}',file=f)
         for name,v in values.items(): print(f'def {name} : List Nat := {v}',file=f)
         print('end EOFBytes',file=f)
 

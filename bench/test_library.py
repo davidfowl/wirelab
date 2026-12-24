@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from bench.library import date, exchange, LINKS
-from bench.report import summarize
+from bench.report import allocations, summarize
 
 
 class LibraryBench(unittest.TestCase):
@@ -25,6 +25,16 @@ class LibraryBench(unittest.TestCase):
                        wire.replace(b"Length: 3", b"Length: 3\r\nTransfer-Encoding: chunked")):
             with self.subTest(wire=broken), self.assertRaises(AssertionError):
                 exchange(io.BytesIO(broken), "Rattle", 100, True)
+
+    def test_allocations(self):
+        with (Path(__file__).parent / "csharp/inline.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        with contextlib.redirect_stdout(io.StringIO()):
+            allocations(rows)
+        for bad in (rows[:-1], rows * 2, [dict(rows[0], total_alloc="0"), *rows[1:]],
+                    [dict(rows[0], read_bytes="1"), *rows[1:]]):
+            with self.assertRaises(ValueError):
+                allocations(bad)
 
     def test_counters(self):
         with Path(__file__).with_name("library.csv").open() as f:
