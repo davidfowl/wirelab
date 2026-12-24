@@ -11,7 +11,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-MODULES = ("Policy", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
+MODULES = ("Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "ClientReuse", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
@@ -19,17 +19,17 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure") for ext in ("tla", "cfg")]
     files += ["conformance/" + name for name in
               ("README.md", "framing.py", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
-               "ContinueAdapter.lean", "project.json", "cases.json", "run.py", "suite.py", "check.py", "test_runner.py")]
+               "ContinueAdapter.lean", "PressureAdapter.lean", "project.json", "cases.json", "run.py", "suite.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
         for name in sorted(files):
             bundle.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def proofs(work, adapter, client, upload, gate):
+def proofs(work, adapter, client, upload, gate, pressure):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
                                 text=True, cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
@@ -37,7 +37,9 @@ def proofs(work, adapter, client, upload, gate):
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
         if name == "Check":
-            for claim in ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "clientReady", "clientSuffix", "uploadStops", "continueStarts"):
+            for claim in ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits",
+                          "clientReady", "clientSuffix", "uploadStops", "continueStarts",
+                          "pressureProgress", "Pressure.stalled", "Pressure.enabledIff"):
                 match = re.search(rf"'{claim}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
                 if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
                     raise RuntimeError("Unexpected assumptions for " + claim + "\n" + result.stdout)
@@ -54,12 +56,27 @@ def proofs(work, adapter, client, upload, gate):
     compile_module("UploadAdapter")
     shutil.copyfile(gate, work / "ContinueAdapter.lean")
     compile_module("ContinueAdapter")
+    shutil.copyfile(pressure, work / "PressureAdapter.lean")
+    compile_module("PressureAdapter")
     (work / "Check.lean").write_text("""import Adapter
 import BodyBudget
 import StreamCommit
 import ClientAdapter
 import UploadAdapter
 import ContinueAdapter
+import PressureAdapter
+
+open Pressure in
+theorem pressureProgress (size window : Nat) (trace : Nat → State)
+    (valid : Valid size window (trace 0))
+    (work : ∀ i, (∃ t, Step PressureCandidate.gate size window (trace i) t) →
+      0 < (trace i).remaining → Step PressureCandidate.gate size window (trace i) (trace (i+1))) :
+    ∃ i, i ≤ cost size window (trace 0) ∧ (trace i).remaining = 0 :=
+  progress PressureCandidate.openGate size window trace valid work
+
+#print axioms pressureProgress
+#print axioms Pressure.stalled
+#print axioms Pressure.enabledIff
 
 theorem continueStarts (n : Nat) (xs : List ContinueWait.Input) :
     Expect.emissions false (ContinueWait.events ContinueCandidate.gate n xs) = 1 ↔
@@ -145,6 +162,10 @@ def model(work, jar):
     check_model(work, jar, "TimedContinue", {"twice": "Once", "partial": "NoPartial",
                                              "hint": "NoHint", "reset": "Deadline"})
 
+    check_model(work, jar, "Pressure", {"serial": "deadlock", "leak": "deadlock",
+                                        "short": "Ordered", "overbook": "Capacity"})
+    check_model(work, jar, "Pressure", {"overbook": None}, omit="Capacity")
+
     # A leaked reservation obeys the upper bound and can finish every peer.
     check_model(work, jar, "Admission", {"leak": None}, omit="Accounting")
 
@@ -168,11 +189,15 @@ def check_model(work, jar, name, faults, omit=None):
             expected = "Action property Deadline is violated"
         if prop == "deadlock":
             expected = "Deadlock reached"
-            # A serial writer cannot read the reply. A late writer sees
-            # it but waits for response content before stopping.
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
-            if (last.get("reply") != "413" or last.get("stopped") != "FALSE" or
-                    (last.get("seen") == "413") != (fault == "late")):
+            if name == "Pressure":
+                witness = ({"slow": '"paused"', "fast": "0", "sent": "1", "taken": "0"} if fault == "serial"
+                           else {"slow": '"aborted"', "fast": "2", "free": "FALSE", "fresh": "FALSE"})
+                valid = all(last.get(k) == v for k, v in witness.items())
+            else:
+                valid = (last.get("reply") == "413" and last.get("stopped") == "FALSE"
+                         and (last.get("seen") == "413") == (fault == "late"))
+            if not valid:
                 raise RuntimeError("unexpected deadlock trace\n" + result.stdout)
         if (result.returncode == 0) != (prop is None) or expected not in result.stdout:
             raise RuntimeError(result.stdout)
@@ -188,16 +213,18 @@ if __name__ == "__main__":
     parser.add_argument("--client-adapter", type=Path, help="check a local Lean model of client reuse")
     parser.add_argument("--upload-adapter", type=Path, help="check a local Lean model of stopping an upload")
     parser.add_argument("--continue-adapter", type=Path, help="check a local Lean model of Expect decisions")
+    parser.add_argument("--pressure-adapter", type=Path, help="check a local model of independent dispatch")
     parser.add_argument("--tlc", type=Path, help="run the models and their controls with this tla2tools.jar")
     args = parser.parse_args()
     if not any(vars(args).values()):
         parser.error("select a check or --export")
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        if args.lean or args.adapter or args.client_adapter or args.upload_adapter or args.continue_adapter:
+        if args.lean or args.adapter or args.client_adapter or args.upload_adapter or args.continue_adapter or args.pressure_adapter:
             proofs(work, args.adapter or HERE / "Adapter.lean", args.client_adapter or HERE / "ClientAdapter.lean",
                    args.upload_adapter or HERE / "UploadAdapter.lean",
-                   args.continue_adapter or HERE / "ContinueAdapter.lean")
+                   args.continue_adapter or HERE / "ContinueAdapter.lean",
+                   args.pressure_adapter or HERE / "PressureAdapter.lean")
         if args.lean:
             client_control(work)
         if args.tlc:

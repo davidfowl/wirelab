@@ -2,6 +2,12 @@
   "version": 1,
   "cases": [
     {
+      "id": "pressure.progress",
+      "rfc": ["9112#6.3", "9112#9.3.2", "9112#9.4"],
+      "rule": "While one client withholds reads, serve a second. After resumption check every pipelined response. After either completion or disconnect, serve a fresh connection and reuse the second.",
+      "size": 524288, "pairs": 16, "quietMs": 100, "marker": "x\u0000\u00ff"
+    },
+    {
       "id": "expect.grant",
       "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
       "rule": "Hints cannot start an upload. A repeated 100 cannot send the body twice.",

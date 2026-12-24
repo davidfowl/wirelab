@@ -8,7 +8,7 @@ from unittest.mock import patch
 import framing
 import suite
 
-from run import CASES, equal, observe_request, quiet, reply, upload_bytes, wire
+from run import CASES, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
 
 
 class ObserverTests(unittest.TestCase):
@@ -111,6 +111,18 @@ class ObserverTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 equal(reader.read(1), b"", "EOF")
 
+    def test_paused_output(self):
+        def message(body):
+            return b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body
+        large, small = b"abcde", b"x\0\xff"
+        suffix = large[1:] + message(small)
+        complete = suffix + message(large) + message(small)
+        finish_pipeline(io.BytesIO(complete), large, small, 2)
+        for wrong in (complete[1:], complete[:-1], complete+b"!", complete.replace(b"bcde", b"bcdf", 1),
+                      suffix+message(small)+message(large), suffix+message(large)+message(b"bad")):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                finish_pipeline(io.BytesIO(wrong), large, small, 2)
+
     def test_wrong_block_same_length(self):
         expected = {"status": 200, "length": 16384}
         head = b"HTTP/1.1 200 OK\r\nContent-Length: 16384\r\n\r\n"
@@ -156,6 +168,23 @@ class SuiteTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
                 suite.report(b'{"version": 1, "version": 1}', CASES.read_bytes(), ())
             observer.assert_not_called()
+
+    def test_pressure_slots(self):
+        with patch("run.observe") as observer:
+            for profiles, slots in [(["server"], 8), (["pressure", "stream"], 8), (["pressure"], None),
+                                    (["pressure"], True), (["pressure"], 1), (["pressure"], 257)]:
+                self.adapter.update(profiles=profiles, slots=slots)
+                with self.assertRaisesRegex(ValueError, "invalid pressure slots"):
+                    self.report()
+            observer.assert_not_called()
+        self.adapter["slots"] = 8
+        def observe(profile, cases, command, port):
+            self.assertEqual(cases[0]["slots"], 8)
+            yield dict(id=cases[0]["id"], passed=True, schedules=2)
+        with patch("run.observe", observe):
+            rows = self.report(["pressure"])["candidates"]["demo"]
+            row = next(r for r in rows if r["profile"] == "pressure")
+            self.assertEqual((row["slots"], row["passedSchedules"]), (8, 2))
 
     def test_required_candidate_cannot_disappear_or_drop_a_profile(self):
         with patch("run.observe") as observer:

@@ -33,6 +33,54 @@ A slot covers a connection from acceptance through teardown, including idle read
 * **At capacity.** A new request may wait. In the test, one occupied slot is released and the queued request must finish while the remaining clients stay connected.
 * **Application state.** One connection owns its parser and buffers. Distinct connections may enter the handler concurrently. In the comparison store, once a PUT succeeds, a later GET on another connection must see the new bytes in the absence of intervening writes. The application owns synchronization. No store lock spans socket I/O.
 
+## What if the client stops reading?
+
+A server can satisfy the idle-client test and still block every other client during a write. Consider a listener with two free slots. A pipelines a large GET followed by a small one. B needs a short response. A deliberately waits for B before taking more data.
+
+```mermaid
+sequenceDiagram
+    participant A as Slow reader
+    participant S as Listener
+    participant B as Fast reader
+    participant C as Waiting reader
+    A->>S: Pipeline large and small GETs
+    S-->>A: First head and body prefix
+    Note over A,S: A pauses. Its send queue fills.
+    B->>S: GET /small
+    S-->>B: Complete reply
+    C->>S: GET /small
+    Note over S,C: Both slots busy. C waits.
+    alt Resume
+        A->>S: Read again
+        S-->>A: Remaining bytes and ordered replies
+    else Disconnect
+        A--xS: Close with unread data
+    end
+    S-->>C: Complete reply
+    B->>S: GET /small on B again
+    S-->>B: Complete reply
+```
+
+**Ordering is per connection.** [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2) requires ordered responses to pipelined requests. It places no ordering between A and B. Our local policy adds three requirements.
+
+1. B can finish with a spare slot while A cannot write another byte. Never hold a store lock across a client write.
+2. On A's connection, a successor cannot get ahead of unsent content. Receiving the last byte in the client application is a separate event. A server can submit the next response once the transport preserves that order.
+3. After completion or failure, release A's slot. C can then finish while B remains connected and reusable.
+
+[Lean](../lean/Pressure.lean) isolates the interval before B gets its first response. Suppose A can enqueue at most one more unit before filling its window and B needs two steps. Each unit queued for A consumes one opportunity to defer B. After at most three work steps B must finish. The general bound is the unused part of the smaller of the window and output size, plus B's remaining work. It assumes an independent slot, work whenever enabled, finite service and no retries. The [adapter](../conformance/PressureAdapter.lean) must show B can run when A cannot advance. An implementation that only serves B once A's whole response fits fails this obligation for any smaller window. This argument gives no wall-clock guarantee.
+
+[Pressure.tla](../tla/Pressure.tla) continues through resumption, abort, release and B's reuse. The finite model tracks four remaining units with a one-unit window. Weak fairness applies to the disjunction of work actions. A waits for B by construction. No fairness assumption rescues a serialized dispatcher. The normal run explores 28 states.
+
+| Change | Expected observation | How to check |
+| --- | --- | --- |
+| Wait for all of A's output before serving B | Deadlock with one unit queued and none taken | Withhold reads until B receives its reply |
+| Forget to release after disconnect | C cannot run while B stays connected | Occupy all other slots and queue C before closing A |
+| Send the marker after a prefix | Ordered boundary fails | Resume and check every octet and the exact next response |
+| Admit C while both slots are occupied | Capacity fails | Check silence while A and B remain live |
+| Omit the capacity invariant | The overbooking model passes in 58 states | Removing a requirement can hide the error even when progress holds |
+
+The [portable test](../conformance#output-pressure-adapter) holds all other slots open and reuses them after C finishes. It passed at 128 slots for .NET 11 and eight each for Blood and native Rattle. The [seven-server experiment](../bench/PRESSURE.md) separately measured sender queues, CPU, memory and latency at lower occupancy. Neither observation proves fairness under sustained arrivals or after an arbitrary number of cancellations.
+
 ## How much body data may a listener admit?
 
 A connection slot and a body reservation answer different questions. With 128 slots and a 16 MiB per-request limit, the old C# listener could accept **2 GiB** of request content. The default shared budget is now **128 MiB per public listener** in all three libraries. It can be set lower or higher, independently of slot count, but must accommodate at least one maximum-size request.

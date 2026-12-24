@@ -38,14 +38,18 @@ def plans(config, required, full):
         require(isinstance(item["adapters"], list) and item["adapters"], f"{name} needs adapters")
         groups = groups_by_name[name] = {}
         for adapter in item["adapters"]:
-            require(isinstance(adapter, dict) and not set(adapter) - {"profiles", "command", "port"}
+            require(isinstance(adapter, dict) and not set(adapter) - {"profiles", "command", "port", "slots"}
                     and strings(adapter.get("profiles")) and strings(adapter.get("command")),
                     f"{name} needs profiles and an argument array")
             port = adapter.get("port", 0)
             require(type(port) is int and 0 <= port <= 65535, f"{name} invalid port")
+            slots = adapter.get("slots")
+            if "slots" in adapter:
+                require(adapter["profiles"] == ["pressure"] and type(slots) is int and 2 <= slots <= 256,
+                        f"{name} invalid pressure slots")
             for profile in adapter["profiles"]:
                 require(profile in run.PROFILES and profile not in groups, f"{name} unknown or repeated {profile}")
-                groups[profile] = (adapter["command"], port)
+                groups[profile] = (adapter["command"], port, slots)
         missing = set(run.PROFILES if name in full else required) - groups.keys()
         require(not missing, f"{name} missing required profiles {sorted(missing)}")
     unknown = set(full) - groups_by_name.keys()
@@ -62,7 +66,10 @@ def replay(plan, cases):
         rows.append(row)
         if profile not in plan:
             continue
-        command, port = plan[profile]
+        command, port, slots = plan[profile]
+        if slots is not None:
+            selected = [dict(c, slots=slots) for c in selected]
+            row["slots"] = slots
         row.update(command=command, port=port, status="failed")
         try:
             with closing(run.observe(profile, selected, command, port)) as results:

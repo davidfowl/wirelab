@@ -1,5 +1,7 @@
 # What changes when we add a proxy?
 
+For the [paused output and slot recovery model](Pressure.tla), run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the repository root. The [walkthrough](../spec/CONNECTIONS.md#what-if-the-client-stops-reading) maps each counterexample to a wire observation.
+
 Run `source env.sh` and `python tla/check.py` from the project root.
 The [recorded run](../evidence/tlc.log) contains 27 checks. Six baseline
 configurations passed. The deliberately weakened framing specification

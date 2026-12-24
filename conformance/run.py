@@ -13,7 +13,7 @@ import time
 HOST = "127.0.0.1"
 TIMEOUT = 8
 CLIENTS = ("client", "client-api", "duplex", "expect")
-PROFILES = ("server", "storage", "stream", "admission", *CLIENTS)
+PROFILES = ("server", "storage", "stream", "admission", "pressure", *CLIENTS)
 CASES = Path(__file__).with_name("cases.json")
 
 
@@ -169,6 +169,118 @@ def storage(case, address):
                 except Exception as exc:
                     raise ValueError(f"{label}: {exc}") from exc
                 yield label
+
+
+def fetch(key, close=False):
+    return (b"GET " + key + b" HTTP/1.1\r\nHost: example.org\r\n"
+            + (b"Connection: close\r\n" if close else b"") + b"\r\n")
+
+
+def seed(address, key, data):
+    head = (b"PUT " + key + b" HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n"
+            + b"Content-Length: %d\r\n\r\n" % len(data))
+    with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+        peer.sendall(head + data)
+        equal(line(reader)[:13], b"HTTP/1.1 201 ", "create resource")
+        headers = fields(reader)
+        if headers.get(b"transfer-encoding") == [b"chunked"]:
+            equal(headers.get(b"content-length"), None, "conflicting length")
+            equal(reader.read(5), b"0\r\n\r\n", "empty PUT response")
+        else:
+            equal(headers.get(b"transfer-encoding"), None, "PUT coding")
+            equal(headers.get(b"content-length"), [b"0"], "PUT length")
+        equal(reader.read(1), b"", "PUT EOF")
+
+
+def resources(case, address):
+    size, count = case["size"], case["pairs"]
+    if not 8192 <= size <= 1048576 or not 1 <= count <= 32:
+        raise ValueError("invalid pressure dimensions")
+    # A prime period exposes shifts by common buffer sizes.
+    block = bytes(range(251))
+    data = (block * (size // len(block) + 1))[:size]
+    small = wire(case["marker"])
+    seed(address, b"/large", data)
+    seed(address, b"/small", small)
+    return data, small
+
+
+def fixed(reader, data):
+    reply(reader, {"status": 200, "length": len(data)}, data)
+
+
+def quick(peer, reader, small, close=False):
+    peer.sendall(fetch(b"/small", close))
+    fixed(reader, small)
+    if close:
+        equal(reader.read(1), b"", "probe EOF")
+
+
+def finish_pipeline(reader, large, small, count):
+    # The head and first body octet were consumed before the other client ran.
+    if reader.read(len(large) - 1) != large[1:]:
+        raise ValueError("incorrect first response suffix")
+    fixed(reader, small)
+    for _ in range(count-1):
+        fixed(reader, large)
+        fixed(reader, small)
+    equal(reader.read(1), b"", "pipeline EOF")
+
+
+@contextmanager
+def paused(address, large, small, count, *, drain):
+    with socket.socket() as slow:
+        slow.settimeout(TIMEOUT)
+        # Set the receive window before the handshake. TCP may buffer ahead.
+        slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16384)
+        slow.connect(address)
+        with slow.makefile("rb") as reader:
+            pair = fetch(b"/large") + fetch(b"/small")
+            slow.sendall(pair * (count-1) + fetch(b"/large") + fetch(b"/small", True))
+            reply(reader, {"status": 200, "length": len(large)}, large[:1])
+            yield slow
+            if drain:
+                finish_pipeline(reader, large, small, count)
+
+
+def pressure(case, address):
+    slots = case.get("slots")
+    if slots is not None and (type(slots) is not int or not 2 <= slots <= 256):
+        raise ValueError("pressure needs between 2 and 256 slots")
+    large, small = resources(case, address)
+    for drain in (True, False):
+        label = "resume" if drain else "disconnect"
+        try:
+            with ExitStack() as stack:
+                def connect():
+                    peer = stack.enter_context(socket.create_connection(address, TIMEOUT))
+                    return peer, stack.enter_context(peer.makefile("rb"))
+
+                # Leave exactly two slots for A and B in the bounded profile.
+                guards = []
+                for _ in range((slots or 2) - 2):
+                    guard = connect()
+                    quick(*guard, small)
+                    guards.append(guard)
+                with paused(address, large, small, case["pairs"], drain=drain):
+                    other = connect()
+                    quick(*other, small)
+                    if slots is not None:
+                        fresh, result = connect()
+                        fresh.sendall(fetch(b"/small", True))
+                        if select.select([fresh], [], [], case["quietMs"]/1000)[0]:
+                            raise ValueError("fresh peer readable while all slots occupied")
+                if slots is None:
+                    fresh, result = connect()
+                    fresh.sendall(fetch(b"/small", True))
+                fixed(result, small)
+                equal(result.read(1), b"", "fresh EOF")
+                quick(*other, small, close=True)
+                for guard in guards:
+                    quick(*guard, small, close=True)
+        except Exception as exc:
+            raise ValueError(f"{label}: {exc}") from exc
+        yield label
 
 
 def admission(case, address):
@@ -357,7 +469,7 @@ def observe(profile, cases, command, port):
                     reader = {"duplex": duplex, "expect": expect}.get(profile, client)
                     runs = list(reader(case, target, command))
                 else:
-                    run = {"storage": storage, "admission": admission}.get(profile, server)
+                    run = {"storage": storage, "admission": admission, "pressure": pressure}.get(profile, server)
                     runs = list(run(case, target))
                 if not runs:
                     raise ValueError("empty schedule")
@@ -370,6 +482,7 @@ def observe(profile, cases, command, port):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
+    parser.add_argument("--slots", type=int, help="check a fixed connection limit on the pressure profile")
     parser.add_argument("--case", help="run one exact case ID")
     parser.add_argument("--vectors", type=Path, default=CASES)
     parser.add_argument("profile", choices=PROFILES)
@@ -381,6 +494,10 @@ def main():
              and (not args.case or c["id"] == args.case)]
     if not args.command or not cases or len({c["id"] for c in cases}) != len(cases):
         parser.error("provide an adapter command and select at least one unique case")
+    if args.slots is not None:
+        if args.profile != "pressure" or not 2 <= args.slots <= 256:
+            parser.error("--slots requires pressure and a limit from 2 to 256")
+        cases = [dict(c, slots=args.slots) for c in cases]
     for result in observe(args.profile, cases, args.command, args.port):
         print(json.dumps(result), flush=True)
         if not result["passed"]:

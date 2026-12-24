@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from bench.csharp.writer_cost.report import report
 from bench.library import date, exchange, LINKS
+from bench.pressure import report as pressure_report
 from bench.report import allocations, summarize, writers
 
 
@@ -35,6 +36,16 @@ class LibraryBench(unittest.TestCase):
         for wrong in (body[:-1], body[:-1] + b"x"):
             with self.assertRaises(AssertionError):
                 exchange(io.BytesIO(head + wrong), "C#", 100, False, body)
+
+    def test_pressure(self):
+        with Path(__file__).with_name("pressure.csv").open() as file:
+            rows = list(csv.DictReader(file))
+        held = next(row for row in rows if row["held"] == "1")
+        with contextlib.redirect_stdout(io.StringIO()):
+            pressure_report(rows)
+            for bad in (rows[:-1], rows + rows, [dict(row, queue_after="0") if row is held else row for row in rows]):
+                with self.assertRaises(ValueError):
+                    pressure_report(bad)
 
     def test_writer_controls(self):
         folder = Path(__file__).parent / "csharp/writer_cost"

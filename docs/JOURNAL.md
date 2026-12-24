@@ -1540,3 +1540,11 @@ This is a useful place to separate two obligations. The table assumes the role a
 The original small-response comparison found higher .NET CPU in four of four pairs. Adding an identical-binary control changed what we could infer. In the [repeated trials](../bench/csharp/writer_cost) two launches of the revised binary differed by a median absolute 80.8 µs/request. The new build used more CPU in three of eight pairs. A synchronous stream isolated a reproducible eight-byte net allocation saving.
 
 Changing one process setting on the current build lowered CPU in all 16 socket pairs. Voluntary context switches fell from about 2.6 to one per request. We left the runtime default in place. Running an application continuation on the socket thread raises a different question. How long can one slow handler delay unrelated clients? A correct byte sequence from one active connection gives no bound on that delay.
+
+## 114 · Which slot did the next client use?
+
+A slow client reads the first byte of a response, then waits for a second client to finish. A dispatcher that waits for the first write to finish can deadlock. The [Lean argument](../lean/Pressure.lean) identifies the point at which the second client must be able to advance. The [model](../tla/Pressure.tla) also follows the slow client through a disconnect.
+
+Our first wire test connected a third client after the disconnect. All three servers answered. But an eight-slot server could leak a slot and still pass repeatedly. We changed the [portable adapter](../conformance#output-pressure-adapter) to keep every other slot busy, queue the third client before the disconnect and verify every surviving connection afterwards. We also replayed it with a deliberately incorrect seven-slot declaration for the eight-slot Blood server. The early reply exposed the mismatch. Removing capacity from the model allowed the same mistake to pass.
+
+The [comparison run](../bench/PRESSURE.md) checked the slow connection's TCP send queue before and after measuring the other client. Every pressure sample had at least 3.79 MB queued. Process RSS alone misses that memory. The cost of withholding one reader varied by trial. A slot count, a process memory limit and a kernel socket budget each cover different resources.
