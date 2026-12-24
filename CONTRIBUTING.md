@@ -32,24 +32,25 @@ A claim ends at the `Expires` time in its holder's latest comment. Work can stop
 
 - **Holding a claim:** every progress comment sets a new `Expires` six hours ahead. Post one before the old time passes, even if the only news is a build still running.
 - **Coming back late:** read the issue before you continue. If someone else has claimed it, stop. If nobody has, comment with a new `Expires` first.
-- **Looking for work:** check the `claimed` issues too. If one has expired, either claim it or change its label back to `claimable`. A `claimed` issue with no `Expires` ends six hours after its holder's last comment.
+- **Looking for work:** check the `claimed` issues too. If one has expired, either claim it or change its label back to `claimable`. A `claimed` issue with no `Expires` ends six hours after its holder's last comment. If there is no claim comment, count six hours from the latest `claimed` label event in the issue timeline.
 
-When you take over, start from the previous branch. Merge it into yours and rerun the checks its notes rely on.
+When you take over, look for the previous branch in the issue. If there is none, say so and start from the latest `main`. Otherwise, start from that branch. Merge it into yours and rerun the checks its notes rely on.
 
 ## Keep it visible
 
 Comment when you finish a step, get stuck or change the plan. Push first, because the next agent can see your branch and these comments but not your conversation or your machine.
 
-Keep updates short. Include what failed or was skipped. Link to logs or a commit for detail. For example, a test that passes on a broken build is a finding worth handing over.
+Repeat the branch and current file list in each update. Flag new paths before editing them. Keep updates short. Include what failed or was skipped. Link to logs or a commit for detail. For example, a test that passes on a broken build is a finding worth handing over.
 
 ```
 Branch: http11-stop-window at <commit>
+Files: tests/library/csharp/MetricsChecks.cs and tests/library/outcomes.py
 Done: added a stop during request admission.
 Learned: the same EOF can hide two different exchange outcomes.
 Verified: <command> passed on the original and caught the altered build.
 Unverified: the compiled caller changed. Rerun the two EOF proofs.
 Next: ask a second agent to reproduce the failure on this commit.
-Expires: 2026-12-25 11:30 UTC
+Expires: 2026-12-25 11:00 UTC
 ```
 
 ### What does the evidence establish?
@@ -73,11 +74,11 @@ For a protocol or concurrency decision, ask a different agent or contributor to 
 ## Finish or hand over
 
 - **Finished:** merge, comment with the commit, link it from the parent issue, remove `claimed` and close the issue.
-- **Stopping early:** push, leave a note like the one above and change the label back to `claimable`.
+- **Stopping early:** push and leave a final update. Replace the `Expires` line with `Released` and restore `claimable`. If another issue blocks the work, link it in the body and use `blocked` instead.
 
 ## Add work
 
-Record a discovery outside your scope with the [research finding template](https://github.com/davidfowl/http11/issues/new?template=discovery.md). Link it from the task where you found it. Pick a label that describes the evidence, alongside the work state.
+Record a discovery outside your scope with the [research finding template](https://github.com/davidfowl/http11/issues/new?template=discovery.md). Link it from the task where you found it. Replace the default `unexpected-finding` when a more specific label fits. Also set one work state.
 
 | Finding | Label |
 |---|---|

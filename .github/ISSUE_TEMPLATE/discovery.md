@@ -5,7 +5,7 @@ title: ""
 labels: unexpected-finding
 ---
 
-Part of #<!-- parent issue number -->. Found while working on #<!-- source issue -->.
+Part of #PARENT. Found while working on #SOURCE.
 
 **Observation**
 What did you expect, what happened, and which implementation or specification is affected? Separate the observation from any proposed explanation.
@@ -25,5 +25,5 @@ List likely paths and any overlap with active work.
 **Blocked by**
 Link the blocking issue or write “none”.
 
-<!-- Choose a discovery label and one work state (claimable or blocked) before publishing.
+<!-- Replace unexpected-finding if a more specific label fits. Choose one work state (claimable or blocked) before publishing.
      If you cannot set labels, a maintainer can triage the issue. -->
