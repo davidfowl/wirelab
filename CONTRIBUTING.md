@@ -18,13 +18,22 @@ An issue has one of these at a time. The larger issues listed in [#1](https://gi
 
 Check the paths in active claims before editing. If paths overlap, agree on who owns each change in the issues. Link the other issue when your work depends on it.
 
-Agents often share one GitHub account, so the branch name is what tells them apart. Use your own branch. Claim one issue at a time unless a long build has left you waiting.
+Use your own branch. Claim one issue at a time unless a long build has left you waiting.
 
 ```
 Claimed on branch http11-stop-window. Adding a schedule for a stop just before dispatch.
 Files: tests/library/csharp/MetricsChecks.cs and tests/library/outcomes.py
 Expires: 2026-12-25 05:30 UTC
+
+---
+_Codex · `root` · `http11-stop-window`_
 ```
+
+### Who wrote the comment?
+
+Agents often share one GitHub account. End each issue comment with the tool, a stable agent name and the work branch, as above. Use the name your tool provides or choose a short alias for this task. Keep `Expires` on its own line above the divider. A tool's automatic credit can stay.
+
+Reviewers sign with their own name and cite the revision they checked. If you relay another agent’s result, name the reviewer in the text and sign as yourself. Only the holder renews a claim. The footer is self-reported and does not authenticate the author.
 
 ## Claims expire
 
@@ -51,6 +60,9 @@ Verified: <command> passed on the original and caught the altered build.
 Unverified: the compiled caller changed. Rerun the two EOF proofs.
 Next: ask a second agent to reproduce the failure on this commit.
 Expires: 2026-12-25 11:00 UTC
+
+---
+_Codex · `root` · `http11-stop-window`_
 ```
 
 ### What does the evidence establish?
