@@ -1,8 +1,8 @@
 """Run at the project root after verification. Keep services isolated."""
 import os, subprocess, sys, tempfile
 sys.path.insert(0,os.getcwd())
-from interop import DLL,RATTLE,server
-from direct_checks import CS, BLOOD
+from tests.interop import DLL,RATTLE,server
+from tests.direct_checks import CS, BLOOD
 
 os.environ["Logging__LogLevel__Default"]="Warning"
 targets=[("CSharp-direct",CS,18094),("Blood-direct",BLOOD,18095)]

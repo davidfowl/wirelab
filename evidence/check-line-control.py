@@ -8,7 +8,7 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct_checks import POST,TE,server
+from tests.direct_checks import POST,TE,server
 
 def observe(path,ending,expected):
     dll=path/'bin/Release/net11.0/Direct.dll'

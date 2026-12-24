@@ -45,7 +45,7 @@ the size grammar or reason about time, allocation or trailer field content.
 [The mutation](check-metadata.sh) charges only two delimiter bytes and
 must fail that theorem. No corresponding native Rattle proof yet.
 
-[The test](../metadata_checks.py) keeps data at 128 bytes while varying
+[The test](../tests/server/metadata_checks.py) keeps data at 128 bytes while varying
 extension lengths. It checks one byte below, exactly at and one byte above
 the cap. On success the following pipelined request must still work. On
 failure the staged handler must return 400 and close. The live handler

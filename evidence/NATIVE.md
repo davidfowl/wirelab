@@ -109,7 +109,7 @@ python evidence/check-dotnet-repeat.py
 The Blood script uses fresh project stores. Passing `--install` also
 publishes the matching executable to `direct/blood/wire`. The .NET 11
 project maps absolute source paths for deterministic debug information.
-Both checks use one host. See [the build notes](../JOURNAL.md#49--can-we-repeat-the-build-in-another-directory).
+Both checks use one host. See [the build notes](../docs/JOURNAL.md#49--can-we-repeat-the-build-in-another-directory).
 
 The [earlier native run](four-interrupted.log) stopped during a negative
 control when Bazel external paths changed under a concurrent build.

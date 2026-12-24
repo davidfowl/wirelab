@@ -3,9 +3,9 @@ import argparse,hashlib,re,subprocess,sys,tempfile,shutil
 from pathlib import Path
 root=Path(__file__).resolve().parent
 sys.path.insert(0,str(root.parent))
-from early_upload_checks import trial,backpressure
-from request_checks import clients
-from upload_checks import GO,HINT,REFUSE
+from tests.client.early_upload_checks import trial,backpressure
+from tests.client.request_checks import clients
+from tests.client.upload_checks import GO,HINT,REFUSE
 
 jar=root.parents[1]/'scratch/tla2tools.jar'
 digest='b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7'

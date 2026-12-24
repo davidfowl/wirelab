@@ -95,7 +95,7 @@ After the native build, use the project root.
 
 ```sh
 source env.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -u reset_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -u -m tests.reset_checks
 python -u evidence/check-native-grant.py --reset
 python -u evidence/check-reset.py
 bash direct/prove.sh

@@ -16,7 +16,7 @@ for line in (root/'evidence/sources.lock').read_text().splitlines():
 pattern=re.compile(r'https://github.com/([^/]+/[^/]+)/blob/([0-9a-f]{40})/([^# )]+)#L(\d+)(?:-L(\d+))?')
 counts=Counter()
 errors=[]
-for docs in (sorted((root/'spec').glob('*.md')), sorted((root/'evidence').glob('*.md')), [root/'walkthrough.html', root/'JOURNAL.md', root/'tla/README.md']):
+for docs in (sorted((root/'spec').glob('*.md')), sorted((root/'evidence').glob('*.md')), [root/'walkthrough.html', root/'docs/JOURNAL.md', root/'tla/README.md']):
     for doc in docs:
         for match in pattern.finditer(doc.read_text()):
             name,rev,file,start,end=match.groups()

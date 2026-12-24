@@ -28,11 +28,11 @@ The actual caller's character checks, suffix validation, exception handling and 
 Run from the project directory with the direct binaries built and the environment loaded.
 
 ```sh
-python version_checks.py
+python -m tests.server.version_checks
 bash direct/prove.sh
 bash evidence/check-antt.sh
 ```
 
-[The loopback test](../version_checks.py) enumerates all 100 version pairs per server, malformed spellings, HEAD suppression and reuse with a 1.1 successor. For every accepted minor it withholds the payload until 100, checks that missing Host is refused before any invitation, and checks the boundary after the echo. For each client it sends 99 informational codes and all 400 final codes, alternating empty and opaque reasons, plus 19 refusal cases. [Handoff checks](../handoff_checks.py) exercise 101 separately. TCP write boundaries do not establish every possible segmentation.
+[The loopback test](../tests/server/version_checks.py) enumerates all 100 version pairs per server, malformed spellings, HEAD suppression and reuse with a 1.1 successor. For every accepted minor it withholds the payload until 100, checks that missing Host is refused before any invitation, and checks the boundary after the echo. For each client it sends 99 informational codes and all 400 final codes, alternating empty and opaque reasons, plus 19 refusal cases. [Handoff checks](../tests/streaming/handoff_checks.py) exercise 101 separately. TCP write boundaries do not establish every possible segmentation.
 
 Recorded results include [loopback](../evidence/start-lines.log), [compiled Lean checks](../evidence/start-proof.log), [standalone AnTT](../evidence/start-antt.log) and [handoff tests](../evidence/handoff.log). Rattle network observations use the compatibility build.

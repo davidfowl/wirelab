@@ -4,8 +4,8 @@ import hashlib,os,shutil,socket,subprocess,sys,tempfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
 from direct import eof_path,head_path
-from direct_checks import server
-from head_eof_checks import reply
+from tests.direct_checks import server
+from tests.server.head_eof_checks import reply
 
 def probe(dll,prefix,expected):
     with server(['dotnet',str(dll),'serve'],18094):

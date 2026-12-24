@@ -4,8 +4,8 @@ import os,subprocess,sys,socket,shutil,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from direct.eof_path import extract
-from direct_checks import POST,TE,CS,server
-from stream_checks import response
+from tests.direct_checks import POST,TE,CS,server
+from tests.streaming.stream_checks import response
 
 def cut(cmd,changed):
     with server(cmd,18094),socket.create_connection(('127.0.0.1',18094),timeout=6) as s,s.makefile('rb') as r:

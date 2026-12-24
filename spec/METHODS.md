@@ -37,12 +37,12 @@ Run from the project directory after building the direct binaries.
 ```sh
 source env.sh
 bash direct/prove.sh
-python method_checks.py
-python drain_checks.py
+python -m tests.server.method_checks
+python -m tests.server.drain_checks
 python evidence/check-methods.py
 bash evidence/check-antt.sh
 ```
 
-The [loopback oracle](../method_checks.py) specifies the expected sets separately in Python. It covers both target forms, case sensitivity, unknown methods, fixed and chunked bodies, withheld uploads, HEAD boundaries, malformed framing and a pipelined successor. [Recorded checks](../evidence/methods.log) include Rust compatibility execution.
+The [loopback oracle](../tests/server/method_checks.py) specifies the expected sets separately in Python. It covers both target forms, case sensitivity, unknown methods, fixed and chunked bodies, withheld uploads, HEAD boundaries, malformed framing and a pipelined successor. [Recorded checks](../evidence/methods.log) include Rust compatibility execution.
 
 Each direct listener passed [331 cases](../evidence/reset-focused.log) plus 248 two-write schedules. The split sweep varies the boundary through an early 405 with content withheld and through an ordinary 405 after chunked input with a trailer and a pipelined request. We pause before the final LF at each decision boundary. TCP can coalesce writes, so this is schedule evidence. A proof for arbitrary stream segmentation remains open.

@@ -2,7 +2,7 @@
 
 [How Lean compares Rattle contracts, Blood LLVM output and C# bytecode](BLOOD-IR.md) covers request framing across repeated field lines. Tokenization and socket behavior remain separate obligations.
 
-[Open the interactive walkthrough](../walkthrough.html) • [24 CVE records](CASES.md) • [Upstream tests and generalized properties](TESTS.md) • [Full goal matrix](../COVERAGE.md)
+[Open the interactive walkthrough](../walkthrough.html) • [24 CVE records](CASES.md) • [Upstream tests and generalized properties](TESTS.md) • [Full goal matrix](../docs/COVERAGE.md)
 
 ## Screening protocol
 
@@ -25,7 +25,7 @@ From /workspace/http11, use `source env.sh` first.
 
 1. Run `python evidence/control.py`. Lean accepts the original and rejects ten temporary changes. An eight-byte budget with costs five and four is an example of the missing-debit failure. A cost of exactly eight distinguishes the strict comparison from the contract. In a third change an error marks draining successful. Two more substitute Host for absolute authority and allow non-OPTIONS asterisk targets. Three more retain a conflicting Host, undercharge a section terminator and omit a field debit. Two [trailer controls](../spec/TRAILERS.md) reverse the fields or expose them before the LF.
 2. Run `./evidence/check-antt.sh`. The standalone event model uses Rattle's AnTT checker. Compare valid trailer completion with EOF. A second control accepts a duplicate Host. A third fails to debit the connection budget across batches. Two others ignore repeated chunked or conflicting lengths. Each mutation must break its named theorem. No native Rattle program proof follows from checking these events.
-3. Run `./verify-cil.sh`. The selector proof uses compiled bytes from the local C# assembly and the observed field snapshot. A temporary stride change invalidates the proof. The quota check also rebuilds a modified C# project and requires Lean to reject its 101-request cutoff. The length checks also change a digit bound and a decimal multiplier in extracted code. Reflection, model correspondence, the CIL runtime, JIT and transport are trusted.
+3. Run `./scripts/verify-cil.sh`. The selector proof uses compiled bytes from the local C# assembly and the observed field snapshot. A temporary stride change invalidates the proof. The quota check also rebuilds a modified C# project and requires Lean to reject its 101-request cutoff. The length checks also change a digit bound and a decimal multiplier in extracted code. Reflection, model correspondence, the CIL runtime, JIT and transport are trusted.
 4. Run `./verify.sh compat` for the full local compatibility suite. The origin emits one, seven or 4096 bytes per write. TCP may coalesce those writes. Only proofs quantify over arbitrary segmentations in the specified models.
 5. Run `./verify.sh` for the [native gate](NATIVE.md) after compiler bootstrap. Rust compatibility evidence is explicitly insufficient for this gate.
 
@@ -46,7 +46,7 @@ To test the hypothesis about defect prevention, preregister a separate held-out 
 Run `node evidence/check-walkthrough.cjs` with Playwright and Chromium
 installed. It checks navigation, controls and horizontal fit at desktop and
 mobile widths. Slide six illustrates the two builds reproduced by
-`./verify-cil.sh`. The [quota log](quota.log) includes the serialPrefix
+`./scripts/verify-cil.sh`. The [quota log](quota.log) includes the serialPrefix
 proof, which models stopping on the last permitted response. The
 [compatibility log](compat.log) includes the independent socket checks.
 
@@ -54,13 +54,13 @@ proof, which models stopping on the last permitted response. The
 
 ### An authority check that preserved the wrong result
 
-After the direct builds, run `python literal_checks.py`,
+After the direct builds, run `python -m tests.server.literal_checks`,
 `python evidence/check-literal.py`, `bash evidence/check-port.sh` and
 `python evidence/check-tunnel-order.py`. The [evidence](literal.log)
 covers the grammar, a changed transition and two orders for CONNECT
 authorization. The [full standalone AnTT run](antt-authority.log) includes
 the empty-port control. See [the compiled caller](../spec/TARGETS.md#compiled-ordering)
-for the remaining assumptions. The [Rattle action graph](../READINESS.md#what-bazel-will-build)
+for the remaining assumptions. The [Rattle action graph](../docs/READINESS.md#what-bazel-will-build)
 is a separate configuration check.
 
 The [full compatibility run](compat.log) used a clean copy at the
@@ -105,7 +105,7 @@ studies have separate [grant](grant.log) and [EOF](chunk-stream.log) logs.
 The latter covers byte traces, sockets, Lean, the AnTT library and the
 specific changed EOF rule. It does not record a full native Rattle build.
 The cut positions on page 36 are checked against the emitted Lean trace
-by `python chunk_stream_checks.py`. The independent page test checks that
+by `python -m tests.streaming.chunk_stream_checks`. The independent page test checks that
 the controls expose the recorded observations.
 
 ## Frozen runs and focused checks
@@ -121,6 +121,6 @@ with two failing controls. Its scope is [documented here](EXPECT.md#native-uploa
 
 The next [frozen suite](chunk-suite.log) stopped when a peer closed
 before the fixture could half-close the socket. We [resumed](chunk-resume.log)
-at section_checks.py and verified every [original input](chunk-source.sha256)
+at tests/framing/section_checks.py and verified every [original input](chunk-source.sha256)
 afterward. This was an interrupted compatibility run. The live fixture now
 tolerates ENOTCONN on that half-close and still checks the client result.

@@ -5,9 +5,9 @@ import os,select,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from direct.dispatch_path import extract
-from dispatch_checks import ADDR,distinction,metadata,FIVE,HINT,EMPTY
-from client_pipeline import process,peer,result
-from responses import request
+from tests.client.dispatch_checks import ADDR,distinction,metadata,FIVE,HINT,EMPTY
+from tests.client.client_pipeline import process,peer,result
+from tests.client.responses import request
 from direct import ordinary_path,reader_path
 
 CS=ROOT/'direct/csharp'
@@ -52,7 +52,7 @@ end DispatchIL
         extract(dll,lean/'DispatchBytes.lean')
         ordinary_path.extract(dll,lean/'OrdinaryBytes.lean')
         reader_path.extract(dll,lean/'ReaderBytes.lean')
-        subprocess.run(['python',str(ROOT/'cil.py'),str(dll)],cwd=work,check=True)
+        subprocess.run(['python',str(ROOT/'tools/cil.py'),str(dll)],cwd=work,check=True)
         for mod in ('Policy','Selector','Observed','DispatchBytes','DispatchIL',
                     'OrdinaryBytes','OrdinaryIL','ReaderBytes'): compile_lean(mod)
         p=subprocess.run(['lean','ReaderIL.lean'],cwd=lean,env=env,capture_output=True,text=True)

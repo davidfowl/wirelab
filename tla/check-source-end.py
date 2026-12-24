@@ -49,7 +49,7 @@ def main():
     run('early','Invariant BothComplete is violated')
     run('zero','Invariant Terminator is violated')
     if args.replay:
-        from source_end_checks import test,OK,CLIENTS
+        from tests.client.source_end_checks import test,OK,CLIENTS
         for cmd in CLIENTS:
             for trace in (False,True):
                 for over,offer,_,_ in sorted(outcomes):

@@ -48,14 +48,14 @@ inspector. The listener uses port 18093 exclusively.
 
 ```sh
 source env.sh
-python switch_intent.py
+python -m tests.client.switch_intent
 python evidence/check-intent.py
 bash evidence/check-antt.sh
 python evidence/case_index.py --check
 python evidence/check-switch-screen.py
 ```
 
-[Socket tests](../switch_intent.py) include HEAD, GET, an optional 103,
+[Socket tests](../tests/client/switch_intent.py) include HEAD, GET, an optional 103,
 a matching-looking 101 and a valid successor. A changed ordinary guard
 compares with 102. This tests accidental treatment of 101 as an interim
 response. It does not reproduce Gun's behavior. [AnTT](../antt/src/Lib.antt)

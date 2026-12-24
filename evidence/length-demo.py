@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
 sys.path.insert(0, str(root))
-from interop import server
-from length_checks import exchange
+from tests.interop import server
+from tests.framing.length_checks import exchange
 
 os.environ["Logging__LogLevel__Default"] = "Warning"
 print("SDK",subprocess.check_output(["dotnet","--version"],text=True).strip(),flush=True)

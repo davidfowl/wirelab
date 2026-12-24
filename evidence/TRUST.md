@@ -17,7 +17,7 @@ for every modeled input while leaving that possibility open.
    model of the C# Release decision and a finite driver trace. It checks
    that the weakened clauses allow two decisions on 103. [Results](grant-bridge.log).
 4. [Blood grant verification](BLOOD-GRANT.md) checks the emitted quota callee and the six decisions against the C# model and Rattle clauses.
-5. [Socket tests](../continue_model_checks.py) check the actual body on
+5. [Socket tests](../tests/models/continue_model_checks.py) check the actual body on
    small exchanges. They can detect mistakes outside the pure decision.
    They cannot establish correct operation under every scheduler or runtime.
 

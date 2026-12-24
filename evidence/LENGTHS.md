@@ -91,13 +91,13 @@ error handling. The decoder allows at most 19 significant digits.
 Kestrel still rejects values outside Int64 even with 19 digits.
 
 [Decoder tests](../kestrel/LengthEncodingChecks.cs) cover all 256 interior
-octets and nine edge cases. [Socket tests](../length_checks.py) check signed
+octets and nine edge cases. [Socket tests](../tests/framing/length_checks.py) check signed
 values, an exact 16 MiB body and two pipelines where header-like data in
 the body must survive unchanged but a signed length in the next request
 must cause 400 and close. See the [new local run](decimal-strict.log).
 
 Run `./verify.sh compat` or, after building, `source env.sh` and
-`Logging__LogLevel__Default=Warning python length_checks.py`. Both verification
+`Logging__LogLevel__Default=Warning python -m tests.framing.length_checks`. Both verification
 modes now require the signed-length checks. This is a local conformance
 experiment. No claim about exploitability or deployed servers follows.
 

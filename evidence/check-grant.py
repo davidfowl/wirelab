@@ -6,7 +6,7 @@ import os,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from direct.budget_path import extract
-from grant_checks import ADDR,exchange
+from tests.client.grant_checks import ADDR,exchange
 
 CS=ROOT/'direct/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
@@ -31,7 +31,7 @@ def build(work,mode):
         shutil.copy(ROOT/'lean'/(mod+'.lean'),lean)
     def compile_lean(mod):
         subprocess.run(['lean','-o',mod+'.olean',mod+'.lean'],cwd=lean,env=env,check=True)
-    subprocess.run(['python',str(ROOT/'cil.py'),str(CS/DLL)],cwd=work,check=True)
+    subprocess.run(['python',str(ROOT/'tools/cil.py'),str(CS/DLL)],cwd=work,check=True)
     for mod in ('Policy','Selector','Expect','GateBytes','GateIL'): compile_lean(mod)
     extract(CS/DLL,lean/'BudgetGateBytes.lean')
     compile_lean('BudgetGateBytes')

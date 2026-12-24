@@ -71,7 +71,7 @@ use different code. It does not prove their equivalence or scheduling.
 The [AnTT model](../antt/src/Lib.antt) abstracts complete field lines as
 events but keeps the final CR and LF distinct. Both [Lean](../evidence/check-handoff.sh)
 and [AnTT](../evidence/check-antt.sh) reject handoff at CR. The
-[local socket tests](../handoff_checks.py) pause after CR and then send
+[local socket tests](../tests/streaming/handoff_checks.py) pause after CR and then send
 LF with a suffix containing HTTP-like bytes. No bytes observed during
 the quiet interval is evidence for that schedule only. The client also
 receives a 201 CONNECT response deliberately carrying prohibited framing
@@ -138,7 +138,7 @@ the earlier framing check and the CONNECT exit. Raw field parsing, quotas,
 storage of the summary across awaits, stream transfer and emitted Blood
 and Rattle code remain outside these proofs.
 
-Run `python upgrade_checks.py` and `python evidence/check-upgrade.py`
+Run `python -m tests.streaming.upgrade_checks` and `python evidence/check-upgrade.py`
 after building the direct targets. Changing a table entry breaks the
 Lean proof. Changing the client to ask the server's membership question
 preserves the lookup snapshot and lets the wrong layers through.

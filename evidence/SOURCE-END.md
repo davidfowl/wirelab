@@ -48,7 +48,7 @@ before detecting EOF or an error remains a separate lifecycle concern.
   abstraction. The early-publication and synthetic-terminator controls
   violate separate invariants. [Model record](source-model.log)
 * [The runner](../tla/check-source-end.py) checks the terminal classes
-  and replays them at the actual cap. [Socket tests](../source_end_checks.py)
+  and replays them at the actual cap. [Socket tests](../tests/client/source_end_checks.py)
   use regular files and a peer that verifies every byte, the trailer
   sequence on success, and absence of the last chunk on failure. Only a
   complete input produces output. These checks exercise both POST modes
@@ -69,7 +69,7 @@ bash direct/prove.sh
 The TLC jar comes from `python tla/check.py`. To repeat the old stalls
 apply [the reverse patch](source-old.patch) with `patch -p1` in a separate
 copy, rebuild with `./demo.sh --build`, then run
-`python source_end_checks.py --old` there.
+`python -m tests.client.source_end_checks --old` there.
 
 ## Two C# call sites, two independent ways to lose the failure
 

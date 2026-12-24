@@ -4,9 +4,9 @@ import hashlib,shutil,socket,subprocess,sys,tempfile
 from http.client import parse_headers
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from interop import port_lock
-from grant_checks import payload
-from upload_checks import FIRST,GO,HINT,OK,CLIENTS
+from tests.interop import port_lock
+from tests.client.grant_checks import payload
+from tests.client.upload_checks import FIRST,GO,HINT,OK,CLIENTS
 
 def test(listener,cmd,trace,before,over,changed):
     args=cmd+['trailers' if trace else 'upload','18095']

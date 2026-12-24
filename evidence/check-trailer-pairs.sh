@@ -40,6 +40,6 @@ if grep -q "sorryAx" extended.log; then exit 1; fi
 lean EmitExtendedBody.lean > extended.json
 if [[ ${1:-} == --live ]]; then
     cd "$project"
-    python -u trailer_fixture.py "$tmp/body.json"
-    python -u trailer_fixture.py "$tmp/extended.json" --extended
+    python -u -m tests.framing.trailer_fixture "$tmp/body.json"
+    python -u -m tests.framing.trailer_fixture "$tmp/extended.json" --extended
 fi

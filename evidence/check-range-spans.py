@@ -10,8 +10,8 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from interop import server
-from range_checks import observe, R, CR
+from tests.interop import server
+from tests.server.range_checks import observe, R, CR
 
 TEXT=''.join(f'{i:02x}' for i in range(65))
 N=len(TEXT)

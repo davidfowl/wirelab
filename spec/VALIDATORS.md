@@ -74,7 +74,7 @@ The changed branch leaves both lookup bodies intact. [AnTT](../antt/src/Lib.antt
 checks independent ordering properties. No proof here connects raw field bytes,
 clock reads, caller arguments, calendar libraries or actual writes end to end.
 
-The [wire oracle](../validator_checks.py) exercises all three direct listeners.
+The [wire oracle](../tests/server/validator_checks.py) exercises all three direct listeners.
 The [clock experiment](../evidence/check-century.py) rebuilds isolated copies.
 The [compatibility day test](../rattle/compat_tests.rs) enumerates all days from
 1970 to 9999 at 12:34:56, comparing formatted and parsed results against a
@@ -86,6 +86,6 @@ See [results](../evidence/validators.log). Reproduce from the project root with
 source env.sh
 bash direct/prove.sh
 bash evidence/check-antt.sh
-python validator_checks.py
+python -m tests.server.validator_checks
 python evidence/check-century.py compat
 ```

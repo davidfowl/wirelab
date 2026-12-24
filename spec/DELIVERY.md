@@ -92,7 +92,7 @@ Only the first change touches Fits. The last two explain why the caller
 belongs in the proof. [Peer controls](../evidence/check-delivery-peers.py)
 reproduce the length change in Blood and the Rust compatibility build.
 
-The [wire suite](../range_client_checks.py) pauses after xy, after the zero
+The [wire suite](../tests/client/range_client_checks.py) pauses after xy, after the zero
 chunk line and before the final LF. A 75 ms observation checks for premature
 output or a closed pipe. It also ends the stream at every incomplete prefix
 of the 34-byte chunked body and tests invalid trailers and a trailer-only
@@ -104,7 +104,7 @@ targets and inspector, run
 
 ```sh
 source env.sh
-python range_client_checks.py
+python -m tests.client.range_client_checks
 python evidence/check-delivery.py
 python evidence/check-delivery-peers.py compat
 bash evidence/check-antt.sh

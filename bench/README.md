@@ -23,7 +23,7 @@ It checks HTTP version, status, response bytes, Date and the close decision
 on every request. Each participant must return exactly one IMF-fixdate
 with a matching weekday. Allow one second before the start of the request
 for a cached clock tick and no time beyond the observed response. This is
-a local benchmark tolerance. The [direct suite](../date_checks.py)
+a local benchmark tolerance. The [direct suite](../tests/server/date_checks.py)
 checks fresh dates with no cache allowance. Any failure invalidates the trial. Latency includes connect
 on the first request, writes, response reads, parsing and validation.
 The p50, p95 and p99 columns use nearest ranks in microseconds.

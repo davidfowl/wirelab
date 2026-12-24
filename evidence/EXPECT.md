@@ -43,7 +43,7 @@ ends the trace for this request. Once sent, arbitrary later events cannot
 replay it. [Two controls](check-expect.sh) make hints release the body or
 allow another release after a repeated grant. Both break proofs.
 
-[Generation](../generate_expect.py) evaluates all six cells. The
+[Generation](../tools/generate_expect.py) evaluates all six cells. The
 [C#](../direct/csharp/Program.cs) and [Blood](../direct/blood/upload.blood)
 clients consume generated tables. [Native Rattle](../rattle/grant/src/lib.rt)
 expresses the decision in branches. [Lean](BLOOD-GRANT.md) compares
@@ -53,7 +53,7 @@ The bounded implementations may abandon a trace after the interim limit,
 socket failure or source failure. The trace theorem counts release decisions,
 not successful writes.
 
-[Scripted checks](../upload_checks.py) queue data, send 103, observe a short
+[Scripted checks](../tests/client/upload_checks.py) queue data, send 103, observe a short
 quiet interval, fragment 100, observe the exact first block before allowing
 the suffix and then repeat 100. Other cases cover an early 417, unexpected
 101, short response and empty input. The quiet interval samples one schedule.
@@ -100,7 +100,7 @@ eligibility checks. Clients never treat a response Expect as a request.
 ### What the compiled proof covers
 
 [Invitation](../lean/Invitation.lean) specifies the outcome by membership
-and emptiness of the entire sequence. [Generation](../generate.py)
+and emptiness of the entire sequence. [Generation](../tools/generate.py)
 emits six cells for [C#](../direct/csharp/InvitationTable.g.cs),
 [Blood](../direct/blood/invitation_table.blood) and the
 [Rattle dialect](../rattle/src/invitation_table.rs).
@@ -129,11 +129,11 @@ build. [AnTT rejects a changed denial rule](invite-antt.log) independently.
 
 ```sh
 source env.sh
-python generate.py
+python tools/generate.py
 bash direct/prove.sh
 bash evidence/check-antt.sh
 python evidence/check-invitation.py
-python invitation_checks.py
+python -m tests.server.invitation_checks
 ```
 
 The last command uses already built direct targets. Use `./verify.sh compat`
@@ -169,7 +169,7 @@ Aborting the operation without a new automatic attempt is a local policy.
 | Keep the same request across admissible notices and stop at the local quota | [NoticeIL](../lean/NoticeIL.lean) checks the tuple fields, threshold branch, counter and edge back to the method test | Successful awaits return the expected tuple and preserve captured fields |
 | Closing suppresses the current event and everything after it | [AnTT](../antt/src/Lib.antt) proves noClosingGrant after arbitrary hints | Model of a classified trace, native refinement open |
 
-The [controlled origin](../notice_checks.py) keeps the connection open
+The [controlled origin](../tests/client/notice_checks.py) keeps the connection open
 while waiting to observe client closure. It sends repeated Connection
 fields including mixed-case close, and tries the closing hint at three
 positions with and without a buffered successor. It also exercises all
@@ -190,7 +190,7 @@ Reproduce on the direct builds, with exclusive use of port 18093.
 
 ```sh
 source env.sh
-python notice_checks.py
+python -m tests.client.notice_checks
 python evidence/check-interim-close.py compat
 python evidence/check-notice.py
 bash direct/prove.sh
@@ -219,7 +219,7 @@ bytes queued and an otherwise valid open connection we observed the following.
 | 16 hints, then 100 | Send once, fail | Send nothing, fail |
 | 16 hints, then 417 | Refuse | Refuse |
 
-[Generation](../generate_expect.py) emits a common limit and the original
+[Generation](../tools/generate_expect.py) emits a common limit and the original
 six decisions. Every direct upload driver supplies the number of earlier
 heads. At exhaustion, the action stops the interim loop. The driver can
 still accept 200 for an already completed upload. A 100 cannot pass the
@@ -238,7 +238,7 @@ fragments, reader, write completion and scheduling remain trust boundaries.
 [AnTT](../antt/src/Lib.antt) checks noLateGrant and lastGrant for arbitrary
 quotas and suffixes in the event model. It does not check the compiled client.
 
-[Loopback checks](../grant_checks.py) cover positions 1 through 17,
+[Loopback checks](../tests/client/grant_checks.py) cover positions 1 through 17,
 repeated grants and 417, with and without trailers. They split the final LF
 at the boundary and observe bytes as well as the exit code. A short quiet
 interval is a test observation, not a timing guarantee.

@@ -3,9 +3,9 @@ from pathlib import Path
 import os,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from extension_checks import check,GRAMMAR
-from direct_checks import server,CS,BLOOD
-from interop import RATTLE
+from tests.framing.extension_checks import check,GRAMMAR
+from tests.direct_checks import server,CS,BLOOD
+from tests.interop import RATTLE
 
 def change(file,packed=False):
     src=file.read_text()
@@ -29,7 +29,7 @@ def verify(work,compat):
         subprocess.run(['lean','-o',name+'.olean',name+'.lean'],cwd=lean,env=env,check=True)
     for m in ['Policy','Selector','ChunkExt']: build(m)
     for project in [cs,work]:
-        subprocess.run(['python',str(ROOT/'cil.py'),str(project/dll)],cwd=work,check=True)
+        subprocess.run(['python',str(ROOT/'tools/cil.py'),str(project/dll)],cwd=work,check=True)
         for m in ['ExtClassBytes','ExtensionBytes']: build(m)
         if project==cs: build('ChunkExtIL')
         else:

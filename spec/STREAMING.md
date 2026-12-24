@@ -80,7 +80,7 @@ Clients of this route should consume output while uploading.
 ## Executable evidence
 
 From the project root after a build, run `source env.sh`, then
-`Logging__LogLevel__Default=Warning python stream_checks.py`. For native
+`Logging__LogLevel__Default=Warning python -m tests.streaming.stream_checks`. For native
 Rattle set `RATTLE_EXE=rattle/bazel-bin/wire`. The normal compatibility
 run uses rustc. The harness owns its listeners and sends only loopback traffic.
 
@@ -90,18 +90,18 @@ run uses rustc. The harness owns its listeners and sends only loopback traffic.
 | 18091 | [Blood](../blood-http/stream.blood) uses next_head and ChunkedDecoder, four accept workers | One connection loop with nonblocking [socket operations](../blood-http/transport.blood), 10 s per head and 30 s per body and reply. Each active exchange occupies a worker |
 | 18092 | [Dialect adapter](../rattle/src/main.rs) uses [a bounded pump](../rattle/src/message.rs) for both buffered and streaming operations | Eight blocking workers and per-operation timeouts. Native build pending |
 
-[The socket suite](../stream_checks.py) withholds all but nine octets
+[The socket suite](../tests/streaming/stream_checks.py) withholds all but nine octets
 until the response delivers those nine bytes, even within a single
 unfinished chunk. It checks 100 Continue, short fixed and chunked input,
 EOF during trailers, a second pipelined request, and isolation from two
-stalled uploads. A mixed pipeline alternates buffered and live routes over fixed and chunked framing and checks one 100-request quota. [The deadline check](../deadline_checks.py) adds partial input halfway through the header interval to test that the deadline stays fixed. A reset or EOF without another response byte is accepted
+stalled uploads. A mixed pipeline alternates buffered and live routes over fixed and chunked framing and checks one 100-request quota. [The deadline check](../tests/server/deadline_checks.py) adds partial input halfway through the header interval to test that the deadline stays fixed. A reset or EOF without another response byte is accepted
 after truncation. [The sink test](../rattle/compat_tests.rs) injects
 short writes and a broken sink. These observations sample schedules and
 do not establish end-to-end transport correctness.
 
 ## Client delivery and completion
 
-Run `python download_checks.py` after building. The local origin on 18093
+Run `python -m tests.client.download_checks` after building. The local origin on 18093
 sends 103 followed by 200, writes two binary bytes, and waits for those
 bytes on the client's stdout before sending more. The `download` command
 performs one GET to /1. Its raw output is provisional until exit status
@@ -190,7 +190,7 @@ afterCommitEOF check the corresponding response history for any number
 of hints in an event model.
 
 **Experiment.** A [Lean trace](../lean/EmitChunkStream.lean) and an
-[independent byte construction](../chunk_stream_checks.py) agree on all
+[independent byte construction](../tests/streaming/chunk_stream_checks.py) agree on all
 48 prefixes of a 47-byte body. The payload includes NUL, FF, CRLF and an
 embedded zero line followed by apparent HTTP text. At cut 46, all 26
 payload bytes are available. The last LF is still missing. The streaming
@@ -211,8 +211,8 @@ Run from the project root with the direct builds and inspector available.
 ```sh
 source env.sh
 bash evidence/check-chunk-stream.sh
-python chunk_stream_checks.py
-python drain_checks.py
+python -m tests.streaming.chunk_stream_checks
+python -m tests.server.drain_checks
 python evidence/check-eof.py
 bash evidence/check-antt.sh
 ```
@@ -250,7 +250,7 @@ and the runtime resumes and dispatches exceptions correctly. The existing
 outer-handler check covers the choice of 400 before commitment. Writing
 to a real socket is outside this proof.
 
-The [wire test](../head_eof_checks.py) exercises all 51 cuts of a
+The [wire test](../tests/server/head_eof_checks.py) exercises all 51 cuts of a
 50-byte GET head on a fresh socket and after one complete request in
 the same write. [Results](../evidence/head-eof-live.log) cover all
 three implementations. [Compiled controls](../evidence/head-eof-proof.log)
@@ -261,7 +261,7 @@ on idle close. The other loses the error after a complete request line.
 source env.sh
 dotnet build direct/csharp -c Release
 dotnet build direct/inspect -c Release
-RATTLE_EXE=rattle/bazel-bin/wire python head_eof_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.server.head_eof_checks
 bash evidence/check-chunk-stream.sh
 python evidence/check-head-eof.py
 ```
@@ -276,7 +276,7 @@ A premature EOF after the head must end this exchange without a second
 status line. The reader may receive part or all of the echo before EOF.
 The client must classify the incomplete response as failed.
 
-The [loopback test](../stream_boundary_checks.py) reads the 200 head
+The [loopback test](../tests/streaming/stream_boundary_checks.py) reads the 200 head
 before sending even the first content byte. It runs with and without
 100-continue. The fixed body has three octets. The chunked body carries
 the same three octets across two chunks and includes a trailer. At each
@@ -306,5 +306,5 @@ Reproduce from the project root after building the direct targets.
 ```sh
 source env.sh
 lean lean/FixedDrain.lean
-RATTLE_EXE=rattle/bazel-bin/wire python stream_boundary_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.streaming.stream_boundary_checks
 ```

@@ -6,9 +6,9 @@ from http.client import parse_headers
 project=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(project))
 os.chdir(project)
-from interop import DLL,server
-from head_eof_checks import HEAD
-from direct_checks import DIRECT
+from tests.interop import DLL,server
+from tests.server.head_eof_checks import HEAD
+from tests.direct_checks import DIRECT
 
 def observe(port,schedule,cut):
     prior=schedule=="pipelined"

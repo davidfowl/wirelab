@@ -71,7 +71,7 @@ code{white-space:pre-wrap;overflow-wrap:anywhere;display:block;padding:1em 0;fon
 return table[index]</code>
 <p><b>Checked</b> &nbsp; The selector under a small CIL model and a captured table.</p>
 <p>Still trusted &nbsp; Header classification, extraction, the runtime, the JIT and socket behavior.</p></div></div>
-<p class="note">Reproduce with <strong>./verify-cil.sh</strong>. Separate checks cover transfer coding, decimal arithmetic and three request quota methods.</p>
+<p class="note">Reproduce with <strong>./scripts/verify-cil.sh</strong>. Separate checks cover transfer coding, decimal arithmetic and three request quota methods.</p>
 </section>
 <section hidden>
 <small>06 &nbsp; From an upstream test to a compiled rule</small>
@@ -82,7 +82,7 @@ return table[index]</code>
 <div class="dark"><small>Recorded experiment &nbsp; / &nbsp; C# release build</small>
 <code id="quotaCode"></code><p id="quotaResult" aria-live="polite"></p>
 <button id="quotaFlip">Raise the limit by one</button></div></div>
-<p class="note">Run <strong>./verify-cil.sh</strong> to compile both versions and check their actual instruction bytes.</p>
+<p class="note">Run <strong>./scripts/verify-cil.sh</strong> to compile both versions and check their actual instruction bytes.</p>
 </section>
 <section hidden>
 <small>07 &nbsp; A counterexample at the boundary</small>
@@ -816,7 +816,7 @@ Transfer-Encoding: chunked\r\n\r\n
 <strong>Speed</strong>
 <p>Prove a fast path equivalent to a simple parser. Then measure correct responses per second at a fixed tail-latency target, under the same limits and connection policy.</p>
 </div></div>
-<p class="note">Plausible for a defined workload and threat model. Neither a global lead nor production readiness is established. See <a href="JOURNAL.md">research notes</a> and the <a href="bench/README.md">benchmark protocol</a>.</p>
+<p class="note">Plausible for a defined workload and threat model. Neither a global lead nor production readiness is established. See <a href="docs/JOURNAL.md">research notes</a> and the <a href="bench/README.md">benchmark protocol</a>.</p>
 </section>
 <footer><span id="count"></span><div id="move"></div><div id="controls"><button id="prev">← Back</button><button id="next">Next →</button></div></footer>
 </main>

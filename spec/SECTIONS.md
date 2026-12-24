@@ -43,7 +43,7 @@ sequence of field widths. It abstracts away line and count limits.
 
 Run `python evidence/control.py` and `bash evidence/check-antt.sh`.
 The controls change the final debit from two to one or leave the count
-unchanged. Run `python section_checks.py` after building. The test checks
+unchanged. Run `python -m tests.framing.section_checks` after building. The test checks
 three values around seven boundaries, six malformed line cases and four
 Connection list cases (15, 16 or 17 empty members and an invalid token), per
 client and server. [The 31 cases](../evidence/section-live.log) require a valid first message to preserve the next response.
@@ -95,7 +95,7 @@ Run from the project root after the native build.
 ```sh
 source env.sh
 bash evidence/check-joint.sh
-RATTLE_EXE=rattle/bazel-bin/wire python field_wire_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.server.field_wire_checks
 ```
 
 [Two changed parsers](../evidence/combined-proof.log) permit a space in

@@ -68,7 +68,7 @@ historical prevention.
 
 ## Reproduce
 
-Run `python evidence/check-range-budget.py`, `python range_checks.py` and
+Run `python evidence/check-range-budget.py`, `python -m tests.server.range_checks` and
 `bash evidence/check-antt.sh` after building the direct targets and sourcing
 env.sh. The [recorded checks](range-budget.log) run only on project code.
 [Record metadata](record-sources.json) retains the publication identifiers

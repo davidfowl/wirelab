@@ -113,9 +113,9 @@ the loopback test ports. It does not yet generate If-Range.
   [AnTT](../antt/src/Lib.antt) checks earlier failures, cached responses
   and strong comparison. Neither check proves the caller supplies correct
   inputs. The theorem on digit lists does not verify parsing arbitrary bytes.
-* [Server tests](../range_checks.py) enumerate 1,089 ordered pairs per
+* [Server tests](../tests/server/range_checks.py) enumerate 1,089 ordered pairs per
   listener with an independent set of requested positions, plus malformed
-  inputs, large numbers and 195 split-write schedules. [Client tests](../range_client_checks.py)
+  inputs, large numbers and 195 split-write schedules. [Client tests](../tests/client/range_client_checks.py)
   cross all nine pairings and inject inconsistent responses. TCP can
   coalesce writes. Rattle execution here uses rustc compatibility mode.
 
@@ -127,8 +127,8 @@ source env.sh
 bash evidence/check-ranges.sh
 bash direct/prove.sh
 bash evidence/check-antt.sh
-python range_checks.py
-python range_client_checks.py
+python -m tests.server.range_checks
+python -m tests.client.range_client_checks
 python evidence/check-range-order.py
 ```
 

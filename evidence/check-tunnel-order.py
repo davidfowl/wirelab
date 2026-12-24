@@ -8,8 +8,8 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from interop import server
-from direct_checks import CS,BLOOD
+from tests.interop import server
+from tests.direct_checks import CS,BLOOD
 from direct.tunnel import extract
 
 def observe(cmd,port,early):

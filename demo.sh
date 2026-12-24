@@ -23,8 +23,8 @@ case "$*" in
     *) echo 'Usage  ./demo.sh [--build] [serve csharp|blood|rattle]' >&2; exit 2 ;;
 esac
 python -u - <<'PY'
-from interop import server
-from request_checks import clients
+from tests.interop import server
+from tests.client.request_checks import clients
 from subprocess import run
 
 def exchange(cmd,body,expected):

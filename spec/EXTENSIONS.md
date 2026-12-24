@@ -34,10 +34,10 @@ proof identifies the language of acceptable continuations. Reading
 one symbol takes that language to its derivative, the words that could
 legally follow that symbol. Induction gives equivalence in both directions
 and independence of read partitioning. A shared octet classification
-maps bytes into eight classes. The [independent byte regex](../extension_checks.py)
+maps bytes into eight classes. The [independent byte regex](../tests/framing/extension_checks.py)
 checks the classification on live messages.
 
-[Generation](../generate_ext.py) emits 256 class entries and a 100-cell
+[Generation](../tools/generate_ext.py) emits 256 class entries and a 100-cell
 matrix for [C#](../direct/csharp/ExtensionTable.g.cs),
 [Blood](../direct/blood/extension_table.blood) and
 [Rattle](../rattle/src/extension_table.rs). State 9 rejects permanently.
@@ -75,8 +75,8 @@ Rust executable. Omit it for the C# and Blood controls alone.
 
 ```sh
 source env.sh
-python generate_ext.py
-python extension_checks.py
+python tools/generate_ext.py
+python -m tests.framing.extension_checks
 python evidence/check-ext.py compat
 bash evidence/check-trailer-pairs.sh --live
 bash evidence/check-antt.sh

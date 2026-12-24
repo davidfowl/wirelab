@@ -36,13 +36,13 @@ bash evidence/check-ranges.sh
 bash evidence/check-port.sh
 python evidence/case_index.py --check
 python evidence/check-switch-screen.py
-python generate.py
+python tools/generate.py
 bash direct/prove.sh
 python -u evidence/check-request-fields.py
 (cd direct/blood && blood check && blood lint)
 python -u evidence/check-blood-repeat.py --install
 python -u evidence/check-dotnet-repeat.py
-./verify-cil.sh
+./scripts/verify-cil.sh
 (cd lean && LEAN_PATH=$PWD lean Connection.lean)
 lean --run lean/Policy.lean > ../scratch/lean-modes
 dotnet kestrel/bin/Release/net11.0/Wire.dll policy > ../scratch/csharp-modes
@@ -75,87 +75,87 @@ echo "48 direct .NET and Blood decisions each agree with Lean"
 "$RATTLE_EXE" policy > ../scratch/rattle-modes
 diff -u ../scratch/{lean,rattle}-modes
 echo "48 decisions from $RATTLE_EXE agree with Lean"
-python -u request_checks.py
-python -u duplex_checks.py
-Logging__LogLevel__Default=Warning python -u interop.py
-Logging__LogLevel__Default=Warning python -u stream_checks.py
-python -u deadline_checks.py
-python -u phase_checks.py
+python -u -m tests.client.request_checks
+python -u -m tests.streaming.duplex_checks
+Logging__LogLevel__Default=Warning python -u -m tests.interop
+Logging__LogLevel__Default=Warning python -u -m tests.streaming.stream_checks
+python -u -m tests.server.deadline_checks
+python -u -m tests.server.phase_checks
 python -u evidence/check-teardown.py
 python -u evidence/check-clock.py
 python -u evidence/length-demo.py
-python -u responses.py
-python -u client_pipeline.py
-python -u pipeline_model_checks.py
-python -u reuse_model_checks.py
-python -u reframe_model_checks.py
-python -u dispatch_checks.py
-python -u notice_checks.py
-python -u grant_checks.py
-python -u pool_checks.py
+python -u -m tests.client.responses
+python -u -m tests.client.client_pipeline
+python -u -m tests.models.pipeline_model_checks
+python -u -m tests.models.reuse_model_checks
+python -u -m tests.models.reframe_model_checks
+python -u -m tests.client.dispatch_checks
+python -u -m tests.client.notice_checks
+python -u -m tests.client.grant_checks
+python -u -m tests.models.pool_checks
 python -u evidence/check-grant-count.py
-python -u continue_model_checks.py
+python -u -m tests.models.continue_model_checks
 python -u tla/check-upload-race.py --replay
-python -u interrupted_checks.py
+python -u -m tests.streaming.interrupted_checks
 python -u tla/check-source-end.py --replay
 python -u evidence/check-writer.py
 python -u evidence/check-grant.py "${1:-native}"
 python -u evidence/check-notice.py
 python -u evidence/check-interim-close.py "${1:-native}"
 python -u evidence/check-dispatch.py "${1:-native}"
-python -u retry_checks.py
-python -u handoff_checks.py
-python -u switch_model_checks.py
-python -u upgrade_checks.py
-python -u switch_intent.py
+python -u -m tests.client.retry_checks
+python -u -m tests.streaming.handoff_checks
+python -u -m tests.models.switch_model_checks
+python -u -m tests.streaming.upgrade_checks
+python -u -m tests.client.switch_intent
 python -u evidence/check-intent.py
 python -u evidence/check-upgrade.py
-python -u reply_errors.py
-python -u download_checks.py
-Logging__LogLevel__Default=Warning python -u upload_checks.py
-python -u direct_checks.py
-python -u chunk_stream_checks.py
+python -u -m tests.client.reply_errors
+python -u -m tests.client.download_checks
+Logging__LogLevel__Default=Warning python -u -m tests.client.upload_checks
+python -u -m tests.direct_checks
+python -u -m tests.streaming.chunk_stream_checks
 lean lean/FixedDrain.lean
-python -u stream_boundary_checks.py
+python -u -m tests.streaming.stream_boundary_checks
 python -u tla/check-after-final.py --replay
-python -u drain_checks.py
+python -u -m tests.server.drain_checks
 python -u evidence/check-eof.py
-python -u head_eof_checks.py
+python -u -m tests.server.head_eof_checks
 python -u evidence/check-head-eof.py
-python -u literal_checks.py
+python -u -m tests.server.literal_checks
 python -u evidence/check-literal.py
 python -u evidence/check-tunnel-order.py
-python -u transfer_checks.py
-python -u regroup_checks.py --cuts-only
-python -u section_checks.py
-python -u field_wire_checks.py
-python -u line_checks.py
-python -u extension_checks.py
+python -u -m tests.framing.transfer_checks
+python -u -m tests.framing.regroup_checks --cuts-only
+python -u -m tests.framing.section_checks
+python -u -m tests.server.field_wire_checks
+python -u -m tests.framing.line_checks
+python -u -m tests.framing.extension_checks
 python -u evidence/check-ext.py "${1:-native}"
 python -u evidence/check-chunk-caller.py
-python -u version_checks.py
-python -u method_checks.py
-python -u reset_checks.py
+python -u -m tests.server.version_checks
+python -u -m tests.server.method_checks
+python -u -m tests.reset_checks
 python -u evidence/check-methods.py
-python -u condition_checks.py
+python -u -m tests.server.condition_checks
 python -u evidence/check-conditions.py
-python -u validator_checks.py
+python -u -m tests.server.validator_checks
 python -u evidence/check-century.py "${1:-native}"
-python -u range_checks.py
+python -u -m tests.server.range_checks
 python -u evidence/check-range-spans.py "${1:-native}"
-python -u range_client_checks.py
+python -u -m tests.client.range_client_checks
 python -u evidence/check-range-order.py
 python -u evidence/check-range-budget.py
 python -u evidence/check-delivery.py
 python -u evidence/check-delivery-peers.py "${1:-native}"
-python -u trailer_checks.py
-python -u preference_checks.py
-python -u invitation_checks.py
+python -u -m tests.framing.trailer_checks
+python -u -m tests.server.preference_checks
+python -u -m tests.server.invitation_checks
 python -u evidence/check-invitation.py
-python -u date_checks.py
-python -u metadata_checks.py
-./blood-tests.sh
-./check.sh
+python -u -m tests.server.date_checks
+python -u -m tests.server.metadata_checks
+./scripts/blood-tests.sh
+./dafny/check.sh
 (cd blood && blood test && blood check && blood lint && blood build -o frame)
-python regression.py
+python -m tests.regression
 bash evidence/check-trailer-pairs.sh --live

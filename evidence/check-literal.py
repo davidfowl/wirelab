@@ -8,8 +8,8 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from interop import server
-from literal_checks import exchange
+from tests.interop import server
+from tests.server.literal_checks import exchange
 
 CS=ROOT/'direct/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
@@ -23,7 +23,7 @@ def wire(project,changed):
             exchange(18094,b'[v1.A]',absolute,200)
 
 def proof(work,assembly,changed):
-    subprocess.run(['python',str(ROOT/'cil.py'),str(assembly)],cwd=work,check=True)
+    subprocess.run(['python',str(ROOT/'tools/cil.py'),str(assembly)],cwd=work,check=True)
     cwd=work/'lean'
     env=dict(os.environ,LEAN_PATH=str(cwd))
     subprocess.run(['lean','-o','LiteralBytes.olean','LiteralBytes.lean'],cwd=cwd,env=env,check=True)

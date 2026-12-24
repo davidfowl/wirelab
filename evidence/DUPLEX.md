@@ -29,7 +29,7 @@ draining the full request in a single scheduling slice on the test host.
 | Send the complete 413, hold the connection open and stop reading | Still waiting at five seconds | Returns the complete 413 within five seconds |
 
 [Original observations](duplex-before.log) · [Revised observations and
-binary digests](duplex-native.log) · [Socket test](../duplex_checks.py)
+binary digests](duplex-native.log) · [Socket test](../tests/streaming/duplex_checks.py)
 
 Already queued bytes can arrive after shutdown. In the slow-reader run the
 peer received 3,604,480 bytes from C#, 3,555,328 from Blood and 3,366,912
@@ -92,7 +92,7 @@ From the project root with native builds available, run
 ```sh
 source env.sh
 python -u tla/check-duplex.py
-RATTLE_EXE=rattle/bazel-bin/wire python -u duplex_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -u -m tests.streaming.duplex_checks
 ```
 
 The model check uses the pinned TLC jar installed by `python tla/check.py`.

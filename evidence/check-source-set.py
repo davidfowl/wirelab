@@ -10,7 +10,7 @@ def paths(folder):
         if p.name in skip or p.is_symlink(): continue
         if p.is_dir():
             yield from paths(p)
-        elif (p.suffix in extensions or p.name in {'global.json','.bazelversion','rattle-logic.txt','antt-project.json'}) and p!=root/'Http.cs':
+        elif (p.suffix in extensions or p.name in {'global.json','.bazelversion','rattle-logic.txt','antt-project.json'}) and p!=root/'dafny/Http.cs':
             yield p
 for path in sorted(paths(root)):
     print(hashlib.sha256(path.read_bytes()).hexdigest(),path.relative_to(root))

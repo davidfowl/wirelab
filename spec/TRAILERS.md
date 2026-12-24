@@ -82,7 +82,7 @@ tokenization, folding repeated fields grants willingness exactly when a
 bare member exists and no member is malformed. [AnTT](../antt/src/Lib.antt)
 proves rejection anywhere in a member sequence. Neither proof verifies
 the scanners or Connection processing. Run `bash evidence/check-preferences.sh`,
-`bash evidence/check-antt.sh` and `python preference_checks.py`.
+`bash evidence/check-antt.sh` and `python -m tests.server.preference_checks`.
 [Lean](../evidence/preference-proof.log) and [AnTT](../evidence/preference-antt.log)
 reject deliberately weakened models. [Loopback](../evidence/preferences.log)
 groups the complete valid weight language into batches of up to 100 members,
@@ -128,7 +128,7 @@ source env.sh
 python evidence/control.py
 bash evidence/check-trailer-pairs.sh
 bash evidence/check-antt.sh
-python trailer_checks.py
+python -m tests.framing.trailer_checks
 ```
 
 [Lean controls](../evidence/trailer-controls.log) detect reversing lines
@@ -158,7 +158,7 @@ Run `bash evidence/check-trailer-pairs.sh --live`. A mutation drops a byte
 between the last chunk and the section. [Lean rejects it](../evidence/trailer-pairs.log).
 Then [Lean emits](../lean/EmitTrailer.lean) a binary sample including
 empty writes, CRLF inside data, two same-name fields, an embedded colon
-and an octet above 127. [The harness](../trailer_fixture.py) checks the
+and an octet above 127. [The harness](../tests/framing/trailer_fixture.py) checks the
 exact bytes independently before feeding them to the request and response
 readers, each followed by another message. Live agreement is evidence of
 interoperability on this example. Implementation refinement remains open.

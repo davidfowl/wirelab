@@ -53,7 +53,7 @@ detects all unsolicited data. They do not authorize application retries.
 
 ## Local policy and experiments
 
-[The scripted origin](../client_pipeline.py) waits for six requests
+[The scripted origin](../tests/client/client_pipeline.py) waits for six requests
 before writing a response. Three write schedules exercise coalesced and
 fragmented data. Two hints precede the HEAD response with a 100-digit
 length. A binary chunked response with a trailer follows. A 304, 204,
@@ -99,7 +99,7 @@ cell and rebuilding fails the proof. The row and column expressions,
 classification and correct calls remain assumptions. The other targets
 consume generated tables but lack compiled-code proofs for this guard.
 
-[Ten direct cases](../reply_errors.py) exercise prohibited fields,
+[Ten direct cases](../tests/client/reply_errors.py) exercise prohibited fields,
 invalid lengths, ambiguous framing, malformed chunk endings, a forbidden
 trailer, a body exceeding the local allowance, 17 hints and an unexpected
 101. In each case only the first complete response is committed.
@@ -184,7 +184,7 @@ recovery, checking the verb and request number on the new connection.
 ```sh
 source env.sh
 bash direct/prove.sh
-python dispatch_checks.py
+python -m tests.client.dispatch_checks
 python evidence/check-dispatch.py compat
 bash evidence/check-antt.sh
 ```

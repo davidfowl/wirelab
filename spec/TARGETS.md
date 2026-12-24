@@ -59,8 +59,8 @@ TLS, normalization for virtual hosts and misdirected request policy are open.
 
 ## Evidence and trust
 
-Run `python direct_checks.py` after building the listeners. The
-[88 cases](../authority.py) per server include invalid Host with a
+Run `python -m tests.direct_checks` after building the listeners. The
+[88 cases](../tests/framing/authority.py) per server include invalid Host with a
 well-formed absolute target, duplicate identical Host, port overflow,
 compressed IPv6, invalid embedded IPv4, and encoded versus literal
 delimiters. TCP tests observe the selected bytes at /authority. Two additional
@@ -144,7 +144,7 @@ an unknown address mechanism.
 and address. The scanner has six states and recognizes that language for
 every list of octets. Segmenting the input at any point preserves its result.
 [EmitLiteral](../lean/EmitLiteral.lean) proves the 128-column indexing rule.
-The [generator](../generate_literal.py) supplies all three readers.
+The [generator](../tools/generate_literal.py) supplies all three readers.
 [LiteralIL.accepts](../lean/LiteralIL.lean) checks the 768 observed cells
 and the release C# Step instructions, then lifts that lookup to a fold on
 any ASCII input. The fold models the loop. It assumes accurate reflection,
@@ -152,7 +152,7 @@ stable array contents and correct caller arguments. Bracket selection,
 IPv6, the actual loops and compiled Blood and Rattle behavior remain outside
 this theorem.
 
-Run `python literal_checks.py` and `python evidence/check-literal.py` after
+Run `python -m tests.server.literal_checks` and `python evidence/check-literal.py` after
 building. The [recorded tests](../evidence/literal.log) check each visible
 ASCII byte in three positions through both input paths. The two-write
 schedules exercise TCP, which can coalesce writes. On success they require

@@ -45,7 +45,7 @@ deadlock. For example the client sees 200 then 103, believes both requests
 are done and cannot consume the pending 204. Removing a safety requirement
 lets the first wrong transition through. Progress detects a later symptom.
 
-[Loopback replay](../pipeline_model_checks.py) enumerates the six possible
+[Loopback replay](../tests/models/pipeline_model_checks.py) enumerates the six possible
 response histories by distributing zero to two hints before the two finals.
 It supplies five as HEAD metadata and checks both final statuses and empty
 bodies against [all three clients](../evidence/tlc-native.log). Both requests
@@ -59,7 +59,7 @@ From the project root with Java 21 and built clients, run
 ```sh
 source env.sh
 python tla/check.py
-RATTLE_EXE=rattle/bazel-bin/wire python pipeline_model_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.pipeline_model_checks
 ```
 
 The runner fetches TLC 1.8.0 on first use and checks the release SHA-256.
@@ -99,7 +99,7 @@ knowledge for the client's.
 
 [The runner](check.py) compares TLC state dumps with independently
 enumerated [terminal histories](histories.py) for both models.
-[The upload replay](../continue_model_checks.py) sends the eight distinct
+[The upload replay](../tests/models/continue_model_checks.py) sends the eight distinct
 histories to each native client and verifies the full payload on success, a prefix of one authorized encoding on a racing refusal, EOF,
 status of the process and output. It can put both a grant and a refusal
 in one write. TCP read boundaries can differ. [Results](../evidence/continue-native.log)
@@ -108,7 +108,7 @@ address the local decision on classified statuses, including an interim
 limit outside this model.
 
 ```sh
-RATTLE_EXE=rattle/bazel-bin/wire python continue_model_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.continue_model_checks
 ```
 
 ## Can the next exchange start?
@@ -146,7 +146,7 @@ also exercise client publication independently of the proxy model.
 source env.sh
 python tla/check.py
 bash evidence/check-trailer-pairs.sh
-RATTLE_EXE=rattle/bazel-bin/wire python reuse_model_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.reuse_model_checks
 ```
 
 ## Who owns bytes after a switch?
@@ -176,7 +176,7 @@ duplicate the pending part. This theorem assumes the authorization bits
 and field validity. It does not verify socket reads, deadlines or trust
 between endpoints.
 
-[Native replay](../switch_model_checks.py) checks all 15 choices per
+[Native replay](../tests/models/switch_model_checks.py) checks all 15 choices per
 client, including ordinary response publication. A separate loopback
 relay negotiates independently with each of nine native pairs. It sends
 an HTTP-looking marker through the upstream echo and buffers zero, one
@@ -190,7 +190,7 @@ Aborted writes and a stalled local input remain outside the proof.
 source env.sh
 python tla/check.py
 bash evidence/check-handoff.sh
-RATTLE_EXE=rattle/bazel-bin/wire python switch_model_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.switch_model_checks
 ```
 
 [Native results](../evidence/switch-model-native.log)
@@ -220,7 +220,7 @@ shows why equal length is insufficient. The proof covers the reference
 body encoders and decoders, with classified framing and no trailer fields.
 [Lean output](../evidence/reframe-lean.log)
 
-[The replay](../reframe_model_checks.py) uses a Python in-memory framing
+[The replay](../tests/models/reframe_model_checks.py) uses a Python in-memory framing
 fixture and native endpoints over loopback. It exercises twelve modeled
 combinations plus four larger binary variants. Three send schedules per
 request and one per response across three implementations yield
@@ -231,7 +231,7 @@ The in-memory fixture is separate from the implementation proof.
 source env.sh
 python tla/check.py
 bash evidence/check-reframe.sh
-RATTLE_EXE=rattle/bazel-bin/wire python reframe_model_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.reframe_model_checks
 ```
 
 ## What if an upload meets an early error?

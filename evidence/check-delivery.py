@@ -9,7 +9,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from direct.delivery import extract
-from range_client_checks import fixture, origin, partial_reply
+from tests.client.range_client_checks import fixture, origin, partial_reply
 
 CS=ROOT/'direct/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')

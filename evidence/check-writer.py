@@ -4,7 +4,7 @@ import os,shutil,subprocess,sys,tempfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
 from direct.writer_path import extract
-from source_end_checks import test,OK
+from tests.client.source_end_checks import test,OK
 dll=Path('bin/Release/net11.0/Direct.dll')
 
 def check(tmp):

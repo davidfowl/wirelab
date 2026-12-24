@@ -7,8 +7,8 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from range_checks import observe, R, CR
-from interop import server
+from tests.server.range_checks import observe, R, CR
+from tests.interop import server
 
 def snapshot(dll):
     return subprocess.check_output(['dotnet',str(dll),'rangegate-cil'])

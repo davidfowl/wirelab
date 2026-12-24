@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(dir=root.parent/'scratch') as d:
     for cmd in ('extension-cil','extclass-cil'):
         def dump(p): return subprocess.check_output(['dotnet',str(p/dll),cmd])
         assert dump(cs)==dump(work)
-    subprocess.run(['python',str(root/'cil.py'),str(cs/dll)],cwd=work,check=True)
+    subprocess.run(['python',str(root/'tools/cil.py'),str(cs/dll)],cwd=work,check=True)
     extract(cs/dll,lean/'ChunkBytes.lean')
     for m in ['Policy','Selector','ChunkExt','ExtClassBytes','ExtensionBytes','ChunkExtIL','ChunkBytes','ChunkCaller']:
         build(m)

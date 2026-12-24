@@ -42,7 +42,7 @@ with the local comparison middleware. The source checkout was reviewed separatel
 
 The direct listeners passed all 1,377 observations including idle and
 complete controls. We check response status and the prior GET body
-where applicable. The [separate exact EOF checks](../head_eof_checks.py)
+where applicable. The [separate exact EOF checks](../tests/server/head_eof_checks.py)
 also check the 400 fields and absence of further bytes. A TCP reset,
 cancellation or socket write failure can still prevent delivery. The
 [compiled decision proof](../lean/HeadEOF.lean) ends before the actual

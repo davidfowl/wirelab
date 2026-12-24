@@ -5,7 +5,7 @@ import os,sys,tempfile,shutil,subprocess
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from direct import ordinary_path,switch_path
-from switch_intent import ADDR,ordinary,handoff
+from tests.client.switch_intent import ADDR,ordinary,handoff
 
 CS=ROOT/'direct/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
@@ -20,7 +20,7 @@ def main():
         env=dict(os.environ,LEAN_PATH=str(lean))
         def compile_lean(name):
             subprocess.run(['lean','-o',name+'.olean',name+'.lean'],cwd=lean,env=env,check=True)
-        subprocess.run(['python',str(ROOT/'cil.py'),str(CS/DLL)],cwd=work,check=True)
+        subprocess.run(['python',str(ROOT/'tools/cil.py'),str(CS/DLL)],cwd=work,check=True)
         for name in ('Policy','Selector','Upgrade','UpgradeBytes','UpgradeIL','SwitchIL','OrdinaryIL'):
             if name!='UpgradeBytes': shutil.copy(ROOT/'lean'/(name+'.lean'),lean)
             if name not in ('SwitchIL','OrdinaryIL'): compile_lean(name)

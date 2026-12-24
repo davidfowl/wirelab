@@ -7,7 +7,7 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from range_client_checks import fixture, origin, partial_reply
+from tests.client.range_client_checks import fixture, origin, partial_reply
 
 
 def change(file,before,after):

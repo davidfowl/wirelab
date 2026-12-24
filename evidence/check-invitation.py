@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from invitation_checks import head, ONE, UNKNOWN, WAIT, server
+from tests.server.invitation_checks import head, ONE, UNKNOWN, WAIT, server
 
 DLL=Path('bin/Release/net11.0/Direct.dll')
 def first(project,expected):

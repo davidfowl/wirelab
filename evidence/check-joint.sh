@@ -14,7 +14,7 @@ export LEAN_PATH="$PWD/lean"
 dotnet build cs -c Release
 assembly="$PWD/cs/bin/Release/net11.0/Direct.dll"
 sha256sum "$assembly"
-python "$project/cil.py" "$assembly"
+python "$project/tools/cil.py" "$assembly"
 cd lean
 python "$project/direct/grant_contract.py" "$project/rattle/lines/src/lib.rt" LineSpec.lean --lines
 python "$project/direct/grant_contract.py" "$project/rattle/chain/src/lib.rt" ChainSpec.lean --chain

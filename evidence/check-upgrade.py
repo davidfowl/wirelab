@@ -9,15 +9,15 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from socket import create_server
-from interop import port_lock
+from tests.interop import port_lock
 from direct.switch_path import extract
-from upgrade_checks import ADDR, scripted, SWITCH, NOM, fields, MATCH, OTHER
+from tests.streaming.upgrade_checks import ADDR, scripted, SWITCH, NOM, fields, MATCH, OTHER
 
 CS=ROOT/'direct/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 
 def proof(work,assembly,changed):
-    subprocess.run(['python',str(ROOT/'cil.py'),str(assembly)],cwd=work,check=True)
+    subprocess.run(['python',str(ROOT/'tools/cil.py'),str(assembly)],cwd=work,check=True)
     cwd=work/'lean'
     env=dict(os.environ,LEAN_PATH=str(cwd))
     subprocess.run(['lean','-o','UpgradeBytes.olean','UpgradeBytes.lean'],cwd=cwd,env=env,check=True)

@@ -11,8 +11,8 @@ case "$mode" in
 esac
 target=$(mktemp -d "$root/http11-snapshot.XXXXXXXX")
 echo "$target"
-tar --exclude='bin' --exclude='obj' --exclude='.blood' --exclude='__pycache__' \
-    --exclude='*.olean' --exclude='./Http.cs' --exclude='./Http-cs.dtr' \
+tar --exclude='.git' --exclude='bin' --exclude='obj' --exclude='.blood' --exclude='__pycache__' \
+    --exclude='*.olean' --exclude='./dafny/Http.cs' --exclude='./dafny/Http-cs.dtr' \
     --exclude='./lean/frame' --exclude='./lean/Frame.c' --exclude='./blood/frame' \
     --exclude='./blood-http/wire' --exclude='./direct/blood/wire' \
     --exclude='./rattle/bazel-*' --exclude='./rattle/compat' --exclude='./rattle/tests' \

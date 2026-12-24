@@ -46,7 +46,7 @@ including the two delimiter bytes.
   data delimiter the content limit is zero. Reject an impossible prefix
   immediately. The former C# and Blood paths read an entire line before
   checking whether it was empty.
-* [The generator](../generate_line.py) emits 512 decisions for two
+* [The generator](../tools/generate_line.py) emits 512 decisions for two
   states and all 256 octets. [C#](../direct/csharp/Program.cs),
   and the Rust compatibility code use the cells for requests and
   responses. [Blood](../direct/blood/line_table.blood) now uses comparisons
@@ -80,9 +80,9 @@ in order, with listeners stopped.
 
 ```sh
 source env.sh
-python generate_line.py
+python tools/generate_line.py
 bash direct/prove.sh
 bash evidence/check-antt.sh
 python evidence/check-line-control.py
-python line_checks.py
+python -m tests.framing.line_checks
 ```

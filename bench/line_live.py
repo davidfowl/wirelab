@@ -2,7 +2,7 @@
 import hashlib,statistics,subprocess,sys,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path.cwd()))
-from interop import server
+from tests.interop import server
 
 def main(table,branch):
     bins={'table':Path(table).resolve(),'range':Path(branch).resolve()}

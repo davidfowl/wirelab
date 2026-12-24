@@ -12,7 +12,7 @@ to replay safely, so this CLI leaves that decision to the caller.
 ## Two independent ways to stall
 
 [Before](streaming-before.log) · [Focused builds and results](streaming-refusal.log)
-· [Reproduction](../early_upload_checks.py)
+· [Reproduction](../tests/client/early_upload_checks.py)
 
 For both upload and trailers, each of the three original senders timed
 out in both schedules. The revised clients exited on refusal in all 12.
@@ -37,7 +37,7 @@ a writer. [Lean](../lean/GrantBridge.lean) compares that contract with
 the modeled C# decision using extracted release instructions. The
 [quota check](../lean/BudgetGateIL.lean) includes the loop test. These
 claims end at authorization. A writer may have sent nothing, a prefix,
-or the whole message when the refusal arrives. The [history replay](../continue_model_checks.py)
+or the whole message when the refusal arrives. The [history replay](../tests/models/continue_model_checks.py)
 checks a prefix of exactly one encoding for that race. Success still
 requires the entire body.
 
@@ -52,7 +52,7 @@ CR and LF. This is delimiter safety, with no proof of field policy, chunk
 extensions, or equivalence to the three socket parsers. A failed parse
 alone cannot distinguish needing more bytes from an error at EOF.
 
-[Live cuts](../interrupted_checks.py) half-close after each proper prefix
+[Live cuts](../tests/streaming/interrupted_checks.py) half-close after each proper prefix
 of two bodies following 100. Each server refused 16 plain and 48
 trailer-bearing prefixes and echoed both complete controls. That gives
 192 incomplete inputs and six complete ones.
@@ -72,15 +72,15 @@ From the project root after building the native targets, run
 ```sh
 source env.sh
 export RATTLE_EXE=rattle/bazel-bin/wire
-python early_upload_checks.py
-python interrupted_checks.py
-python continue_model_checks.py
+python -m tests.client.early_upload_checks
+python -m tests.streaming.interrupted_checks
+python -m tests.models.continue_model_checks
 bash direct/prove.sh
 ```
 
 For a checkout with the later [source failure fix](SOURCE-END.md), first apply [its reverse patch](source-old.patch). For the blocking control apply [this reverse change](streaming-serial.patch)
 with `patch -p1` in a separate copy, rebuild the three clients there and
-run `python early_upload_checks.py --old` with the same environment.
+run `python -m tests.client.early_upload_checks --old` with the same environment.
 
 ## Can the next request lose its first byte?
 

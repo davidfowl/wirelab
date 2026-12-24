@@ -1,0 +1,205 @@
+# Running the experiments
+
+## Try all three servers
+
+The complete research harness assumes a provisioned Linux workspace.
+The [toolchain notes](#toolchains) list the versions. The SDKs, external
+source checkouts, CVE archive, Bazel build outputs and workspace activation
+script are excluded from Git. The [C# quick start](../README.md) runs independently.
+The full verification suite and the multi-language demo need the toolchains
+and paths in [env.sh](../env.sh). Historical logs describe their own runs.
+
+In this bootstrapped workspace, run `./demo.sh`. Use `./demo.sh --build`
+to rebuild the native targets first. The [demo](../demo.sh) starts each server
+on loopback, checks GET and POST with curl, and sends HEAD and a binary
+chunked upload from all three clients. It checks the response bodies and
+stops the listeners. [Recorded exchanges](../evidence/demo.log)
+
+To keep one listener running in the foreground, choose one row. Stop with Ctrl+C.
+
+| Implementation | Command | Address |
+|---|---|---|
+| .NET 11 C# | `./demo.sh serve csharp` | `127.0.0.1:18094` |
+| Blood | `./demo.sh serve blood` | `127.0.0.1:18095` |
+| Native Rattle | `./demo.sh serve rattle` | `127.0.0.1:18092` |
+
+From a second shell with the C# listener running, try
+
+```sh
+curl --http1.1 -i http://127.0.0.1:18094/health
+curl --http1.1 -i --data-binary 'hello world' http://127.0.0.1:18094/echo
+```
+
+The servers implement a fixed set of routes. They remain development
+builds. See [release criteria](READINESS.md) for the outstanding work.
+
+## Run the checks
+
+From the repository root in the provisioned workspace, run the native suite.
+
+```sh
+./verify.sh native
+```
+
+This verifies Lean, generates the policy, checks the compiled C# table, builds
+Kestrel and Blood, builds the native Rattle target with Bazel, runs the
+loopback suite and checks the [restricted regression profile](PROFILE.md).
+The native suite requires the bootstrapped Rattle compiler. For a separate
+rustc compatibility run, use `./verify.sh compat`. This skips native Rattle verification.
+
+For individual services after a compatibility build, run one command per terminal.
+
+```sh
+source env.sh
+dotnet kestrel/bin/Release/net11.0/Wire.dll
+# or
+blood-http/wire
+# or, for Rust compatibility testing only
+rattle/compat
+```
+
+Ports are 18090, 18091 and 18092 respectively. The live endpoints accept
+GET/HEAD /health, POST /echo, GET /authority and OPTIONS *.
+The authority endpoint reports the authority selected by the parser. The loopback
+Kestrel configuration permits absolute-form to override Host per RFC 9112 §3.2.2.
+The endpoint performs no forwarding or DNS lookup. It provides no host allowlist. Each executable accepts `probe PORT` as a
+client. The test harness starts and stops its own instances. Stop manual
+instances before running the harness.
+
+## Code and trust boundary
+
+- [Kestrel](../kestrel/Program.cs) uses ASP.NET Core Http1 plus a 1.1 version check.
+  The SocketsHttpHandler client requests exactly 1.1. [Blood](../blood-http/main.blood)
+  uses the locked Blood http package over cleartext loopback. The package includes
+  other protocols, but these endpoints do not enable them.
+- [Rattle](../rattle/src/main.rs) uses the .rs dialect for sockets and .rt libraries for [five decisions](../evidence/NATIVE.md).
+  [Message parsing](../rattle/src/message.rs) and [chunk extensions](../rattle/src/extensions.rs)
+  operate on bytes. Eight workers accept connections. The streaming route
+  forwards bounded blocks. Other routes buffer bodies. Some errors close without an HTTP error response.
+- [Lean authority](../lean/Authority.lean) proves occurrence counting, routing precedence
+  and properties of a separate origin key. [All three target parsers](../spec/TARGETS.md)
+  validate a subset of URI syntax. [Lean checks the C# selector](../lean/AuthorityIL.lean)
+  against the routing model for ordinary origin and absolute requests. The
+  [IPvFuture proof](../lean/LiteralIL.lean) checks the compiled lookup used
+  inside brackets. [Port semantics](../lean/Port.lean) distinguish an empty
+  URI port from a CONNECT destination. The routing model assumes classified
+  fields and parsed targets.
+  [Test provenance](../evidence/TESTS.md) distinguishes stack policy from RFC rules.
+- [Lean policy](../lean/Policy.lean) defines 48 combinations of role, transfer
+  coding and length classification. [Generation](../tools/generate.py) writes tables
+  for all three languages. The C# executable enumerates the table and the
+  suite compares every result with Lean. Kestrel and Blood perform their own
+  parsing first. A post-parse consistency check cannot recover discarded
+  fields. Raw field classification, compiler output and runtime behavior
+  remain outside these proofs.
+- [Lean chunks](../lean/Chunks.lean) proves a byte-level round trip for arbitrary
+  lists of nonempty chunks and an arbitrary suffix with sufficient decoder
+  fuel. It covers lowercase hexadecimal serialization, CRLF, the zero chunk
+  and an empty trailer section. [TrailerBody](../lean/TrailerBody.lean) extends
+  the round trip to ordered normalized field pairs and proves backward
+  compatibility. [ExtendedBody](../lean/ExtendedBody.lean) adds validated extensions to the round trip.
+  [Interop](../tests/interop.py) sends a Lean-generated binary fixture to each service.
+- [Frame](../lean/Frame.lean) proves segmentation, terminal stability and fixed
+  body boundaries for the original limited grammar. [Regression](../tests/regression.py)
+  compares Lean, Blood and Dafny/C# on that grammar. Those claims do not
+  extend to the live services.
+
+## Compiled C# check
+
+Run `./scripts/verify-cil.sh` to build the release assembly, extract the actual
+method bytes, table field token and cell values via .NET reflection, and
+check [selectorCorrect](../lean/Observed.lean) by kernel reduction. The proof
+covers every declared input triple. The negative control changes the row
+stride from 12 to 11 in a temporary copy and requires proof failure.
+
+[Selector.lean](../lean/Selector.lean) models just the emitted instructions
+for this method. It requires the expected static field token, three integer
+arguments, non-overflowing arithmetic, an in-range signed 32-bit element
+load and a final return. Unsupported shapes fail the check. The proof trusts
+the reflection export, enum layout checks, table snapshot and its continued
+immutability, and the correspondence of the small semantics with .NET.
+It does not use LeanCIL, verify arbitrary CIL or prove the JIT correct.
+
+The same command checks three [C# quota methods](../kestrel/Quota.cs) called
+by Kestrel middleware. [Quota.lean](../lean/Quota.lean) models unsigned comparison,
+checked addition and the load and return instructions in the release assembly.
+It proves the exact cutoff and that an admitted request can safely debit one
+unit. It connects the extracted methods to [Cycle.dispatch](../lean/Cycle.lean)
+for arbitrary lists of requests. A separate build changes admission to allow
+101 requests. Its own extracted bytes must fail the atLimit theorem.
+
+The 100-request limit is local policy. A quota may permit reuse even when
+other HTTP conditions forbid it. The proof assumes serialized calls and
+correct retrieval and storage of the per-connection counter. It does not
+cover middleware control flow, stream cancellation, socket close or the JIT.
+[The live pipeline check](../tests/framing/pipeline.py) observes the response prefix separately.
+
+[Transfer coding evidence](../evidence/CODINGS.md) connects a fifth compiled
+method to an independent specification over ordered tokens. It includes
+negative controls and observed differences between the servers.
+
+Two more methods implement digit classification and checked decimal arithmetic.
+Run `python evidence/length-demo.py` after sourcing `env.sh` to reproduce the
+[before-and-after experiment](../evidence/LENGTHS.md) on port 18090.
+
+## Streaming
+
+[The streaming contract](../spec/STREAMING.md) covers delivery, failure and reuse.
+POST /stream returns a chunked response while the request is still arriving.
+All three main listeners handle both streamed and buffered routes on a single connection.
+Run `python -m tests.streaming.stream_checks` after building with all manual listeners stopped.
+
+## Other tests
+
+All three direct clients and servers support a private fixture/1 upgrade on
+`/handoff` and CONNECT to the listener's own localhost authority.
+[Handoff rules and proof boundaries](../spec/HANDOFF.md) describe the policy.
+Run `python -m tests.streaming.handoff_checks` with the listeners stopped. After the switch the fixtures echo opaque bytes
+locally. They never forward traffic or resume parsing HTTP.
+[scripts/blood-tests.sh](../scripts/blood-tests.sh) extracts the exact locked Blood dependency
+from the local package cache and runs upstream HTTP/1.1 tests, including
+two upgrade detach tests. These exercise the library separately from
+the running Blood service.
+
+## Toolchains
+
+The C# projects target `net11.0`. [global.json](../global.json) pins the SDK.
+[scripts/setup-dotnet.sh](../scripts/setup-dotnet.sh) installs the verified Linux x64 archive
+in the workspace. Run it once on a fresh workspace, then `source env.sh`.
+The [11.0 release metadata](https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json)
+listed SDK 11.0.101 and ASP.NET Core 11.0.1 at the time of this build.
+This uses the shipped runtime. The latest main-branch Kestrel tests are
+source references, separate from runtime binaries.
+
+See [env.sh](../env.sh) for workspace-local paths. Versions used here are Lean
+4.19.0, Blood 0.0.19 with Clang/LLD 19, .NET SDK 11.0.101, Dafny 4.11.0,
+Rust 1.100.1 for compatibility, Bazel 9.3.1 and anthropics/rattle
+3237c1496bb7566637d2bacf51c67d8c984d4e56 in /workspace/.tools/rattle.
+The Rattle bootstrap uses its pinned nightly and musl target. Check
+/workspace/scratch/bootstrap.log before running another bootstrap. Upstream's
+bootstrap script deletes intermediate stage directories on restart.
+
+See the [coverage matrix](COVERAGE.md) for remaining work.
+
+## Present and audit the results
+
+Open [When is a request finished?](../walkthrough.html) locally. Use the arrow keys,
+change the two reads in the budget illustration, or toggle the failed-drain
+transition. The page is an offline illustration. Run the [evidence commands](../evidence/README.md)
+for the actual checks. See [upstream test sources](../evidence/TESTS.md),
+[the advisory ledger](../evidence/CASES.md) and the [compatibility run](../evidence/compat.log).
+
+The standalone AnTT checker must be available at the Rattle build's
+`build/cargo/release/antt` path even in compatibility mode. Its [event model](../antt/src/Lib.antt)
+does not depend on the native server. [Cycle](../lean/Cycle.lean) models both
+sides of a persistent exchange, [Writes](../lean/Writes.lean) models application
+writes and interruption, and [ChunkSafety](../lean/ChunkSafety.lean) states
+necessary success conditions. [Ingress](../lean/Ingress.lean) models accounting and
+drain errors. [Session](../lean/Connection.lean) models pending requests.
+
+The [cycle tests](../tests/framing/cycle.py) drive 100 requests on a single connection and
+check the final close. [Client fixtures](../tests/client/responses.py) reserve loopback port
+18093 and run three write schedules. Each uses eight final responses across
+three connections and separately checks four truncations per client.
+
+[Three-actor TLA+ model, counterexamples and client replay](../tla/README.md)

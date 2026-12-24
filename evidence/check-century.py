@@ -8,8 +8,8 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from interop import server
-from validator_checks import exchange, lines, IUS, IMS
+from tests.interop import server
+from tests.server.validator_checks import exchange, lines, IUS, IMS
 
 def change(p,before,after):
     src=p.read_text()

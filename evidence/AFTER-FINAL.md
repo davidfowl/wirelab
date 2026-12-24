@@ -40,7 +40,7 @@ socket, or immediate EOF. The three direct upload commands use their
 own one-shot policy, covered by [different tests](pool-wire.log).
 Go is only a comparison dependency.
 
-For the streaming branch, [the peer](../after_final_checks.py) sends the
+For the streaming branch, [the peer](../tests/models/after_final_checks.py) sends the
 head and waits for the 200 head before writing content. It waits for
 the echo of zero, one, two or three individual bytes before sending the
 remaining body. In the persistent case the next GET is appended to

@@ -62,7 +62,7 @@ has its own retry available.
   [Proof output](retry-plan.log).
 * [AnTT](../antt/src/Lib.antt) proves the two-window union rule on unary
   counts. [A mutation](retry-antt.log) discards an older end and fails.
-* [Loopback](../retry_checks.py) covers all four nonempty suffixes of a
+* [Loopback](../tests/client/retry_checks.py) covers all four nonempty suffixes of a
   mixed batch, repeated losses, both explicit and silent close, fresh
   IDs beyond the original 16 and EOF at each of 86 incomplete nonempty
   prefixes of a 103 followed by a fixed response. [Results](retry-live.log)
@@ -85,7 +85,7 @@ checks the binary and replays the four-request scenario on loopback.
 source env.sh
 bash direct/prove.sh
 bash evidence/check-antt.sh
-python retry_checks.py
-python client_pipeline.py
-python reply_errors.py
+python -m tests.client.retry_checks
+python -m tests.client.client_pipeline
+python -m tests.client.reply_errors
 ```

@@ -76,7 +76,7 @@ drain, no acknowledgment of consumption and no guarantee about what a
 peer will do next. The proof does **not** imply that every nonempty
 HTTP request requires a new connection. The [follow-up model](AFTER-FINAL.md) allows the client to finish sending and the origin to drain or close, with ordered processing of the next request.
 
-[The direct endpoint checks](../pool_checks.py) hold a nonempty input
+[The direct endpoint checks](../tests/models/pool_checks.py) hold a nonempty input
 pipe open while returning 200, 417 or 500 after 0, 1, 15 or 16 hints,
 with and without response close. They require EOF without a body,
 empty output and failure. The origin tests send POST to a route
@@ -112,7 +112,7 @@ From the project root, after a native build, run the following checks.
 source env.sh
 python evidence/case_index.py --check
 python tla/check-pool.py
-RATTLE_EXE=rattle/bazel-bin/wire python pool_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.pool_checks
 bash direct/prove.sh
 ```
 

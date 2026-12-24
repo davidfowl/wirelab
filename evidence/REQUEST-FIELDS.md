@@ -16,7 +16,7 @@ From the project directory with the native tools and builds available, run
 source env.sh
 python -u evidence/check-native-grant.py --framing
 python -u evidence/check-request-fields.py
-RATTLE_EXE=rattle/bazel-bin/wire python -u request_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -u -m tests.client.request_checks
 ```
 
 The [native controls](native-framing.log) change each boundary in
@@ -54,7 +54,7 @@ structural check relies on reflection and the instruction decoder. It
 does not verify all paths through the async state machine.
 [Recorded proof and mutation results](request-fields.log).
 
-[Transport tests](../request_checks.py) independently construct the exact
+[Transport tests](../tests/client/request_checks.py) independently construct the exact
 request bytes and exercise both sides of each limit. A listening socket
 also checks that rejected inputs never connect. A second matrix runs each
 client against each direct server. No external target is involved.

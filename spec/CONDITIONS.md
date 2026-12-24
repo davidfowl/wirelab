@@ -49,7 +49,7 @@ Run after building the direct binaries.
 ```sh
 source env.sh
 bash direct/prove.sh
-python condition_checks.py
+python -m tests.server.condition_checks
 python evidence/check-conditions.py
 bash evidence/check-antt.sh
 ```

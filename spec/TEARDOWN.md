@@ -49,7 +49,7 @@ source env.sh
 bash evidence/check-regroup.sh
 ```
 
-The [wire test](../regroup_checks.py) checks 697 coding cases and each
+The [wire test](../tests/framing/regroup_checks.py) checks 697 coding cases and each
 two-write split of 18 requests per listener. It checks the response
 status, absence of an interim grant on error, zero Content-Length, close
 and EOF. TCP may combine writes. A separate check keeps nine client write
@@ -71,14 +71,14 @@ reads can extend observed wall time.
 The [previous Rattle build](../evidence/phase-before.log) left an
 unfinished field open for more than 13 seconds. One write five seconds
 in was enough to expose the distinction between an idle timeout and a
-ten-second deadline. [The phase test](../phase_checks.py) splits start lines,
+ten-second deadline. [The phase test](../tests/server/phase_checks.py) splits start lines,
 fields, fixed bodies and trailers, keeps each client write side open,
 then checks EOF and a fresh request. [Staged results](../evidence/phase-staged.log)
 cover four workers in C# and Blood and eight in native Rattle.
 
 ```sh
 source env.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -u phase_checks.py
+RATTLE_EXE=rattle/bazel-bin/wire python -u -m tests.server.phase_checks
 ```
 
 The checks use generous wall-clock tolerances. They cannot prove a

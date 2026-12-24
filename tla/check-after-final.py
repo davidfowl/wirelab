@@ -48,5 +48,5 @@ for fault,expect in [('none','No error has been found'),('suppress','Deadlock re
             print('Changed schedule',fault,last)
 if '--replay' in sys.argv:
     sys.path.insert(0,str(root.parent))
-    from after_final_checks import replay
+    from tests.models.after_final_checks import replay
     replay(sorted(outcomes))

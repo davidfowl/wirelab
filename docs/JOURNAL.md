@@ -1,0 +1,1246 @@
+# HTTP/1.1 research journal
+
+[Walkthrough](../walkthrough.html) · [RFC coverage](COVERAGE.md) · [Release evidence](READINESS.md) · [Case ledger](../evidence/CASES.md)
+
+## Can a new server be both safer and faster?
+
+**Yes, for a defined threat model and workload, that is a credible engineering goal.**
+We have no evidence that any of these servers already leads. A universal
+claim covering every previous implementation, workload and future discovery
+would require evidence beyond any finite test campaign.
+
+My bet is on a single bounded parser that returns the exact consumed range,
+the remainder and a capability to continue, close or hand off. An optimized
+scan can skip ordinary bytes in blocks if it preserves all three outputs
+and every error decision of a simple reference parser. This gives us a
+specific way to remove repeated scans while preserving the safety argument.
+The proposed refinement proof and performance win are open.
+
+A new implementation can also lose ground. Mature servers have years of
+work on cancellation, memory pressure and operational failure. A parser
+that perfectly rejects ambiguity can still exhaust workers, and a fast
+server can shift work to an unmeasured proxy. Kestrel is a baseline and
+a dependency in the C# path. Blood uses its HTTP package. Those results
+cannot establish what a server written entirely from scratch would do.
+
+**What would change my assessment**
+
+* Freeze a versioned threat model and contracts before examining a held-out
+  set of fixes. Publish misses, false positives, unsupported cases, trusted
+  code and independent review. Include legitimate requests to catch a
+  reject-everything strategy. Compare identical roles and deployment
+  boundaries. A CVE count confounds use, disclosure and years of exposure.
+* Require the release binary to preserve the parser, lifecycle, resource
+  and serialization contracts. Exercise the whole composition under
+  load and cancellation, including proxies and application callbacks.
+  Count security outcomes per property, with unresolved cases visible.
+* Require those same builds to win a [predeclared benchmark](../bench/README.md)
+  at equal response semantics, error budgets and tail latency. A win on tiny
+  GETs may disappear with uploads or slow readers. Report the workload
+  boundary even if it weakens the headline.
+
+## 01 · A number can hide invalid syntax
+
+**Starting rule.** Bound arithmetic so parsing a decimal length cannot wrap.
+[RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6)
+also constrains which octets can form the numeral.
+
+**Observation.** The earlier .NET 8 path accepted a leading sign. After
+conversion, 3 and +3 can be indistinguishable. The arithmetic theorem
+survived because its premise had already discarded the evidence.
+This was a gap in our implementation argument. The RFC already required digits.
+
+**Revision.** Check raw digits and verify the compiled digit predicate
+separately from decimal accumulation. With .NET 11 both default and
+hooked builds reject +3. That comparison no longer demonstrates that
+the hook ran. A temporary hook rejecting 3 while accepting 2 supplies
+a discriminating control. [Evidence and limits](../evidence/LENGTHS.md).
+Universal invocation remains open.
+
+## 02 · A boundary and a decoder answer different questions
+
+**Starting rule.** Decide framing from the last transfer coding.
+**Observation.** Repeated field lines must retain order. A quoted comma
+can occur within a parameter. A chain ending in chunked can have a
+determinate boundary even when an earlier coding is unsupported.
+
+**Revision.** Compare a five-state scan with a count and final-token
+specification. Preserve the decision across grouping into field lines.
+Test the tokenizer separately. The theorem assumes valid tokenization.
+The local limit on empty list members is a policy choice. The requirement
+to close on a request with a non-final chunked coding comes from
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3).
+[Implementation differences and upstream tests](../evidence/CODINGS.md).
+
+## 03 · Observing bytes and accepting a message
+
+**Starting rule.** A bounded relay forwards exactly the declared prefix
+and retains the rest. That says little about when bytes become visible or
+whether a client can accept the result.
+
+**Observation.** A response can deliver every payload byte and still
+be incomplete. Withholding the last empty line after a trailer separates
+those cases. Waiting for the first two bytes at the receiving application
+before supplying the suffix also detects a client that secretly buffers
+the entire response.
+
+**Revision.** Keep the relay proof. Add an inductive completion contract
+and show the terminal decision agrees for all decoded byte segmentations
+with identical end evidence. Lean rejects a mutant accepting chunked EOF.
+[The client experiment](../tests/client/download_checks.py) checks three successful and
+three interrupted streams on each path. [The proof](../lean/Pump.lean)
+assumes the decoder supplied the right event. Proving the transition from
+raw wire bytes to that event is the next obligation. A consumer that
+already acted on provisional bytes cannot rely on rollback.
+
+## 04 · Correct bytes can still arrive too late
+
+**Starting rule.** Preserve byte order and close after response 100.
+**Observation.** The compatibility server passed those checks while a
+persistent health request took about 44 ms at the median. Its header and
+body use separate writes. With TCP_NODELAY, the median was 19.2 µs in
+the same one-lane smoke workload. This is consistent with small writes
+interacting with delayed acknowledgments. We did not capture packets to
+isolate the mechanism. [Before](../bench/before.csv) · [After](../bench/after.csv).
+
+**Revision.** Retain functional proofs and add a separate latency experiment.
+The ordering proof places no upper bound on delay. These short, shared-host
+runs support investigating write strategy. They cannot rank native servers.
+Next compare coalescing against immediate writes for staged bodies while
+preserving prompt delivery for streaming bodies.
+
+## Recording the next result
+
+Append the starting rule and its RFC or local origin, a reproducer, the
+observed delta, the changed proof or test, a negative control and the
+remaining assumption. Preserve superseded results with their versions.
+
+### Follow-up to 03
+
+The earlier AnTT examples covered EOF immediately after a zero chunk and
+one field before success. [The new induction](../antt/src/Lib.antt) covers
+any number of data blocks and trailer fields. Resetting the parser to the
+body phase after a field now breaks the proof. [Checker output](../evidence/antt-download.log).
+These are abstract events. Neither this proof nor Lean establishes that a
+native Rattle socket implementation produces the events correctly.
+
+## 05 · The server accepted it. Was the sender correct?
+
+**Starting rule.** Check that the echoed bytes equal the original stream
+and that no bytes travel before the upload gate opens.
+
+**Observation.** Every pairing accepted our empty chunked upload with
+Expect. The round trip was green. [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1)
+forbids the sender from generating this expectation without content.
+A tolerant recipient makes a poor oracle for sender obligations.
+
+**Revision.** Read one bounded block locally and select Content-Length 0
+without Expect for an empty source. Check the request head independently.
+For nonempty streams, classify interim responses and generate a six-cell
+decision table from Lean. Hints alone must never release a body under our
+wait policy. Another 100 cannot release it twice. Lean and AnTT reject
+mutations. [Six source trees](../evidence/EXPECT.md) show why scheduling,
+discard, early finals and reuse belong in the specification too.
+
+**Scope correction.** The previous Kestrel and Blood package paths are
+comparison implementations. They supplied evidence on wire behavior but
+delegated protocol decisions. [Direct clients](../direct/README.md) now own
+the upload exchange. The earlier confidence in each adapter does not
+transfer to a replacement server. This remains a separate proof obligation.
+
+## 06 · The last chunk has a different second delimiter
+
+**Starting rule.** Charge each size line and four more bytes. The first
+attempt to explain this as the two delimiters around the data breaks down
+for the zero chunk, which has no data section.
+
+**Revision.** The same arithmetic works because the empty line ending the
+trailer section supplies the other two bytes. We reserve those bytes when
+the zero size arrives. Acceptance must still wait for their arrival.
+[Metadata.exact](../lean/Metadata.lean) checks the equation independently of
+the accounting loop. The live tests hold payload length fixed and vary
+metadata by a single byte. [Source comparison and controls](../evidence/METADATA.md).
+
+## 07 · Move the proof to the executable under test
+
+The earlier CIL checks inspected a Kestrel adapter. A new console program
+can contain the same source and still have different compiled instructions
+or metadata tokens. We now extract from Direct.dll and recheck the framing
+selector and quota methods on that build. [GateIL](../lean/GateIL.lean) additionally
+relates the compiled upload lookup to arbitrary classified traces. A disposable
+build that treats a hint as permission fails. We still rely on correct
+classification and calls. [Direct coverage](../direct/README.md).
+
+## 08 · A wrong client can conserve every request ID
+
+**Starting rule.** Delivered requests followed by unanswered requests
+must reconstruct the original ordered queue.
+
+**Observation.** We deliberately retired the first request on 103 Early
+Hints. The conservation theorem still held. A HEAD followed by GET makes
+the consequence visible. The next 200 can inherit the wrong method and
+therefore the wrong body boundary.
+
+**Revision.** AnTT now requires a notice to preserve the front request.
+Lean independently counts complete final replies before termination and
+proves the exact prefix and suffix. Live tests require the whole batch
+to be outstanding before supplying any reply. They exercise large HEAD
+metadata, a partial trailer and serial recovery after closure.
+[Evidence, policy and remaining assumptions](../evidence/OUTSTANDING.md).
+
+## 09 · An empty body can still have an invalid head
+
+A 103 with Content-Length 0 consumes exactly the same number of body
+bytes as a valid 103. Our dialect path initially accepted both. Its
+framing decision correctly returned empty, but we had no independent
+test of the field prohibition at that boundary. The new guard separates
+those obligations and all three clients now reject the invalid head.
+A response to HEAD or a 304 can still carry a 100-digit representation
+length without allocating that many bytes. [Rules and evidence](../evidence/OUTSTANDING.md).
+
+## 10 · The last HTTP byte and the first opaque byte
+
+**Starting rule.** Transfer the connection once the switching response
+is accepted. Source review showed that the socket alone is insufficient.
+Go retains the buffered reader, Node delivers a slice, and nginx checks
+its existing input buffer. Dropping buffered bytes can silently lose
+the first message of the new protocol.
+
+**Revision.** Transfer the untouched suffix in order and permanently
+leave the HTTP loop. [Lean](../lean/Handoff.lean) proves an exact delimiter
+boundary across byte splits. [AnTT](../antt/src/Lib.antt) checks the last
+CR and LF separately after abstract header lines. Switching on the CR
+sends a spurious LF to the next owner. Both proof controls reject that
+change. The live tests withhold LF, then send it together with a prefix
+containing bytes that look like HTTP. [Trace and source review](../spec/HANDOFF.md).
+
+**Compiler feedback.** Blood rejected the first client implementation
+with `linear_not_consumed`. A failed read could bypass joining the
+concurrent sender. The new version records the receive result and joins
+the sender before deciding success. The linear check establishes that
+the task handle is consumed. A blocked local input stream can still
+prevent that task from finishing, so cancellation remains open.
+
+## 11 · Validating Host and choosing a destination
+
+The original Lean model handled four target forms while two direct
+listeners only handled paths and one fixed tunnel target. We found this
+gap by applying the comparison tests to the direct servers. The nginx
+code separates a previously selected destination from the presence of a
+Host field. That distinction mattered in Blood, where the buffer used to
+store Host now sometimes holds an authority from the request line.
+An independent flag records whether a valid Host actually appeared.
+
+We added [46 live cases per server](../evidence/target-live.log) and a
+[compiled selector proof](../lean/AuthorityIL.lean). Changing the selector
+to return Host unconditionally still satisfies the origin-form theorem.
+The absolute-form theorem catches it. [Lean](../evidence/target-cil.log) and
+[AnTT](../evidence/target-antt.log) each rejected that change in their
+respective domains. This improves the evidence for one routing decision.
+It leaves the parser and the wiring from parser to selector outside the
+proof. [Comparison sources and profile](../spec/TARGETS.md).
+
+**A second view of the same request.** Reviewing Apache's vhost code
+revealed a gap even after the first routing theorem passed. The Rattle
+head could return the chosen authority through one property and the old
+Host through its fields. The fixture used the right property, so all 46
+requests passed. We added a projection invariant, changed the ordinary
+request reader, and tested both views at every buffer capacity for a
+sample head. Keeping the stale value now fails a Lean negative control.
+
+## 12 · A boundary does not imply a decoder
+
+A request ending its transfer-coding list in chunked can have an
+unambiguous end and still contain bytes the application cannot use.
+Our direct C# and Blood implementations originally rejected every chain
+apart from a single chunked value. The new scanners distinguish a
+framing error from a valid chain that needs another decoder. That
+distinction also decides whether the client should begin sending data.
+
+**What the proofs missed.** Removing one check in a temporary C# build
+changed the first response from 501 to 100. The coding and framing
+proofs still passed. We generated a third lookup for decoder availability
+and proved the composition for any token list and length classification.
+Lean now rejects a changed lookup that invites the unsupported upload.
+
+**What remains.** Removing the caller's check again left all three
+lookup snapshots identical. The [live negative control](../evidence/cap-live.log)
+caught the difference. This narrows the next verification task to proving
+how the caller handles the result before its first write. The [source
+study and experiment](../evidence/CODINGS.md) distinguish the implementation
+error from the additional list and resource policies we chose.
+
+## 13 · What counts toward a section?
+
+We had agreed on a line limit without agreeing whether it included
+CRLF. The dialect reader counted delimiters within an 8,192-byte start
+or chunk line, used a separate 32 KiB field budget, and did not impose
+the same per-field cap. C# and Blood counted 8,192 content octets and
+included delimiters in a 65,536-byte total. We chose the latter policy
+for the direct services. These numbers come from the project.
+
+We wrote the [accounting rule](../spec/SECTIONS.md) as a sum, then proved
+it equivalent to debiting remaining bytes and field slots. Removing one
+byte from the final charge breaks the [Lean](../evidence/sections-control.log)
+and [AnTT](../evidence/section-antt.log) proofs. Stopping the count debit
+also breaks Lean. A one-byte excess and a missing terminator are different
+failures. Both must keep a staged client from publishing partial success
+and a server from accepting the next request. The models still rely on
+the parser to report each field at its actual width.
+
+**Implication for the research claim.** Exact resource accounting closes
+a specification gap we introduced ourselves. Host precedence and chunk
+delimiters already have wire rules. Proving a chosen limit and enforcing
+an existing rule answer different questions. Neither result measures a
+change in vulnerability incidence or throughput.
+
+## 14 · Can the caller get around a proven guard?
+
+We kept the three lookup snapshots fixed and changed the C# caller in
+three builds. Each build invited a body the server could not decode.
+Each needed a different proof check.
+
+* Discard the decision. The compiled caller no longer throws on a nonzero status.
+* Jump around the guard. The original guard instructions still exist.
+  A second entry path reaches the invitation.
+* Invert the unsupported flag. The branch and paths still look right,
+  but the call received the opposite answer about decoder availability.
+
+The [new proof](../lean/CallerIL.lean) checks a 39-byte slice in the
+compiler-generated state machine and a predecessor graph leading to
+the invitation write. The [experiment](../evidence/CALLER.md) gives the
+exact offsets and assumptions. We can now reject all three changes.
+The parser could still supply a wrong classification, or the state
+machine could associate it with the wrong request. Neither the
+method checks nor this local proof close those gaps.
+
+## 15 · Receiving a trailer is different from publishing it
+
+The three direct readers consumed trailers and discarded them. That was
+enough for a boundary test, but an application could not inspect the
+fields. Kestrel has an explicit availability flag. Go distinguishes
+reading a trailer from draining data. nginx creates the outgoing trailer
+block when it finishes the body. We added ordered, separate trailer
+storage and a [negotiated round-trip fixture](../spec/TRAILERS.md).
+
+A client can see the entire payload and two complete field lines while
+the message is still incomplete. When the final LF is withheld, no
+trailer may be published. When the LF arrives with a following request,
+that request must keep every byte. Lean proves the model's line order,
+name and value recovery and exact suffix. AnTT rejects even a partial
+list on abort. All nine pairings passed three payload shapes. This does
+not establish a general field registry or a verified implementation
+of the normalizer.
+
+**Proof maintenance.** The new fields moved the compiled C# decoder
+lookup from byte 1418 to 1660. Extracting the metadata and predecessor
+graph again preserved the caller proof without a source edit. The three
+incorrect builds still fail at the intended checks.
+
+**Composing the proofs exposed another assumption.** Our old chunk
+decoder consumed an empty line directly after the zero-size line. A
+serializer supporting trailers needs to hand control to the section
+reader at precisely that point. The [composed model](../lean/TrailerBody.lean)
+makes this handoff explicit. It proves the old wire format is preserved
+for an empty list. A decoder that drops the first byte of the section
+fails the proof even if payload bytes still round-trip.
+
+## 16 · A preference can span several lines
+
+[Go's reverse-proxy test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/httputil/reverseproxy_test.go#L125-L132)
+provided a counterexample to our own implementation. Our three clients
+sent the same simple opt-in. All nine pairings worked, yet every server
+missed a valid opt-in in a mixed list. This was a gap in our specification
+and tests. RFC 9110 already describes a list.
+
+One tempting fix splits on commas. A parameter containing
+`"a,trailers,b"` shows why that grants permission incorrectly. Another
+fix stops on the first match. A later invalid weight then escapes our
+strict rejection policy. We now validate the whole list with the existing
+quoted-parameter scanner and keep preference state separate from framing.
+
+[The proof](../lean/Preferences.lean) separates exact weight syntax from
+membership after tokenization. AnTT checks that invalidity survives any
+prefix and suffix. [Tests and limits](../spec/TRAILERS.md#negotiating-trailer-delivery)
+record where the model ends. Running all 1,117 valid weight spellings
+still leaves arbitrary invalid inputs and scanner refinement to prove.
+The portable lesson is to vary the sender independently of the receiver.
+
+## 17 · A correct body can still have an incomplete response head
+
+Our interoperability tests accepted responses with no Date because the
+clients did not depend on it. [RFC 9110 §6.6.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.6.1)
+requires it even for an empty 204, a 304 and a successful CONNECT when
+the origin has a clock. The Rattle writer missed all of these. This was
+an implementation omission and a coverage gap in our model.
+
+Kestrel tests distinguish a valid string from a fresh value. nginx makes
+the limits of a four-digit year explicit. We chose a per-response sample
+and added a [calendar model, executable controls and wall-clock checks](../spec/DATE.md).
+The forward enumeration caught a deliberately invented leap day in 2100.
+The month inverse proof failed on a one-character change that assigned
+the first day of a new month to its predecessor.
+
+Sampling and formatting on every request may cost throughput. A future
+cache experiment should retain the refresh check, define tolerable staleness,
+and account for clock adjustment. Earlier throughput samples predate this
+change and cannot compare the updated implementation fairly.
+
+## 18 · Two Expect lines and one permission to upload
+
+[Go's tests and the nginx source](../evidence/EXPECT.md#which-request-heads-qualify)
+suggested checking unknown expectations and bodyless requests separately.
+The RFC adds a subtle requirement for our implementation. A list can
+span lines or put multiple members on one line. Our former whole-value
+comparison made those two representations behave differently.
+
+We now parse first, then decide once per complete head. Choosing 417
+for a supported grammar with an unknown member is project policy.
+The proof asks whether the first unsupported expectation survives every
+later member. A single changed table entry made a live C# build invite
+the upload after an unsupported demand. Lean rejected that transition
+in the compiled code. The earlier client proof still passed, as it
+should. The client can correctly obey an invitation the server was wrong
+to send. This is why both sides need independent contracts.
+
+The proof still begins with classified members. A failure to recognize
+a comma inside quotes belongs to the parser and needs its own proof.
+
+## 19 · A retry belongs to a request, even across several sockets
+
+Previously the direct clients recovered a closing reply but abandoned
+the whole pipeline on silent EOF between replies. [Go's transport tests
+and the RFC](../evidence/RETRY.md) distinguish idempotence, rewindability,
+connection history and the point of failure. We added a narrow retry
+for bodyless pipelined GET and HEAD when no byte of the next response
+has arrived. Partial messages remain terminal.
+
+The first retry can succeed yet erase the history needed by the next one.
+Send four requests. Only the first gets a reply. Retry 2 serially and
+receive a closing response. If the client remembers only that short
+window, the next loss tricks it into sending 3 a third time. We reproduced
+that with a changed C# binary. The actual client retains the largest
+issued end. The previous queue proof tracked which requests finished.
+It needed a second invariant to bound how many times an unfinished request
+could be attempted. Lean checks two compiled methods and a serial recovery
+model. The proof still depends on the caller obeying that discipline.
+
+## 20 · What does the next CRLF mean?
+
+Reading [Go and Kestrel's tests](../evidence/LINES.md) exposed a distinction
+our original canonical chunk proof did not express. The first CRLF can
+be data, the next can be a required delimiter, and a third can end a
+field section. Their octets alone do not determine their role. In the
+direct C# and Blood readers the old check for an empty line could wait
+for an entire line even after one ordinary byte made success impossible.
+
+The new grammar takes a content limit. Set it to zero immediately after
+a chunk payload. The proof now covers arbitrary octets and suffixes and
+checks the decision method in the .NET 11 assembly. One altered cell
+allowed bare LF. Both builds passed the positive example, but the changed
+build returned 200 where the original returned 400. The compiled proof
+failed. The remaining gap is positional. Starting this proven operation
+one byte too late could still corrupt the stream.
+
+We also retained version entries for the twelve selected records.
+Vendor-specific comparisons, wildcards and unknown endpoints make a
+blanket version-based claim unsound. The evidence still supports no
+estimate of CVEs prevented.
+
+An earlier regression run compared assemblies built across a source
+change and correctly stopped when their metadata differed. We restarted
+from consistent inputs and retained the original comparison check.
+
+The [unused-body tests](../evidence/DRAIN.md) also found a permitted difference at EOF. C# closes silently. Blood and the dialect return 400 before closing. Requiring one identical status would hide the actual obligation to retire the connection.
+
+## 21 · When is a different version compatible?
+
+Our equality check against HTTP/1.1 had combined three decisions. It treated a malformed spelling, an unsupported major and an unfamiliar minor alike. The [Kestrel, nginx and Go sources](../spec/START-LINES.md) made the distinction visible. We separated syntax from receive policy and kept transmission fixed at 1.1. A higher minor in the same major now gets ordinary framing and can share a connection with a subsequent 1.1 message.
+
+The same distinction applied to status codes. A three-digit number can be outside the HTTP range. A number inside it can be unfamiliar. We checked both directions of decimal conversion against a canonical encoding, then replaced the arithmetic in the Lean reader with an interpreter for the compiled C# method. That still leaves the caller responsible for checking the actual bytes. The remaining gap is particularly visible in the client API, which currently reports invalid numbers as protocol failures instead of providing 5xx-equivalent handling.
+
+This is an example of an underspecified receiving policy. The tests and proofs narrow what can regress. They provide no estimate of field failures or security advantage.
+
+## 22 · A 405 that recommends the method it refuses
+
+The [upstream comparison](../spec/METHODS.md) exposed a missing distinction in our handlers. We were returning 404 for an unknown path, a disallowed method and an unimplemented method. We added a capability list independent of the dispatch table. Resource OPTIONS and 405 use the same list. If a client is waiting for 100 and the route already refuses the request, we send the final status and close. Otherwise the server validates unused content before reuse. C# and the dialect now discard that content as it streams, matching Blood's behavior.
+
+We then changed one string in a rebuilt .NET assembly. The compiled routing lookup and all twenty cells remained byte-for-byte identical. POST to /health still got 405, yet the response advertised POST. This was an implementation defect introduced deliberately to test coverage. We added a second proof over the compiled Allow lookup and its string array. Lean now rejects that build. The caller can still select the wrong row or omit the header entirely, so the socket oracle checks the actual field and the next response.
+
+A separate experiment went wrong. Two concurrent checks shared a port, and a test expecting 501 received 100 while another run was exercising the deliberately altered caller. A successful connection proved that some listener was ready. It did not establish which executable answered. We added a shared per-port lock plus an exclusive bind check before launch, verified that a foreign listener fails setup and repeated the affected checks. These measures coordinate cooperating local runs. They do not authenticate a process against arbitrary interference.
+
+## 23 · A bodyless response can be perfectly framed and still be wrong
+
+Our original /status/304 fixture answered an ordinary GET with 304. It tested the next boundary while bypassing the rule that justifies the response. The direct route now serves a current representation. The pipeline test asks for revalidation with If-None-Match. Date and ETag survive a 304 when they would have appeared on the 200. We kept the comparison applications separate.
+
+The [source study](../spec/CONDITIONS.md) led to a three-step experiment.
+
+1. We used a tag containing a comma to force the reader to distinguish content from a list separator. We checked the single-tag grammar in both directions, including the untouched suffix, and tested every possible interior octet. A deliberately altered compiled classifier that allowed a space failed the proof.
+2. The next proof related a scan of an arbitrary list to the existence of a matching tag. We added the difference between an untagged representation and an absent one. The star condition can tell them apart. We generated the precedence decisions and checked the compiled C# lookup.
+3. Both lookup snapshots still passed when we deliberately changed the argument to the If-Match reader. A weak candidate had become sufficient. The response changed from 412 to 304, and both builds preserved the next response. We extracted the two argument sequences from the compiled async caller and checked the literal comparison mode at each site. The changed build now fails [TagCaller.comparison](../lean/TagCaller.lean).
+
+[The recorded experiment](../evidence/conditions.log) illustrates how an observation changes the proof obligation. A caller can still pass the wrong value through the expected local, or a representation can change without its validator being updated. Closing those gaps will require a link to field parsing and an application contract for representation identity. This experiment uses a static value and no shared cache. It establishes no reduction in CVEs.
+
+## 24 · A proof that cannot see the clock
+
+The [comparison checkouts](../spec/VALIDATORS.md) led us to two questions.
+Does a passing If-Match turn off every date test? What does a two-digit year
+mean at the instant exactly fifty years from now?
+
+The first question changed the data model. Each tag test needs three states.
+A missing condition and a successful condition both allow progress, but only
+the missing one delegates to the paired date. We proved the ordering in Lean,
+checked both compiled lookups together and added AnTT examples that would
+fail if an older date could undo a successful If-Match.
+
+The second question exposed a limit of those proofs. Freeze the parser clock
+at 1 March 2026 12:34:56 UTC. Using only the year keeps 2076 one second too
+long. Changing the comparison to strict rolls back to 1976 one second too soon.
+Both changes preserve the decision tables. We extracted the small arithmetic
+method, bounded its intermediates and made the branch part of the Lean check.
+The strict variant now fails both there and on the wire.
+
+The remaining gap starts before that method. A reader could pass the wrong
+month, misread a digit or consult an inaccurate clock. One representative
+time on every calendar day gives useful coverage while leaving those obligations
+open. This experiment identifies a missing input contract. It cannot estimate
+how often real deployments get dates wrong or predict a CVE reduction.
+
+## 25 · Can a satisfiable range return no bytes?
+
+The first tempting rule was that a range is satisfiable exactly when its slice
+has positive length. RFC 9110 §14.1.2 gives a counterexample. A request for the
+last byte of an empty representation is satisfiable. The slice is empty.
+[The corrected theorem](../spec/RANGES.md) needs a nonempty representation
+to make the equivalence true. We keep the overstatement as a negative control.
+
+Clipping a decimal as it arrives looks attractive for bounding arithmetic.
+It preserves the selected octets but can erase the evidence that two large
+offsets are reversed. The implementation will need both a validity decision
+and a bounded offset. The range work is currently at the model stage.
+
+## 26 · How a limit erased an ordering error
+
+The [range implementation](../spec/RANGES.md) exposed a choice the slice theorem
+could not settle. At length three, clipping turns both 99 and 98 into 3.
+The reversed member in `bytes=1-1,99-98` then disappears as unsatisfiable.
+A rebuilt C# origin returned only `k`. Our chosen invalid-set policy required
+the whole representation. The compiled status table was identical.
+
+We separated numeric validity from storage. Strip leading zeros, compare
+significant lengths, then compare the digits left to right. Lean proves this
+comparison agrees with unbounded numbers for every list of decimal digits.
+Clipping remains useful when selecting the actual bytes. The proof still
+assumes the reader supplies the right digits.
+
+At the other end, a 206 with two bytes could describe positions 1–2 or 8–9.
+The first client output format discarded that distinction. All three clients
+now report the actual inclusive interval and stage the payload until the
+decoded length agrees. The [delivery proof](../lean/ReturnedRange.lean) relates
+each output index to its requested position. A proof about these indices
+cannot certify that an origin supplied truthful content. The client still
+needs a strong validator before combining stored intervals across responses.
+
+## 27 · Counting bytes is necessary and insufficient
+
+A streamed read can return every requested byte before it learns that the
+trailer section was incomplete. Go tests this explicitly. For our bounded
+range command we chose to withhold all output until framing finishes. The
+cost is buffering. A user who needs a streaming API must also receive an
+unambiguous final success or failure signal.
+
+[Three changes](../spec/DELIVERY.md) made the gap between two proofs concrete.
+The first changed the inclusive length. The other two left the length
+predicate intact and changed the branch or the offsets passed to the writer.
+Proving just the predicate would miss both. The C# publication decision now
+sits in a synchronous method. We check the method and its caller together,
+then use the independent byte contract to explain each counterexample.
+
+The resulting proof reaches the call to Emit. We still trust the supplied
+field values and must show that every path into this code awaited a successful
+body read. In tests all three clients stayed quiet after the payload, after
+the zero chunk and just before the final LF. The observation interval is
+finite. It cannot prove that all schedules are safe.
+
+## 28 · The inventory depends on the vocabulary
+
+The original screen covered common framing and message-boundary terms. It
+missed the published [Apache and nginx range cases](../evidence/RANGE-BUDGET.md).
+We expanded the vocabulary and reran the same archive. The 1,209 prior
+candidates were preserved. Of 99 range matches, two already had another
+signal, leaving 97 additional records to consider. We mapped the two that
+motivated the revision. They cannot serve as an independent recall test.
+
+These records teach different lessons. Apache's record describes a resource
+problem where HTTP gives guidance and the implementer must choose enforceable
+limits. The nginx record describes an arithmetic failure. The current HTTP
+specification explicitly addresses large decimal numerals, but the record
+does not tell us which intermediate overflowed. We should review each
+arithmetic boundary without claiming our decimal proof covers that incident.
+The ledger now separates the hypotheses, evidence and missing work.
+
+## 29 · Three requested bytes, 129 sent
+
+The first range tests could never reach our 64-octet refusal boundary.
+Changing the fixture to 130 octets exposed a distinction the original hull
+theorem omitted. A streaming decision can depend on the order of the same
+three ranges. A bridge in the last member arrives too late to reverse a
+refusal. [Two concrete requests](../spec/RANGES.md#when-the-order-of-members-matters)
+now serve as Lean examples and loopback tests.
+
+The tighter theorem bounds the cost of a successful scan relative to the
+requested lengths. The independent oracle checks every prefix against the
+missing positions. Across 1,314 lists per build we received 104 full
+responses, 1,185 partial responses and 25 unsatisfiable responses. This
+leaves an engineering choice open. Coalescing saves MIME headers at the
+expense of extra content. Measuring that tradeoff requires a workload and
+a multipart implementation. The proof cannot choose the fastest policy.
+
+## 30 · A valid symbol in the wrong production
+
+The nginx IPvFuture examples made our previous URI profile visibly
+incomplete. They also show why a generic host character predicate loses
+information. A comma can appear inside a bracketed IPvFuture address. A
+percent escape can appear in a registered name but is invalid in that
+address. We wrote a grammar based on concatenation and proved that a
+six-state scanner accepts exactly the same inputs. The C# lookup proof
+now reaches the emitted instructions and all 768 table entries. Changing
+one entry changed both live authority paths and broke the proof.
+
+The exercise also separated optional URI ports from CONNECT ports. The
+latter require digits. [Page 29](../walkthrough.html) and the
+[authority notes](../spec/TARGETS.md) distinguish recognizing a literal,
+preserving its bytes and resolving it. Our loopback services do the first
+two only.
+
+## 31 · A theorem that stayed true through a bug
+
+Our initial CONNECT checks asked whether a tunnel could open. C# and Blood
+rejected a forbidden destination before reading Host, returning 403 even
+when RFC 9112 requires 400. The former 4xx test passed both builds.
+[Port.sameGrant](../lean/Port.lean) proves why a binary decision could never
+distinguish the two modeled orders. We needed to specify the reason as well.
+
+After moving policy behind validation, we rebuilt both earlier orders and
+replayed four requests. The same C# selector and literal lookup snapshots
+gave different responses in three of them. The [results](../evidence/literal.log)
+show a gap between a verified component and the service using it. Page 30
+lets the reader remove Host and see the difference. This was a defect in
+our own prototype and an omission in our original contract. It supplies no
+evidence of a historical CVE prevented or of a change in incident rates.
+
+We then checked the actual C# caller. The [control-flow proof](../spec/TARGETS.md#compiled-ordering)
+follows all exported predecessors of the destination refusal back to the
+Host branch. Moving the refusal earlier breaks the theorem while keeping
+the two component snapshots identical. This narrows the gap to the state
+of the Host slot, the exception path and the final HTTP write.
+
+## 32 · One field, two questions
+
+Our literal comparison rejected a case variation that the Go tests
+explicitly exercise. A tempting fix was to search the entire list for
+a supported protocol. That works for the server. The same search in a
+client would silently authorize an additional layer.
+
+Of 75 deliberately chosen lists, 25 were usable offers and unacceptable
+selections for this fixture. This is a test design result, unrelated to
+how often this happens in practice. We now generate one summary table
+and prove two different readings of it. [Both controls](../spec/HANDOFF.md#offers-and-selections)
+matter. Lean caught a bad cell. The second build kept every lookup byte
+and used the wrong predicate. Initially only the wire test caught
+that error. We then checked the getter and the actual 101 branch. The same
+mutation now fails in Lean at the call target. That still leaves a concrete
+question for the next proof. Did the parser store the right summary across
+each asynchronous read?
+
+The [h11 dual-proposal test](../spec/HANDOFF.md#which-owner-gets-the-suffix)
+also made us distinguish an authorized stream with zero buffered bytes
+from a refusal. Both can produce an empty byte trace. We now model the
+result as an optional stream and check ownership over any finite list of
+read buffers. This is a composition of the branch check and the delimiter
+model. The socket loop still needs its own refinement argument.
+
+## 33 · What the first search missed
+
+Adding the words used in handshake descriptions found 96 more records
+in the same archive. One selected case was already a candidate. The other
+was invisible to all six earlier signals. A larger list alone tells us
+little about completeness. The [two records](../evidence/SWITCHES.md) gave
+us a useful experiment. Keep both response fields identical and change
+only the status or the request that preceded it.
+
+The handoff theorem already covered the first change. It said nothing
+about the second because an ordinary request never called that method.
+We checked the ordinary status guard separately and replaced its constant
+in a temporary build. The changed client silently consumed 101 as an
+interim response and published two subsequent replies. Lean rejected
+the altered guard. Following the call sites expanded both the proof and
+the vocabulary used for the historical review.
+
+The coverage gap now has a precise form. We need to prove that the
+request emitted on the wire determines the reader used for its reply,
+including after interim responses, retries and pipeline advancement.
+
+## 34 · The error arrived five bytes too late
+
+We changed which pending method the reader selected and paused the
+server five bytes into the next status line. The .NET client had already
+written `HTTP/` to stdout. The exit code would eventually report failure.
+The application could have consumed those bytes by then.
+
+[Two other changes](../evidence/OUTSTANDING.md#before-the-client-reports-failure)
+produced the same output, including one with a correct queue and an
+incorrect 304 comparison. We extended the proof from counting finals
+through the compiled method arguments and status tests to the selector.
+The novel test obligation was to examine what the caller could already
+observe **before** allowing the message to finish.
+
+## 35 · The closing 100 was our bug
+
+At first we deliberately tested that close on a 103 would be remembered
+while the client read the final response. All three builds passed. Reading
+the sender and receiver clauses of §9.6 side by side showed that the test
+itself expected the wrong behavior. The response containing close already
+ended at the blank line. On a 100 this mistake permitted an upload.
+
+We preserved the earlier binaries long enough to observe the difference.
+Six bytes went out before the fix. Zero went out afterward. With an open
+100 both revisions sent six. A [changed caller](../evidence/EXPECT.md#when-continue-means-stop)
+also released the body while the old compiled table proof still held.
+The stronger theorem now includes the termination decision. This is an
+implementation defect that the earlier local specification failed to
+capture. The RFC text was available throughout.
+
+The result argues for independent review of the properties themselves.
+Agreement across three implementations, a green test and a machine-checked
+component were compatible with the same mistake. This evidence cannot
+rank our server by security or speed.
+
+## 36 · One more read, one too many writes
+
+We proved a pending upload releases only on Continue and only once.
+That statement still allowed the send at a point where the client
+could no longer read a successful final response. The extra read
+reserved for a final head doubled as permission to act on a 17th
+informational head. Three clients agreed and returned the expected
+failure status. All three had already sent the queued six bytes.
+
+We kept the six cells intact. We moved the quota check ahead of the
+release decision and made every driver pass the number of prior heads.
+The proof now asks which prefix can authorize a write. The last allowed
+grant must still work. A policy that denies every upload would satisfy
+the safety half and fail the other half.
+
+[Page 35](../walkthrough.html) removes one hint. The [experiment](../evidence/EXPECT.md#the-last-slot)
+checks both paths on the wire, including trailers. The changed C#
+assembly has an identical lookup snapshot, so the old proof still
+succeeds. Checking the compiled caller and Step adds evidence for the
+new property. The proof still assumes the read loop supplies one accepted
+head per transition and control reaches the checked code normally.
+
+This was our implementation defect against a local resource policy.
+It adds no CVE to the ledger. When comparing servers, specify the unit
+of a budget, who consumes it and which effects it must precede.
+
+## 37 · All the payload had arrived
+
+The Go tests cut the input before each byte of a complete chunk stream.
+Kestrel checks what a pending application read sees on shutdown. The
+nginx tests use a later request to expose the boundary. Combining those
+ideas gave us [three observations at each cut](../spec/STREAMING.md#every-cut).
+
+A first draft used the expected payload alone. That misses a distinction
+on page 36. After 46 wire bytes the application can see all 26 payload
+bytes. Another byte is needed before the connection can be reused. Lean
+now proves the property for every proper prefix of a body accepted at its
+end by the batch decoder, under the model’s grammar and fuel assumptions.
+
+The [earlier discard result](../evidence/drain-before.log) was permitted by
+the RFC. We chose a common local response policy to make the three
+servers predictable for callers. C# now turns premature body EOF into a
+400 before final commitment. Moving that decision to the generic socket
+reader would risk sending a reply on idle EOF. The catch belongs around
+the body operation. A 100 keeps the error path available. A 200 closes it.
+
+The proof moved from assuming a trustworthy completion event to checking
+bytes in a restricted grammar and compiled response selection under
+explicit assumptions. Connecting those two pieces still depends on the
+actual pump raising the expected exception. The socket tests exercise
+that connection. They do not establish it for every possible execution.
+
+## 38 · When is a quote a delimiter?
+
+The [Kestrel examples](../spec/EXTENSIONS.md) made us ask what should
+happen after any number of backslashes. In a quoted extension, every
+pair represents one literal backslash. A remaining backslash consumes
+the next quote. Stopping at that quote can turn an unfinished value into
+an accepted size line. This matters even for a chunk of size zero.
+
+We wrote the grammar separately from the transition table. Lean checks
+their agreement on arbitrary byte lists using a shared classification.
+It also checks the compiled C# lookups. AnTT checks the parity argument
+on events. Changing the end of line transition let an unfinished value
+through on each tested build. The C# lookup proof failed as expected.
+The new [round trip](../lean/ExtendedBody.lean) carries extensions through
+data chunks, the last chunk and populated trailers. Splitting its emitted
+fixture at all 78 positions exercised the socket readers. A sender's
+writes do not determine the segmentation observed by a TCP receiver.
+
+## 39 · Which function did we prove?
+
+The Lean table and the Rust compatibility tests told us little about
+the native Rattle proof path. We wrote a [total function](../rattle/grant/src/lib.rt)
+with ten postconditions directly in Rattle. Changing one comparison
+invalidated two claims. Returning permission twice invalidated a different
+pair. The [recorded failures](../evidence/native-grant.log) name the exact
+clauses. This is a useful review technique because it shows which change
+each requirement can detect.
+
+There are three separate questions left after a successful local proof.
+Does the build link that function? Does the caller count earlier replies
+correctly? Does the transport send only what the function permits?
+A dependency audit can address the first question. The other two require
+reasoning about caller state and effects. Even the right count is only
+part of the decision when an interim response requests closure.
+
+## 40 · The proof passed after we deleted a requirement
+
+We left the upload implementation alone and removed the obligation
+to wait on a hint. Rattle could still prove the remaining clauses.
+What did the weaker contract allow? For a first response of 103,
+both waiting and stopping satisfied it. A client could abandon a valid
+upload before the next 100 and still pass that proof.
+
+[Lean checked both answers](../evidence/grant-bridge.log). With the clause
+restored, Lean showed the translated contract uniquely determines the
+C# decision for every parsed status in the shared domain. This suggests
+a useful review practice. Change the code to test whether the proof
+detects a defect. Then change the specification to test whether a
+separate requirement detects the missing obligation.
+
+## 41 · Field boundaries are not coding boundaries
+
+What if the three implementations see the same coding list partitioned
+three different ways? We had a one-token transition proof and a table
+of 48 framing decisions. Neither alone answered the question.
+
+[The joint theorem](../evidence/BLOOD-IR.md) lets each implementation choose
+a different partition. The only shared inputs are the ordered sequence of
+classified tokens and the length category. Two occurrences of chunked
+force rejection, even when they arrive on different field lines. Changing
+order can change the answer. The next gap is proving the raw field readers
+produce those same tokens, including quoted commas and empty elements.
+
+## 42 · The status was right and the socket reset
+
+We checked every two-write split of several repeated fields. One Blood
+run passed the response checks and failed on the very last read. That
+turned [RFC 9112 §9.6](../spec/TEARDOWN.md) into a separate transport
+requirement. All three staged listeners now half-close their output and
+discard a bounded amount of late input. This discard can never license
+another request. We also held client write sides open to check whether
+every worker could get stuck waiting for a peer.
+
+Lean checked bounds on a model of the closing reads. The loopback test
+checks the actual socket. Neither establishes that the peer always gets
+the response under arbitrary scheduling. That distinction matters to
+any claim about reliability or security.
+
+## 43 · Ten seconds since when?
+
+The socket timeout in the Rattle listener applied to one blocking read.
+A client could make progress while an entire head remained incomplete.
+In a loopback check one extra write kept the request open past thirteen
+seconds. We moved the clock to the start of each HTTP read phase and
+kept the existing unread buffer across phase boundaries.
+
+[The staged checks](../evidence/phase-staged.log) exercised every worker in
+each listener. The next question is how much work we permit between time
+checks, especially when writing to a slow peer. A bounded read phase
+alone cannot answer it. This is another reason a verified line parser
+alone would be insufficient evidence for a production server.
+
+## 44 · The search terms were part of the specification
+
+The initial metadata screens did not select three historical Node.js
+records about time and availability. Our question had been which bytes
+belong to a request. A second question is how long a server will wait
+for those bytes. The [additional screen](../spec/TEARDOWN.md#screening-for-missing-requirements)
+added 72 candidates. The [case ledger](../evidence/CASES.md) now includes
+three timing cases and a fourth case about CR without LF.
+
+All three listeners retired an incomplete second head despite a partial
+write five seconds in. That experiment was inspired by Node's test.
+The test also highlighted a policy difference. Node expects a 408 in
+that scenario. Our listeners silently retire the connection.
+
+## 45 · What belongs to the field value?
+
+A colon is illegal in a field name. Inserting one into the middle of a
+name still leaves a perfectly valid field line. The name now ends
+earlier and the original colon becomes part of the value. The tests
+need to distinguish a byte's position from its role in the parsed message.
+
+The [field proof](../spec/SECTIONS.md#from-line-decisions-to-a-complete-field-section)
+preserves repeated names, optional whitespace and byte order. This let
+us specify an exact round trip before normalization. A normalized map
+would lose those distinctions. The model also pins down the two bytes
+required for the last empty line. Forgetting either the name restriction
+or the last byte broke a different theorem.
+
+## 46 · A faster decision still needs the same proof
+
+The Blood compiler emitted a local 512-byte table in the line step.
+The range version used five byte comparisons. We kept the first version
+as a benchmark reference and asked Lean to verify the comparisons in the
+new compiler output. Both versions satisfy the same raw field theorem.
+Changing the expected byte after CR makes the new proof fail.
+
+The [paired measurements](../bench/README.md#blood-line-scanning) showed
+lower process CPU time for the isolated range checks on each input.
+The server trials were much noisier. On the binary echo workload each
+build won four times. We adopted the simpler branch code based on the
+local CPU result and preserved proof coverage. The measurements leave
+the server-wide speed question open.
+
+## 47 · When both hops count the wrong thing
+
+What would catch a missing ownership rule? We [modeled three actors](../tla/README.md)
+and gave the proxy and client separate counters. Either can retire on a 103
+without exceeding the number of requests sent. With ownership enabled, TLC
+catches that first mistake. With only counter bounds and progress checks,
+TLC finds a later deadlock. A final reply is waiting and the receiver thinks
+it has nothing left to read. All six bounded response histories passed on
+each native client. This tests one projection of the model onto the wire.
+
+## 48 · When the requirement is too strong
+
+A tempting requirement says a rejected upload must never send a body.
+[TLC found a counterexample](../tla/README.md#whose-decision-allows-the-upload)
+with unchanged actors. A proxy grants permission, the origin rejects,
+and the client receives only the grant before sending. Our earlier tests
+covered refusal before permission. That ordering matters. The revised
+client requirement refers to the replies it has consumed. A second 100
+cannot authorize a second copy. The model also caught a proxy that waited
+for the body before passing on the grant. Neither hop can progress in
+that scenario without a timeout or external intervention.
+
+## 49 · Can we repeat the build in another directory?
+
+The [Blood replay](../evidence/blood-repeat.log) compiled the same 33 inputs
+in two fresh project directories, compared the native bytes and checked
+all 48 decisions against Lean. The verification script installs that
+checked binary atomically. The [.NET replay](../evidence/dotnet-repeat.log)
+compared all five Release outputs with the project path mapped to a
+stable source path. The two clean roots matched and the normal project
+produced the same DLL. [These hashes](../evidence/tlc-builds.log) identify
+the clients that passed both sets of model histories. The experiment
+holds the host and toolchains fixed. Rattle still needs a comparable
+clean-build experiment. An earlier mismatch between Blood workspaces
+with different build histories remains unexplained.
+
+## 50 · All data arrived. Did the message finish?
+
+[Go's TestBodyReadBadTrailer](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer_test.go#L19-L43)
+returns both halves of foobar before the trailer read fails. This is
+expected streaming behavior. Our streaming echo can likewise send the
+payload before knowing whether the upload will finish. It must withhold
+the terminal response chunk on truncation. Our buffered pipeline client
+has a different promise. It publishes a response only after the complete
+message has arrived. We now check both directions at every byte cut of
+a repeated trailer section. [Model, proof and controls](../tla/README.md#can-the-next-exchange-start).
+
+## 51 · A relay has two header boundaries
+
+Go retains a buffered reader, Node hands off a slice, and nginx checks
+for unconsumed request bytes. [The comparison](../spec/HANDOFF.md) suggested
+a test where a relay already holds opaque bytes before the second hop
+switches. We chose a marker beginning with a complete HTTP status line.
+A successful handoff must preserve those bytes as data. Losing the prefix
+can leave the entire exchange looking successful. That is why the
+[model](../tla/README.md#who-owns-bytes-after-a-switch) checks output equality
+in addition to eventual completion.
+
+## 52 · A perfect boundary can hide a corrupt body
+
+Our first TLA+ receive rule accidentally required the next request token
+on every read. TLC deadlocked on an empty message. After we grouped the
+condition correctly, the model passed. Then we deliberately swapped two
+payload bytes. Length, progress and the start of the following request
+were still correct. We added byte order as a separate invariant.
+[Lean and TLC controls](../tla/README.md#does-a-relay-preserve-the-body)
+explain why both promises matter.
+
+## 53 · What if the GC is wrong?
+
+That question forced us to separate the theorem about selected compiled
+instructions from the claim about the running program. The runtime is
+one assumption. Another is that the caller actually passes the correct
+state. A verified backend reduces the number of unchecked steps while
+leaving the contract itself open to review. [Trust inventory](../evidence/TRUST.md).
+
+## 54 · The same application from two empty roots
+
+We checked the [Rattle application build](../evidence/NATIVE.md#rebuilding-the-native-rattle-application)
+from scratch twice, including the four protocol libraries. Both verdicts
+matched the Bazel executable. The earlier Blood and .NET comparisons
+likewise held the host and toolchain constant. Repeating the same build
+can detect stale local artifacts. It cannot reveal a systematic defect
+in shared dependencies.
+
+## 55 · A connection can be idle only between requests
+
+The line classifier has no input byte for EOF. Even proving the action
+for all 256 bytes in both states left a question open. What should the
+caller do when the next read returns nothing? Blood and Rattle already
+distinguished idle close from truncated headers. C# silently closed
+both. We chose the same local policy for all three, without treating
+either original choice as an RFC violation. [The compiled C# controls](../spec/STREAMING.md#an-incomplete-request-head)
+show how moving that distinction by one call site changes observable
+behavior. The 306 loopback checks include every possible cut of one
+request head with and without a preceding request.
+
+## 56 · A parser can choose 400 and the client can hear nothing
+
+We repeated the same EOF cuts with Go and Kestrel. Go went silent for
+one to three bytes on a reused connection. Its idle loop peeks at four
+bytes. Kestrel sometimes produced no first response when we closed the
+sending direction immediately, even with a complete request. The source
+has separate paths for detecting an invalid request and aborting output
+on transport completion. The wire alone cannot tell us which ran first.
+
+The experiment changed how we describe an error proof. It can establish
+the selected action under a precise EOF assumption. A claim about
+delivery requires another model and assumptions about transport progress.
+[Five listeners, three schedules and the complete controls](../evidence/HEAD-EOF.md).
+
+## 57 · The method was right both times
+
+We sent an empty POST with 98 caller fields. Host and Connection brought
+the count to 100. The client still had to account for the length it
+chose to emit, even though there were no content bytes.
+
+We changed the field budget and Lean rejected the compiled method.
+Then we restored the method and changed its caller to say there would
+be no length. The same proof passed. Both changed clients put 101 fields
+on the wire. A new check follows the Boolean local from the call to the
+branch that writes the header. [Trace, controls and limits](../evidence/REQUEST-FIELDS.md).
+
+That is a practical answer to the question about trusting the runtime.
+We can distinguish an incorrect decision from incorrect inputs to it,
+even while assuming the runtime works. The live test supplied the
+observation that forced us to expand the check.
+
+## 58 · Did we test the binary we intend to ship?
+
+Checking Blood before building changed the executable. Linting first
+did too. We repeated the tests on the clean build that the verification
+script installs. Both passed. That does not explain why 64 bytes of
+machine code differ in size. Until we understand the compiler behavior,
+the build order belongs in the reproduction instructions.
+[Five controlled builds](../evidence/REQUEST-FIELDS.md#why-two-blood-hashes).
+
+## 59 · One omitted obligation, one real request
+
+This time we kept the faulty Rattle sender fixed while we varied the
+contract. Rattle rejected it, then issued a theorem after we removed
+one clause. We linked and ran that second variant. A TCP peer received
+101 fields. The unmodified client refused to connect.
+
+Lean pinned down the omission for every count. The weakened contract
+admits a wrong answer exactly when the caller supplies 98 fields and
+the serializer adds a length. That is a different failure from the C#
+caller passing the wrong flag in §57. Checking the caller alone would
+miss it. [Native record and proof](../evidence/REQUEST-FIELDS.md#can-a-proved-native-client-send-the-extra-field).
+
+## 60 · The rejection was already there
+
+An 8 MiB upload stalled even though a complete 413 was available. The
+client waited for its write before starting the reader. A five-second
+test exposed the wait in all three implementations. Buffered response
+parsing alone could never fix the ordering.
+
+We added concurrent receipt to the one-shot clients. A second schedule
+held back the error body until the client stopped sending. It forced
+the shutdown decision to move to the response head. Waiting for the
+complete response was still too late. A truncated error body must keep
+the output private even after the upload has stopped.
+
+TLC reproduced both circular waits without socket timers. Lean checked
+the bounded graph and an independent progress argument over arbitrary
+queue capacity greater than zero. The wire tests show why a claim about
+new writes must be distinguished from a claim about bytes arriving at
+the peer. Several MiB were already in flight.
+[Four schedules, implementation changes and proof scope](../evidence/DUPLEX.md).
+
+## 61 · Permission is observable before completion
+
+Our replay test expected six bytes after a grant even if the next
+response was already a refusal. That assumption came from the order
+of operations in the old clients. Giving the response reader a chance
+to run exposed the mistake in the test.
+
+We kept the one-grant rule and separated three observations. The decision
+can authorize once. The wire can carry any prefix of that one upload.
+A server seeing EOF before the last blank line must reject the message.
+Lean covers all strict cuts of the modeled encoding, including arbitrary
+delimiter-safe trailer pairs. The server tests check the actual status,
+connection close and output on every cut of two fixtures.
+[Blocked clients, incomplete uploads and remaining runtime assumptions](../evidence/STREAMING-REFUSAL.md).
+
+The one-byte control in [SegmentedTrailers](../lean/SegmentedTrailers.lean)
+showed why checking the first response alone was insufficient. A reader
+can return exactly the right body and drop the G of GET when it shares
+a read with the trailer terminator. The theorem now preserves all remaining
+bytes, and the regression waits for the second response.
+
+## 62 · The wrong program can have the right function hash
+
+The quota mutation changed what Blood does on reply seventeen. The
+generated cells stayed the same. So did every byte of the gate function
+in the emitted LLVM. Only the callee returning the quota had changed
+in this pair of functions. A proof based on the table and a digest of the
+caller would have missed the difference.
+
+The reader now follows the quota call. Lean compares both decisions
+against the Rattle clauses and checks concrete witnesses for three
+deliberately wrong builds. One changed decision would grant twice,
+but the post-grant Blood loop does not act on another send decision.
+That distinction matters when reporting what a control demonstrates.
+[Proof, controls and limits](../evidence/BLOOD-GRANT.md).
+
+Then we left both the gate and its quota alone. We reset the count when
+the writer started. All six over-budget cases reached success in the
+changed Blood build. The lesson was to specify the entire leading run
+of informational responses independently of where the implementation
+splits its loops. [Two-phase model](../lean/GrantPhases.lean) · [Wire observations](../evidence/grant-count.log).
+
+## 63 · A reader can see the refusal and still hang
+
+The first deadlock reproduced what the old clients did. They waited for
+more input or socket space while the peer was waiting for them to close.
+The second control actually read the 417 and stopped the writer. It then
+waited for all four units to be sent. That is impossible after cancellation.
+Both failures produced exactly the same peer messages. A socket transcript
+alone could not explain which one happened.
+
+We initially expected both deadlocks to require a full socket in the file
+case. TLC found that the second can occur with an empty queue. The test now
+checks the different conditions at the point where each model stalls.
+
+When we removed the one-grant requirement, the changed model authorized
+the body twice and still passed every remaining check. Lean rejected the
+extra authorization in the projected history. The observed prefix
+103, 100, 100 was already sufficient, before a final reply arrived.
+[Model, fairness and replay](../tla/README.md#what-happens-if-the-body-writer-cannot-finish)
+· [Recorded run](../evidence/upload-race.log)
+
+## 64 · Source identity was insufficient
+
+The baseline suite finished with matching source manifests. After copying
+the revised files, a successful incremental build still produced the old
+C# DLL. The copied source retained a modification time earlier than the
+baseline DLL. A byte comparison against the staged build caught the problem
+before the new socket run. Forcing a rebuild restored the expected bytes.
+A third build in an empty directory also produced the same DLL.
+
+The [proof runner](../direct/prove.sh) now rebuilds the release DLL and the
+instruction reader, logs both digests and compares the DLL to a clean build
+from the copied sources before extracting instructions. The clean build
+uses the same SDK and environment. This catches stale output here and
+does not establish compiler correctness or independent reproducibility.
+
+## 65 · A peer can see EOF while our reader is still waiting
+
+One byte past the local upload limit, the C# writer had failed but its
+response loop had no reason to wake. Blood signaled EOF to the server
+while leaving its own reader waiting. Native Rattle shut down both sides.
+We learned to test both the bytes the peer received and whether the
+client could finish independently of a final reply.
+
+Then we let a 200 arrive first. A complete response still cannot make a
+failed upload a successful echo. The test now checks for empty stdout
+and absence of a last chunk in all three early-response schedules.
+[Source limit, proofs and controls](../evidence/SOURCE-END.md)
+
+## 66 · The second await matters too
+
+Closing on a failed writer while waiting for the status line solved the
+first reproducer. A peer can also send an entire status line and all but
+one byte of a response. The read then moves to the response body.
+Removing the writer from just that second wait reproduced a stall with
+a fully valid head. We now check both arguments in compiled code and
+both schedules on a live socket. [Instruction checks and limits](../evidence/SOURCE-END.md#two-c-call-sites-two-independent-ways-to-lose-the-failure)
+
+## 67 · Why would a client send the body after a 500?
+
+Go's tests expect exactly that for a persistent connection. I had to
+separate the application's interest in the body from the obligation
+to finish a message on a shared byte stream. The echo client always
+asks to close. Its rule would be incomplete if we simply added pooling.
+Lean now constructs a trace for every covered sequence before proving
+what all such traces allow. Dropping a 200 between a 103 and a 100
+changes zero grants to one. [The experiment](../evidence/INTERIM.md)
+
+## 68 · Finished at which end?
+
+A proxy has all three bytes. The origin has consumed one. Both sides
+have a complete response. The front connection can be eligible for reuse
+while the back connection still owes two bytes. Swapping those counts
+broke the model even though the proxy's local byte accounting was correct.
+The real design question is what evidence the proxy could observe.
+[Compare the decisions on page 51](../walkthrough.html) and [inspect the model](../tla/ExpectPool.tla).
+
+## 69 · What can the proxy know?
+
+We strengthened the mistaken rule to require forwarding every byte.
+TLC still found a counterexample. Three received, three sent, zero
+consumed. Lean checks every terminal row and proves a more useful
+general result. With progress frozen at the final and no acknowledgment,
+local counts cannot tell an unread body from a completed one. An
+implementation cannot compute that exact predicate from those inputs.
+A realistic persistence rule must account for what happens after the
+final, including a peer's obligation to drain or close.
+[Assumptions and theorem](../evidence/INTERIM.md#what-can-the-proxy-know)
+
+## 70 · The 200 arrived before we sent a byte
+
+The echo route gives us a way to watch progress after a final status.
+We waited for 200, then finished or interrupted the request at every
+cut in two fixtures. All three servers held back the final response
+chunk on interruption and returned the next response in order on
+completion. This route deliberately couples response completion to
+request completion. We cannot assume other servers do the same.
+[396 exchanges and the fixed-length proof](../spec/STREAMING.md#a-200-head-before-the-first-request-byte-of-content)
+
+## 71 · Queued does not mean parsed
+
+The frozen model needed to know whether the origin had read the last
+byte. Letting the origin continue after a final changed the question.
+A sender can finish the body and queue GET. The origin must drain the
+body before parsing that GET. With three bytes in flight we observed
+a legal queue operation when the origin had read only one. Go's
+persistent path and our one-shot clients make different choices.
+[Model and socket observations](../evidence/AFTER-FINAL.md)
+
+## 72 · Every remaining step passed
+
+At two bytes sent, one forwarded and zero consumed, both buffers are full.
+Removing the origin read left no moves. A one-way test for the legality
+of every move still passed. We now check equality of the available byte
+moves in each active state. Lean rejected the omission, TLC reported
+the deadlock and the unbounded model supplied a decreasing count for
+all three stages. [Try removing the read on page 52](../walkthrough.html).
+
+## 73 · An empty response can take five bytes
+
+The Kestrel 205 tests led to two obligations. The origin must generate
+no content, and a recipient still needs to read the correct framing.
+An empty chunked reply takes five bytes after the head even with no
+trailers. The wrong reader reports zero and leaves the next reader on
+the digit 0. A content-length assertion misses that error.
+
+Rattle also proved a reader that rejects every 205 once we removed the
+positive clause. Lean showed that the same empty input admitted two
+answers under that weakened contract. Restoring the clause made Rattle
+reject the changed reader. [Evidence and boundaries](../evidence/RESET.md)

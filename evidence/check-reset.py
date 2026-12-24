@@ -73,8 +73,8 @@ theorem gap : resetSpec 205 0 0 ∧ resetSpec 205 0 1 := by simp [resetSpec]
     print('Lean rejected the rebuilt C# decision testing status 206')
     # Check the actual changed command, not just the extracted method.
     import socket
-    from client_pipeline import peer,result
-    from reset_checks import HEAD,ONE
+    from tests.client.client_pipeline import peer,result
+    from tests.reset_checks import HEAD,ONE
     with socket.create_server(('127.0.0.1',0)) as listener:
         listener.settimeout(6)
         for folder,expected,exit_code in [(root/'direct/csharp',b'',1),(cs,b'205 1\nx',0)]:

@@ -50,7 +50,7 @@
         "updated": "2024-08-07T08:58:02.106Z",
         "vendor_publications": []
       },
-      "regression": "grant_checks.py",
+      "regression": "tests/client/grant_checks.py",
       "related_control": "evidence/check-grant-count.py",
       "related_property": "interim-limit",
       "rfc_markdown": "[9110 \u00a715.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2) describes interim responses and forwarding.",
@@ -88,7 +88,7 @@
         "updated": "2024-08-06T23:29:55.461Z",
         "vendor_publications": []
       },
-      "regression": "range_checks.py",
+      "regression": "tests/server/range_checks.py",
       "related_control": "evidence/check-range-budget.py",
       "related_property": "range-quota",
       "rfc_markdown": "[9110 \u00a717.15](https://www.rfc-editor.org/rfc/rfc9110#section-17.15) advises ignoring, rejecting or coalescing excessive ranges.",
@@ -126,7 +126,7 @@
         "updated": "2024-09-16T18:39:56.411Z",
         "vendor_publications": []
       },
-      "regression": "range_checks.py",
+      "regression": "tests/server/range_checks.py",
       "related_control": "evidence/check-range-budget.py",
       "related_property": "range-number",
       "rfc_markdown": "[9110 \u00a714.1.2](https://www.rfc-editor.org/rfc/rfc9110#section-14.1.2) requires handling large numerals without conversion overflow.",
@@ -166,7 +166,7 @@
           "https://nodejs.org/en/blog/vulnerability/november-2018-security-releases/"
         ]
       },
-      "regression": "phase_checks.py",
+      "regression": "tests/server/phase_checks.py",
       "related_control": "evidence/check-clock.py",
       "related_property": "head-clock",
       "rfc_markdown": "[9112 \u00a79.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) leaves timeout duration open.",
@@ -207,7 +207,7 @@
           "https://nodejs.org/en/blog/vulnerability/february-2019-security-releases/"
         ]
       },
-      "regression": "phase_checks.py",
+      "regression": "tests/server/phase_checks.py",
       "related_control": "evidence/check-clock.py",
       "related_property": "reuse-clock",
       "rfc_markdown": "[9112 \u00a7\u00a79.3\u20139.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) cover persistence and timeouts.",
@@ -259,7 +259,7 @@
           "https://nodejs.org/en/blog/vulnerability/september-2020-security-releases/"
         ]
       },
-      "regression": "phase_checks.py",
+      "regression": "tests/server/phase_checks.py",
       "related_control": "evidence/check-clock.py",
       "related_property": "phase-clock",
       "rfc_markdown": "[9112 \u00a79.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) supplies no application-level availability bound.",
@@ -350,7 +350,7 @@
           "https://httpd.apache.org/security/vulnerabilities_24.html"
         ]
       },
-      "regression": "drain_checks.py",
+      "regression": "tests/server/drain_checks.py",
       "related_control": "evidence/control.py",
       "related_property": "drain",
       "rfc_markdown": "[9112 \u00a79.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) requires consuming the request body or closing after the response.",
@@ -365,7 +365,7 @@
         "log": "evidence/tlc.log",
         "mutation": "data",
         "property": "Boundary",
-        "regression": "reuse_model_checks.py",
+        "regression": "tests/models/reuse_model_checks.py",
         "scope": "Serial reuse requires complete framing. No Apache input filter or failed drain model.",
         "source": "tla/Reuse.tla",
         "source_sha256": "3b05a1a9d501a408c440a87824b502e2cca018c13897b005aa1841c67e4b06d5"
@@ -444,7 +444,7 @@
           "https://nodejs.org/en/blog/vulnerability/july-2022-security-releases/"
         ]
       },
-      "regression": "transfer_checks.py",
+      "regression": "tests/framing/transfer_checks.py",
       "related_control": "direct/prove.sh",
       "related_property": "chain",
       "rfc_markdown": "[9112 \u00a7\u00a76.1, 6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) define final coding and request length.",
@@ -601,7 +601,7 @@
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/section-live.log",
-      "evidence_limits_markdown": "[Codings.ordered and AnTT codingSplit](CODINGS.md) cover token grouping. [Direct folding tests](../section_checks.py) reject continuation lines. Byte-level normalization proofs remain open. [Native component and ChainBridge.agreement](NATIVE.md)",
+      "evidence_limits_markdown": "[Codings.ordered and AnTT codingSplit](CODINGS.md) cover token grouping. [Direct folding tests](../tests/framing/section_checks.py) reject continuation lines. Byte-level normalization proofs remain open. [Native component and ChainBridge.agreement](NATIVE.md)",
       "lean": "Codings.ordered",
       "native_rattle_verified": false,
       "project_policy": "Keep repeated field lines ordered and distinguish them from obsolete folding. Reject folded requests.",
@@ -614,7 +614,7 @@
           "https://nodejs.org/en/blog/vulnerability/july-2022-security-releases/"
         ]
       },
-      "regression": "section_checks.py",
+      "regression": "tests/framing/section_checks.py",
       "related_control": "direct/prove.sh",
       "related_property": "fold",
       "rfc_markdown": "[9110 \u00a75.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) preserves field order. [9112 \u00a75.2](https://www.rfc-editor.org/rfc/rfc9112#section-5.2) gives specific obsolete folding rules.",
@@ -774,7 +774,7 @@
         "updated": "2025-04-30T22:24:47.709Z",
         "vendor_publications": []
       },
-      "regression": "line_checks.py",
+      "regression": "tests/framing/line_checks.py",
       "related_control": "evidence/check-line-control.py",
       "related_property": "line",
       "rfc_markdown": "[9112 \u00a72.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) allows LF tolerance for the start line and fields.",
@@ -933,7 +933,7 @@
         "updated": "2026-10-08T21:13:51.947Z",
         "vendor_publications": []
       },
-      "regression": "line_checks.py",
+      "regression": "tests/framing/line_checks.py",
       "related_control": "evidence/check-line-split.py",
       "related_property": "pending-cr",
       "rfc_markdown": "[9112 \u00a72.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) excludes bare CR in a protocol element.",
@@ -1074,7 +1074,7 @@
           "https://pkg.go.dev/vuln/GO-2023-2382"
         ]
       },
-      "regression": "metadata_checks.py",
+      "regression": "tests/server/metadata_checks.py",
       "related_control": "evidence/check-metadata.sh",
       "related_property": "account",
       "rfc_markdown": "[9112 \u00a77.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) recommends reasonable aggregate limits.",
@@ -1124,7 +1124,7 @@
           "https://lists.apache.org/thread/0rqq6ktozqc42ro8hhxdmmdjm1k1tpxr"
         ]
       },
-      "regression": "section_checks.py",
+      "regression": "tests/framing/section_checks.py",
       "related_control": "evidence/control.py",
       "related_property": "trailers",
       "rfc_markdown": "[9112 \u00a77.1.2](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.2) defines trailers. [9110 \u00a7\u00a75.4, 6.5](https://www.rfc-editor.org/rfc/rfc9110#section-6.5) address limits and processing.",
@@ -1140,7 +1140,7 @@
         "log": "evidence/tlc.log",
         "mutation": "zero",
         "property": "Complete",
-        "regression": "reuse_model_checks.py",
+        "regression": "tests/models/reuse_model_checks.py",
         "scope": "The streaming fixture cannot finish at the zero chunk. No Tomcat trailer size or recovery model.",
         "source": "tla/Reuse.tla",
         "source_sha256": "3b05a1a9d501a408c440a87824b502e2cca018c13897b005aa1841c67e4b06d5"
@@ -1247,7 +1247,7 @@
         "updated": "2025-02-13T17:27:34.444Z",
         "vendor_publications": []
       },
-      "regression": "transfer_checks.py",
+      "regression": "tests/framing/transfer_checks.py",
       "related_control": "direct/prove.sh",
       "related_property": "duplicates",
       "rfc_markdown": "[9110 \u00a75.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) and [9112 \u00a76.1](https://www.rfc-editor.org/rfc/rfc9112#section-6.1) govern ordering and coding chains.",
@@ -1289,7 +1289,7 @@
         "updated": "2025-11-04T16:11:10.950Z",
         "vendor_publications": []
       },
-      "regression": "metadata_checks.py",
+      "regression": "tests/server/metadata_checks.py",
       "related_control": "evidence/check-metadata.sh",
       "related_property": "account",
       "rfc_markdown": "[9112 \u00a77.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) gives no universal numeric extension cap.",
@@ -1434,7 +1434,7 @@
           "https://github.com/envoyproxy/envoy/security/advisories/GHSA-vcf8-7238-v74c"
         ]
       },
-      "regression": "switch_intent.py",
+      "regression": "tests/client/switch_intent.py",
       "related_control": "evidence/check-intent.py",
       "related_property": "advertisement",
       "rfc_markdown": "[9110 \u00a7\u00a77.8 and 15.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) distinguish an advertisement from a 101 selection.",
@@ -1450,7 +1450,7 @@
         "log": "evidence/tlc.log",
         "mutation": "advert",
         "property": "Consent",
-        "regression": "switch_model_checks.py",
+        "regression": "tests/models/switch_model_checks.py",
         "scope": "A 200 advertisement alone cannot switch an Upgrade request. No Envoy filter model.",
         "source": "tla/Switch.tla",
         "source_sha256": "6309bdcdcd25f8886932c66cf6d30c71984c5793c60ea8b8264bc3d2500ab584"
@@ -1499,7 +1499,7 @@
           "https://pkg.go.dev/vuln/GO-2024-2963"
         ]
       },
-      "regression": "pool_checks.py",
+      "regression": "tests/models/pool_checks.py",
       "related_control": "lean/ExpectPool.lean",
       "related_property": "early-final",
       "rfc_markdown": "[9110 \u00a710.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits an immediate final.",
@@ -1514,7 +1514,7 @@
         "log": "evidence/after-final.log",
         "mutation": "skip",
         "property": "Written",
-        "regression": "after_final_checks.py",
+        "regression": "tests/models/after_final_checks.py",
         "scope": "Persistent empty-final branch requires writing the body before a successor. Go comparison only.",
         "source": "tla/AfterFinal.tla",
         "source_sha256": "7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54"
@@ -1594,7 +1594,7 @@
           "https://pkg.go.dev/vuln/GO-2025-3563"
         ]
       },
-      "regression": "line_checks.py",
+      "regression": "tests/framing/line_checks.py",
       "related_control": "evidence/check-line-control.py",
       "related_property": "line",
       "rfc_markdown": "[9112 \u00a77.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) uses CRLF after the size. The start-line and field exception does not extend to chunk sizes.",
@@ -1749,7 +1749,7 @@
           "https://github.com/python-hyper/h11/security/advisories/GHSA-vqfr-h8mv-ghfj"
         ]
       },
-      "regression": "line_checks.py",
+      "regression": "tests/framing/line_checks.py",
       "related_control": "evidence/check-line-control.py",
       "related_property": "payload",
       "rfc_markdown": "[9112 \u00a77.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) requires CRLF after chunk data.",
@@ -1894,7 +1894,7 @@
           "https://lists.apache.org/thread/r95dq29ywcd1f4x30snxlqmb12z4s4kc"
         ]
       },
-      "regression": "pool_checks.py",
+      "regression": "tests/models/pool_checks.py",
       "related_control": "tla/check-pool.py",
       "related_property": "front-body",
       "rfc_markdown": "[9112 \u00a79.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) requires consuming the request body or closing.",
@@ -1964,7 +1964,7 @@
           "https://cna.erlef.org/cves/CVE-2026-43974.html"
         ]
       },
-      "regression": "switch_intent.py",
+      "regression": "tests/client/switch_intent.py",
       "related_control": "evidence/check-intent.py",
       "related_property": "unsolicited",
       "rfc_markdown": "[9110 \u00a715.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2.2) describes a 101 as agreement to a client request.",
@@ -1979,7 +1979,7 @@
         "log": "evidence/tlc.log",
         "mutation": "unsolicited",
         "property": "Consent",
-        "regression": "switch_model_checks.py",
+        "regression": "tests/models/switch_model_checks.py",
         "scope": "An ordinary GET cannot switch on 101. No Gun process or mailbox model.",
         "source": "tla/Switch.tla",
         "source_sha256": "6309bdcdcd25f8886932c66cf6d30c71984c5793c60ea8b8264bc3d2500ab584"

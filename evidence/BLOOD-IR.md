@@ -58,7 +58,7 @@ The template reader, its interpretation, the Rattle contract translator
 and .NET extraction are trusted. The theorem starts after tokenization.
 Compiler optimizations, ABI, enum assignments in callers, actual socket
 loops and connection shutdown remain separate obligations. TCP can
-coalesce writes, so [sender cuts](../regroup_checks.py) complement the
+coalesce writes, so [sender cuts](../tests/framing/regroup_checks.py) complement the
 proof without establishing every possible read schedule.
 
 ## What if CR and LF arrive in different reads?

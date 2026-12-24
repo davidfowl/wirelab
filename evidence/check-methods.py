@@ -12,8 +12,8 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct_checks import server
-from method_checks import HOST,exchange,READ
+from tests.direct_checks import server
+from tests.server.method_checks import HOST,exchange,READ
 
 PROJECT=ROOT/'direct/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
@@ -42,7 +42,7 @@ def verify(out):
     work.mkdir()
     for mod in ['Policy','Selector','Methods','MethodsIL','AllowIL']:
         shutil.copy(ROOT/'lean'/f'{mod}.lean',work)
-    subprocess.run(['python',str(ROOT/'cil.py'),str(PROJECT/DLL)],cwd=out,check=True)
+    subprocess.run(['python',str(ROOT/'tools/cil.py'),str(PROJECT/DLL)],cwd=out,check=True)
     env=dict(os.environ,LEAN_PATH=str(work))
     def compile_mod(mod):
         subprocess.run(['lean','-o',mod+'.olean',mod+'.lean'],cwd=work,env=env,check=True)

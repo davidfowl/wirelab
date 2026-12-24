@@ -5,7 +5,7 @@ import os,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from direct import dispatch_path,notice_path,ordinary_path,close_path
-from notice_checks import ADDR,threshold
+from tests.client.notice_checks import ADDR,threshold
 
 CS=ROOT/'direct/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')

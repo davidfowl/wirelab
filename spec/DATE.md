@@ -45,7 +45,7 @@ formatting and the connection to compiled code remain outside the proof.
 calendar days with a forward enumeration, then sample complete strings
 including the 2038 boundary. [Controls](../evidence/date-proof.log)
 change a month boundary in Lean and remove the century exception in the
-compatibility build. [Live tests](../date_checks.py) record a local
+compatibility build. [Live tests](../tests/server/date_checks.py) record a local
 interval around each response and compare the sole Date value with the
 independent Python GMT formatter. The [run](../evidence/date-live.log)
 covers eight responses on each server, including a second request after
@@ -59,5 +59,5 @@ source env.sh
 bash evidence/check-calendar.sh compat
 rustc --edition=2024 -A dead_code --test rattle/compat_tests.rs -o rattle/tests
 rattle/tests
-python date_checks.py
+python -m tests.server.date_checks
 ```

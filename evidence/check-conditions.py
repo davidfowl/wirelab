@@ -7,8 +7,8 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from condition_checks import exchange, lines, WEAK, TAG
-from interop import server
+from tests.server.condition_checks import exchange, lines, WEAK, TAG
+from tests.interop import server
 
 PROJECT=ROOT/'direct/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')

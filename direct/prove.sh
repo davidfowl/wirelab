@@ -29,7 +29,7 @@ python direct/ext_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lea
 python direct/caller.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CallerBytes.lean"
 cd "$tmp"
 export LEAN_PATH="$PWD/lean"
-python "$project/cil.py" "$project/direct/csharp/bin/Release/net11.0/Direct.dll"
+python "$project/tools/cil.py" "$project/direct/csharp/bin/Release/net11.0/Direct.dll"
 (
     cd lean
     for mod in Authority AuthorityBytes Policy Selector Upgrade UpgradeBytes SwitchBytes OrdinaryBytes DispatchBytes ReaderBytes NoticeBytes CloseBytes Literal EmitLiteral LiteralBytes TagSyntax TagBytes Conditions ConditionBytes ByteRanges RangeGateBytes DateGate DateGateBytes Methods MethodBytes StartLine VersionBytes StatusBytes StrictLine LineBytes ChunkExt ExtClassBytes ExtensionBytes ChunkBytes RetryBytes Invitation InvitationBytes Codings CodingBytes Capability CapabilityBytes CallerBytes Cycle QuotaBytes Expect GateBytes BudgetGateBytes ReplyGuard GuardBytes; do
@@ -91,7 +91,7 @@ python "$project/cil.py" "$project/direct/csharp/bin/Release/net11.0/Direct.dll"
 (cd "$project" && python -u evidence/check-admission.py "$tmp/lean")
 sed -i "s/issued > previousEnd ? issued : previousEnd;/issued;/" csharp/RetryWindow.cs
 dotnet build csharp -c Release -t:Rebuild
-python "$project/cil.py" "$PWD/csharp/bin/Release/net11.0/Direct.dll"
+python "$project/tools/cil.py" "$PWD/csharp/bin/Release/net11.0/Direct.dll"
 (
     cd lean
     lean -o RetryBytes.olean RetryBytes.lean
@@ -102,7 +102,7 @@ python "$project/cil.py" "$PWD/csharp/bin/Release/net11.0/Direct.dll"
     grep -q "RetryIL.noThird.*sorryAx" retry-negative.log
     echo "Lean rejected the rebuilt C# method forgetting a longer abandoned window"
 )
-(cd "$project" && python -u retry_checks.py --changed "$tmp/csharp/bin/Release/net11.0/Direct.dll")
+(cd "$project" && python -u -m tests.client.retry_checks --changed "$tmp/csharp/bin/Release/net11.0/Direct.dll")
 sed -i "s/a\*100/a*10/" csharp/StartLine.cs
 sed -i "s/400, 0, 0,/400, 0, 505,/" csharp/VersionTable.g.cs
 sed -i "s/0, 0, 405, 204, 501/0, 0, 0, 204, 501/" csharp/MethodTable.g.cs
@@ -119,7 +119,7 @@ sed -i 's/3, 4, 3, 4, 4, 4/3, 2, 3, 4, 4, 4/' csharp/CodingTable.g.cs
 sed -i 's/2, 1, 2, 1, 2, 2/2, 1, 2, 1, 2, 1/' csharp/InvitationTable.g.cs
 sed -i 's/0, 501,/0, 0,/' csharp/Capability.g.cs
 dotnet build csharp -c Release -t:Rebuild
-python "$project/cil.py" "$PWD/csharp/bin/Release/net11.0/Direct.dll"
+python "$project/tools/cil.py" "$PWD/csharp/bin/Release/net11.0/Direct.dll"
 cd lean
 lean -o GateBytes.olean GateBytes.lean
 if lean GateIL.lean > negative.log 2>&1; then

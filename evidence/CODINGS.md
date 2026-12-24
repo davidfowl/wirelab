@@ -35,7 +35,7 @@ present field with no tokens. Theorems cover arbitrary token lengths and
 grouping into complete field lines. Byte fragmentation inside a token and
 the validity of quoted strings are outside those theorems.
 
-[generate.py](../generate.py) emits the ten transitions into three languages.
+[tools/generate.py](../tools/generate.py) emits the ten transitions into three languages.
 [CodingIL.uniqueFinal](../lean/CodingIL.lean) checks the release C# lookup
 method under the restricted CIL model and proves the result for arbitrary
 repetition of that lookup. This assumes the correct initial state, token
@@ -54,13 +54,13 @@ Both are model-level mutations. See [the native checks](NATIVE.md) for the later
 
 ## Local regression evidence
 
-Run `./verify.sh compat`. [Eight cases per service](../coding_checks.py)
+Run `./verify.sh compat`. [Eight cases per service](../tests/framing/coding_checks.py)
 compare status codes. Every service accepts mixed case, rejects duplicate
 chunked and returns 501 for a single field containing gzip then chunked.
 Blood returns 400 for the equivalent two-field case and the quoted parameter
 case, where the other adapters return 501. This is a compatibility gap.
 Each error case checks the server signals closure and reaches EOF without a client close request. This samples mandatory
-shutdown. Run `python coding_checks.py` after the build for the [focused results](coding-close.log). [Dialect tests](../rattle/compat_tests.rs) exercise response
+shutdown. Run `python -m tests.framing.coding_checks` after the build for the [focused results](coding-close.log). [Dialect tests](../rattle/compat_tests.rs) exercise response
 classification over multiple buffer capacities. [Blood tests](../blood-http/coding_tests.blood)
 exercise all ten transitions independently of the package parser.
 
@@ -116,7 +116,7 @@ Lean now rejects each mutation by checking the compiled caller as well.
 Raw field scanning, classifier outputs, request identity, actual dispatch
 and shutdown remain trusted.
 
-Run `python transfer_checks.py` with listeners stopped. [Results](cap-live.log)
+Run `python -m tests.framing.transfer_checks` with listeners stopped. [Results](cap-live.log)
 cover 682 ordered lists and field partitions over two representative
 tokens of lengths one through five, plus 15 syntax, limit and conflict
 cases per direct server. All request tests withhold the body until the

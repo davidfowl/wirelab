@@ -8,7 +8,7 @@ response before closing on incomplete input. The obligation was already
 present in the protocol. Our earlier [event proof](../lean/Ingress.lean)
 could not demonstrate that an actual socket took the failure branch.
 
-[The test](../drain_checks.py) sends a POST to an unused route. The route
+[The test](../tests/server/drain_checks.py) sends a POST to an unused route. The route
 does not use the body. The C# and dialect handlers can stage the bytes
 before dropping them. Blood skips retaining the unused payload. None
 implements the original Apache discard machinery. This is a local
@@ -31,7 +31,7 @@ distinct case of a committed 200 and checks the C# exception filters.
 These tests do not observe internal side effects or prove that all errors
 cause closure.
 
-Run `source env.sh`, `python drain_checks.py`, `python evidence/control.py`
+Run `source env.sh`, `python -m tests.server.drain_checks`, `python evidence/control.py`
 and `bash evidence/check-antt.sh` after building. The Lean control turns
 a framing error into a settled body. AnTT drainFailed proves terminal
 failure for any event suffix in its abstract model.
