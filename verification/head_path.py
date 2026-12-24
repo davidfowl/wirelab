@@ -11,7 +11,7 @@ def extract(inspect,dll,target):
     rows=session['rows']
     outer=max(session['filters'],key=lambda r:r['TryLength'])
     for i,r in enumerate(rows):
-        if r['symbol']!='Wire::System.Threading.Tasks.ValueTask`1[System.String] RequestLine(Boolean)': continue
+        if r['symbol']!='Wire::System.Threading.Tasks.ValueTask`1[System.ReadOnlyMemory`1[System.Byte]] RequestLine(Boolean)': continue
         prev=rows[i-1]
         if not (r['name']=='call' and prev['name'] in ('ldc.i4.0','ldc.i4.1') and
                 prev['end']==r['start'] and outer['TryOffset']<=prev['start']<outer['FilterOffset'] and
@@ -30,8 +30,8 @@ def extract(inspect,dll,target):
     if bypc[27]['targets']!=[124] or bypc[124]['name']!='nop': raise ValueError('wrong prefetch branch')
     token(30,'Wire::System.Threading.Tasks.ValueTask Fill()')
     token(119,'System.Runtime.CompilerServices.ValueTaskAwaiter::Void GetResult()')
-    token(130,'Wire::System.Threading.Tasks.ValueTask`1[System.String] Line()')
-    token(219,'System.Runtime.CompilerServices.ValueTaskAwaiter`1[System.String]::System.String GetResult()')
+    token(130,'Wire::System.Threading.Tasks.ValueTask`1[System.ReadOnlyMemory`1[System.Byte]] LineBytes()')
+    token(219,'System.Runtime.CompilerServices.ValueTaskAwaiter`1[System.ReadOnlyMemory`1[System.Byte]]::System.ReadOnlyMemory`1[System.Byte] GetResult()')
     if line['catches']!=[
         dict(TryOffset=125,TryLength=102,HandlerOffset=227,HandlerLength=15,type='System.IO.EndOfStreamException'),
         dict(TryOffset=14,TryLength=228,HandlerOffset=242,HandlerLength=25,type='System.Exception')]:

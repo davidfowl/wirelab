@@ -127,7 +127,30 @@ def endpoint(command, port):
         yield address
 
 
+def request_lines(case):
+    suffix = wire(case["fields"] + case["next"])
+    for key, expected in (("valid", case["expect"]), ("invalid", [case["reject"]])):
+        for index, text in enumerate(case[key]):
+            start = wire(text) + b"\r\n"
+            for cut in range(len(start) + 1):
+                label = f"{key} line {index}, split at byte {cut}"
+                yield label, start[:cut], start[cut:] + suffix, expected
+
+
 def server(case, address):
+    if case["id"] == "server.request-line":
+        for label, prefix, suffix, expected in request_lines(case):
+            try:
+                with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+                    peer.sendall(prefix)
+                    peer.sendall(suffix)
+                    for message in expected:
+                        reply(reader, message)
+                    equal(reader.read(1), b"", "EOF")
+            except Exception as exc:
+                raise ValueError(f"{label}: {exc}") from exc
+            yield label
+        return
     body = wire(case["body"])
     for incomplete in (False, True):
         if incomplete and "eofBeforeEnd" not in case:

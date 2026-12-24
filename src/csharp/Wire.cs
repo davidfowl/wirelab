@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +28,9 @@ sealed partial class Wire(Stream transport, CancellationToken token) : IDisposab
 
     int pos, end;
 
+    // All internal read awaitables have one consumer. Pool suspended state
+    // machines independently of the connection's byte buffers.
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     async ValueTask Fill()
     {
         if (pos < end) return;
@@ -39,6 +43,13 @@ sealed partial class Wire(Stream transport, CancellationToken token) : IDisposab
     }
 
     ValueTask<string> Line() => ReadLine(Http11.Limits.LineBytes);
+
+    // Status and chunk-size parsers still consume text. A field reader
+    // borrows through the next synchronous parse, never across a refill.
+    async ValueTask<string> ReadLine(int cap) =>
+        Encoding.Latin1.GetString((await ReadLineBytes(cap)).Span);
+
+    ValueTask<ReadOnlyMemory<byte>> LineBytes() => ReadLineBytes(Http11.Limits.LineBytes);
 
     // Derive the search set from the same checked table as the split reader.
     // This includes forbidden controls, not just the two line terminators.
@@ -66,15 +77,14 @@ sealed partial class Wire(Stream transport, CancellationToken token) : IDisposab
     // RFC 9112 §2.2 permits bare LF in heads. Kestrel tests both modes. We
     // require CRLF everywhere so field boundaries agree with the strict chunk
     // reader (§7.1). See CVE-2022-35256 and CVE-2025-22871 in evidence/LINES.md.
-    async ValueTask<string> ReadLine(int cap)
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    async ValueTask<ReadOnlyMemory<byte>> ReadLineBytes(int cap)
     {
         if (pos == end) await Fill();
         int length = BufferedLength(input.AsSpan(pos, end - pos), cap);
         if (length >= 0)
         {
-            // Latin-1 maps every octet to the same char as the scalar cast,
-            // including obs-text (RFC 9110 §5.5). Never decode the suffix.
-            string value = Encoding.Latin1.GetString(input, pos, length);
+            var value = input.AsMemory(pos, length);
             pos += length + 2;
             return value;
         }
@@ -92,7 +102,7 @@ sealed partial class Wire(Stream transport, CancellationToken token) : IDisposab
                     splitLine[count++] = b;
                     break;
                 case 2: afterCR = 1; break;
-                case 3: return count == 0 ? "" : Encoding.Latin1.GetString(splitLine!, 0, count);
+                case 3: return count == 0 ? default : splitLine!.AsMemory(0, count);
                 default: throw new InvalidDataException("Invalid HTTP line");
             }
         }

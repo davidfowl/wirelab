@@ -1900,3 +1900,11 @@ The virtual clock also changed the compiled Blood test program. It generated two
 The old three-byte GET asked Kestrel to route through Minimal APIs and allocate a fresh array. Our handler used a static writer. Even the GC settings differed. We could measure the applications, but we couldn't attribute a difference to the HTTP servers.
 
 We put both handlers into [one .NET 11 executable](../bench/paired) and gave them the same precomputed responses. Each trial checked all response bytes, field order and connection closure. C# spent less CPU in 14 of the 16 pairs. Kestrel allocated about 221 managed bytes per small GET. Our library allocated over 1,150. On 64 KiB responses C# allocated less in all eight pairs. The small reply now gives us a concrete regression target. The two higher p99 medians are a reason to keep measuring latency independently of throughput.
+
+## 154 · Which check actually rejected the request?
+
+We wanted to stop allocating a string for every input line. The C# server now finds two spaces in borrowed bytes and materializes the values that must survive a refill. The [ownership test](../tests/library/csharp/RequestLineChecks.cs) reads the first request again after the next one has finished and the connection buffers have been returned.
+
+That change gave us a useful experiment. We made the splitter reject a tab in the version suffix in place of a space. Public tests passed. An extra space reached the version reader, which rejected the request anyway. [Lean rejected the compiled operand](../spec/START-LINES.md#how-could-the-wire-tests-miss-a-changed-splitter). Changing the second separator as well would have hidden that distinction, so we used a separate build. Both checks caught that change.
+
+This is a contract we chose for one helper. Blood and Rattle can defer the last space check to their version readers. All three public servers passed the same 237 additional request-line schedules each, including the fate of the next request on the connection. The proof covers the split under the stated runtime assumptions. Network segmentation, buffer lifetime and the other two implementations still require separate evidence.

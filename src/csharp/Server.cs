@@ -3,6 +3,7 @@ using System.Buffers;
 using Http11;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -91,22 +92,24 @@ sealed partial class Wire
     }
 
     static bool Token(char c) => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c);
-    static (string, string) Field(string s)
+    static (string, string) Field(ReadOnlySpan<byte> s)
     {
-        int k = s.IndexOf(':');
+        int k = s.IndexOf((byte)':');
         if (k < 1) throw new InvalidDataException();
-        for (int i = 0; i < k; i++) if (!Token(s[i])) throw new InvalidDataException();
+        for (int i = 0; i < k; i++) if (!Token((char)s[i])) throw new InvalidDataException();
         // RFC 9110 §5.1. Only validated ASCII tokens reach case folding.
         // Host occurs on every HTTP/1.1 request. Reuse its canonical spelling
         // and write other names directly into their final string.
-        var name = s.AsSpan(0, k);
+        var name = s[..k];
         string key = Ascii.EqualsIgnoreCase(name, "host") ? "host" :
             string.Create(k, name, static (destination, source) =>
             {
                 if (Ascii.ToLower(source, destination, out _) != OperationStatus.Done)
                     throw new InvalidDataException();
             });
-        return (key, s.AsSpan(k + 1).Trim(" \t").ToString());
+        // RFC 9110 §5.5. Preserve obs-text one octet per char. Neither
+        // the name nor the value can reference the rented read window.
+        return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim(" \t"u8)));
     }
 
     public sealed class Rejection(int status) : Exception
@@ -268,14 +271,59 @@ sealed partial class Wire
         $"HTTP/1.1 {status} {(status == 200 ? "OK" : "")}\r\nDate: {DateTime.UtcNow:R}\r\n" +
         (close ? "Connection: close\r\n" : "");
 
-    async ValueTask<string> RequestLine(bool first)
+    // RFC 9112 §3. The strict profile requires exactly two SP separators.
+    // Reject additional spaces before testing the version (including 505).
+    // See lean/RequestLineSplit.lean for the delimiter grammar.
+    static (int First, int Second) RequestSeparators(ReadOnlySpan<byte> line)
+    {
+        int first = line.IndexOf((byte)' ');
+        if (first <= 0) throw new InvalidDataException();
+        var rest = line[(first + 1)..];
+        int next = rest.IndexOf((byte)' ');
+        if (next <= 0) throw new InvalidDataException();
+        var version = rest[(next + 1)..];
+        if (version.IsEmpty || version.Contains((byte)' ')) throw new InvalidDataException();
+        return (first, first + 1 + next);
+    }
+
+    static (string Method, string Target, int Error) ParseRequestLine(ReadOnlySpan<byte> line)
+    {
+        var (first, second) = RequestSeparators(line);
+        var method = line[..first];
+        var target = line[(first + 1)..second];
+        var version = line[(second + 1)..];
+        foreach (byte b in method) if (!Token((char)b)) throw new InvalidDataException();
+        foreach (byte b in target) if (b < '!' || b > '~' || b == '#') throw new InvalidDataException();
+        Span<char> text = stackalloc char[8];
+        if (version.Length != text.Length || Ascii.ToUtf16(version, text, out _) != OperationStatus.Done)
+            throw new InvalidDataException();
+        int error = VersionError(text);
+        // Methods are case-sensitive. Only reuse known exact literals,
+        // never intern arbitrary extension methods or request targets.
+        string verb = method.Length switch
+        {
+            3 when method.SequenceEqual("GET"u8) => "GET",
+            4 when method.SequenceEqual("HEAD"u8) => "HEAD",
+            4 when method.SequenceEqual("POST"u8) => "POST",
+            3 when method.SequenceEqual("PUT"u8) => "PUT",
+            6 when method.SequenceEqual("DELETE"u8) => "DELETE",
+            7 when method.SequenceEqual("OPTIONS"u8) => "OPTIONS",
+            7 when method.SequenceEqual("CONNECT"u8) => "CONNECT",
+            5 when method.SequenceEqual("TRACE"u8) => "TRACE",
+            _ => Encoding.ASCII.GetString(method)
+        };
+        return (verb, Encoding.ASCII.GetString(target), error);
+    }
+
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    async ValueTask<ReadOnlyMemory<byte>> RequestLine(bool first)
     {
         // Only EOF before the first byte of a new request is an idle close.
         // Fill leaves buffered bytes untouched, including a pipelined successor.
         if (first) await Fill();
         try
         {
-            return await Line();
+            return await LineBytes();
         }
         catch (EndOfStreamException ex)
         {
@@ -300,23 +348,18 @@ sealed partial class Wire
                 using var pendingHead = draining.UnsafeRegister(
                     static state => ((CancellationTokenSource)state!).Cancel(), timeout);
                 timeout.CancelAfter(options.HeaderTimeout);
-                string line = await RequestLine(true);
-                string[] parts = line.Split(' ');
-                if (parts.Length != 3 || parts[0].Length == 0) throw new InvalidDataException();
-                foreach (char c in parts[0]) if (!Token(c)) throw new InvalidDataException();
-                foreach (char c in parts[1]) if (c < '!' || c > '~' || c == '#') throw new InvalidDataException();
-                if (parts[1].Length == 0) throw new InvalidDataException();
-                int versionError = VersionError(parts[2]);
+                var line = await RequestLine(true);
+                var (method, target, versionError) = ParseRequestLine(line.Span);
                 if (versionError == 505)
                 {
                     committed = true;
                     await Write(Start(505, true) + "Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n" +
-                        (parts[0] == "HEAD" ? "" : "HTTP/1.1 required\n"));
+                        (method == "HEAD" ? "" : "HTTP/1.1 required\n"));
                     return;
                 }
                 if (versionError != 0) throw new Rejection(versionError);
-                var (path, absolute) = Target(parts[0], parts[1]);
-                bool connect = parts[0] == "CONNECT";
+                var (path, absolute) = Target(method, target);
+                bool connect = method == "CONNECT";
                 var negotiation = new Negotiation();
                 string? host = null;
                 bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests;
@@ -332,9 +375,9 @@ sealed partial class Wire
                     var raw = await RequestLine(false);
                     budget -= raw.Length + 2;
                     if (budget < 0) throw new Rejection(431);
-                    if (raw == "") break;
+                    if (raw.IsEmpty) break;
                     if (count >= Limits.Fields) throw new Rejection(431);
-                    var (name, value) = Field(raw);
+                    var (name, value) = Field(raw.Span);
                     if (headers != null) headers.Add(new(name, value));
                     else app.ObserveHeader(name, value);
                     switch (name)
@@ -376,7 +419,7 @@ sealed partial class Wire
                 if (expectations.Refused) throw new Rejection(417);
                 if (connect && app.TunnelAuthority == null) throw new Rejection(501);
                 if (length > options.MaxBodyBytes) throw new Rejection(413);
-                if (connect && parts[1] != app.TunnelAuthority) throw new Rejection(403);
+                if (connect && target != app.TunnelAuthority) throw new Rejection(403);
                 // Retire the wakeup before sampling the admission gate. A stop
                 // after this point must honor even an outstanding 100 Continue.
                 pendingHead.Dispose();
@@ -385,11 +428,11 @@ sealed partial class Wire
                 // Preserve the parsed eligibility decision independently of mutable
                 // application headers. CONNECT never falls through to an ordinary 2xx.
                 bool allowed = (connect || app.UpgradeProtocol != null) &&
-                    HandoffAllowed(connect, parts[0] == "GET", close, expectations.Pending,
+                    HandoffAllowed(connect, method == "GET", close, expectations.Pending,
                         length > 0 || coding != Transfer.Absent, host == app.TunnelAuthority,
                         negotiation.Nominated, negotiation.Offered);
                 if (connect && !allowed) throw new InvalidDataException();
-                var head = new RequestHead(parts[0], parts[1], path, SelectAuthority(absolute, host),
+                var head = new RequestHead(method, target, path, SelectAuthority(absolute, host),
                     close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);
                 var handling = app.Prepare(head);
                 if (handling == BodyHandling.Handoff)

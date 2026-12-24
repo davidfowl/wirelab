@@ -260,6 +260,24 @@
       "eofBeforeEnd": {"status": 400, "length": 0, "data": ""}
     },
     {
+      "id": "server.request-line",
+      "rfc": ["9112#3", "9112#2.3", "9112#9.3", "9110#6.2"],
+      "rule": "Use exactly two single spaces. Accept a higher minor with 1.1 semantics. Preserve the next HEAD only for valid lines.",
+      "valid": ["GET / HTTP/1.1", "GET / HTTP/1.2"],
+      "invalid": [
+        " GET / HTTP/1.1", "GET  / HTTP/1.1", "GET /  HTTP/1.1", "GET / HTTP/1.1 ",
+        "GET\t/ HTTP/1.1", "GET /\tHTTP/1.1", " / HTTP/1.1", "GET  HTTP/1.1",
+        "GET / ", "GET / HTTP/1.1 extra", "GET / HTTP/1.11", "GET / http/1.1"
+      ],
+      "fields": "Host: example.org\r\n\r\n",
+      "next": "HEAD / HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [
+        {"status": 200, "length": 12, "data": "Hello World!"},
+        {"status": 200, "length": 12, "data": "", "fields": {"connection": "close"}}
+      ],
+      "reject": {"status": 400, "length": 0, "data": "", "fields": {"connection": "close"}}
+    },
+    {
       "id": "server.chunk-trailer-reuse",
       "rfc": ["9112#7.1", "9112#9.3", "9110#6.5.1"],
       "rule": "Finish the trailer section and preserve the next request. The echo adapter signals the trailer separately.",

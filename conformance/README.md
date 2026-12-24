@@ -181,7 +181,13 @@ Start listening on `127.0.0.1` at the decimal port appended to your command. The
 | POST /echo | Return 200 with the decoded bytes and exact length. Add `X-Observed-Note: yes` if a separate X-Note trailer has value `end` |
 | Incomplete POST | For this buffered adapter return 400, zero length and close |
 
-The server profile sends an echo and a successor at every body split. Then it half-closes the input at every incomplete prefix. The client still reads the server's answer. These are **60 schedules**. The exact choice of 400, HEAD length and trailer marker are adapter requirements. RFC 9112 §8 requires treating an incomplete message as incomplete. TCP can combine writes. A separate deterministic segmented reader is needed to force individual read boundaries.
+The server profile starts with **237 request-line schedules**. Split each of 14 lines at every byte boundary through CRLF. A valid GET must preserve the following HEAD. A rejected line yields one empty 400 with Connection: close, then EOF. Exact single spaces are a strict profile choice under [RFC 9112 §3](https://www.rfc-editor.org/rfc/rfc9112#section-3). [RequestLineSplit.lean](../lean/RequestLineSplit.lean) proves unique decomposition independently of the version policy. For this profile, HTTP/1.2 uses HTTP/1.1 semantics.
+
+```sh
+python conformance/run.py --case server.request-line server -- ./my-echo-server
+```
+
+The server profile also sends an echo and a successor at every body split. Then it half-closes the input at every incomplete prefix. The client still reads the server's answer. These add **60 schedules**. The exact choice of 400, HEAD length and trailer marker are adapter requirements. RFC 9112 §8 requires treating an incomplete message as incomplete. TCP can combine writes. A separate deterministic segmented reader is needed to force individual read boundaries.
 
 ### Storage and reuse
 

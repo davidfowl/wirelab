@@ -10,11 +10,11 @@ sealed partial class Wire {
         var pending=new List<Trailer>();
         int budget=Http11.Limits.SectionBytes;
         while (true) {
-            string line=await Line();
+            var line=await LineBytes();
             budget-=line.Length+2;
             if (budget<0) throw new InvalidDataException();
             if (line.Length==0) return pending.ToArray();
-            var (name,value)=Field(line);
+            var (name,value)=Field(line.Span);
             if (pending.Count>=Http11.Limits.Fields || name is "host" or "content-length" or "transfer-encoding"
                 or "range" or "if-range" or "if-match" or "if-none-match" or "if-modified-since" or "if-unmodified-since" or "connection" or "te" or "trailer" or "upgrade" or "expect"
                 or "authorization" or "proxy-authorization" or "content-type" or "content-encoding")

@@ -230,11 +230,19 @@ bool switching=args is ["switch",_];
 bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
+bool separators = args is ["RequestSeparators" or "ParseRequestLine", _];
 bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
-var asm=Assembly.LoadFile(Path.GetFullPath(forward || upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
+var asm=Assembly.LoadFile(Path.GetFullPath(separators || forward || upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
-if (forward) {
+if (separators) {
+    method = wire.GetMethod(args[0], BindingFlags.Static | BindingFlags.NonPublic)!;
+    var result = args[0] == "RequestSeparators" ? typeof((int, int)) : typeof((string, string, int));
+    if (method.IsGenericMethod || method.ReturnType != result ||
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ReadOnlySpan<byte>) }) ||
+        method.GetMethodBody()!.ExceptionHandlingClauses.Count != 0)
+        throw new InvalidDataException("Unexpected request line reader");
+} else if (forward) {
     method = wire.GetMethod("PrepareRequest", BindingFlags.Instance | BindingFlags.NonPublic)!;
     var request = asm.GetType("Http11.ClientRequest", true)!;
     if (method.IsGenericMethod || method.ReturnType != typeof(void) || !request.IsSealed ||
@@ -436,7 +444,7 @@ if (delivery) {
     }));
     return;
 }
-if (ordinary || (dispatch && args[0]!="RequestLine") || step || chunk) {
+if (separators || ordinary || (dispatch && args[0]!="RequestLine") || step || chunk) {
     var options=asm.GetType("Wire+Negotiation",true)!;
     int Flag(string name) {
         var field=options.GetField(name,BindingFlags.Public|BindingFlags.Instance)!;

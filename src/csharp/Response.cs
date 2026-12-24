@@ -29,12 +29,12 @@ sealed partial class Wire
         var chain = new TransferChain();
         for (int fields = 0; ; fields++)
         {
-            var line = await Line();
+            var line = await LineBytes();
             budget -= line.Length + 2;
             if (budget < 0) throw new InvalidDataException("Head too large");
             if (line.Length == 0) break;
             if (fields >= Limits.Fields) throw new InvalidDataException("Too many fields");
-            var (name, value) = Field(line);
+            var (name, value) = Field(line.Span);
             if (status >= 200) responseFields?.Add(new(name, value));
             switch (name)
             {

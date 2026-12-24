@@ -117,20 +117,22 @@ def check_slot(assembly, client):
     code = bytes.fromhex(data["bytes"])
     # The CONNECT decision can shift the local numbers. Follow the
     # actual Field tuple's Item2 store instead of assuming a slot.
-    value_local = 24
-    if client:
-        index, = [i for i, r in enumerate(rows) if r["symbol"] ==
-                  "Wire::System.ValueTuple`2[System.String,System.String] Field(System.String)"]
-        unpack = rows[index+1:index+6]
-        if ([r["name"] for r in unpack] != ["dup", "ldfld", "stloc.s", "ldfld", "stloc.s"]
-                or not unpack[1]["symbol"].endswith("::System.String Item1")
-                or not unpack[3]["symbol"].endswith("::System.String Item2")
-                or any(r["start"] in targets for r in unpack)):
-            raise ValueError("Unexpected Field tuple unpack")
-        value_local = code[unpack[4]["start"] + 1]
-        if any(r is not unpack[4] and r["name"] in ("stloc.s", "ldloca.s")
-               and code[r["start"] + 1] == value_local for r in rows):
-            raise ValueError("Field value local overwritten or address taken")
+    index, = [i for i, r in enumerate(rows) if r["symbol"] ==
+              "Wire::System.ValueTuple`2[System.String,System.String] Field(System.ReadOnlySpan`1[System.Byte])"]
+    unpack = rows[index+1:index+6]
+    if ([r["name"] for r in unpack] != ["dup", "ldfld", "stloc.s", "ldfld", "stloc.s"]
+            or not unpack[1]["symbol"].endswith("::System.String Item1")
+            or not unpack[3]["symbol"].endswith("::System.String Item2")
+            or any(r["start"] in targets for r in unpack)):
+        raise ValueError("Unexpected Field tuple unpack")
+    value_local = code[unpack[4]["start"] + 1]
+    if any(r is not unpack[4] and r["name"] in ("stloc.s", "ldloca.s")
+           and code[r["start"] + 1] == value_local for r in rows):
+        raise ValueError("Field value local overwritten or address taken")
+    if not client:
+        # Track the unique application field, independent of state-machine numbering.
+        app_slot, = {row["symbol"].split("::", 1)[1] for row in rows
+                     if row["name"] == "stfld" and "::ServerApplication <app>5__" in (row["symbol"] or "")}
     observed = []
     connection = "Wire+Negotiation::Void Connection(System.ReadOnlySpan`1[System.Char])"
     upgrade = "Wire+Negotiation::Void Upgrade(System.ReadOnlySpan`1[System.Char], System.String)"
@@ -149,7 +151,7 @@ def check_slot(assembly, client):
             elif client:
                 tail.extend([("ldarg.0", None), ("ldfld", "System.String protocol"), ("call", upgrade)])
             else:
-                tail.extend([("ldarg.0", None), ("ldfld", "ServerApplication <app>5__15"),
+                tail.extend([("ldarg.0", None), ("ldfld", app_slot),
                              ("callvirt", "ServerApplication::System.String get_UpgradeProtocol()"),
                              ("call", upgrade)])
             for row, (op, symbol) in zip(rows[i+2:i+2+len(tail)], tail, strict=True):

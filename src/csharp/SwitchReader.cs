@@ -68,12 +68,12 @@ sealed partial class Wire
             int budget = Limits.SectionBytes - start.Length - 2;
             for (int fields = 0; ; fields++)
             {
-                var raw = await Line();
+                var raw = await LineBytes();
                 budget -= raw.Length + 2;
                 if (budget < 0) throw new InvalidDataException("Head too large");
                 if (raw.Length == 0) break;
                 if (fields >= Limits.Fields) throw new InvalidDataException("Too many fields");
-                var (key, value) = Field(raw);
+                var (key, value) = Field(raw.Span);
                 if (status == 101 || status >= 200) responseFields?.Add(new(key, value));
                 if (key == "connection") negotiation.Connection(value);
                 if (key == "upgrade" && status == 101) negotiation.Upgrade(value, protocol);

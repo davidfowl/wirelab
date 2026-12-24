@@ -17,6 +17,18 @@ The [external examples](../../comparison/VALIDATION.md) compare a normal respons
 
 [consumers.py](consumers.py) checks HEAD with a successor, 100 Continue, binary echo, trailers, routing, closure and premature EOF. It splits a fixed-length request at every byte offset into two writes. TCP can combine the writes. The check observes responses and their boundaries, without assuming the server made two reads.
 
+## Request lines and field ownership
+
+The [C# request checks](csharp/RequestLineChecks.cs) give the server a complete buffer or one byte per read. They inspect both requests after the connection has been disposed. Method case, the encoded target, authority and opaque field bytes must survive reuse of the read buffer. The checks also cover the line length limit, malformed whitespace, EOF and a bodyless HEAD error.
+
+```sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-line
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll field-names
+```
+
+Use the [portable server profile](../../conformance#run-just-the-public-servers) to check the same whitespace policy over sockets in all three languages. The [request-line proof](../../spec/START-LINES.md) explains why a later check can mask a change in the splitter.
+
 ## Streaming server input
 
 Start with the [C# reader](csharp/RequestBodyChecks.cs), [Blood callback](blood/request_body.blood) or [Rattle reader](../../src/rattle/checks/request_body.rs). Each adapter runs on its own loopback port.

@@ -551,6 +551,22 @@ class ObserverTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "offset 8192"):
             reply(io.BytesIO(head + b"A" * 16384), expected, data)
 
+    def test_request_line_splits(self):
+        case = self.cases["server.request-line"]
+        schedules = list(suite.run.request_lines(case))
+        expected = {}
+        for key in ("valid", "invalid"):
+            for text in case[key]:
+                line = wire(text) + b"\r\n"
+                expected[line + wire(case["fields"] + case["next"])] = set(range(len(line) + 1))
+        for _, prefix, suffix, replies in schedules:
+            expected[prefix + suffix].remove(len(prefix))
+            if (prefix + suffix).startswith((b"GET / HTTP/1.1\r\n", b"GET / HTTP/1.2\r\n")):
+                self.assertEqual([(r["status"], r["data"]) for r in replies], [(200, "Hello World!"), (200, "")])
+            else:
+                self.assertEqual(replies, [{"status": 400, "length": 0, "data": "", "fields": {"connection": "close"}}])
+        self.assertFalse(any(expected.values()))
+
     def test_split_oracle(self):
         case = self.cases["server.chunk-trailer-reuse"]
         self.assertEqual(wire(case["body"]), b"3\r\na\r\n\r\n0\r\nX-Note:end\r\n\r\n")

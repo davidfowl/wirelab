@@ -19,6 +19,41 @@ These are different interfaces. A parser test alone cannot establish how an enti
 * [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) recommends receiving higher minor versions under the highest implemented minor within the same major. We receive 1.1 through 1.9 under HTTP/1.1 semantics and emit only 1.1. The HTTP/1.1-only scope excludes 1.0, a local refusal with 400. A different major on an HTTP-shaped request line gets [505](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.6), an explanation and connection close. HEAD omits the body and keeps the corresponding length. This rule does not implement other protocols or their prefaces. Clients fail closed for versions outside the supported range.
 * [RFC 9112 §4](https://www.rfc-editor.org/rfc/rfc9112#section-4) permits an empty reason phrase. We require the separating SP even then. The reason conveys no framing information. [RFC 9110 §15](https://www.rfc-editor.org/rfc/rfc9110#section-15) defines 100 through 599 and class semantics. The direct pipeline preserves unknown final codes and waits through informational responses. 101 requires a negotiated switch. For out-of-range codes the conformance clients abort and report a protocol error to avoid presenting an invented status. This is a deliberate departure from the SHOULD to process the response like a 5xx. A general client still needs explicit error-class and cache policy.
 
+## Where do the two spaces go?
+
+A persistent connection can deliver this whole input in one read or split it anywhere. The first target includes a query, and the next request must survive parsing the first.
+
+```text
+GET /a?b HTTP/1.1\r\nHost: example.org\r\n\r\nHEAD / HTTP/1.1\r\n...
+   ^    ^
+   3    8    (zero-based offsets in the first line)
+```
+
+[RFC 9112 §3](https://www.rfc-editor.org/rfc/rfc9112#section-3) gives a grammar with single spaces. It also permits recipients to use more lenient whitespace parsing. This project chooses the grammar. A second adjacent space cannot stand for an empty target. A tab cannot separate the words. A trailing space is extra input, even if a human would ignore it.
+
+| Reader | How it separates the words | What stops a third space? |
+| --- | --- | --- |
+| [Blood](../src/blood/request.blood) | Scan method token bytes, require SP, then scan the visible target up to SP | The version predicate consumes the entire remaining slice |
+| [Rattle](../src/rattle/src/message.rs) | Split at most twice with `splitn(3)` | Exact version syntax on the unsplit suffix |
+| [.NET 11](../src/csharp/Server.cs) | Search for SP twice and return the two offsets | The splitter explicitly rejects SP in the suffix. Version syntax also rejects it |
+
+The [independent grammar](../lean/RequestLineSplit.lean) describes a concatenation of three nonempty, space-free sequences with two literal spaces. Lean proves the search algorithm accepts exactly those decompositions, round trips all such triples and has a unique result. A tab *inside* one of these sequences still needs the separate method, target or version check.
+
+### How could the wire tests miss a changed splitter?
+
+We changed the last .NET check from “does the version contain a space?” to “does it contain a tab?” The splitter now accepts `GET / HTTP/1.1 extra`. The version reader rejects it later. The public tests stayed green. [Lean rejected the changed operand](../lean/RequestLineIL.lean). Changing the second search to look for a tab also broke a valid GET, which both checks detected. This distinguishes failure of an internal contract from an observed protocol failure.
+
+[The extractor](../verification/request_line.py) recognizes one 97-byte Release CIL instruction sequence in each of the public library and direct fixture. It resolves the calls, checks branch offsets, checks how the caller slices the original line, and exports three byte constants. Lean proves agreement with the grammar for the recognized model and bounds on the resulting slices. It assumes the extractor, runtime span operations and ordinary integer arithmetic within the 8 KiB limit. It does not prove the remainder of the parser, the pool lifetime or either other compiled implementation.
+
+The [public .NET regression](../tests/library/csharp/RequestLineChecks.cs) inspects the first request after processing its successor and disposing the connection. The [portable profile](../conformance#run-just-the-public-servers) exercises 237 line splits on each server. TCP may coalesce writes. The .NET test also supplies one byte per read.
+
+```sh
+dotnet build verification/inspect -c Release
+dotnet build src/csharp -c Release
+dotnet build tests/library/csharp -c Release
+python evidence/check-request-line.py
+```
+
 ## Evidence boundary
 
 [StartLine](../lean/StartLine.lean) defines version decisions and proves an equivalence for a status prefix with an arbitrary suffix. The independent encoder splits the number by division and remainder. The decoder uses place values. [StartLineIL](../lean/StartLineIL.lean) evaluates two extracted .NET 11 Release methods under restricted stack semantics. It checks the version decision for every pair of digits and substitutes the compiled digit arithmetic into the Lean reader. Try changing the hundreds multiplier to ten or making 1.2 fail. [The proof script](../verification/prove.sh) builds those changes in a temporary copy.

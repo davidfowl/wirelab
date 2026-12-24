@@ -66,7 +66,7 @@ def main():
         cs=ROOT/'src/csharp'
         for f in [ROOT/'global.json',cs/'Direct.csproj',*cs.glob('*.cs')]:
             shutil.copy(f,work)
-        line='                if (connect && parts[1] != app.TunnelAuthority) throw new Rejection(403);\n'
+        line='                if (connect && target != app.TunnelAuthority) throw new Rejection(403);\n'
         marker='                var app = createApplication();\n'
         replace(work/'Server.cs',line,'')
         replace(work/'Server.cs',marker,marker+line)
