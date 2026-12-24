@@ -79,6 +79,11 @@ sealed partial class Wire
     static int ResponseCapacity(bool close, bool length) =>
         Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
 
+    // RFC 9112 §5. Accepted strings are ASCII, so character counts equal
+    // wire octets. Reserve the colon and space even when the value is empty.
+    static bool FieldFits(int name, int value) =>
+        name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+
     static string SerializeHead(int status, List<HttpField> headers, int size, bool close, BodyPlan plan)
     {
         var head = new StringBuilder(Start(status, close));
@@ -86,11 +91,12 @@ sealed partial class Wire
         int remaining = ResponseCapacity(close, length);
         foreach (var (name, value) in headers)
         {
-            if (remaining-- == 0 || string.IsNullOrEmpty(name) || value is null ||
-                (long)name.Length + value.Length + 2 > Limits.LineBytes ||
+            if (remaining-- == 0 || name is null || value is null ||
+                !FieldFits(name.Length, value.Length) ||
                 !name.All(Token) || value.Any(c => c != '\t' && (c < ' ' || c > '~')))
                 throw new InvalidDataException();
-            if (name.ToLowerInvariant() is "content-length" or "transfer-encoding" or "connection"
+            // Host and Expect are reserved by the buffered API (spec/SECTIONS.md).
+            if (name.ToLowerInvariant() is "host" or "expect" or "content-length" or "transfer-encoding" or "connection"
                 or "trailer" or "upgrade" or "date" or "keep-alive" or "te" or "proxy-connection")
                 throw new InvalidDataException();
             head.Append(name).Append(": ").Append(value).Append("\r\n");

@@ -81,6 +81,8 @@ On 205, the same Node application sent five bytes after the blank line. The othe
 
 Closing the connection changed the header count by −1, 0 or +1 depending on the server. [See what happens when the writer has no room left](SECTIONS.md#how-many-fields-can-a-handler-return).
 
+Go wrote four fewer bytes for the same label. All seven servers preserved two Link entries in order. [Which differences matter to a reader?](RESPONSE-FIELDS.md)
+
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)
 
 ## How we build the specification
@@ -98,7 +100,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | Question | Chapters |
 | --- | --- |
 | What did the client ask for? | [Start lines](START-LINES.md) · [Targets and authority](TARGETS.md) · [Methods](METHODS.md) |
-| How long is the message? | [Framing decisions](FRAMING.md) · [Response writer](OUTBOUND.md) · [Field limits](SECTIONS.md) · [Chunk extensions](EXTENSIONS.md) |
+| How long is the message? | [Framing decisions](FRAMING.md) · [Response writer](OUTBOUND.md) · [Field limits](SECTIONS.md) · [Field bytes and order](RESPONSE-FIELDS.md) · [Chunk extensions](EXTENSIONS.md) |
 | When can the application use the data? | [Streaming](STREAMING.md) · [Trailers](TRAILERS.md) · [Client delivery](DELIVERY.md) |
 | Which representation should the server send? | [Dates](DATE.md) · [Validators](VALIDATORS.md) · [Preconditions](CONDITIONS.md) · [Ranges](RANGES.md) |
 | Who can use the connection next? | [Expect](../evidence/EXPECT.md) · [Pipelining](../evidence/OUTSTANDING.md) · [Handoff](HANDOFF.md) · [Deadlines and close](TEARDOWN.md) |

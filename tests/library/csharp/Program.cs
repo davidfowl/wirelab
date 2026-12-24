@@ -5,6 +5,11 @@ await HttpServer.ListenAsync(options, (request, _) =>
 {
     var response = request.Path switch
     {
+        var path when path.StartsWith("/name/", StringComparison.Ordinal) =>
+            new HttpResponse(200) { Headers = { new(path[6..], "x") } },
+        var path when path.StartsWith("/pair/", StringComparison.Ordinal) && path.Length == 15 =>
+            new HttpResponse(200) { Headers = { new(new string('N', int.Parse(path[6..10])),
+                                                   new string('v', int.Parse(path[11..]))) } },
         var path when path.StartsWith("/budget/", StringComparison.Ordinal) => Budget(request),
         "/length" => new HttpResponse(200) { Headers = { new("CoNtEnT-LeNgTh", "3") } },
         "/coding" => new HttpResponse(200) { Headers = { new("Transfer-Encoding", "chunked") } },

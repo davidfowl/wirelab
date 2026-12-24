@@ -81,6 +81,7 @@ A formal proof checks a precise proposition under assumptions. It can check a ba
 | Remove the rule for waiting on a hint | Lean's comparison with the independent decision | Rattle proof against the weaker clauses |
 | Omit the length on an empty 205 | [Native writer clause and Lean reader model](OUTBOUND.md) | The remaining clauses still allow omission |
 | Forget Date or Content-Length when counting fields | [Compiled capacity checks and full-section tests](SECTIONS.md#how-many-fields-can-a-handler-return) | A correct body plan with spare header capacity |
+| Reverse two Link entries | [Ordered field round trip](RESPONSE-FIELDS.md#try-to-break-the-claim) | Field count, byte budget and the next response boundary |
 | Format the right plan with one extra byte of length | [Parse the emitted field in Lean](OUTBOUND.md#from-decimal-digits-to-the-next-response) | Supplying the length directly to the body reader |
 | Publish after the zero chunk line | [TLC publication invariant and client EOF replay](OUTBOUND.md#when-can-the-client-report-success) | Checking only the final error |
 | Skip 205 framing | Earlier status check and exact next response | Empty-content publication check |

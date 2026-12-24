@@ -8,6 +8,15 @@ await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handl
 
 HttpResponse Handle(HttpRequest request)
 {
+    if (request is { Method: "GET" or "HEAD", Target: "/control/links" })
+    {
+        var response = new HttpResponse(200, "abc"u8.ToArray());
+        response.Headers.Add(new("X-Label", "  red:blue  "));
+        response.Headers.Add(new("Link", "</a>; rel=first; title=\"a,b\""));
+        response.Headers.Add(new("Link", "</b>; rel=last; title=\"c:d\""));
+        return response;
+    }
+
     if (request is { Method: "GET", Target: "/control/reset" })
         return new HttpResponse(205);
 

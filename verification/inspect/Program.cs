@@ -7,6 +7,18 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
 
+if (args is ["field", var fieldLibrary]) {
+    var type = Assembly.LoadFile(Path.GetFullPath(fieldLibrary)).GetType("Wire", true)!;
+    var helper = type.GetMethod("FieldFits", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var helperBody = helper.GetMethodBody()!;
+    if (helper.IsGenericMethod || helperBody.ExceptionHandlingClauses.Count != 0 || helperBody.LocalVariables.Count != 0 ||
+        !helper.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int)}) ||
+        helper.ReturnType != typeof(bool))
+        throw new InvalidDataException("Unexpected field width method");
+    Console.WriteLine(Convert.ToHexString(helperBody.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["capacity", var responseLibrary]) {
     var type = Assembly.LoadFile(Path.GetFullPath(responseLibrary)).GetType("Wire", true)!;
     var capacityMethod = type.GetMethod("ResponseCapacity", BindingFlags.Static | BindingFlags.NonPublic)!;

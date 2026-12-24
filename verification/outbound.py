@@ -24,6 +24,14 @@ def translate_capacity(source, dest):
                       "def capacitySpec (close length : Bool) (result : Nat) : Prop :=")
 
 
+def translate_field(source, dest):
+    term = r"(?:name|value|result|[0-9]+|[0-9]+ - name)"
+    translate_clauses(source, dest,
+                      "pub fn field_fits(name: usize, value: usize) -> u8",
+                      rf"{term} (?:≡|≤|<) {term}",
+                      "def fieldSpec (name value result : Nat) : Prop :=")
+
+
 def translate_clauses(source, dest, signature, pattern, declaration):
     """Translate the conjunction of all implications. Reject unknown syntax."""
     text = source.read_text()
@@ -78,6 +86,18 @@ def capacity(modules):
     for body in bodies:
         compare("response_capacity", body, values)
     check_call(modules, "response_capacity", symbol, "i64")
+    return values
+
+
+def field(modules):
+    symbol, bodies = definitions(modules, "response_field_fits")
+    values = {
+        "CEILING": number(bodies[0], r"sub nuw i64 (\d+), \d+"),
+        "SEPARATOR": number(bodies[0], r"sub nuw i64 \d+, (\d+)"),
+    }
+    for body in bodies:
+        compare("response_field_fits", body, values)
+    check_call(modules, "response_field_fits", symbol, "i1")
     return values
 
 

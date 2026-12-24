@@ -2,9 +2,9 @@
 
 # Where does the next HTTP/1.1 message begin?
 
-[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
+[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Field order and whitespace](#what-happens-to-spaces-and-repeated-fields) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
 
-**74 cases on each of seven servers.** All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
+**76 cases on each of seven servers.** All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
 
 ## What we observed
 
@@ -124,6 +124,20 @@ The counts include application and engine fields. For example, the ASP.NET Core 
 
 The difference matters at the limit. Our buffered writers add Connection only on close. A handler that fills the last available slot on the first GET may exceed our local policy on the last one. [See the calculation, proofs and exact wire tests](../../spec/SECTIONS.md#how-many-fields-can-a-handler-return).
 
+## What happens to spaces and repeated fields?
+
+We requested `/control/links` twice on one connection, first GET then HEAD. On a fresh connection we reversed the methods. The handler supplies two Link entries and a label padded with two spaces on either side. Each response has to preserve both links in order, including the quoted comma in `title="a,b"`. Only GET carries the three bytes `abc`.
+
+| Servers | Link lines per response | Raw X-Label after the colon, with · for space | Extracted value |
+| --- | ---: | --- | --- |
+| Go | 2 | `·red:blue` | `red:blue` |
+| Kestrel, Node, nginx | 2 | `···red:blue··` | `red:blue` |
+| C#, Blood, native Rattle | 2 | `···red:blue··` | `red:blue` |
+
+The [Go handler](origin.go) passed the same padded label as the other applications. Go’s [Header.writeSubset](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/header.go#L196-L214) iterates over each value and calls `textproto.TrimString` before writing. The four-byte difference is expected.
+
+The [driver](run.py) splits a line at its first colon. For production engines it accepts the two ordered Link entries or their exact comma-joined forms with or without a space. It checks the stricter raw spelling and separate occurrences for our libraries. This is a comparison of one list-valued fixture. The [field guide](../../spec/RESPONSE-FIELDS.md) explains why a proof of size alone accepts reversing the entries. The optional client replay covers the length cases above.
+
 ## Can an empty PUT carry a trailer?
 
 The first fixed-length PUT with `Content-Length: 0` returned 500 in our Kestrel application. We copied the entire body, called `SupportsTrailers()` and then used `GetTrailer()`. The latter threw `InvalidOperationException`. Kestrel has [a separate path for zero length](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L210-L219). The [API distinguishes feature support from availability](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Http/Http.Abstractions/src/Extensions/RequestTrailerExtensions.cs#L25-L53). We fixed [our handler](kestrel/Program.cs) to call `CheckTrailersAvailable()` before reading a trailer.
@@ -150,7 +164,7 @@ The source links identify the revisions we read. The version column identifies t
 
 A useful comparison also shows where we should expect differences. Consider a request line ending in `HTTP/1.2`. [Kestrel’s test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L640-L649) expects 505. [nginx’s request parser](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L749-L822) checks the major digit and accumulates the minor number. A parser reaching that state alone cannot tell us the response the server will send.
 
-We follow [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) by interpreting a higher single-digit minor in the same major version under HTTP/1.1 semantics. Our [start-line chapter](../../spec/START-LINES.md) records the local choice and its limits. This comparison comes from source and upstream tests. The 74 live cases above all use HTTP/1.1.
+We follow [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) by interpreting a higher single-digit minor in the same major version under HTTP/1.1 semantics. Our [start-line chapter](../../spec/START-LINES.md) records the local choice and its limits. This comparison comes from source and upstream tests. The 76 live cases above all use HTTP/1.1.
 
 ## Reproduce the run
 
@@ -164,7 +178,7 @@ bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
-The command above runs 58 cases on the four production engines. For all 74 cases on all seven, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
+The command above runs 60 cases on the four production engines. For all 76 cases on all seven, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
 
 ```sh
 source env.sh

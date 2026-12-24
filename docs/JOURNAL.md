@@ -1324,3 +1324,11 @@ We counted the fields on two GET responses for the same ten bytes. Kestrel and G
 Our library uses implicit persistence. Closing costs one slot whether the client requests closure or the server reaches its request quota. The original [length decision](../spec/OUTBOUND.md) could be correct while the caller ran out of room to write it. We now reserve the generated slots in a [native Rattle function](../src/rattle/outbound/src/lib.rt) and check the compiled C# and Blood calculations against the same limit.
 
 We filled all 100 slots and all 65,536 bytes at once. All nine writer–reader pairings preserved the next response. Adding one byte to the last handler field made each writer discard the staged head, send an empty 500 and close. Our first test expected an empty reason phrase on that error. Rattle writes `Internal Server Error`. [RFC 9112 §4](https://www.rfc-editor.org/rfc/rfc9112#section-4) permits both choices. We kept the exact byte count for the successful cases and checked the 500 status, field set, empty content and EOF independently of the phrase.
+
+## 87 · Four bytes disappeared and the value stayed the same
+
+We gave seven servers a padded label and two Link entries. [Go trimmed four spaces](../comparison/boundary#what-happens-to-spaces-and-repeated-fields). Its reader could still extract the same label as everyone else. All seven kept the links in order. A comparison of raw bytes alone would flag the harmless difference. A comparison of field counts and lengths would miss reversing the links.
+
+We split the claim. The [line proof](../lean/ResponseField.lean) counts the bytes our buffered writers choose to emit. The [ordered reader](../lean/ResponseHead.lean) recovers the raw pairs across any partition, then the body reader locates the next response. Reversing the list broke the order proof. Granting one extra byte broke the arithmetic checks.
+
+Testing names exposed a different problem. Blood’s shared filter reserved Host and Expect, while the C# and Rattle library code allowed them. We adopted Blood’s restriction across the buffered APIs and [tested the names separately from size](../tests/library#response-field-limits). That choice came from API design. The proof could have supported either policy.

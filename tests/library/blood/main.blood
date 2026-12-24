@@ -9,7 +9,16 @@ priv fn header(mut res: wire.Response, name: str, value: str) {
 
 priv fn handle(req: wire.Request, mut res: wire.Response) {
     let path = req.path.view_of()
-    if path.len >= 8 && std.bytes.eq(path[0..8], b"/budget/") {
+    if path.len >= 6 && std.bytes.eq(path[0..6], b"/name/") {
+        header(mut res, req.path.to_str_range(6, path.len) ?? "", "x")
+    } else if path.len == 15 && std.bytes.eq(path[0..6], b"/pair/") {
+        let n = (std.num.parse_u16(req.path.to_str_range(6, 10) ?? "") ?? 0).to_u64()
+        let v = (std.num.parse_u16(req.path.to_str_range(11, 15) ?? "") ?? 0).to_u64()
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        for i in 0..n { field.name.push_byte(78) }
+        for i in 0..v { field.value.push_byte(118) }
+        res.headers.push(move field)
+    } else if path.len >= 8 && std.bytes.eq(path[0..8], b"/budget/") {
         let status = req.path.to_str_range(8, path.len) ?? ""
         res.status = std.num.parse_u16(status) ?? 0
         if res.status == 200 { res.body.push_str("0123456789") }

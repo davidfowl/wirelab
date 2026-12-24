@@ -9,6 +9,13 @@ builder.WebHost.ConfigureKestrel(options =>
 
 var app = builder.Build();
 var items = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>();
+app.MapMethods("/control/links", ["GET", "HEAD"], (HttpResponse response) =>
+{
+    response.Headers.Append("X-Label", "  red:blue  ");
+    response.Headers.Append("Link", "</a>; rel=first; title=\"a,b\"");
+    response.Headers.Append("Link", "</b>; rel=last; title=\"c:d\"");
+    return Results.Bytes("abc"u8.ToArray());
+});
 app.MapGet("/control/reset", () => Results.StatusCode(StatusCodes.Status205ResetContent));
 app.MapPut("/{key}", async (string key, HttpRequest request) =>
 {

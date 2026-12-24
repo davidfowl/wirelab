@@ -3,6 +3,13 @@ use http11::{Request, Response, Server, ServerOptions};
 fn handle(request: Request) -> Response {
     let mut response = Response::new(200, Vec::new());
     let (name, value) = match request.path() {
+        path if path.starts_with("/name/") => (&path[6..], "x"),
+        path if path.starts_with("/pair/") && path.len() == 15 => {
+            let n = path[6..10].parse::<usize>().unwrap_or(0).min(8193);
+            let v = path[11..].parse::<usize>().unwrap_or(0).min(8193);
+            response.headers.push(("N".repeat(n), vec![b'v'; v]));
+            return response;
+        }
         path if path.starts_with("/budget/") => {
             response.status = path[8..].parse().unwrap_or(0);
             if response.status == 200 { response.body.extend_from_slice(b"0123456789"); }

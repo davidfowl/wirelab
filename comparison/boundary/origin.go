@@ -14,6 +14,12 @@ import (
 func main() {
 	var items sync.Map
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /control/links", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Label", "  red:blue  ")
+		w.Header().Add("Link", "</a>; rel=first; title=\"a,b\"")
+		w.Header().Add("Link", "</b>; rel=last; title=\"c:d\"")
+		io.WriteString(w, "abc")
+	})
 	mux.HandleFunc("GET /control/reset", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusResetContent)
 	})

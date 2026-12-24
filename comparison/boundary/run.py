@@ -163,6 +163,45 @@ LENGTHS = (0, 1, *(n for k in range(1, 6) for n in (10**k - 1, 10**k)))
 LIBRARIES = {"C#", "Blood", "Rattle"}
 
 
+LINKS = (b'</a>; rel=first; title="a,b"', b'</b>; rel=last; title="c:d"')
+
+
+def check_links(engine, port):
+    # RFC 9110 §§5.2–5.5. A list may be combined in order, but the comma
+    # in the first quoted title is data. Accept only this fixture's forms.
+    observations = set()
+    for methods in ((b"GET", b"HEAD"), (b"HEAD", b"GET")):
+        batch = request(methods[0], b"/control/links") + request(
+            methods[1], b"/control/links", b"Connection: close\r\n")
+        with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+            peer.sendall(batch)
+            for method in methods:
+                assert reader.readline().startswith(b"HTTP/1.1 200 "), engine
+                raw = {}
+                while True:
+                    line = reader.readline()
+                    assert line.endswith(b"\r\n"), (engine, line)
+                    if line == b"\r\n":
+                        break
+                    name, value = line[:-2].split(b":", 1)
+                    raw.setdefault(name.lower(), []).append(value)
+                links = tuple(v.strip(b" \t") for v in raw[b"link"])
+                assert links in (LINKS, (b", ".join(LINKS),), (b",".join(LINKS),)), links
+                [label] = raw[b"x-label"]
+                assert label.strip(b" \t") == b"red:blue", label
+                if engine in LIBRARIES:
+                    assert raw[b"link"] == [b" " + value for value in LINKS]
+                    assert label == b"   red:blue  "
+                observations.add((len(links), label))
+                assert b"transfer-encoding" not in raw
+                lengths = [v.strip() for v in raw.get(b"content-length", [])]
+                assert lengths == [b"3"] or (method == b"HEAD" and not lengths), lengths
+                if method == b"GET":
+                    assert reader.read(3) == b"abc"
+            assert reader.read(1) == b""
+    print(engine, "2 Link pipelines passed. Occurrences and raw X-Label after colon", sorted(observations))
+
+
 def read_length(reader, engine, status, data, *, head=False):
     # Compare the exact bytes of the modeled field and terminating blank line.
     size = str(len(data))
@@ -295,6 +334,12 @@ http {{
     server {{
         listen 127.0.0.1:{port};
         root items;
+        location = /control/links {{
+            add_header X-Label "  red:blue  ";
+            add_header Link '</a>; rel=first; title="a,b"';
+            add_header Link '</b>; rel=last; title="c:d"';
+            return 200 "abc";
+        }}
         location = /control/reset {{ return 205; }}
         location / {{ dav_methods PUT; }}
     }}
@@ -350,6 +395,7 @@ def main():
                 check_bodyless(engine, port)
                 captures = check_lengths(engine, port)
                 check_empty_trailers(engine, port)
+                check_links(engine, port)
                 for index, rows in enumerate(sequences):
                     try:
                         check_history(port, rows)

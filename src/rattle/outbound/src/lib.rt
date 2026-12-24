@@ -51,3 +51,23 @@ pub fn capacity(close: bool, length: bool) -> usize
         MAX_FIELDS - 1
     }
 }
+
+// RFC 9112 §5. Our writer emits ": " even for an empty value.
+// The 8192-byte line budget excludes the terminating CRLF.
+const PAIR_BYTES: usize = 8192 - 2;
+
+#[total]
+pub fn field_fits(name: usize, value: usize) -> u8
+    ensures { name ≡ 0 → result ≡ 0 }
+    ensures { 8190 < name → result ≡ 0 }
+    ensures { 0 < name → name ≤ 8190 → value ≤ 8190 - name → result ≡ 1 }
+    ensures { 0 < name → name ≤ 8190 → 8190 - name < value → result ≡ 0 }
+{
+    if name == 0 || name > PAIR_BYTES {
+        0
+    } else if value > PAIR_BYTES - name {
+        0
+    } else {
+        1
+    }
+}

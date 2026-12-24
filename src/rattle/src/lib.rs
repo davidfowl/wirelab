@@ -30,6 +30,11 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn field_fits(name: usize, value: usize) -> u8 {
+        let pair = super::message::LINE_WIRE - 4;
+        (name != 0 && name <= pair && value <= pair - name) as u8
+    }
+
     pub fn capacity(close: bool, length: bool) -> usize {
         super::message::MAX_FIELDS - 1 - close as usize - length as usize
     }
@@ -91,11 +96,13 @@ impl Response {
         let status = if self.status == 200 { "200 OK".to_string() } else { format!("{} ", self.status) };
         let mut bytes = date::start(&status)?.into_bytes();
         for (name, value) in &self.headers {
-            if name.is_empty() || name.len() + value.len() + 4 > message::LINE_WIRE
+            // RFC 9112 §5. Validate the complete "name: value" width before copying.
+            // Host and Expect are reserved by the buffered API (spec/SECTIONS.md).
+            if outbound::field_fits(name.len(), value.len()) == 0
                 || !name.bytes().all(message::token)
                 || !value.iter().all(|&c| c == 9 || (32..=126).contains(&c))
                 || matches!(name.to_ascii_lowercase().as_str(), "content-length" | "transfer-encoding" |
-                    "connection" | "date" | "te" | "keep-alive" | "trailer" | "proxy-connection" | "upgrade") {
+                    "connection" | "date" | "te" | "keep-alive" | "trailer" | "proxy-connection" | "upgrade" | "host" | "expect") {
                 return None;
             }
             bytes.extend_from_slice(name.as_bytes());

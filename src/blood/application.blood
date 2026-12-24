@@ -71,6 +71,14 @@ priv fn response_capacity(close: bool, length: bool) -> u64 {
     MAX_FIELDS - 1 - connection - framing
 }
 
+// RFC 9112 §5. The separator costs two bytes even for an empty field.
+// Check the name before subtracting, so no input can wrap the width.
+priv fn response_field_fits(name: u64, value: u64) -> bool {
+    let pair = MAX_LINE_BYTES - 2
+    if name == 0 || name > pair { return false }
+    value <= pair - name
+}
+
 priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, close: bool) -> bool needs { std.sys.Clock } {
     let code = res.status
     let size = res.body.len()
@@ -82,7 +90,8 @@ priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, clos
     for i in 0..res.headers.len() {
         let name = res.headers[i].name.view_of()
         let value = res.headers[i].value.view_of()
-        if !custom_name(name) || same(name, "date") || name.len + value.len + 2 > MAX_LINE_BYTES { return false }
+        // The buffered API reserves the same names as the request writer, plus Date.
+        if !response_field_fits(name.len, value.len) || !custom_name(name) || same(name, "date") { return false }
         for b in value { if b != 9 && (b < 32 || b > 126) { return false } }
         tx.push_bytes(name)
         tx.push_str(": ")

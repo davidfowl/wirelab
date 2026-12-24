@@ -50,6 +50,13 @@ For the cross-language replay, also [build the native protocol fixtures](../../c
 python -m tests.library.response_limits --replay-clients
 ```
 
+The [field tests](response_fields.py) vary the name and value lengths independently. `/pair/8190/0000` asks for an 8,190-byte name and an empty value. The comparison includes the space after the colon. `/name/...` exercises three spellings of each reserved name and an allowed neighbor prefixed with `X-`. The short run has 108 cases per writer. The full run has 8,285, including [every allocation at the exact limit](../../spec/RESPONSE-FIELDS.md#how-many-bytes-fit). Every accepted response must leave an intact successor. Rejection requires one empty 500 and EOF.
+
+```sh
+python -m tests.library.response_fields
+python -m tests.library.response_fields --all-splits
+```
+
 ## Follow the examples in the specification
 
 [boundaries.py](boundaries.py) runs the [illustrated chunk and trailer example](../../spec). [deadlines.py](deadlines.py) checks that progress midway through a header or body does not restart its clock. Both commands accept a subset of the same language names as consumers.py.

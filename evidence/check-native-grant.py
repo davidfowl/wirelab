@@ -71,6 +71,10 @@ def run(work,base):
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted omitting the 205 length under the weakened contract', digest(out))
         controls=[
+            ('omit_space','8192 - 2','8192 - 1',
+             ['8190 - name < value → result ≡ 0']),
+            ('refuse_full_line','value > PAIR_BYTES','value >= PAIR_BYTES',
+             ['value ≤ 8190 - name → result ≡ 1']),
             ('forget_close','MAX_FIELDS - 3','MAX_FIELDS - 2',
              ['close ≡ true → length ≡ true → result ≡ 97']),
             ('waste_slot','MAX_FIELDS - 1','MAX_FIELDS - 2',

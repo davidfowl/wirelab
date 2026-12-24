@@ -1,0 +1,81 @@
+[Specification guide](README.md) / [Response writer](OUTBOUND.md) / **Field bytes and order**
+
+# What can change without changing the length?
+
+Suppose a handler returns two links. The first title contains a comma. The second contains a colon.
+
+```http
+Link: </a>; rel=first; title="a,b"
+Link: </b>; rel=last; title="c:d"
+```
+
+Swap those lines. The field count, total bytes, length of the body and start of the next response all stay the same. A reader still sees **a different ordered list**. Our [first budget proof](SECTIONS.md#how-many-fields-can-a-handler-return) deliberately allowed every permutation. We needed a separate claim about what the reader recovers.
+
+## Which differences matter?
+
+[Link is list-valued](https://www.rfc-editor.org/rfc/rfc8288#section-3). [RFC 9110 §§5.2–5.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.2) permits combining these two lines in order. A proxy forwarding the message must preserve the order of values for the same name. Splitting on every comma would invent a third item. The rule for Link does not give a writer permission to combine arbitrary fields.
+
+We gave seven servers those links and an `X-Label` with two spaces on either side of `red:blue`. Each `·` below is one space. The first colon separates name and value.
+
+```text
+Go                         X-Label:·red:blue
+Kestrel, Node, nginx       X-Label:···red:blue··
+C#, Blood, native Rattle   X-Label:···red:blue··
+```
+
+All seven sent two Link lines in order. Go emitted **four fewer bytes** for the label. [RFC 9112 §5](https://www.rfc-editor.org/rfc/rfc9112#section-5) permits optional whitespace around the value. A recipient excludes that whitespace when extracting the [field value](https://www.rfc-editor.org/rfc/rfc9110#section-5.5). All seven therefore delivered `red:blue`. [See the production sources, versions and replay conditions](../comparison/boundary#what-happens-to-spaces-and-repeated-fields).
+
+Our buffered writers promise to copy the supplied bytes and insert one space after the colon. That **local choice** gives us two different checks.
+
+```mermaid
+flowchart TD
+    A["Handler · two Link entries and a padded label"] --> B["Write each name, colon, SP, value and CRLF"]
+    B --> C["Read raw lines in order"]
+    C --> D["Keep bytes after first colon"]
+    D --> E["Check exact size, spaces and original order"]
+    C --> F["Exclude surrounding optional whitespace"]
+    F --> G["Compare label value and ordered links across servers"]
+```
+
+## How many bytes fit?
+
+Our line limit is 8,192 bytes **before** CRLF. [RFC 9110 §5.4](https://www.rfc-editor.org/rfc/rfc9110#section-5.4) leaves limits to implementations. Even an empty value costs the separator. The complete head also pays for each line ending, the status line and the final blank line.
+
+| Name bytes | Value bytes | Bytes before CRLF | Buffered API result |
+| ---: | ---: | ---: | --- |
+| 0 | 8,190 | 8,192 | Reject the empty name |
+| 1 | 8,189 | 8,192 | Fits exactly |
+| 8,190 | 0 | 8,192 | Fits exactly, including the space |
+| 8,190 | 1 | 8,193 | Reject before writing |
+
+The fixtures use `N` for each name byte and `v` for each value byte. The implementation first requires a name length in 1…8,190. Only then can it safely subtract the name length from 8,190 and compare the remaining room with the value length. This avoids adding two untrusted lengths in a machine integer. The independent specification uses addition over natural numbers.
+
+**A separate API decision surfaced here.** Blood already rejected `Host` and `Expect` through a shared name filter. C# and the Rattle library allowed them. We made the buffered APIs reserve both request fields, in addition to the [other reserved names](../examples). This is a project restriction. A length proof cannot choose that policy. The socket tests try three case variants of each reserved name and permit the corresponding `X-` prefixed names.
+
+## What the proofs say
+
+| Question | Evidence | Boundary of the claim |
+| --- | --- | --- |
+| Can a writer grant one extra byte or lose the last byte? | [Native Rattle](../src/rattle/outbound/src/lib.rt) verifies four clauses for `field_fits`. [Lean](../lean/ResponseField.lean) proves those clauses determine a unique result, then derives the width from the rendered field. | Rattle verifies the decision over lengths. The caller still supplies them. |
+| Do the other compiled decisions agree? | Lean recognizes the complete 28-byte .NET 11 Release CIL helper. The [extractor](../verification/outbound.py) matches the [Blood LLVM helper](../verification/ir/response_field_fits.template) and checks its use in the encoder. Lean checks both arithmetic models, including defined unsigned subtraction. | C# lengths must come from nonnegative string lengths and accepted text must be ASCII. The extractor and instruction interpretations are trusted. Neither the JIT nor optimized machine code is verified. |
+| Will the head fit? | [`ResponseHead.fitsHead`](../lean/ResponseHead.lean) derives all widths from bytes. It proves equivalence with the receiver budget for 100 fields, 8,192 bytes per field and 65,536 bytes in the head. | Date has 29 bytes without CR or LF. C# and Blood put Connection before handler fields, Rattle after. The theorem covers both placements and the optional final length. |
+| What does the reader get back? | `ordered` recovers every raw pair, including the inserted space. `segmented` gives the same pairs and untouched remainder for every partition of the field section and remainder, even between CR and LF. | Names are nonempty and exclude colon, CR and LF. Values exclude CR and LF. This models structural separation. Token validity, name reservations, whitespace normalization and Link grammar are separate. |
+| Where does the next response start? | `boundary` scans the modeled fields after the status line, finds the generated length if present, applies the accepted body plan and returns the exact original suffix. | The method and status are known. The writer uses canonical Content-Length spelling, the application supplies no competing length, the body is at most 16 MiB and the head fits. This reader is specific to the writer. |
+
+These results connect selected compiled decisions to a Lean serializer and reader. The [C#](../src/csharp/Application.cs), [Blood](../src/blood/application.blood) and [Rattle](../src/rattle/src/lib.rs) loops that validate, assemble and send a response still have to implement that model. Socket checks exercise that connection. A proof that no partial head reaches the transport on every error path remains open.
+
+## Try to break the claim
+
+1. Charge only the colon, or reject an exactly full line. The [native mutation checks](../evidence/check-native-grant.py) require Rattle to reject both changes. Lean also rejects an extra byte in CIL and a one-byte separator in Blood IR.
+2. Reverse the modeled fields. The theorem `reversed` shows that for any two same-name fields with different values, the lengths still agree and the decoded pairs differ. The [proof runner](../evidence/check-outbound.py) requires the changed encoder to fail `ordered`.
+3. Run the [handler checks](../tests/library#response-field-limits). At the exact limit they exercise all 8,191 allocations between name and value. Including nearby sizes and name tests, each writer passed **8,235 responses with a successor and 50 refusals**. A refusal must be a single empty 500 followed by EOF.
+
+From the repository root, [build the native handler fixtures](../tests/library#handler-errors-and-configured-limits) and use the [native verification setup](../evidence/NATIVE.md).
+
+```sh
+python evidence/check-native-grant.py --outbound
+python evidence/check-outbound.py
+python -m tests.library.response_fields --all-splits
+```
+
+The [seven-server comparison](../comparison/boundary#reproduce-the-run) checks the links and label separately. It does not impose the project's line limit on production servers.

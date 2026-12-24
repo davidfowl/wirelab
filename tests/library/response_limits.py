@@ -22,14 +22,14 @@ CLOSE = b"Connection: close\r\n"
 DATA = b"0123456789"
 
 
-def fixed_fields(status, close):
+def fixed_fields(status, close, size=len(DATA)):
     # A HEAD handler supplies the GET representation, even though no
     # content will be sent. The Date placeholder has an exact wire width.
     fields = [DATE]
     if close:
         fields.append(CLOSE)
     if status in (200, 205, 500):
-        fields.append(b"Content-Length: %d\r\n" % (len(DATA) if status == 200 else 0))
+        fields.append(b"Content-Length: %d\r\n" % (size if status == 200 else 0))
     return fields
 
 
@@ -52,7 +52,7 @@ def cases(status, close):
             yield axis, delta, small, [LINE - OVERHEAD] * 7 + [last - OVERHEAD]
 
 
-def check_head(raw, status, close, sizes):
+def check_head(raw, status, close, sizes, *, size=len(DATA), extra=()):
     head, rest = raw.split(b"\r\n\r\n", 1)
     lines = head.split(b"\r\n")
     if status == 500:
@@ -69,7 +69,7 @@ def check_head(raw, status, close, sizes):
     fields[fields.index(dates[0])] = DATE
     pads = [PAD + b"x" * n + b"\r\n" for n in sizes]
     assert [line for line in fields if line.startswith(PAD)] == pads
-    assert Counter(fields) == Counter(fixed_fields(status, close) + pads)
+    assert Counter(fields) == Counter(fixed_fields(status, close, size) + pads + list(extra))
     assert len(fields) <= FIELDS and len(head) + 4 <= SECTION
     assert all(len(field) <= LINE for field in fields)
     return rest

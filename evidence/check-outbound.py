@@ -9,12 +9,14 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from verification.outbound import blood, capacity, csharp, emit, translate, translate_capacity
+from verification.outbound import (
+    blood, capacity, csharp, emit, field, translate, translate_capacity, translate_field,
+)
 
 NATIVE = ROOT / "src/rattle/outbound/src/lib.rt"
 
 
-def verify(work, code, budget_code, modules):
+def verify(work, code, budget_code, field_code, modules):
     env = dict(os.environ, LEAN_PATH=str(work))
 
     def lean(name, *theorems, reject=None, namespace="Outbound"):
@@ -32,7 +34,8 @@ def verify(work, code, budget_code, modules):
         print(proc.stdout, end="")
 
     for name in ("Policy", "Outbound", "OutboundIL", "DecimalBytes", "Decimal", "Positional",
-                 "ResponseLength", "Sections", "ResponseBudget"):
+                 "ResponseLength", "Sections", "ResponseBudget", "Trailers", "TrailerPairs",
+                 "ResponseField", "ResponseHead"):
         shutil.copy(ROOT / "lean" / (name + ".lean"), work)
 
     translate(NATIVE, work / "OutboundSpec.lean")
@@ -46,10 +49,10 @@ def verify(work, code, budget_code, modules):
 
     # Perturb only the writer. The decoder must still use the exact wire value.
     source = (work / "ResponseLength.lean").read_text()
-    field = "(digits n).map UInt8.ofNat"
-    if source.count(field) != 1:
+    decimal_bytes = "(digits n).map UInt8.ofNat"
+    if source.count(decimal_bytes) != 1:
         raise ValueError("Missing length formatter")
-    (work / "LongField.lean").write_text(source.replace(field, "(digits (n + 1)).map UInt8.ofNat"))
+    (work / "LongField.lean").write_text(source.replace(decimal_bytes, "(digits (n + 1)).map UInt8.ofNat"))
     lean("LongField", reject="recover", namespace="ResponseLength")
     print("Lean rejected an extra byte in the declared length.")
 
@@ -93,6 +96,40 @@ end Outbound
              reject=reject, namespace="ResponseBudget")
 
     check_slots(budget_code, modules)
+    translate_field(NATIVE, work / "FieldSpec.lean")
+    lean("FieldSpec")
+    lean("Trailers")
+    lean("TrailerPairs")
+
+    def check_field(binary, ir, reject=None):
+        emit(work / "FieldBytes.lean", binary, field(ir), "FieldBytes")
+        lean("FieldBytes")
+        lean("ResponseField", "unique", "line", "bloodAgreement", "cilAgreement",
+             reject=reject, namespace="ResponseField")
+
+    check_field(field_code, modules)
+    lean("ResponseHead", "fitsHead", "boundary", "segmented", "ordered", "reversed",
+         namespace="ResponseHead")
+
+    writer = (work / "ResponseHead.lean").read_text()
+    ordered = "TrailerPairs.write (fs.map spaced)"
+    if writer.count(ordered) != 1:
+        raise ValueError("Missing ordered field encoder")
+    (work / "Reversed.lean").write_text(writer.replace(ordered, "TrailerPairs.write (fs.reverse.map spaced)"))
+    lean("Reversed", reject="ordered", namespace="ResponseHead")
+    print("Lean rejected reversing the response field list.")
+
+    if field_code[14] != 254:
+        raise ValueError("Unexpected low byte of the CIL field budget")
+    check_field(field_code[:14] + bytes([255]) + field_code[15:], modules, "cilAgreement")
+    print("Lean rejected CIL granting one extra byte to the value.")
+    old_width = "%r_2 = sub nuw i64 8192, 2"
+    changed = {p: text.replace(old_width, "%r_2 = sub nuw i64 8192, 1") for p, text in modules.items()}
+    if changed == modules:
+        raise ValueError("Missing separator width in Blood IR")
+    check_field(field_code, changed, "bloodAgreement")
+    print("Lean rejected Blood charging only the colon.")
+
     if budget_code[:2] != bytes([31, 99]):
         raise ValueError("Unexpected initial field capacity")
     check_slots(bytes([31, 100]) + budget_code[2:], modules, "cilAgreement")
@@ -127,7 +164,8 @@ def main():
         ir = work / "ir"
         subprocess.run(["blood", "build", "--emit", "ir", "-o", ir],
                        cwd=ROOT / "tests/library/blood", check=True)
-        verify(work, code, csharp(assembly, "capacity"), {p: p.read_text() for p in ir.glob("*.ll")})
+        verify(work, code, csharp(assembly, "capacity"), csharp(assembly, "field"),
+               {p: p.read_text() for p in ir.glob("*.ll")})
 
 
 if __name__ == "__main__":

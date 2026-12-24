@@ -15,6 +15,12 @@ async function store(request, response) {
 
 createServer(async (request, response) => {
     try {
+        if (["GET", "HEAD"].includes(request.method) && request.url === "/control/links") {
+            response.setHeader("X-Label", "  red:blue  ");
+            response.setHeader("Link", ['</a>; rel=first; title="a,b"', '</b>; rel=last; title="c:d"']);
+            response.end("abc");
+            return;
+        }
         if (request.method === "GET" && request.url === "/control/reset") {
             response.writeHead(205);
             response.end();
