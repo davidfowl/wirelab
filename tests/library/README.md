@@ -44,7 +44,7 @@ python conformance/pipeline.py -- tests/library/blood/checks --pipeline
 python conformance/pipeline.py -- src/rattle/bazel-bin/handler_checks --pipeline
 ```
 
-[Proof and mutation checks](../../spec/CLIENT-PIPELINE.md#reproduce) exercise decision boundaries separately from TCP.
+After building the [client and server pairs](#client-and-server-pairs), run `python -m tests.library.pipelines`. The [test relay](pipelines.py) collects all three replies from each origin and closes the downstream connection after one, two or three. [What the 27 exchanges establish](../../spec/CLIENT-PIPELINE.md#did-the-server-process-the-unanswered-requests) · [Proof and mutation checks](../../spec/CLIENT-PIPELINE.md#reproduce).
 
 ## Client and server pairs
 

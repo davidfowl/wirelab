@@ -44,6 +44,18 @@ If the first final is a closing 204, the application receives that 204. The rema
 
 The library policy permits bounded batches of GET, HEAD and OPTIONS without bodies or protocol switches. It validates and serializes the whole batch before writing, with a default limit of 16 requests and a total head limit of 64 KiB. It buffers one final response for delivery at a time. C# awaits the callback and uses one exchange deadline. Blood checks one exchange deadline during I/O. Rattle uses the configured write timeout and shares a read deadline across finals. Application callbacks and custom transports must cooperate. Writing the complete batch before reading replies can stall against a peer that stops reading. Neither this design nor the model proves progress under arbitrary flow control.
 
+### Did the server process the unanswered requests?
+
+We connected each public client to each example server through a [test relay](../tests/library/pipelines.py). The relay waits for the three requests, forwards them and reads three complete 404 responses. The first is a HEAD reply with a declared length of nine and no content. The other two each carry `Not found`. Only after the origin completes all three does the relay select a prefix, add Connection close to the last forwarded response and send that prefix together.
+
+| Origin finals received by relay | Finals delivered to client | Batch result | Reusable |
+|---|---|---|---|
+| 3 | 1 | Short | No |
+| 3 | 2 | Short | No |
+| 3 | 3 | Complete | No |
+
+All nine pairs passed each row. In the first row two requests have no answer **at the client**, yet the relay observed both answers. This is a controlled loss of delivery on the downstream connection. The bounded TLC origin can itself stop early. These two histories explain why counting replies alone cannot reconstruct upstream execution. This experiment uses a local test relay, with no claim about deployed proxy behavior.
+
 ## What did we verify?
 
 | Evidence | Claim | Assumption or gap |
@@ -72,6 +84,7 @@ After [building the adapters](../tests/library#streaming-server-input), run the 
 ```sh
 source env.sh
 dotnet build verification/inspect -c Release
+python -m tests.library.pipelines
 python evidence/check-pipeline.py
 python evidence/check-native-grant.py --outbound
 python conformance/check.py --lean --tlc ../scratch/tla2tools.jar

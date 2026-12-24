@@ -1770,3 +1770,7 @@ We removed the clause requiring the client to advance on a persistent final with
 The most useful control left the compiled C# helper unchanged. Its caller passed `false` for “more outstanding.” On an early closing 204, both programs published one 204 and closed. Only the altered caller reported that all three requests had completed. [The observer](../conformance/pipeline.py) needed a separate batch result. Omitting `Reported` from the [TLA+ checks](../tla#client-pipeline) let the corresponding fault pass.
 
 All three public clients now accept bounded batches of bodyless GET, HEAD and OPTIONS requests. Each passed 160 schedules against the scripted origin. The .NET checks also varied the read width 138 ways and changed the input list during an awaited callback. These results leave flow control on large or stalled batches, recovery policy, protocol handoff after a batch and verification of the caller loops open. We have no pipeline speed comparison yet.
+
+### How many requests actually ran?
+
+In [27 local relay exchanges](../spec/CLIENT-PIPELINE.md#did-the-server-process-the-unanswered-requests), each origin answered every request. The relay withheld the last two answers, the last answer or none. All nine client/server pairs correctly distinguished a short batch from a completed one. From the client’s perspective, a server that stops after one reply and a relay that delivers only one reply can produce the same observation. A retry decision needs more information than the number of outstanding requests.
