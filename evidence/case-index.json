@@ -150,7 +150,25 @@
       ]
     },
     "CVE-2018-12122": {
-      "component_proof": null,
+      "component_proof": {
+        "cross_language": null,
+        "lean": "ClockBridge.agreement",
+        "lean_log": "evidence/clock-bridge.log",
+        "library_regression": "tests/library/deadlines.py",
+        "native_components": [
+          {
+            "log": "evidence/native-clock.log",
+            "mutations": [
+              "renew",
+              "allow_equal"
+            ],
+            "sha256": "8ec552445c192c63330d169afbb2b558bc9fe6a0df63248f4d965cc927bdab71",
+            "source": "src/rattle/clock/src/lib.rt"
+          }
+        ],
+        "scope": "Remaining budget at a supplied elapsed time. Phase start, clock samples and scheduling assumed.",
+        "translation": "verification/clock_contract.py"
+      },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/phase-main.log",
       "evidence_limits_markdown": "[PhaseClock.absolute](../lean/PhaseClock.lean) and [listener checks](phase-main.log). Timer delivery, OS behavior and overload remain open.",
@@ -191,7 +209,25 @@
       ]
     },
     "CVE-2019-5737": {
-      "component_proof": null,
+      "component_proof": {
+        "cross_language": null,
+        "lean": "ClockBridge.agreement",
+        "lean_log": "evidence/clock-bridge.log",
+        "library_regression": "tests/library/deadlines.py",
+        "native_components": [
+          {
+            "log": "evidence/native-clock.log",
+            "mutations": [
+              "renew",
+              "allow_equal"
+            ],
+            "sha256": "8ec552445c192c63330d169afbb2b558bc9fe6a0df63248f4d965cc927bdab71",
+            "source": "src/rattle/clock/src/lib.rt"
+          }
+        ],
+        "scope": "Remaining budget at a supplied elapsed time. Phase start, clock samples and scheduling assumed.",
+        "translation": "verification/clock_contract.py"
+      },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/persistent-phase.log",
       "evidence_limits_markdown": "[PhaseClock.persistent](../lean/PhaseClock.lean) assumes a permitted next request. [Repeated connection test](persistent-phase.log). Clock activation by real callers is unproved.",
@@ -243,7 +279,25 @@
       ]
     },
     "CVE-2020-8251": {
-      "component_proof": null,
+      "component_proof": {
+        "cross_language": null,
+        "lean": "ClockBridge.agreement",
+        "lean_log": "evidence/clock-bridge.log",
+        "library_regression": "tests/library/deadlines.py",
+        "native_components": [
+          {
+            "log": "evidence/native-clock.log",
+            "mutations": [
+              "renew",
+              "allow_equal"
+            ],
+            "sha256": "8ec552445c192c63330d169afbb2b558bc9fe6a0df63248f4d965cc927bdab71",
+            "source": "src/rattle/clock/src/lib.rt"
+          }
+        ],
+        "scope": "Remaining budget at a supplied elapsed time. Phase start, clock samples and scheduling assumed.",
+        "translation": "verification/clock_contract.py"
+      },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/phase-main.log",
       "evidence_limits_markdown": "[PhaseClock.noRenewal](../lean/PhaseClock.lean) and [worker recovery](phase-main.log). The description of delayed submission is broad. No claim about the original trigger, accept queue fairness or sustained load.",

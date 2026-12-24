@@ -7,7 +7,8 @@ from pathlib import Path
 import hashlib,os,subprocess,tempfile,sys
 ROOT=Path(__file__).resolve().parents[1]
 TOOL=ROOT.parent/'.tools/rattle/rattle/build/rattle'
-CRATE='reset' if '--reset' in sys.argv else 'chain' if '--chain' in sys.argv else 'framing' if '--framing' in sys.argv else 'lines' if '--lines' in sys.argv else 'grant'
+crates = ('grant', 'lines', 'framing', 'chain', 'reset', 'clock')
+CRATE = next((name for name in crates if '--' + name in sys.argv), 'grant')
 PACKAGE=ROOT/'src/rattle'/CRATE
 SOURCE=PACKAGE/'src/lib.rt'
 PROOFS=PACKAGE/'proofs/Lib.antt'
@@ -44,7 +45,20 @@ def run(work,base):
     typed=work/(CRATE+'.typed')
     subprocess.run([str(TOOL),'typing',*flags,'--output',str(typed),str(first)],cwd=base,check=True)
     print('typing',digest(typed))
-    if CRATE=='reset':
+    if CRATE=='clock':
+        live = '    ensures { elapsed < limit → result ≡ limit - elapsed }\n'
+        source = SOURCE.read_text()
+        if source.count(live) != 1: raise ValueError(live)
+        weak = work / 'weak.rt'
+        weak.write_text(source.replace(live, '').replace('else { limit - elapsed }', 'else { 0 }'))
+        out = work / 'weak.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle proved immediate expiry under the weakened clock contract', digest(out))
+        controls=[
+            ('renew','else { limit - elapsed }','else { limit }',['elapsed < limit → result ≡ limit - elapsed']),
+            ('allow_equal','if elapsed >= limit','if elapsed == limit { return 1; } if elapsed >= limit',['limit ≤ elapsed → result ≡ 0'])]
+    elif CRATE=='reset':
         # Removing the positive clause lets a reader reject every 205.
         positive='    ensures { size ≡ 0 → result ≡ 1 }\n'
         weak=work/'weak.rt'
@@ -95,6 +109,6 @@ def run(work,base):
         print('Rattle rejected',name,'with no theorem')
         for g in goals: print(g.split(' where ')[0])
 
-args=[a for a in sys.argv[1:] if a not in ("--lines","--framing","--chain","--reset")]
+args=[a for a in sys.argv[1:] if a not in {'--' + name for name in crates}]
 base=Path(args[0]).resolve() if args else (ROOT/'src/rattle/bazel-out').resolve().parent
 with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as tmp: run(Path(tmp),base)

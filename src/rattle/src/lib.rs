@@ -9,6 +9,8 @@ mod guard;
 mod invitation_table;
 mod literal_table;
 mod message;
+mod phase;
+use phase::Phase;
 mod policy;
 mod target;
 mod upgrade_table;
@@ -100,7 +102,11 @@ const MAX_REQUESTS: usize = 100;
 pub struct ServerOptions {
     pub max_requests: usize,
     pub max_body_bytes: usize,
-    pub read_timeout: Duration,
+    /// Absolute budget for the start line and all header fields.
+    pub header_timeout: Duration,
+    /// Includes chunk framing and trailers. Starts after any 100 Continue.
+    pub body_timeout: Duration,
+    /// Per blocking socket write.
     pub write_timeout: Duration,
 }
 
@@ -109,7 +115,8 @@ impl Default for ServerOptions {
         Self {
             max_requests: MAX_REQUESTS,
             max_body_bytes: message::MAX_BODY,
-            read_timeout: Duration::from_secs(10),
+            header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
+            body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
         }
     }
@@ -123,7 +130,8 @@ pub struct Server {
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
         if !(1..=MAX_REQUESTS).contains(&options.max_requests) || options.max_body_bytes > message::MAX_BODY
-            || options.read_timeout.is_zero() || options.write_timeout.is_zero() {
+            || [options.header_timeout, options.body_timeout, options.write_timeout]
+                .iter().any(|timeout| timeout.is_zero() || timeout.as_nanos() > u64::MAX as u128) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid server options"));
         }
         Ok(Self { listener: TcpListener::bind(address)?, options })
@@ -137,24 +145,22 @@ impl Server {
     }
 
     pub fn serve_connection(&self, socket: TcpStream, handler: fn(Request) -> Response) -> Option<()> {
-        // RFC 9112 §9.5 leaves the duration to us. This bounds each read only.
-        // Progress can extend the whole head beyond the configured timeout.
-        // The absolute deadline in lean/PhaseClock.lean remains open here
-        // (CVE-2018-12122, evidence/CASES.md).
-        socket.set_read_timeout(Some(self.options.read_timeout)).ok()?;
         socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
         for index in 0..self.options.max_requests {
             let mut line = Vec::new();
-            match message::line(&mut reader, &mut line, message::LINE_WIRE) {
+            let mut head = Phase::new(&mut reader, self.options.header_timeout);
+            match message::line(&mut head, &mut line, message::LINE_WIRE) {
                 Some(false) => return Some(()),
+                None if head.timed_out => return None,
                 None => return date::reject(reader.get_mut(), "400 Bad Request"),
                 Some(true) => {}
             }
             if message::unsupported_major(&line) {
                 return date::reject(reader.get_mut(), "505 HTTP Version Not Supported");
             }
-            let Some(h) = message::read_head(&mut reader, &line, None) else {
+            let Some(h) = message::read_head(&mut head, &line, None) else {
+                if head.timed_out { return None; }
                 return date::reject(reader.get_mut(), "400 Bad Request");
             };
             let limit = self.options.max_body_bytes;
@@ -179,7 +185,9 @@ impl Server {
             // RFC 9112 §9.3 requires reading the whole request or closing. Even an
             // application that ignores the body must never inherit a partial read
             // as the next request (CVE-2022-22720, evidence/DRAIN.md).
-            let Some(trailers) = message::pump_bounded(&mut reader, &h, &mut body, limit) else {
+            let mut payload = Phase::new(&mut reader, self.options.body_timeout);
+            let Some(trailers) = message::pump_bounded(&mut payload, &h, &mut body, limit) else {
+                if payload.timed_out { return None; }
                 return date::reject(reader.get_mut(), "400 Bad Request");
             };
             let close = h.close || index + 1 == self.options.max_requests;

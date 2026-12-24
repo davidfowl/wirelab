@@ -54,6 +54,10 @@ components={
     'fold':('chain','ChainBridge.agreement','chain','grouping after tokenization only, no obsolete folding proof'),
 }
 
+for key in ('head-clock', 'reuse-clock', 'phase-clock'):
+    components[key] = ('clock', 'ClockBridge.agreement', 'clock',
+                       'Remaining budget at a supplied elapsed time. Phase start, clock samples and scheduling assumed.')
+
 def combined(key):
     if key=='interim-limit':
         proof=(ROOT/'source-end-proof.log').read_text()
@@ -96,6 +100,11 @@ def component(key):
     proof=(ROOT/f'{bridge}-bridge.log').read_text()
     require(re.search(r'^theorem '+name+r'\b',(PROJECT/'lean'/f'{module}.lean').read_text(),re.M),lemma)
     require("'"+lemma+"'" in proof and 'sorryAx' not in proof and 'error:' not in proof,lemma)
+    if crate == 'clock':
+        for source in ('src/rattle/clock/src/lib.rt', 'verification/clock_contract.py',
+                       'lean/PhaseClock.lean', 'lean/ClockBridge.lean'):
+            digest = hashlib.sha256((PROJECT / source).read_bytes()).hexdigest()
+            require(f'{source} {digest}' in proof.splitlines(), source + ' changed since the clock proof')
     packages=[crate]+(['framing'] if key in ('chain','duplicates','fold') else [])
     checks=[]
     for package in packages:
@@ -113,6 +122,10 @@ def component(key):
             controls=[c for c in controls if c in ('ambiguous_length','until_eof')]
         require(len(controls)==2,log)
         checks.append(dict(source=src,sha256=digest,log=log,mutations=controls))
+    if crate == 'clock':
+        return dict(native_components=checks, lean=lemma, lean_log='evidence/clock-bridge.log',
+                    scope=scope, translation='verification/clock_contract.py', cross_language=None,
+                    library_regression='tests/library/deadlines.py')
     return dict(native_components=checks,lean=lemma,lean_log=f'evidence/{bridge}-bridge.log',
                 scope=scope,translation='verification/grant_contract.py',cross_language=combined(key))
 

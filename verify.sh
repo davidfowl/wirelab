@@ -51,13 +51,16 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello)
+  cmp src/rattle/bazel-bin/hello.verdict src/rattle/bazel-bin/hello
+  export RATTLE_EXAMPLE=src/rattle/bazel-bin/hello
   cmp src/rattle/bazel-bin/wire.verdict src/rattle/bazel-bin/wire
   python -u evidence/check-native-grant.py
   python -u evidence/check-native-grant.py --lines
   python -u evidence/check-native-grant.py --framing
   python -u evidence/check-native-grant.py --chain
   python -u evidence/check-native-grant.py --reset
+  python -u evidence/check-native-grant.py --clock
   python -u evidence/check-request-weak.py
   sha256sum ../.tools/rattle/rattle/build/rattle src/rattle/bazel-bin/wire
   export RATTLE_EXE=src/rattle/bazel-bin/wire
@@ -81,8 +84,15 @@ Logging__LogLevel__Default=Warning python -u -m tests.interop
 Logging__LogLevel__Default=Warning python -u -m tests.streaming.stream_checks
 python -u -m tests.server.deadline_checks
 python -u -m tests.server.phase_checks
+if [[ ${1:-native} == native ]]; then
+  dotnet build examples/csharp -c Release
+  (cd examples/blood && blood check && blood lint && blood build -o hello)
+  python -u -m tests.library.consumers
+  python -u -m tests.library.deadlines
+fi
 python -u evidence/check-teardown.py
 python -u evidence/check-clock.py
+python -u evidence/check-clock-bridge.py
 python -u evidence/length-demo.py
 python -u -m tests.client.responses
 python -u -m tests.client.client_pipeline

@@ -36,4 +36,4 @@ whole RFC section. [Direct implementation coverage](../src/README.md) is tracked
 Completion requires reproducible native builds and tests across all three
 languages, exact status and consumed-byte evidence for the full grammar,
 machine-checked proofs tied to the implementation, and an explicit account
-of remaining trusted assumptions. The [five native Rattle decisions](../evidence/NATIVE.md) have theorem and typing results. Verification of the complete network program remains open.
+of remaining trusted assumptions. The [six native Rattle libraries](../evidence/NATIVE.md) have theorem and typing results. Verification of the complete network program remains open.

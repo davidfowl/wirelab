@@ -1,0 +1,11 @@
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 8ec552445c192c63330d169afbb2b558bc9fe6a0df63248f4d965cc927bdab71
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem a1c137373eeeb578bab7429c9716aedff9555ef2adeb51b2908511895dfbb6b9
+typing d63954c7576a6751f9c53fa101274c2270812f57d3429f620f8bad02eea37955
+Rattle proved immediate expiry under the weakened clock contract 0ed7bb3395206b1aad7a1df32faee1e94982acf993ec2dd8b1c5238bd0dae875
+Rattle rejected renew with no theorem
+goal returns-clause-unnamed-2, line 8 : ⟦elapsed < limit → result ≡ limit - elapsed⟧
+Rattle rejected allow_equal with no theorem
+goal returns-then-elapsed-limit, line 8 : ⟦limit ≤ elapsed → result ≡ 0⟧

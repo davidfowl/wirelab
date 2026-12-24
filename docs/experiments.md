@@ -27,7 +27,7 @@ Page 40 pairs six upstream examples with their Lean theorems. Pages 41 and 42 ex
 Rattle. No HTTP/2, HTTP/3 or automatic version negotiation. The test services
 bind only to IPv4 loopback. Do not deploy these development builds.
 
-**Can a proof survive a missing requirement?** Page 39 lets you [remove the rule for 103 Early Hints](../evidence/EXPECT.md#does-the-contract-say-enough). See [five native Rattle decisions and their Lean comparisons](../evidence/NATIVE.md).
+**Can a proof survive a missing requirement?** Page 39 lets you [remove the rule for 103 Early Hints](../evidence/EXPECT.md#does-the-contract-say-enough). See [native Rattle decisions and their Lean comparisons](../evidence/NATIVE.md).
 
 **Which comparison prevents a late upload?** Pages 37 and 38 explore [quoted extensions](../spec/EXTENSIONS.md) and [a native Rattle contract](../evidence/EXPECT.md#native-upload-decision).
 

@@ -7,7 +7,7 @@ import shutil, subprocess, tempfile
 plan=run_path(str(Path(__file__).with_name('check-rattle-plan.py')))
 project=plan['PROJECT']
 scratch=plan['ROOT'].parent/'scratch'
-crates=('grant','lines','framing','chain','reset')
+crates=('grant','lines','framing','chain','reset','clock')
 out=Path('bazel-out/k8-fastbuild/bin')
 
 def digest(p):

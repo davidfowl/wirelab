@@ -6,7 +6,7 @@ Start with a question, then follow the evidence to the implementation. CVE refer
 | --- | --- | --- |
 | Can a field end with a bare LF? | Kestrel exercises two modes. We require CRLF in all three readers. | [Line grammar and CVEs](../evidence/LINES.md) · [Lean](../lean/StrictLine.lean) · [Rattle](../src/rattle/lines/src/lib.rt). Other recipients may normalize differently. |
 | Can a small body still carry a lot of framing? | Charge the entire size line plus four delimiter bytes per chunk, with a separate trailer budget. | [Go, Apache and llhttp findings](../evidence/METADATA.md) · [Lean](../lean/Metadata.lean). The 1 MiB ceiling is a local choice. |
-| Does a socket timeout bound the time to read a head? | C# and Blood set one deadline across all fields. The Rattle library currently bounds each blocking read. | [Timeout cases](../evidence/CASES.md) · [PhaseClock](../lean/PhaseClock.lean). The model's absolute deadline remains open for the Rattle handler path. |
+| Does a socket timeout bound the time to read a head? | The first Rattle library renewed on every read. All three now use a single budget across fields. | [Timeout cases](../evidence/CASES.md) · [PhaseClock](../lean/PhaseClock.lean). [Clock proof and transport assumptions](../spec/TEARDOWN.md#one-budget-across-many-reads). |
 | Can the last Transfer-Encoding field override earlier ones? | Combine values in order, then check framing and decoder support separately. | [Kestrel tests and historical cases](../evidence/CODINGS.md) · [Lean](../lean/Codings.lean) · [Rattle](../src/rattle/chain/src/lib.rt). A token proof assumes correct tokenization. |
 | Does the last chunk finish the request? | Read the complete trailer section before dispatch. Close on incomplete input. | [Trailer policy](../spec/TRAILERS.md) · [Discard experiments](../evidence/DRAIN.md). Live tests sample transport behavior. |
 | Can 103 retire a request? | Keep the current request at the front. Counting outstanding and retired requests missed a wrong assignment. | [Counterexample](../evidence/OUTSTANDING.md) · [Lean](../lean/Outstanding.lean). The queue model assumes parsed events. |
@@ -17,4 +17,4 @@ Start with a question, then follow the evidence to the implementation. CVE refer
 
 When a decision changes, record the observation, the relevant RFC section, the old and new rule, the test or theorem that distinguishes them and the remaining assumption. Link the entry here and add a short comment where the implementation makes the decision. Keep dated or sequential observations in the [journal](JOURNAL.md) and reusable protocol rules in the [specification](../spec).
 
-[Profile](PROFILE.md) · [Coverage](COVERAGE.md) · [Experiments](experiments.md) · [Release criteria](READINESS.md) · [Build guide](guide.md)
+[Dafny prototype](PROFILE.md) · [Coverage](COVERAGE.md) · [Experiments](experiments.md) · [Release criteria](READINESS.md) · [Build guide](guide.md)

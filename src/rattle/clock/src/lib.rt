@@ -1,0 +1,9 @@
+// RFC 9112 §9.5 leaves timeout policy local. Use elapsed nanoseconds
+// since phase entry, including progress on earlier fields (CVE-2018-12122).
+#[total]
+pub fn remaining(limit: u64, elapsed: u64) -> u64
+    ensures { limit ≤ elapsed → result ≡ 0 }
+    ensures { elapsed < limit → result ≡ limit - elapsed }
+{
+    if elapsed >= limit { 0 } else { limit - elapsed }
+}

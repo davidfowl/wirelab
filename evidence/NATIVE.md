@@ -1,6 +1,6 @@
 # How far does the native verdict reach?
 
-The HTTP program uses Rattle’s Rust dialect for the network code and five
+The HTTP program uses Rattle’s Rust dialect for the network code and six
 native Rattle libraries for protocol decisions. For example, a request
 with two Transfer-Encoding field lines must remember a previous chunked
 coding. Looking only at the last line would allow a repeated chunked
@@ -16,6 +16,7 @@ classifying the fields.
 | [framing.request_fields](../src/rattle/framing/src/lib.rt) | [Generated field count, compiled C# and line boundary](REQUEST-FIELDS.md) | [Allow 101 fields or waste the last slot](native-framing.log) |
 | [grant.step](../src/rattle/grant/src/lib.rt) | [Authorization on finite traces](../lean/GrantBridge.lean), [proof output](grant-bridge.log) | [Late and repeated release](native-grant.log) |
 | [reset.publish](../src/rattle/reset/src/lib.rt) | [Decoded 205 content and exact suffix](RESET.md) | [Accept one byte or reject all empty responses](native-reset.log) |
+| [clock.remaining](../src/rattle/clock/src/lib.rt) | [Time across any sequence of gaps](../lean/ClockBridge.lean), [proof output](clock-bridge.log) | [Renew the entire budget or admit equality](native-clock.log) |
 
 ## What the checks establish
 
@@ -27,7 +28,7 @@ Release instructions. It does not import Rattle proof terms. The
 translator, numeric encodings, CIL extraction and interpretation, both
 toolchains and the runtime remain in the trust boundary.
 
-The [Bazel audit](rattle-plan.log) checks that each native library’s
+The [Bazel audit](check-rattle-plan.py) checks that each native library’s
 contracts are inputs to the wire theorem and its typed theorem reaches
 the verdict. An unproved build plan must fail this audit. The [build
 rules](../src/rattle/BUILD.bazel) exclude the compatibility line, coding
@@ -70,6 +71,8 @@ python evidence/check-native-grant.py --lines
 python evidence/check-native-grant.py --chain
 python evidence/check-native-grant.py --framing
 python evidence/check-native-grant.py --reset
+python evidence/check-native-grant.py --clock
+python evidence/check-clock-bridge.py
 bash verification/prove.sh
 python evidence/case_index.py --check
 ```

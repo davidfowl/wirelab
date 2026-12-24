@@ -109,7 +109,7 @@ fresh budget if the prior request completed and reuse was permitted.
 on each progress event. Lean checks the witness in which two five-second
 gaps pass but one ten-second gap fails. The [second request test](../evidence/persistent-phase.log)
 checks actual local connections. The model assumes complete accounting
-of elapsed time. It has no verified binding to OS clocks or native Rattle.
+of elapsed time. The [native arithmetic check](#one-budget-across-many-reads) assumes that the OS samples represent those gaps.
 
 The [additional metadata screen](../evidence/phase_screen.py) uses five
 case-insensitive expressions on CNA titles and English descriptions in
@@ -125,3 +125,23 @@ python evidence/phase_screen.py ../scratch/cves.zip
 python evidence/case_index.py --check
 python evidence/check-clock.py
 ```
+
+## One budget across many reads
+
+A head starts at time 0 with a ten-second allowance. The reader receives more of the Host field after six seconds. How long may the next read wait? The first Rattle library gave it another ten seconds. The fixture gave it four. Both versions had passed the same request splitting tests because those tests sent the two pieces immediately.
+
+Both paths now borrow the same [buffered reader](../src/rattle/src/phase.rs). They start a clock once per phase. Before a refill the reader arms the socket for the remaining time. After the refill it checks the clock again because the OS can round up a timeout. At equality the phase has already expired. Timeout closes the connection silently. A complete request can start a new head budget only if reuse is allowed.
+
+The [Rattle contract](../src/rattle/clock/src/lib.rt) computes the remaining nanoseconds from the time since entry. The [Lean model](../lean/PhaseClock.lean) subtracts one gap at a time. [ClockBridge.agreement](../lean/ClockBridge.lean) proves that the translated clauses give the same decision for every finite list of gaps and every positive budget that fits in 64 bits. Elapsed values above the representable range count as expired. This assumes an accurate monotonic clock and correct placement of samples. It gives no scheduling guarantee.
+
+The [native controls](../evidence/native-clock.log) reject renewing the budget and returning a positive wait at equality. Removing the clause for time before expiry lets an implementation always return zero. [Lean checks](../evidence/clock-bridge.log) that the weaker contract allows both 0 and 6 after four of ten units. A rule that only forbids waiting too long can still reject every timely request.
+
+After [building the examples](../tests/library), run from the project root
+
+```sh
+python evidence/check-native-grant.py --clock
+python evidence/check-clock-bridge.py
+python -m tests.library.deadlines
+```
+
+The [socket test](../tests/library/deadlines.py) spends part of the first head's budget, completes it, and makes progress inside the second head. It separately crosses from chunk data into trailers and checks a fresh connection after expiry. Its timing windows allow scheduler variation. The tests use the default 10 and 30 second settings.

@@ -1264,3 +1264,9 @@ The fixture routes chose responses inside the protocol loop. A library lets appl
 ## 77 · The proof ran but the mutation stopped running
 
 After the Blood package grew, the compiler emitted the 205 publication function with internal linkage. The extractor accepted its instruction sequence. The [negative control](../evidence/check-reset.py) searched for a hidden function and stopped before changing the comparison. Both now use the [same symbol checks](../verification/blood_grant.py) for the primary definition and any additional copies. The control still has to change the comparison and make Lean reject the altered decision.
+
+## 78 · The same bug returned through a second entry point
+
+[Entry 43](#43--ten-seconds-since-when) fixed the fixture. When we exposed a Rattle handler library, we reused the parser and missed the wrapper that held its deadline. All 65 two-write schedules still passed. Waiting six seconds between writes on a second request distinguished the two paths.
+
+The library and fixture now share the [reader](../src/rattle/src/phase.rs). [Rattle and Lean](../spec/TEARDOWN.md#one-budget-across-many-reads) check the remaining time. The [application test](../tests/library/deadlines.py) checks where the clock actually starts. We still rely on the monotonic clock, scheduling and transport.

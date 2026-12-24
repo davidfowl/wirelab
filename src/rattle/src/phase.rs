@@ -1,0 +1,82 @@
+//! One absolute read deadline across a complete HTTP head or body.
+//! The connection owns read-ahead, including any bytes for a successor.
+use std::io::{self, BufRead, BufReader, Read};
+use std::net::TcpStream;
+use std::time::{Duration, Instant};
+
+pub const HEADER_SECONDS: u64 = 10;
+pub const BODY_SECONDS: u64 = 30;
+
+#[cfg(not(feature = "contracts"))]
+mod clock {
+    pub fn remaining(limit: u64, elapsed: u64) -> u64 {
+        limit.saturating_sub(elapsed)
+    }
+}
+
+pub struct Phase<'a> {
+    reader: &'a mut BufReader<TcpStream>,
+    budget: Budget,
+    pub timed_out: bool,
+}
+
+impl<'a> Phase<'a> {
+    pub fn new(reader: &'a mut BufReader<TcpStream>, timeout: Duration) -> Self {
+        // ServerOptions rejects budgets that cannot fit the contract's input.
+        let limit = u64::try_from(timeout.as_nanos()).unwrap_or(0);
+        Self { reader, budget: Budget { start: Instant::now(), limit }, timed_out: false }
+    }
+}
+
+struct Budget {
+    start: Instant,
+    limit: u64,
+}
+
+impl Budget {
+    fn remaining(&self) -> u64 {
+        // A gap beyond u64 nanoseconds has exhausted every valid budget.
+        let elapsed = u64::try_from(self.start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        clock::remaining(self.limit, elapsed)
+    }
+}
+
+impl Read for Phase<'_> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        if dst.is_empty() { return Ok(0); }
+        let data = self.fill_buf()?;
+        let n = data.len().min(dst.len());
+        dst[..n].copy_from_slice(&data[..n]);
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl BufRead for Phase<'_> {
+    fn consume(&mut self, count: usize) { self.reader.consume(count); }
+
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        // RFC 9112 §9.5 leaves duration and policy local. A fresh timeout
+        // per refill lets a slow peer renew the budget indefinitely.
+        // CVE-2018-12122, evidence/CASES.md and lean/PhaseClock.lean.
+        let left = self.budget.remaining();
+        if left == 0 {
+            self.timed_out = true;
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if self.reader.buffer().is_empty() {
+            self.reader.get_ref().set_read_timeout(Some(Duration::from_nanos(left)))?;
+        }
+        let result = self.reader.fill_buf();
+        // The OS can round socket timeouts up. A successful late refill
+        // must not release bytes to the parser, even at exact equality.
+        if self.budget.remaining() == 0 {
+            self.timed_out = true;
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if let Err(e) = &result {
+            self.timed_out = matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock);
+        }
+        result
+    }
+}

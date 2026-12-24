@@ -21,6 +21,8 @@ mod extensions;
 mod expectations;
 mod invitation_table;
 mod message;
+mod phase;
+use phase::Phase;
 mod method_table;
 mod conditions;
 mod ranges;
@@ -77,14 +79,16 @@ fn method_reply(out: &mut TcpStream, status: usize, resource: usize, close: bool
     out.write_all(fields.as_bytes()).ok()
 }
 
+const WORKERS: usize = 8;
+const MAX_REQUESTS: usize = 100;
+const WRITE_SECONDS: u64 = 10;
+const ACCEPT_BACKOFF_MS: u64 = 100;
+
 fn serve(socket: TcpStream) -> Option<()> {
     // Send small payloads without waiting for an ACK of the response head.
     socket.set_nodelay(true).ok()?;
     socket
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .ok()?;
-    socket
-        .set_write_timeout(Some(Duration::from_secs(10)))
+        .set_write_timeout(Some(Duration::from_secs(WRITE_SECONDS)))
         .ok()?;
     let mut reader = BufReader::new(socket);
     let outcome = session(&mut reader);
@@ -107,63 +111,10 @@ fn finish_output(socket: &mut TcpStream) -> Option<()> {
     Some(())
 }
 
-// Borrow the connection's buffer for one HTTP phase. Preserve read-ahead
-// for the next phase and for CONNECT / Upgrade. Only rearm the socket when
-// a refill is needed, always against the same monotonic deadline.
-struct Phase<'a> {
-    reader: &'a mut BufReader<TcpStream>,
-    until: std::time::Instant,
-    timed_out: bool,
-}
-
-impl<'a> Phase<'a> {
-    fn new(reader: &'a mut BufReader<TcpStream>, seconds: u64) -> Self {
-        Self { reader, until: std::time::Instant::now()+Duration::from_secs(seconds), timed_out: false }
-    }
-}
-
-impl std::io::Read for Phase<'_> {
-    fn read(&mut self, dst: &mut [u8]) -> std::io::Result<usize> {
-        use std::io::BufRead;
-        if dst.is_empty() { return Ok(0); }
-        let data = self.fill_buf()?;
-        let n = data.len().min(dst.len());
-        dst[..n].copy_from_slice(&data[..n]);
-        self.consume(n);
-        Ok(n)
-    }
-}
-
-impl std::io::BufRead for Phase<'_> {
-    fn consume(&mut self, count: usize) { self.reader.consume(count); }
-
-    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        use std::io::{Error, ErrorKind};
-        use std::time::Instant;
-        let left = self.until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            self.timed_out = true;
-            return Err(Error::from(ErrorKind::TimedOut));
-        }
-        if self.reader.buffer().is_empty() {
-            self.reader.get_ref().set_read_timeout(Some(left))?;
-        }
-        let result = self.reader.fill_buf();
-        if Instant::now() >= self.until {
-            self.timed_out = true;
-            return Err(Error::from(ErrorKind::TimedOut));
-        }
-        if let Err(e) = &result {
-            self.timed_out = matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock);
-        }
-        result
-    }
-}
-
 fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
-    for index in 0..100 {
+    for index in 0..MAX_REQUESTS {
         let mut line = Vec::new();
-        let mut head = Phase::new(stream,10);
+        let mut head = Phase::new(stream, Duration::from_secs(phase::HEADER_SECONDS));
         match message::line(&mut head, &mut line, message::LINE_WIRE) {
             Some(false) => return Some(()),
             Some(true) => {}
@@ -196,7 +147,7 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
             return crate::date::reject(stream.get_mut(), "417 Expectation Failed");
         }
         if h.method == "CONNECT" || (h.method == "GET" && h.target.split('?').next()? == "/handoff") {
-            return handoff::serve(&mut stream, &h, index==99);
+            return handoff::serve(&mut stream, &h, index + 1 == MAX_REQUESTS);
         }
         let path = h.target.split('?').next()?;
         let resource = match path {
@@ -228,17 +179,17 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
                 .ok()?;
         }
         if routing==0 && h.method == "POST" && path == "/stream" {
-            let close = h.close || index == 99;
+            let close = h.close || index + 1 == MAX_REQUESTS;
             let mut out = Chunks(stream.get_ref().try_clone().ok()?);
             let extra = if close { "Connection: close\r\n" } else { "" };
             write!(out.0, "{}Transfer-Encoding: chunked\r\n{}\r\n", date::start("200 OK")?, extra).ok()?;
-            message::pump(&mut Phase::new(stream,30), &h, &mut out)?;
+            message::pump(&mut Phase::new(stream, Duration::from_secs(phase::BODY_SECONDS)), &h, &mut out)?;
             out.0.write_all(b"0\r\n\r\n").ok()?;
             if close { return Some(()); }
             continue;
         }
         let mut body = Vec::new();
-        let mut payload = Phase::new(stream,30);
+        let mut payload = Phase::new(stream, Duration::from_secs(phase::BODY_SECONDS));
         let pumped = if routing==0 && h.method=="POST" && (path=="/echo" || path=="/trailers") {
             message::pump(&mut payload, &h, &mut body)
         } else {
@@ -248,7 +199,7 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
             if payload.timed_out { return None; }
             return crate::date::reject(stream.get_mut(), "400 Bad Request");
         };
-        let close = h.close || index == 99;
+        let close = h.close || index + 1 == MAX_REQUESTS;
         let conn = if close { "Connection: close\r\n" } else { "" };
         if routing!=0 {
             method_reply(stream.get_mut(),routing,resource,close,tagged)?;
@@ -381,14 +332,14 @@ fn main() {
     let listener = TcpListener::bind("127.0.0.1:18092").unwrap();
     // Fixed concurrency. Additional connections stay in the kernel queue.
     let mut workers = Vec::new();
-    for _ in 0..8 {
+    for _ in 0..WORKERS {
         let acceptor = listener.try_clone().unwrap();
         workers.push(std::thread::spawn(move || {
             loop {
                 match acceptor.accept() {
                     Ok((socket, _)) => { let _ = serve(socket); }
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(_) => std::thread::sleep(Duration::from_millis(100)),
+                    Err(_) => std::thread::sleep(Duration::from_millis(ACCEPT_BACKOFF_MS)),
                 }
             }
         }));

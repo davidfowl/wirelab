@@ -13,7 +13,7 @@ PROJECT=ROOT/'src/rattle'
 def query(project):
     return json.loads(subprocess.check_output([
         'bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch',
-        'aquery','--output=jsonproto','--include_artifacts=true',':wire + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset'],cwd=project))
+        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset + //clock:clock'],cwd=project))
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -59,7 +59,7 @@ def audit(graph,project):
     sources={p.relative_to(project).as_posix() for p in (project/'src').rglob('*') if p.suffix in ('.rs','.rt') and p!=project/'src/lib.rs'}
     args=theorem['arguments']
     require(('--feature','wire/contracts') in zip(args,args[1:]),'Missing native feature')
-    for crate,compat in [('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs')]:
+    for crate,compat in [('clock',None),('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs')]:
         if compat:
             sources.remove(compat)
             require(compat not in inputs(theorem),'Compatibility source reachable '+compat)
@@ -82,6 +82,32 @@ def audit(graph,project):
     binary=output(verdict,'wire.verdict')
     require(checked in inputs(verdict) and checked in verdict['arguments'],'Detached theorem')
     require(binary in inputs(publish) and publish['arguments'][-2:]==[binary,output(publish,'wire')],'Detached verdict')
+    # The example consumes the public library. A proved fixture alone
+    # cannot establish that its clock contract reaches this executable.
+    def stage(label, name):
+        [owner] = [t['id'] for t in graph['targets'] if t['label'] == label]
+        return action('Rattle' + name, owner)
+
+    library = stage('//:http11', 'Theorem')
+    hello = stage('//:hello', 'Theorem')
+    linked = stage('//:hello', 'Verdict')
+    published = stage('//:hello', 'Publish')
+    require({'src/lib.rs', 'src/phase.rs'} <= inputs(library), 'Missing shared library reader')
+    require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
+    require('examples/hello.rs' in inputs(hello), 'Missing application')
+    for producer, suffix, consumer in [
+        (stage('//clock:clock', 'Contracts'), 'clock/clock.contracts', library),
+        (stage('//clock:clock', 'Typing'), 'clock/clock.typing', linked),
+        (library, 'http11.theorem', stage('//:http11', 'Typing')),
+        (stage('//:http11', 'Contracts'), 'http11.contracts', hello),
+        (stage('//:http11', 'Typing'), 'http11.typing', linked),
+        (hello, 'hello.theorem', linked),
+        (linked, 'hello.verdict', published),
+    ]:
+        artifact = output(producer, suffix)
+        require(artifact in inputs(consumer) and artifact in consumer['arguments'], 'Detached ' + artifact)
+    require(published['arguments'][-1] == output(published, 'hello'), 'Wrong example executable')
+    print('clock contracts reach http11 and typed clock and library reach hello.verdict')
     print(len(sources),'source files declared for wire.theorem, consumed by wire.verdict, published as wire')
     print('Bazel graph only. No compiler execution or proof result.')
 
@@ -96,7 +122,7 @@ def main():
         work.mkdir()
         shutil.copytree(PROJECT/'src',work/'src')
         shutil.copytree(PROJECT/'examples',work/'examples')
-        for crate in ('grant','lines','framing','chain','reset'): shutil.copytree(PROJECT/crate,work/crate)
+        for crate in ('grant','lines','framing','chain','reset','clock'): shutil.copytree(PROJECT/crate,work/crate)
         for name in ('.bazelversion','MODULE.bazel','MODULE.bazel.lock'):
             shutil.copy(PROJECT/name,work)
         src=(PROJECT/'BUILD.bazel').read_text()
