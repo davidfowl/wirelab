@@ -67,7 +67,12 @@ sealed partial class Wire
                     var operation = reader(request, body, token);
                     response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
                 }
-                finally { await body.EndAsync(this, lifetime); }
+                finally
+                {
+                    await body.EndAsync(this, lifetime);
+                    CheckBodyClock();
+                    bodyTimer = null;
+                }
 
                 // RFC 9112 §9.3, CVE-2022-22720. Application return alone
                 // cannot establish where the next request starts.

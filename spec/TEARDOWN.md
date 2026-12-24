@@ -237,4 +237,35 @@ For a successful input operation the server waits until the transport releases t
 
 [ReadCompletion.lean](../lean/ReadCompletion.lean) interprets the two small instruction sequences extracted from the Release library. Its independent rule keeps the prefix of sampled results preceding the first cancellation. For arbitrary finite sequences under one sticky signal, the modeled checks produce exactly that prefix. Removing either check still permits every live read. The cancelled cases distinguish that weaker rule.
 
-[Reproduce the checks](../tests/library/README.md#request-cancellation-at-completion). The inspector identifies the normal await continuation and resolves metadata. Lean assumes those inputs and the documented token behavior. This leaves the surrounding control flow, exceptional returns, buffer ownership, runtime and ordering of real callbacks outside the proof. An expired wall clock whose timer has yet to signal is a separate case. These results cover C# only.
+[Reproduce the checks](../tests/library/README.md#request-cancellation-at-completion). The inspector identifies the normal await continuation and resolves metadata. Lean assumes those inputs and the documented token behavior. This leaves the surrounding control flow, exceptional returns, buffer ownership, runtime and ordering of real callbacks outside the proof. A deadline whose timer has yet to signal needs [a second check](#can-the-last-byte-be-too-late-before-the-timer-fires). These results cover C# only.
+
+## Can the last byte be too late before the timer fires?
+
+Yes. A timer wakes a blocked read. A successful read can finish before the callback runs, even though the last byte consumed the rest of the budget. The [C# server](../src/csharp/Server.cs) now samples a monotonic clock after decoding, before either returning bytes or trailers to the caller or dispatching a buffered request.
+
+Suppose the deadline is tick 30 and the token remains live. The input contains the final trailer delimiter followed by a complete GET.
+
+| Clock at the sample | Handler observing the trailer | Successor |
+|---|---|---|
+| 29 | Can see the validated trailers | Eligible if the response completes and reuse is allowed |
+| 30 | Read fails | Never dispatched |
+| 31 | Read fails | Never dispatched |
+
+The body clock starts before any 100 Continue. The buffered handler has a separate handler budget after input finishes. A streaming handler shares the shorter of the handler and body budgets. A tie is counted as a body timeout. This is a local choice under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). The monotonic check governs publication. It cannot force a transport to return or preempt synchronous code.
+
+### What did the reference implementations contribute?
+
+These are source observations at the [pinned revisions](../evidence/sources.lock). The four engines use different timeout policies.
+
+| Reference | Observation | Consequence for this test |
+|---|---|---|
+| Kestrel | Its [fixed reader](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ContentLengthMessageBody.cs#L58-L93) and [chunk pump](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L100-L120) check timeout state after a read. A [test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L883-L905) advances the reader before timing out. | Exercise fixed data, chunks and a trailer after prior progress. |
+| Go | [net/http sets a connection deadline](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1176-L1189). Its [test handler](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L928-L944) attempts a reply after a timeout. | Let the handler catch the error and try to succeed. Our policy suppresses that response. |
+| nginx | The [request-body loop](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L432-L461) arms a timer while waiting and preserves pipelined input before invoking the completion callback. | Put the successor in the same read so another wait cannot mask a missing check. |
+| Node | A [periodic check](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L896-L916) inspects expired connections. | Separate the instant a deadline expires from the instant code receives a timeout signal. |
+
+### Evidence and limits
+
+Run `dotnet build verification/inspect -c Release` and `python evidence/check-request-deadline.py` after sourcing `env.sh`. The [driver](../evidence/check-request-deadline.py) keeps the twelve cancellation cases and substitutes a controlled monotonic clock and disabled timer wakeup in temporary builds. Across three input cuts and four budget configurations it checks one tick before, exactly at and one tick after expiry. An inclusive comparison fails all twelve equality cases. Ignoring elapsed time fails those twelve and all twelve later cases.
+
+[Lean](../lean/ReadCompletion.lean) checks the signed comparison extracted from the compiled library. It relates a successful pull to cancellation state and the sum of elapsed gaps being strictly below both limits. The inspector checks that both normal continuations call the clock helper. Clock accuracy, the helper's argument selection, callback behavior and actual runtime scheduling remain assumptions or test evidence. We have not run these controlled-clock schedules against the four reference engines.

@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using Http11;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Net;
@@ -226,15 +227,39 @@ sealed partial class Wire
     internal HttpField[]? RequestTrailers => payloadEnd == null ? null :
         Array.ConvertAll(payloadEnd, t => new HttpField(t.Name, t.Value));
 
+    // RFC 9112 §9.5 leaves time limits to the host. Like Kestrel, check
+    // after the await. Our local rule also covers a late timer callback
+    // (#22, spec/TEARDOWN.md). Every refill shares the same origin.
+    long bodyStart;
+    CancellationTokenSource? bodyTimer;
+
+    TimeSpan BodyLimit => phase == ExchangeOutcome.HandlerTimeout
+        ? options.HandlerTimeout : options.BodyTimeout;
+
+    static bool WithinBodyBudget(long elapsed, long limit) => elapsed < limit;
+
+    void CheckBodyClock()
+    {
+        if (bodyTimer is { } timer && !WithinBodyBudget(Stopwatch.GetElapsedTime(bodyStart).Ticks, BodyLimit.Ticks))
+        {
+            // Signal a waiting handler too. Even if it catches cancellation,
+            // EndAsync cannot authorize a reply on this connection.
+            timer.Cancel();
+            token.ThrowIfCancellationRequested();
+        }
+    }
+
     internal async ValueTask<int> ReadRequestAsync(Memory<byte> destination, bool discard)
     {
         do
         {
             token.ThrowIfCancellationRequested();
+            CheckBodyClock();
             int count = await PayloadAvailable();
             // A successful refill can race cancellation (#19). Sample before
             // copying into caller memory or exposing the trailer boundary.
             token.ThrowIfCancellationRequested();
+            CheckBodyClock();
             if (count == 0) return 0;
             if (!discard)
             {
@@ -470,17 +495,22 @@ sealed partial class Wire
                 reservation = app is BufferedApplication buffered
                     ? buffered.Reserve(this, mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
                     : default;
-                timeout.CancelAfter(handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
-                    ? options.HandlerTimeout : options.BodyTimeout);
+                bool buffer = handling == BodyHandling.Buffer;
+                bool hasPayload = mode == Mode.Chunks || length > 0;
                 phase = handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
                     ? ExchangeOutcome.HandlerTimeout : ExchangeOutcome.BodyTimeout;
+                if (hasPayload || handling == BodyHandling.Pull)
+                {
+                    bodyTimer = timeout;
+                    bodyStart = Stopwatch.GetTimestamp();
+                    timeout.CancelAfter(BodyLimit);
+                }
                 if (expect)
                 {
                     await Write("HTTP/1.1 100 Continue\r\n\r\n");
                     token.ThrowIfCancellationRequested();
+                    CheckBodyClock();
                 }
-                bool buffer = handling == BodyHandling.Buffer;
-                bool hasPayload = mode == Mode.Chunks || length > 0;
                 using var stage = buffer && hasPayload ? new BodyBuffer() : null;
                 Stream? destination = buffer || handling == BodyHandling.Pull ? null : Stream.Null;
                 if (handling == BodyHandling.Stream)
@@ -512,7 +542,12 @@ sealed partial class Wire
                 // policy (#19) checks cancellation before handler dispatch,
                 // while the original body deadline still owns the exchange.
                 token.ThrowIfCancellationRequested();
-                if (handling != BodyHandling.Pull) timeout.CancelAfter(options.WriteTimeout);
+                CheckBodyClock();
+                if (handling != BodyHandling.Pull)
+                {
+                    bodyTimer = null;
+                    timeout.CancelAfter(options.WriteTimeout);
+                }
                 committed = true;
                 if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
                 if (close) return;

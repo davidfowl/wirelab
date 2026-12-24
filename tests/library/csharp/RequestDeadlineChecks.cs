@@ -45,7 +45,12 @@ static class RequestDeadlineChecks
         if (!condition) throw new InvalidDataException(message);
     }
 
-    static async Task Run(string cut, bool pull, bool cancel)
+    // The clock probe substitutes a tick source in a temporary build. The
+    // base fixture still exercises real cancellation on the original binary.
+    enum Budget { Signal, Body, Handler, Tie }
+    const string Clock = "Http11.RequestClock";
+
+    static async Task Run(string cut, bool pull, bool cancel, Budget budget = Budget.Signal, int offset = 0)
     {
         using var peer = cut switch
         {
@@ -105,13 +110,26 @@ static class RequestDeadlineChecks
         }
 
         var metrics = new ServerMetrics();
-        var options = new ServerOptions { Metrics = metrics };
+        var shorter = TimeSpan.FromSeconds(3);
+        var longer = TimeSpan.FromSeconds(7);
+        var options = new ServerOptions
+        {
+            Metrics = metrics,
+            BodyTimeout = budget == Budget.Handler ? longer : shorter,
+            HandlerTimeout = budget == Budget.Body ? longer : shorter
+        };
+        bool clock = budget != Budget.Signal;
+        // Keep the origin nonzero. Both the first read and any pre-read
+        // budget sample occur before the last transport operation finishes.
+        const long origin = 127;
+        if (clock) AppContext.SetData(Clock, origin);
         var server = pull ? HttpServer.ServeConnectionAsync(peer, options, Pull, stop.Token)
                           : HttpServer.ServeConnectionAsync(peer, options, Buffered, stop.Token);
         await Task.WhenAny(peer.Pending.Task, server);
         Require(peer.Pending.Task.IsCompleted && !server.IsCompleted, "Missing pending read");
         var expected = (byte[])destination.Clone();
-        if (cancel) stop.Cancel();
+        if (clock) AppContext.SetData(Clock, origin + shorter.Ticks + offset);
+        else if (cancel) stop.Cancel();
         peer.Release.SetResult(server);
         try { await server; Require(!cancel, "Connection ignored cancellation"); }
         catch (OperationCanceledException) when (cancel) { }
@@ -119,7 +137,7 @@ static class RequestDeadlineChecks
         if (application != null) await application;
         Require(!peer.RetiredBeforeReturn, "Connection retired with a read outstanding");
         Require(peer.Reads == 2, "Additional transport read");
-        Require(peer.CancelledAtCompletion == cancel, "Wrong transport cancellation state");
+        Require(peer.CancelledAtCompletion == (cancel && !clock), "Wrong transport cancellation state");
         if (cancel)
         {
             Require(destination.AsSpan().SequenceEqual(expected), "Changed destination after cancellation");
@@ -137,10 +155,33 @@ static class RequestDeadlineChecks
         }
         foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
         {
-            int wanted = cancel ? (outcome == ExchangeOutcome.Cancelled ? 1 : 0)
+            var cause = budget switch
+            {
+                Budget.Signal => ExchangeOutcome.Cancelled,
+                Budget.Handler => ExchangeOutcome.HandlerTimeout,
+                _ => ExchangeOutcome.BodyTimeout
+            };
+            int wanted = cancel ? (outcome == cause ? 1 : 0)
                                 : (outcome == ExchangeOutcome.Completed ? 2 : 0);
             Require(metrics[outcome] == wanted, $"Expected {wanted} {outcome}, got {metrics[outcome]}");
         }
+    }
+
+    public static async Task CheckClock()
+    {
+        var failures = new List<string>();
+        int count = 0;
+        foreach (var cut in new[] { "fixed", "chunk", "trailers" })
+        foreach (var (pull, budget) in new[] { (false, Budget.Body), (true, Budget.Body),
+            (true, Budget.Handler), (true, Budget.Tie) })
+        foreach (int offset in new[] { -1, 0, 1 })
+        {
+            try { await Run(cut, pull, offset >= 0, budget, offset).WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (Exception e) { failures.Add($"{cut} pull={pull} budget={budget} offset={offset} {e.Message}"); }
+            count++;
+        }
+        if (failures.Count != 0) throw new InvalidDataException(string.Join(Environment.NewLine, failures));
+        Console.WriteLine($"{count} request clock schedules passed");
     }
 
     public static async Task Check()

@@ -7,6 +7,19 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
 
+if (args is ["body-budget", var budgetLibrary])
+{
+    var type = Assembly.LoadFile(Path.GetFullPath(budgetLibrary)).GetType("Wire", true)!;
+    var within = type.GetMethod("WithinBodyBudget", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var code = within.GetMethodBody()!;
+    if (within.IsGenericMethod || code.ExceptionHandlingClauses.Count != 0 || code.LocalVariables.Count != 0 ||
+        !within.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(long), typeof(long) }) ||
+        within.ReturnType != typeof(bool))
+        throw new InvalidDataException("Unexpected body deadline decision");
+    Console.WriteLine(Convert.ToHexString(code.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["request-close" or "server-handoff", var serverLibrary]) {
     bool request = args[0] == "request-close";
     var type = Assembly.LoadFile(Path.GetFullPath(serverLibrary)).GetType("Wire", true)!;

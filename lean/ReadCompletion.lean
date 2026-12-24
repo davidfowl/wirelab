@@ -20,6 +20,27 @@ theorem bufferedGuard (cancelled : Bool) :
 theorem pullGuard (cancelled : Bool) :
     permits cancelled pull = some (!cancelled) := by cases cancelled <;> rfl
 
+-- The operands are signed Int64 tick counts interpreted as integers.
+-- ldarg.0, ldarg.1, clt, ret. Also recognize the inclusive mutant,
+-- which negates cgt. The clock source and argument selection are assumed.
+def timely (elapsed limit : Int) : List Nat → Option Bool
+  | [2, 3, 0xfe, 4, 0x2a] => some (decide (elapsed < limit))
+  | [2, 3, 0xfe, 2, 0x16, 0xfe, 1, 0x2a] => some (!decide (elapsed > limit))
+  | _ => none
+
+theorem deadline (elapsed limit : Int) :
+    timely elapsed limit comparison = some (decide (elapsed < limit)) := by rfl
+
+-- The public reader shares the smaller budget. An entire final gap
+-- counts even when the last read returns normally without a timer signal.
+theorem completion (prior : List Nat) (last body handler : Nat) (cancelled : Bool) :
+    (permits cancelled pull = some true ∧
+      timely (prior.sum + last : Nat) (min body handler : Nat) comparison = some true) ↔
+    cancelled = false ∧ prior.sum + last < body ∧ prior.sum + last < handler := by
+  rw [pullGuard, deadline]
+  simp
+  omega
+
 -- One connection under a single non-resettable cancellation signal.
 -- A completion here denotes the sample after the await, before publication.
 -- Its payload is opaque, so the same rule applies to bytes and trailers.
@@ -63,5 +84,7 @@ example : permits false [] = some true ∧ permits true [] = some true := by dec
 
 #print axioms bufferedGuard
 #print axioms pullGuard
+#print axioms deadline
+#print axioms completion
 #print axioms exactPrefix
 end ReadCompletion
