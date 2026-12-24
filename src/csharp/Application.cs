@@ -37,13 +37,24 @@ sealed partial class Wire
             var operation = handler(request, token);
             var response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
             data = response.Body;
-            var plan = PlanResponse(response.StatusCode, data.Length, request.Method == "HEAD");
+            if (response.GeneratesBody && !data.IsEmpty) throw new InvalidDataException();
+            var plan = PlanResponse(response.StatusCode, response.ContentLength, request.Method == "HEAD");
             if (plan == BodyPlan.Reject)
                 throw new InvalidDataException();
             bool chunked = UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);
             headStart = SerializeEnvelope(response, close, plan, chunked);
-            placement = SelectWrite(plan, chunked, data.Length, output.Free);
-            if (placement == BodyWrite.Combined) output.Append(data.Span);
+            if (response.GeneratesBody)
+            {
+                // RFC 9112 §6.3. Generate after the validated head (and chunk
+                // size, if offered), before committing any bytes to the peer.
+                if (plan == BodyPlan.Content) output.Generate(response);
+                placement = BodyWrite.Combined;
+            }
+            else
+            {
+                placement = SelectWrite(plan, chunked, data.Length, output.Free);
+                if (placement == BodyWrite.Combined) output.Append(data.Span);
+            }
         }
         catch (Exception)
         {
@@ -150,7 +161,7 @@ sealed partial class Wire
     // the body is sent directly from handler memory. Validate before writing.
     int SerializeEnvelope(HttpResponse response, bool close, BodyPlan plan, bool chunked)
     {
-        int size = response.Body.Length;
+        int size = response.ContentLength;
         bool length = plan is BodyPlan.LengthOnly or BodyPlan.Content;
         int slots = ResponseCapacity(close, length) - (chunked ? 1 : 0);
         if (response.Headers.Count > slots) throw new InvalidDataException();

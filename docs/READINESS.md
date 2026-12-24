@@ -1,4 +1,33 @@
-# Release evidence by implementation
+# When can we ship HTTP/1.1?
+
+**Current decision — no production deployment for C#, Blood or Rattle.** Each has a working public listener. We can demonstrate specific behaviors and reproduce counterexamples to weaker specifications. None has a complete release record against a named deployment.
+
+## Three different decisions
+
+1. **Is a change done?** Name the observable rule and which entry points it covers. Show a case that would fail if the rule were removed or reversed. Run the affected native builds, proof checks and wire tests, including a correctly framed successor or an explicit close. Record the remaining assumptions. For performance work, preserve the validated workload, baseline and raw measurements.
+2. **Is the project complete?** The independent HTTP/1.1 specification, client and server libraries in all three languages, and evidence linking the implementations to the [applicable RFC requirements](COVERAGE.md) must agree. Track each obligation separately. A loopback route, a proof of a lookup table and a proof of its caller cover different things. An unsupported feature stays visible in the full project scope.
+3. **Can we deploy this build?** Qualify one implementation, revision, runtime, configuration and environment at a time. Every row below needs evidence for that candidate. A missing result keeps the decision open. A critical failure blocks release regardless of how many tests passed elsewhere.
+
+## What still blocks release?
+
+| Decision | Evidence today | What closes the gap |
+| --- | --- | --- |
+| Protocol and public API | [Applications](../examples) exercise concurrent buffered handlers. The fixtures also support streaming and handoff. | Demonstrate supported modes through the public interfaces, including cancellation and ownership. Record the disposition of every applicable RFC obligation and verify safe handling of unsupported modes. |
+| Message boundaries and security | [24 historical cases](../evidence/CASES.md) are mapped to decisions. None has an end-to-end prevention proof. | Review applicability and the [trusted components](../evidence/TRUST.md). Tie critical properties to the shipped readers and writers. Resolve every unexplained framing, suffix, reuse or cross-request disagreement. Review the specification and implementation independently. |
+| Interoperability | [Seven local servers](../comparison/boundary) exercise shared scenarios. The native clients replay responses. | Run all nine native client/server pairings and the comparison matrix on the candidate. Record permitted differences and unobservable outcomes. Account for any intermediary in the intended deployment. |
+| Resource bounds and progress | [Idle and paused uploads](../spec/CONNECTIONS.md) leave a free slot usable. [Writer benchmarks](../bench/WRITERS.md) measure one active client at a time. | Establish a workload and budget before running it. Demonstrate bounded queues, buffers and descriptors, useful progress for competing clients, predictable overload and recovery after the load falls. Measure mixed, sustained traffic and slow readers and writers. |
+| Operations | Per-phase deadlines and [connection teardown](../spec/TEARDOWN.md) are exercised. | Show graceful shutdown with pending handlers and socket I/O, bounded drain, restart and rollback. Demonstrate metrics and diagnostics that distinguish timeout, overload, application failure and protocol rejection. |
+| Reproducibility | The [build history](#which-revision-did-we-test) spans several revisions and some checks reuse dependencies. | Rebuild on clean machines from pinned sources, identify the exact native artifacts, run the complete evidence suite on those artifacts and explain any difference in outputs. Record independent review and residual risk. |
+
+### Why a passing concurrency test isn't enough
+
+With default limits, 128 C# slots can each hold a 16 MiB request. That allows **2 GiB of request content alone**. For each of Blood and Rattle, eight slots allow **128 MiB** of request content across the listener. These are capacity calculations. Actual RSS depends on allocations, how much data has arrived, application retention, pool capacity, response sizes and runtime overhead. A per-request cap alone cannot establish a process memory budget.
+
+For the next qualification run, record the CPU and memory limits, descriptor ceiling, connection and request mix, body sizes, target load and duration. Set numerical budgets for p99 latency, throughput, error rate, peak RSS, queue size and recovery time **before** taking measurements. Exercise one below, at and above the configured connection limit. Hold some clients open while new clients compete, then release capacity and check completion and resource recovery. Repeat during shutdown. A stall, corrupted response or leaked request data fails the run even if aggregate throughput looks good.
+
+The project has no agreed deployment envelope yet. The current numbers are observations. A claim of being fastest needs matched hardware, workloads, correctness checks and uncertainty across repeated trials. A claim of superior security needs a defined comparison and threat model. Neither follows from a production release.
+
+## Evidence by implementation
 
 [What if a server refuses an upload after granting it?](../evidence/STREAMING-REFUSAL.md) All three clients now monitor for refusal while streaming. Lean proves a separate property about incomplete chunked messages with trailers.
 
@@ -27,33 +56,11 @@ the fixture's X-Trace field after checking repeated TE lists and weights.
 Additional transfer coding selection, application integration,
 and the proof that each raw reader implements the model remain open.
 
-The public handler APIs buffer bodies. All three passed the [independent progress and recovery tests](../spec/CONNECTIONS.md). The standalone fixture counts describe different entry points. Neither result establishes sustained service at capacity.
+The public handler APIs buffer requests. The [C# response writer](../src/csharp/Http11) can fill the final output span directly. All three passed the [independent progress and recovery tests](../spec/CONNECTIONS.md). The standalone fixture counts describe different entry points. Neither result establishes sustained service at capacity.
 
-## Release criteria still open for each implementation
+## What goes in a release record?
 
-* Measure aggregate memory, CPU and tail latency under mixed concurrency. Check progress with competing waiters, bounded admission under overload and shutdown while handlers and socket I/O are pending.
-
-* Finish the client and server API, including streamed upload and download,
-  cancellation, exact message completion, correlated interim responses,
-  explicit close, upgrade and CONNECT ownership. Exercise actual native
-  binaries for every implementation pairing and every required mode.
-* Close each applicable [RFC matrix](COVERAGE.md) row. Document permitted
-  alternatives and local resource policies. Require raw parser, serializer,
-  error and recovery evidence on the shipped build, including deterministic
-  split schedules and independent negative controls.
-* Establish service-level limits for the intended deployment. Measure
-  memory, CPU, descriptors and latency under representative concurrency,
-  cancellation, backpressure and connection churn. Demonstrate bounded
-  queues, deadlines, overload behavior, graceful drain, restart and recovery.
-* Pin and reproduce native toolchains and dependencies on clean machines.
-  Review trust assumptions, dependency support, diagnostics, metrics,
-  deployment configuration and rollback. Independent review must evaluate
-  the implementation and the spec together. Publish unresolved risks.
-
-An observed successful exchange during two stalled uploads demonstrates
-isolation only at that concurrency. A finite worker count alone cannot
-prevent starvation. A successful compatibility run cannot qualify a native
-Rattle release. Loopback fixtures are kept local throughout development.
+For each candidate, attach the commit, compiler and runtime versions, dependency pins, artifact hashes, public entry points, configuration, deployment limits and test environment. Link each decision above to the commands, raw results, negative controls, remaining assumptions and reviewer. Keep the native evidence separate from compatibility runs. Re-run affected decisions when the binary, configuration or contract changes.
 
 ## Native Rattle evidence boundary
 

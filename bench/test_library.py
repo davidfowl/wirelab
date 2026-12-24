@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from bench.library import date, exchange, LINKS
-from bench.report import allocations, summarize
+from bench.report import allocations, summarize, writers
 
 
 class LibraryBench(unittest.TestCase):
@@ -25,6 +25,24 @@ class LibraryBench(unittest.TestCase):
                        wire.replace(b"Length: 3", b"Length: 3\r\nTransfer-Encoding: chunked")):
             with self.subTest(wire=broken), self.assertRaises(AssertionError):
                 exchange(io.BytesIO(broken), "Rattle", 100, True)
+
+    @patch("bench.library.time.time", return_value=100)
+    def test_stored_body(self, _clock):
+        body = bytes(range(256)) * 256
+        head = b"HTTP/1.1 200 OK\r\nDate: " + date(100) + b"\r\nContent-Length: 65536\r\n\r\n"
+        exchange(io.BytesIO(head + body), "C#", 100, False, body)
+        for wrong in (body[:-1], body[:-1] + b"x"):
+            with self.assertRaises(AssertionError):
+                exchange(io.BytesIO(head + wrong), "C#", 100, False, body)
+
+    def test_writer_pairs(self):
+        with Path(__file__).with_name("writers.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        with contextlib.redirect_stdout(io.StringIO()):
+            writers(rows)
+        for bad in (rows[:-1], rows * 2, [r for r in rows if r["build"] != "before"]):
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
+                writers(bad)
 
     def test_allocations(self):
         with (Path(__file__).parent / "csharp/inline.csv").open() as f:

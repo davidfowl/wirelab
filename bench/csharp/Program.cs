@@ -3,6 +3,12 @@ using System.Diagnostics;
 using System.Text;
 using Http11;
 
+if (args is ["--bodies"])
+{
+    BodyProbe.Run();
+    return;
+}
+
 // Exercise the public connection API. All reads, handler calls and writes
 // complete inline, so thread-local allocation counters span the whole run.
 const int batch = 64;
@@ -42,7 +48,7 @@ foreach (var (name, fields, width, fragment) in new[] {
     Console.WriteLine($"{name},{batch * rounds},{stream.ReadBytes},{stream.WrittenBytes},{stream.Receive},{stream.Handler},{stream.Send},{other},{total},{cpu.Ticks},{elapsed.Ticks},{stream.Writes}");
 }
 
-sealed class Exchange(int fields, int width, int fragment, int batch) : MemoryStream
+sealed class Exchange(int fields, int width, int fragment, int batch) : ProbeStream
 {
     readonly string value = new('a', width);
     readonly byte[] request = Encoding.ASCII.GetBytes("GET /control/links HTTP/1.1\r\nHost: example.org\r\n" +
@@ -98,17 +104,7 @@ sealed class Exchange(int fields, int width, int fragment, int batch) : MemorySt
         var bytes = buffer.Span;
         if (!body)
         {
-            var prefix = "HTTP/1.1 200 OK\r\nDate: "u8;
-            if (!bytes.StartsWith(prefix) ||
-                !Utf8Parser.TryParse(bytes[prefix.Length..], out DateTimeOffset _, out int n, 'R') || n != 29)
-                throw new InvalidDataException("Status or Date");
-            bytes = bytes[(prefix.Length + n)..];
-            if (completed + 1 == batch)
-            {
-                var close = "\r\nConnection: close"u8;
-                if (!bytes.StartsWith(close)) throw new InvalidDataException("Missing close");
-                bytes = bytes[close.Length..];
-            }
+            bytes = ResponseFields(bytes, completed + 1 == batch);
             var fieldsOnWire = "\r\nX-Label:   red:blue  \r\nLink: </a>; rel=first; title=\"a,b\"\r\nLink: </b>; rel=last; title=\"c:d\"\r\nContent-Length: 3\r\n\r\n"u8;
             if (!bytes.StartsWith(fieldsOnWire))
                 throw new InvalidDataException("Response fields");
@@ -126,4 +122,34 @@ sealed class Exchange(int fields, int width, int fragment, int batch) : MemorySt
         body = false;
         return ValueTask.CompletedTask;
     }
+}
+
+abstract class ProbeStream : Stream
+{
+    protected static ReadOnlySpan<byte> ResponseFields(ReadOnlySpan<byte> bytes, bool last)
+    {
+        var prefix = "HTTP/1.1 200 OK\r\nDate: "u8;
+        if (!bytes.StartsWith(prefix) ||
+            !Utf8Parser.TryParse(bytes[prefix.Length..], out DateTimeOffset _, out int n, 'R') || n != 29)
+            throw new InvalidDataException("Status or Date");
+        bytes = bytes[(prefix.Length + n)..];
+        if (last)
+        {
+            var close = "\r\nConnection: close"u8;
+            if (!bytes.StartsWith(close)) throw new InvalidDataException("Missing close");
+            bytes = bytes[close.Length..];
+        }
+        return bytes;
+    }
+
+    public override bool CanRead => true;
+    public override bool CanWrite => true;
+    public override bool CanSeek => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

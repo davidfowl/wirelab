@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from comparison.boundary.run import LINKS, LIBRARIES, PORTS, TIMEOUT, programs
+from comparison.boundary.run import LINKS, LIBRARIES, PORTS, TIMEOUT, programs, receive
 from comparison.boundary.sections import read_fields, values
 from tests.interop import server
 from tests.library.consumers import request
@@ -43,17 +43,19 @@ def date(second):
     return formatdate(second, usegmt=True).encode("ascii")
 
 
-def exchange(reader, engine, before, last):
+def exchange(reader, engine, before, last, payload=None):
     assert reader.readline().startswith(b"HTTP/1.1 200 ")
     fields, _ = read_fields(reader)
-    assert tuple(values(fields, b"link")) in VALID_LINKS
-    assert values(fields, b"x-label") == [b"red:blue"]
-    if engine in LIBRARIES:
-        assert fields[b"link"] == [b" " + v for v in LINKS]
-        assert fields[b"x-label"] == [b"   red:blue  "]
-    assert values(fields, b"content-length") == [b"3"]
+    if payload is None:
+        assert tuple(values(fields, b"link")) in VALID_LINKS
+        assert values(fields, b"x-label") == [b"red:blue"]
+        if engine in LIBRARIES:
+            assert fields[b"link"] == [b" " + v for v in LINKS]
+            assert fields[b"x-label"] == [b"   red:blue  "]
+        payload = b"abc"
+    assert values(fields, b"content-length") == [str(len(payload)).encode()]
     assert b"transfer-encoding" not in fields
-    assert reader.read(3) == b"abc"
+    assert reader.read(len(payload)) == payload
     after = int(time.time())
     [stamp] = values(fields, b"date")
     assert before <= after and any(stamp == date(t) for t in range(before - 1, after + 1)), stamp
@@ -63,7 +65,7 @@ def exchange(reader, engine, before, last):
         assert reader.read(1) == b""
 
 
-def drive(engine, rounds, regular, closing):
+def drive(engine, rounds, regular, closing, payload=None):
     samples = []
     for _ in range(rounds):
         start = time.perf_counter_ns()
@@ -72,27 +74,36 @@ def drive(engine, rounds, regular, closing):
                 last = i == PER_CONNECTION - 1
                 before = int(time.time())
                 peer.sendall(closing if last else regular)
-                exchange(reader, engine, before, last)
+                exchange(reader, engine, before, last, payload)
                 end = time.perf_counter_ns()
                 samples.append(end - start)
                 start = end
     return samples
 
 
-def measure(engine, cmd, warmup, rounds, *, fields=b""):
-    regular = request(b"GET", b"/control/links", fields)
-    closing = request(b"GET", b"/control/links", fields + b"Connection: close\r\n")
+def measure(engine, cmd, warmup, rounds, *, fields=b"", body_size=None):
+    target = b"/control/links" if body_size is None else b"/stored-body"
+    payload = None if body_size is None else bytes(range(256)) * (body_size // 256) + bytes(range(body_size % 256))
+    regular = request(b"GET", target, fields)
+    closing = request(b"GET", target, fields + b"Connection: close\r\n")
     with server(cmd, PORTS[engine]) as proc:
         cpu = process_clock(proc.pid)
         def rss():
             return memory(proc.pid, "smaps_rollup", "Rss")
 
         idle = rss()
-        drive(engine, warmup, regular, closing)
+        if payload is not None:
+            # Populate the store once, outside both measured intervals.
+            with socket.create_connection(("127.0.0.1", PORTS[engine]), TIMEOUT) as peer, peer.makefile("rb") as reader:
+                head = f"Content-Length: {len(payload)}\r\nConnection: close\r\n".encode()
+                peer.sendall(request(b"PUT", target, head) + payload)
+                receive(reader, 201, b"")
+                assert reader.read(1) == b""
+        drive(engine, warmup, regular, closing, payload)
         warm = rss()
         cpu_start = cpu()
         start = time.perf_counter_ns()
-        times = drive(engine, rounds, regular, closing)
+        times = drive(engine, rounds, regular, closing, payload)
         wall_ns = time.perf_counter_ns() - start
         cpu_ns = cpu() - cpu_start
         end = rss()
@@ -111,6 +122,7 @@ def main():
     parser.add_argument("--go-origin", type=Path)
     parser.add_argument("--nginx", type=Path)
     parser.add_argument("--before", type=Path, help="pair the native Rattle store with an earlier build")
+    parser.add_argument("--body-size", type=int, help="PUT a binary object and measure GET responses of this size")
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--rounds", type=int, default=128, help="measured connections per trial")
     parser.add_argument("--warmup", type=int, default=32, help="warmup connections per trial")
@@ -119,6 +131,8 @@ def main():
         parser.error("use positive counts and run without -O")
     if bool(args.go_origin) != bool(args.nginx) or (args.before and args.nginx):
         parser.error("supply --nginx with --go-origin, or --before alone")
+    if args.body_size is not None and (args.nginx or not 1 <= args.body_size <= 16 * 1024 * 1024):
+        parser.error("use --body-size with the three project libraries and a size from 1 to 16777216")
     writer = None
     with tempfile.TemporaryDirectory() as work:
         commands = programs(Path(work), args.go_origin, args.nginx)
@@ -133,8 +147,10 @@ def main():
         for i in range(args.trials):
             for label in order:
                 engine = "Rattle" if label == "before" else label
-                metrics = measure(engine, commands[label], args.warmup, args.rounds)
+                metrics = measure(engine, commands[label], args.warmup, args.rounds, body_size=args.body_size)
                 row = dict(server=label, trial=i+1, warmup=args.warmup*PER_CONNECTION, **metrics)
+                if args.body_size is not None:
+                    row["body_bytes"] = args.body_size
                 if writer is None:
                     writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
                     writer.writeheader()

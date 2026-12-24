@@ -27,6 +27,11 @@ def compare(name,m,constants):
     expected=expected.replace('define internal ','define '+m[1]+' ',1)
     if m[1]=='available_externally':
         expected=expected.replace(' align 64 #0 {',' #0 {')
+        # A cached shard can contain an inline copy without the primary
+        # definition's progress attributes. Still compare the entire body,
+        # including its bound, with the unique primary definition.
+        if name == 'upload_limit':
+            expected=expected.replace(' willreturn mustprogress #0 {',' #0 {')
     for key,v in constants.items():
         expected=expected.replace(key,str(v))
     if m[0]!=expected:
@@ -41,7 +46,8 @@ def number(m,pattern,bits=64):
 def read(modules):
     callee,limits=definitions(modules,'upload_limit')
     _,gates=definitions(modules,'gate')
-    bound=number(limits[0],r'ret i64 (\d+)')
+    primary, = (m for m in limits if m[1] in ('internal', 'hidden'))
+    bound=number(primary,r'ret i64 (\d+)')
     for m in limits: compare('upload_limit',m,{'BOUND':bound})
     statuses={f'STATUS{i}':number(gates[0],rf'icmp \w+ i64 %r_{i}, (\d+)') for i in (11,15,18)}
     cells={f'CELL{i}':number(gates[0],rf'store i8 (\d+), ptr %mtf_{i},',8) for i in range(6)}

@@ -4,44 +4,11 @@ using Http11;
 
 // Keep the memory the public handler received, without making a defensive copy.
 // Refill the input repeatedly before inspecting the first request again.
-sealed class BodyLifetime(byte[] input, byte[] first, byte[] second) : Stream
+sealed class BodyLifetime(byte[] input, byte[] first, byte[] second) : TestConnection(input, 4096)
 {
-    readonly ArrayBufferWriter<byte> output = new(512);
     readonly ServerOptions options = new() { MaxRequests = 2 };
     ReadOnlyMemory<byte> retained;
-    int calls, cursor;
-
-    public override bool CanRead => true;
-    public override bool CanWrite => true;
-    public override bool CanSeek => false;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Flush() { }
-    public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-    public override void Write(byte[] buffer, int offset, int count) => output.Write(buffer.AsSpan(offset, count));
-
-    public override int Read(Span<byte> buffer)
-    {
-        int count = Math.Min(input.Length - cursor, Math.Min(4096, buffer.Length));
-        input.AsSpan(cursor, count).CopyTo(buffer);
-        cursor += count;
-        return count;
-    }
-
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
-    {
-        token.ThrowIfCancellationRequested();
-        return new(Read(buffer.Span));
-    }
-
-    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
-    {
-        token.ThrowIfCancellationRequested();
-        output.Write(buffer.Span);
-        return ValueTask.CompletedTask;
-    }
+    int calls;
 
     ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
     {
@@ -59,8 +26,8 @@ sealed class BodyLifetime(byte[] input, byte[] first, byte[] second) : Stream
         RequestHandler handler = Handle;
         for (int i = 0; i < rounds; i++)
         {
-            calls = cursor = 0;
-            output.ResetWrittenCount();
+            calls = 0;
+            Reset();
             var task = HttpServer.ServeConnectionAsync(this, options, handler);
             if (!task.IsCompleted) throw new InvalidOperationException("Allocation probe requires inline I/O");
             task.GetAwaiter().GetResult();

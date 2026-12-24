@@ -141,8 +141,18 @@ For the [cross-server client replay](../comparison/boundary#reproduce-the-run), 
 
 ## Does combining writes change the message?
 
-The [.NET writer](../src/csharp/Application.cs) stages the validated header block in a [pooled buffer](../src/csharp/ResponseBuffer.cs). A nonempty fixed body can share its write when it fits. A larger one stays in handler memory. For chunked delivery the writer stages the terminal chunk and trailer block before the head in memory, then sends the head, body and terminal block in wire order.
+For a response supplied as memory, the [.NET writer](../src/csharp/Application.cs) stages the validated header block in a [pooled buffer](../src/csharp/ResponseBuffer.cs). A nonempty fixed body can share its write when it fits. A larger one stays in handler memory. For chunked delivery the writer stages the terminal chunk and trailer block before the head in memory, then sends the head, body and terminal block in wire order.
 
 [BodyWrite.lean](../lean/BodyWrite.lean) recognizes the compiled selection helper under restricted CIL semantics. It checks suppression, the capacity comparison and separation of nonempty chunked content. For completed fixed responses the modeled reader preserves any following bytes. A strict inequality still delivers the right bytes, but fails the exact-fit performance requirement. The checker changes that branch and requires Lean to reject it.
 
 The proof assumes successful writes and does not verify pool ownership. [WriteLifetime.cs](../tests/library/csharp/WriteLifetime.cs) holds individual writes pending and injects failure or cancellation. It checks that the slice remains stable until completion and no further writes follow a failure. Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime` after building the test program. See the [measured allocation and CPU costs](../bench/csharp/response).
+
+## Who owns the body during a write?
+
+The [C# callback](../src/csharp/Http11#writing-a-response) fills the final span after the envelope is valid. For a fixed response, the first write includes the head and generated content. With negotiated trailers, the first write ends after the data and a second write sends the staged terminator and trailers. A generation failure before commitment can still produce a single 500. A failed transport write must never append a second status line. The compiled selection theorem above covers the existing memory path. The [callback checks](../tests/library/csharp/ResponseWriterChecks.cs) and [suspended transport](../tests/library/csharp/WriteLifetime.cs) exercise this additional path.
+
+The [Rattle writer](../src/rattle/src/lib.rs) sends the application's vector after a validated head. The [Blood writer](../src/blood/application.blood) coalesces fixed content that fits in the existing buffer. For larger fixed responses [transmit_pair](../src/blood/transport.blood) offers a head and body together. Chunked responses in Blood still copy content into the framing buffer.
+
+Suppose an 81-byte head precedes the payload and the first send accepts 4,014,080 bytes. The first **4,013,999 body bytes** have already gone out. Restarting at body offset zero duplicates them. A send stopping at byte 80 instead leaves one head byte and the whole body.
+
+[VectoredWrite.lean](../lean/VectoredWrite.lean) proves that the pending slices equal the unsent suffix after any sequence of reported partial writes. It also proves that restarting the body after crossing the boundary duplicates bytes. This assumes ordered prefix writes and representable offsets. The theorem covers the offset model. The Blood compiler, socket implementation, deadlines and eventual completion remain outside it.

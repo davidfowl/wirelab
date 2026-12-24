@@ -29,10 +29,25 @@ def response(reader, status, data, head=False):
     return fields
 
 
+def check_large_body(address):
+    # An odd length crosses both I/O block boundaries and common socket
+    # buffer sizes. A short send may consume the head and part of the body.
+    data = bytes(range(256)) * 32768 + b"end"
+    with socket.create_connection(address, timeout=15) as peer, peer.makefile("rb") as reader:
+        peer.sendall(request(b"POST", b"/echo", b"Content-Length: %d\r\n" % len(data)))
+        peer.sendall(data)
+        peer.sendall(request(b"HEAD", b"/") + request(b"GET", b"/", b"Connection: close\r\n"))
+        response(reader, 200, data)
+        response(reader, 200, HELLO, head=True)
+        response(reader, 200, HELLO)
+        assert reader.read() == b""
+
+
 def check(name):
     cmd, port = EXAMPLES[name]
     address = ("127.0.0.1", port)
     with server(cmd + [str(port)], port):
+        check_large_body(address)
         with socket.create_connection(address, timeout=6) as s, s.makefile("rb") as r:
             s.sendall(request(b"HEAD", b"/?v=1") + request(b"POST", b"/echo",
                 b"Expect: 100-continue\r\nTransfer-Encoding: chunked\r\n"))
@@ -58,7 +73,7 @@ def check(name):
             s.shutdown(socket.SHUT_WR)
             response(r, 400, b"")
             assert r.read() == b""
-    print(name, "passed HEAD, Expect, chunked echo, trailers, 404, close, incomplete body and",
+    print(name, "passed large binary echo, HEAD, Expect, chunked echo, trailers, 404, close, incomplete body and",
           len(wire)+1, "two-write schedules with a successor")
 
 

@@ -23,7 +23,7 @@ sealed partial class Wire
             if (length > Free)
             {
                 int capacity = storage == null ? Limits.LineBytes : storage.Length * 2;
-                var next = ArrayPool<byte>.Shared.Rent(Math.Max(Count + length, capacity));
+                var next = ArrayPool<byte>.Shared.Rent(Math.Max(checked(Count + length), capacity));
                 if (storage != null)
                 {
                     storage.AsSpan(0, Count).CopyTo(next);
@@ -38,6 +38,13 @@ sealed partial class Wire
         {
             value.CopyTo(Reserve(value.Length));
             Count += value.Length;
+        }
+
+        public void Generate(HttpResponse response)
+        {
+            int size = response.ContentLength;
+            if (response.Fill(Reserve(size)) != size) throw new InvalidDataException();
+            Count += size;
         }
 
         public void Field(string name, string value, int sectionStart)

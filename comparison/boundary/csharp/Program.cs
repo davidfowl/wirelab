@@ -25,7 +25,11 @@ HttpResponse Handle(HttpRequest request)
 
     if (request is { Method: "GET" or "HEAD", Target: "/control/links" })
     {
-        var response = new HttpResponse(200, "abc"u8.ToArray());
+        var response = HttpResponse.Write(3, static destination =>
+        {
+            "abc"u8.CopyTo(destination);
+            return 3;
+        });
         response.Headers.Add(new("X-Label", "  red:blue  "));
         response.Headers.Add(new("Link", "</a>; rel=first; title=\"a,b\""));
         response.Headers.Add(new("Link", "</b>; rel=last; title=\"c:d\""));

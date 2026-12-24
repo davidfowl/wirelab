@@ -1434,3 +1434,11 @@ A handler can keep the first request's bytes after a second request arrives. Ret
 [Two POSTs per connection](../tests/library#retaining-a-c-request-body) exposed the cost of repeatedly growing a stream. With .NET 11 tiering disabled, a 65,536-byte fixed POST went from 256,456 to 66,904 managed bytes per request and its chunked counterpart from 256,072 to 67,120. These measurements cover 256 requests per case after 32 warmups at `0b8d39c` and with the replacement buffer. They count managed allocations on the executing thread, excluding retained pool capacity. They say nothing about socket throughput.
 
 The [206 guard](../spec/DELIVERY.md) and the 205 checks now resolve the new length getter in the Release assembly. Their assumptions include an accurate length. They do not prove the storage or lifetime behavior. The [socket and retention checks](../tests/library) exercise those separately.
+
+## 101 · Who should allocate the response?
+
+We tried to remove a body copy. The right change depended on who owned the bytes. Rattle already wrote an owned vector to the socket. Passing an owned string now preserves the allocation. Blood's handler already had a writable body, but sending it used a second staging buffer. In C#, the handler can now write directly into the final response span. The public request shape stays the same.
+
+A Blood send accepted 4,014,080 bytes of an 81-byte head and an 8,388,611-byte body, then the socket blocked. Continuing from body offset zero would repeat 4,013,999 bytes. [Lean checks the offset model](../lean/VectoredWrite.lean), including a proof that such a restart duplicates bytes. The [consumer test](../tests/library/consumers.py) checks the full payload and two successors. Socket scheduling determines how many bytes each individual write accepts.
+
+The [measurements](../bench/WRITERS.md) explain why we need multiple release criteria. For 64 KiB, the C# callback matched the managed allocation of a reused array and halved the number of transport calls. On the separate three-byte socket workload, its CPU cost increased in every pair. The new response representation also added 24 allocated bytes per request to the [earlier POST probe](../tests/library#retaining-a-c-request-body). These are different workloads. Lower allocations alone cannot qualify a release.

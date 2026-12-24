@@ -124,6 +124,16 @@ python -m tests.library.boundaries
 python -m tests.library.deadlines
 ```
 
+## C# response ownership
+
+[ResponseWriterChecks.cs](csharp/ResponseWriterChecks.cs) checks callback counts, UTF-8 size, trailer framing, HEAD and pipelined successors. [WriteLifetime.cs](csharp/WriteLifetime.cs) suspends individual writes and injects failures and cancellation. The [consumer tests](consumers.py) also send an 8 MiB plus three byte binary echo followed by HEAD and GET to each library.
+
+```sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
+```
+
 ## Retaining a C# request body
 
 [BodyLifetime.cs](csharp/BodyLifetime.cs) sends two POST requests with different binary payloads on one connection. It retains the first body without copying, then checks those bytes in the second handler and after the connection completes. A 4 KiB read window forces refills. The allocation counter includes parsing, handling and writing both 204 responses. Setup and warmup are outside the measurement.

@@ -60,17 +60,19 @@ for key in ('head-clock', 'reuse-clock', 'phase-clock'):
 
 def combined(key):
     if key=='interim-limit':
-        proof=(ROOT/'source-end-proof.log').read_text()
+        proof=(ROOT/'grant-cached.log').read_text()
         claims=['BloodGrant.contract','GrantBridge.agreement','BudgetGateIL.late']
         require(all("'"+claim+"'" in proof for claim in claims) and 'sorryAx' not in proof and 'error:' not in proof,key)
         hashes={}
         for src in ('lean/BloodGrant.lean','lean/GrantBridge.lean','lean/BudgetGateIL.lean',
-                    'verification/grant_contract.py','verification/blood_grant.py','src/blood/gate.blood'):
+                    'lean/GateIL.lean','lean/Expect.lean','lean/Selector.lean','lean/Policy.lean',
+                    'verification/grant_contract.py','verification/blood_grant.py','verification/budget_path.py',
+                    'verification/ir/gate.template','verification/ir/upload_limit.template',
+                    'src/blood/gate.blood','src/rattle/grant/src/lib.rt'):
             digest=hashlib.sha256((PROJECT/src).read_bytes()).hexdigest()
-            recorded=src.replace('src/blood/', 'direct/blood/').replace('verification/', 'direct/')
-            require(digest+' '+recorded in (ROOT/'source-end.inputs').read_text().splitlines(),src)
+            require(digest+'  '+src in proof.splitlines(),src)
             hashes[src]=digest
-        return dict(theorems=claims,source_sha256=hashes,log='evidence/source-end-proof.log',
+        return dict(theorems=claims,source_sha256=hashes,log='evidence/grant-cached.log',
                     boundary='Extracted decision fragments only. Parsed status and counter supplied.',
                     detail='evidence/BLOOD-GRANT.md')
     log='evidence/combined-proof.log'

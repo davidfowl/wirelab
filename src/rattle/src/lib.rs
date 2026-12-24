@@ -102,7 +102,12 @@ impl Response {
     }
 
     pub fn text(status: usize, text: &str) -> Self {
-        let mut response = Self::new(status, text.as_bytes().to_vec());
+        Self::from_string(status, text.to_owned())
+    }
+
+    /// Reuse an owned UTF-8 string as the plain-text response body.
+    pub fn from_string(status: usize, text: String) -> Self {
+        let mut response = Self::new(status, text.into_bytes());
         response.headers.push(("Content-Type".to_string(), b"text/plain; charset=utf-8".to_vec()));
         response
     }
@@ -131,14 +136,18 @@ impl Response {
         if self.headers.len() + chunked as usize > slots || self.trailers.len() > message::MAX_FIELDS {
             return None;
         }
-        let status = if self.status == 200 { "200 OK".to_string() } else { format!("{} ", self.status) };
-        let mut head = date::start(&status)?.into_bytes();
+        let mut head = if self.status == 200 {
+            date::start("200 OK")
+        } else {
+            date::start(&format!("{} ", self.status))
+        }?.into_bytes();
+        const RESERVED: &[&str] = &[
+            "content-length", "transfer-encoding", "connection", "date", "te", "keep-alive",
+            "trailer", "proxy-connection", "upgrade", "host", "expect",
+        ];
         for (name, value) in &self.headers {
+            if RESERVED.iter().any(|field| name.eq_ignore_ascii_case(field)) { return None; }
             Self::append_field(&mut head, name, value, 0)?;
-            if matches!(name.to_ascii_lowercase().as_str(), "content-length" | "transfer-encoding" |
-                "connection" | "date" | "te" | "keep-alive" | "trailer" | "proxy-connection" | "upgrade" | "host" | "expect") {
-                return None;
-            }
         }
         if close { head.extend_from_slice(b"Connection: close\r\n"); }
         let mut end = Vec::new();

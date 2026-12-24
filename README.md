@@ -4,6 +4,8 @@ Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independen
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
+**Research status** · [What counts as done and what blocks production](docs/READINESS.md)
+
 ## Build an application
 
 | Library | Handler | Run from the repository root |

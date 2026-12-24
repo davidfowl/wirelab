@@ -1,0 +1,7 @@
+body_bytes,strategy,requests,allocated_bytes,writes
+3,new,8192,7133184,8192
+3,preallocated,8192,6871040,8192
+3,writer,8192,6871040,8192
+65536,new,8192,543938560,16384
+65536,preallocated,8192,6871040,16384
+65536,writer,8192,6871040,8192

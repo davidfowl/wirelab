@@ -43,6 +43,22 @@ def summarize(rows):
               f"| {mid('rps'):,.0f} | {mid('p50_us'):,.1f} | {mid('p99_us'):,.1f} |")
 
 
+def writers(rows):
+    groups = defaultdict(list)
+    pairs = defaultdict(set)
+    for row in rows:
+        size, name, build = int(row["body_bytes"]), row["server"], row["build"]
+        pairs[size, name].add(build)
+        groups[size].append({**{k: v for k, v in row.items() if k != "build"}, "server": f"{name} {build}"})
+    if (set(pairs) != {(n, s) for n in (3, 65536) for s in ("Blood", "C#", "Rattle")}
+            or any(builds != {"before", "after"} for builds in pairs.values())):
+        raise ValueError("Missing response writer workload or build")
+    for size, group in sorted(groups.items()):
+        print(f"### {size:,} bytes\n")
+        summarize(group)
+        print()
+
+
 def allocations(rows):
     groups = defaultdict(dict)
     sizes = {}
@@ -76,5 +92,7 @@ if __name__ == "__main__":
     rows = csv.DictReader(parser.parse_args().csv)
     if "total_alloc" in (rows.fieldnames or ()):
         allocations(rows)
+    elif "build" in (rows.fieldnames or ()):
+        writers(rows)
     else:
         summarize(rows)

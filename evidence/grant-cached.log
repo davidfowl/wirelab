@@ -1,0 +1,50 @@
+Lean (version 4.19.0, x86_64-unknown-linux-gnu, commit 6caaee842e94, Release)
+4952281c0f20ede887ebf2b611dfdff882e7bab30f75c3ad631ba7b2d8dc234e  lean/BloodGrant.lean
+84575a94957be2ff1e6da9133906602722798c36fe2f0c3df5612149e5641f48  lean/GrantBridge.lean
+64535bcf56e5db905808f6ee248e6259ea0d401ba1108a93b6da4d8bde57496c  lean/BudgetGateIL.lean
+38fedcd4f582c6a93089eddc9adc46b58ed5c5b463f185b183c41bba720b0227  lean/GateIL.lean
+ccff9c0c5f7804a292719ff6f5795cfa5f769c0723dad65058e48bd02890816d  lean/Expect.lean
+a6dcd69f728af99caa59d7260c04517ae1b190f0c19a72294a3b572c663a46cb  lean/Selector.lean
+ec2ec1607a09d9d1b58ada7d6c47f14fbe4b3c58aff64b4c030748800defb1ea  lean/Policy.lean
+bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e  verification/grant_contract.py
+3cb6caf93f816f62e22e5df47b727413d8475d1828cd16d809b932ce30207917  verification/blood_grant.py
+641c53f0ae280f023606826ef30bb1bf1d08805bfd448599d82b20402ac2f8a3  verification/budget_path.py
+5363e5c10a6c76721a80f90dd2ca579644d5ac57be45b42fb358a630abf43321  verification/ir/gate.template
+0b5d235b5e0dc27a27199491b0f8da7d2193e43556ca098fd48b4e9fa77bc12c  verification/ir/upload_limit.template
+08a3d9adc926c4460cc95598e5925fb6403592c6bd445a49308aacf3c2a23282  src/blood/gate.blood
+516fc5e2a59fd381aca3a74741018318e28bcc277db0a12c0cba4548aebb1a05  src/rattle/grant/src/lib.rt
+24cb216957b431d336a16fe9859f7570f5b9465bbfd9eebd3f032d389b694250  src/csharp/bin/Release/net11.0/Direct.dll
+upload_limit available_externally 03ac30170a7d51729db254d73fd805083b6b16fd734b99b706967b33672cf26e
+upload_limit hidden 7b924cb73bc77d73fd65e68d5b365b224bb4ac99811cde9c63163c8ee040cfd4
+gate available_externally 9171375bb3587abe0010a0405b58c1a90bb6b363d861d1a906b0129785a2e9cb
+gate hidden 8954874b57c0d7dd28ae85d2c71c37349cfc441c11c0b225a1d7c7e9837aa632
+Blood grant thresholds [16, 100, 102, 200] table [1, 0, 2, 0, 0, 2]
+Upload 788 795 bytes 7
+Upload 1732 1748 bytes 16
+Upload 1748 1756 bytes 8
+Upload 907 996 bytes 89
+e95e2a6744f2ad512c7b5ee560ab0ae2a0b79595ee416155d6e565656502648d  GateBytes.lean
+2def0266f98d1873f2b570956160a3f80e6c4ce392005a6a4f8471a2f13e6188  BudgetGateBytes.lean
+d2706c71eec4c034bd12469284aa403d2792a520c5b891bd7056eb733619d4ff  GrantSpec.lean
+e12ca733b81f716037a67233262e7db970ad7cdceab7e9ee6db000cd8723f012  BloodGrantBytes.lean
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+'BudgetGateIL.decoded' does not depend on any axioms
+'BudgetGateIL.quota' does not depend on any axioms
+'BudgetGateIL.rule' depends on axioms: [propext]
+'BudgetGateIL.late' does not depend on any axioms
+'BudgetGateIL.exactly' depends on axioms: [propext, Quot.sound]
+'BudgetGateIL.onceOnly' depends on axioms: [propext, Quot.sound]
+'GrantBridge.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.driver' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.release' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodGrant.address' does not depend on any axioms
+'BloodGrant.decision' depends on axioms: [propext]
+'BloodGrant.contract' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodGrant.driver' depends on axioms: [propext, Quot.sound]
+'BloodGrant.release' depends on axioms: [propext, Quot.sound]
+'BloodGrant.trace' depends on axioms: [propext, Classical.choice, Quot.sound]

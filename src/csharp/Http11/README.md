@@ -11,3 +11,24 @@ Timeouts are independent. The header budget covers the request line and all fiel
 [Application.cs](../Application.cs) validates the complete response head before sending it. A handler exception before commitment produces a 500 and closes the connection if the connection is still active. A failed write ends the exchange.
 
 Add optional response metadata to `HttpResponse.Trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../../examples#optional-response-trailers) and [delivery rules](../../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
+
+## Writing a response
+
+When you know the byte count, [HttpResponse.Write](../Messages.cs) gives your callback a span in the final output buffer. Return the number of bytes written. For example, a handler can format an identifier directly into a response.
+
+```csharp
+using System.Buffers.Text;
+using Http11;
+
+static HttpResponse Identifier(Guid id) =>
+    HttpResponse.Write(36, destination =>
+        Utf8Formatter.TryFormat(id, destination, out int written, 'D') ? written : 0);
+```
+
+The callback runs synchronously after header validation and before the first response write. It receives exactly the declared number of bytes. The library clears the span first. A callback exception or a returned count that differs from the declared size fails before commitment. An active connection receives a single 500 and closes. HEAD reports the length and skips the callback.
+
+* For text, `HttpResponse.Text` counts UTF-8 bytes and encodes directly into the destination. `ContentLength` works for all three body forms. `Body` holds only explicitly supplied memory and is empty for generated responses, including `Text`.
+* For an existing array or memory slice, use `new HttpResponse(200, data)`. The writer may combine a small body with the headers and sends larger data from the original memory.
+* Both generated forms require a known length and buffer the response. They cannot stream an unbounded result. Do not retain the destination. An asynchronous transport keeps its lease until the write finishes, including during cancellation.
+
+[What the tests and measurements establish](../../../bench/WRITERS.md)

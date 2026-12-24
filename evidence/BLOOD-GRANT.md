@@ -88,3 +88,17 @@ the changed caller, but the two-loop theorem fails. This projection
 assumes the normal control path, correct status and loop index, and
 absence of unexpected memory effects. It does not verify all branches,
 the optimizer, task scheduling or the native instruction stream.
+
+## Which copy of the limit did we check?
+
+In the [cached build](grant-cached.log), Blood emitted both a primary
+definition and an inline copy of the upload limit. The inline copy omits
+two LLVM progress attributes. The reader takes the value from the unique
+primary definition and checks the full body of every copy against it.
+Changing just one copy from 16 to 17 fails extraction. Changing both
+consistently makes it through extraction and fails the Lean contract.
+
+The [case index](case-index.json) uses the new proof run for this decision.
+The [original run](source-end-proof.log) and [its inputs](source-end.inputs)
+remain available. Both runs assume the compiler respects the extracted
+definitions.

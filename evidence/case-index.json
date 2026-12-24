@@ -6,14 +6,22 @@
         "cross_language": {
           "boundary": "Extracted decision fragments only. Parsed status and counter supplied.",
           "detail": "evidence/BLOOD-GRANT.md",
-          "log": "evidence/source-end-proof.log",
+          "log": "evidence/grant-cached.log",
           "source_sha256": {
             "lean/BloodGrant.lean": "4952281c0f20ede887ebf2b611dfdff882e7bab30f75c3ad631ba7b2d8dc234e",
             "lean/BudgetGateIL.lean": "64535bcf56e5db905808f6ee248e6259ea0d401ba1108a93b6da4d8bde57496c",
+            "lean/Expect.lean": "ccff9c0c5f7804a292719ff6f5795cfa5f769c0723dad65058e48bd02890816d",
+            "lean/GateIL.lean": "38fedcd4f582c6a93089eddc9adc46b58ed5c5b463f185b183c41bba720b0227",
             "lean/GrantBridge.lean": "84575a94957be2ff1e6da9133906602722798c36fe2f0c3df5612149e5641f48",
+            "lean/Policy.lean": "ec2ec1607a09d9d1b58ada7d6c47f14fbe4b3c58aff64b4c030748800defb1ea",
+            "lean/Selector.lean": "a6dcd69f728af99caa59d7260c04517ae1b190f0c19a72294a3b572c663a46cb",
             "src/blood/gate.blood": "08a3d9adc926c4460cc95598e5925fb6403592c6bd445a49308aacf3c2a23282",
-            "verification/blood_grant.py": "7358a070bf8cdabcbd52eeab7c7fb01a69615e3068d491f4c1cd8930a00ab117",
-            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e"
+            "src/rattle/grant/src/lib.rt": "516fc5e2a59fd381aca3a74741018318e28bcc277db0a12c0cba4548aebb1a05",
+            "verification/blood_grant.py": "3cb6caf93f816f62e22e5df47b727413d8475d1828cd16d809b932ce30207917",
+            "verification/budget_path.py": "641c53f0ae280f023606826ef30bb1bf1d08805bfd448599d82b20402ac2f8a3",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
+            "verification/ir/gate.template": "5363e5c10a6c76721a80f90dd2ca579644d5ac57be45b42fb358a630abf43321",
+            "verification/ir/upload_limit.template": "0b5d235b5e0dc27a27199491b0f8da7d2193e43556ca098fd48b4e9fa77bc12c"
           },
           "theorems": [
             "BloodGrant.contract",

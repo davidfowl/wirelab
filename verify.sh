@@ -17,6 +17,7 @@ esac
 (cd lean && lean -o Chunks.olean Chunks.lean)
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh
+lean lean/VectoredWrite.lean
 bash evidence/check-expect.sh
 bash evidence/check-outstanding.sh
 python -u tla/check.py
@@ -103,6 +104,7 @@ if [[ ${1:-native} == native ]]; then
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
   python -u -m tests.library.handlers
   python -u -m tests.library.response_limits --replay-clients
   python -u -m tests.library.response_fields --all-splits
