@@ -330,6 +330,24 @@ dotnet build tests/library/csharp -c Release
 DOTNET_TieredCompilation=0 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
 ```
 
+## Request cancellation at completion
+
+[RequestDeadlineChecks.cs](csharp/RequestDeadlineChecks.cs) pauses the second transport read, cancels the connection and then returns valid bytes. A pipelined successor is already in that same read. The handler cannot rely on another socket operation to detect cancellation.
+
+| Second read completes | Buffered handler | Handler pulling the body |
+|---|---|---|
+| Fixed-length body | Never entered | Destination unchanged |
+| Chunk data | Never entered | Destination unchanged |
+| Final trailer delimiter | Never entered | Prior bytes remain, trailers unavailable |
+
+The six cancelled cases also require one cancellation outcome, zero writes and no successor. Six live controls dispatch both requests in order. [The driver](../../evidence/check-request-deadline.py) checks the compiled library, then rebuilds twice. Omitting either post-read check must fail its Lean theorem and precisely the three cancelled cases in its column. See [the rule and assumptions](../../spec/TEARDOWN.md#what-if-a-cancelled-read-returns-bytes).
+
+```sh
+source env.sh
+dotnet build verification/inspect -c Release
+python evidence/check-request-deadline.py
+```
+
 ## Streaming responses
 
 ```sh
