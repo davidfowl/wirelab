@@ -1,17 +1,5 @@
 namespace wire
 
-@derive(Copy)
-pub struct ServerOptions {
-    pub port: u16 = 8080,
-    pub workers: u64 = 8,
-    pub backlog: i32 = 128,
-    pub max_requests: u64 = MAX_REQUESTS,
-    pub max_body_bytes: u64 = MAX_BODY_BYTES,
-    pub header_timeout_ms: u64 = 10000,
-    pub body_timeout_ms: u64 = 30000,
-    pub write_timeout_ms: u64 = 30000,
-}
-
 pub struct Field {
     pub name: std.bytes.Bytes,
     pub value: std.bytes.Bytes,
@@ -41,10 +29,6 @@ pub fn port_number(s: str) -> Option<u16> {
     let .Some(n) = number(raw.view_of()) else { return .None }
     if n == 0 || n > 65535 { return .None }
     .Some(n.to_u16())
-}
-
-priv fn deadline(ms: u64) -> u64 needs { std.sys.Clock } {
-    std.sys.Clock.now() + ms * 1000000
 }
 
 // RFC 9110 §§8.6, 9.3.2 and RFC 9112 §6.3. Reject invalid content
@@ -186,13 +170,19 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
-        let req = Incoming { capture: true, max_body: options.max_body_bytes, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), close: i+1 == options.max_requests }
+        let req = Incoming {
+            capture: true,
+            max_body: options.max_body_bytes,
+            close: i + 1 == options.max_requests,
+            trailers: std.bytes.Bytes.new(),
+            host: std.bytes.Bytes.new(),
+        }
         // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
         // whole head so each byte cannot restart the clock (CVE-2018-12122,
         // lean/PhaseClock.lean).
-        let status = fields(peer, mut rx, mut req, false, deadline(options.header_timeout_ms))?
+        let status = fields(Buffered {}, peer, mut rx, mut req, false, deadline(options.header_timeout_ms))?
         if status == 1 { return }
-        if status == 0 && req.route == .Connect { status = 501 }
+        if status == 0 && req.connect { status = 501 }
         if status == 0 && req.length > options.max_body_bytes { status = 413 }
         let data = std.bytes.Bytes.new()
         if status == 0 {
@@ -221,41 +211,5 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
         }
         transmit(peer, tx, deadline(options.write_timeout_ms))?
         if status != 0 || req.close { return }
-    }
-}
-
-pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    if options.workers == 0 || options.workers > 1024 || options.port == 0 || options.backlog <= 0 || options.max_requests == 0 || options.max_requests > MAX_REQUESTS || options.max_body_bytes > MAX_BODY_BYTES {
-        fail std.sys.io_of(std.os.EINVAL, "")
-    }
-    for ms in [options.header_timeout_ms, options.body_timeout_ms, options.write_timeout_ms] {
-        if ms == 0 || ms > 2147483647 { fail std.sys.io_of(std.os.EINVAL, "") }
-    }
-    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(options.port), std.sys.ListenOptions { backlog: options.backlog })?
-    defer { std.sys.Net.close(move listener) ?? () }
-    workers(listener, options, app, options.workers)
-}
-
-// RFC 9112 §9.3.2 orders responses within each connection. An idle
-// keep-alive must leave other workers free to serve independent clients.
-priv fn workers<H: ?Discard + Handler + std.Shareable>(listener: std.os.Fd, options: ServerOptions, app: H, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
-    if count > 1 {
-        scope {
-            let other = fork { workers(listener, options, app, count / 2) }
-            workers(listener, options, app, count - count / 2)
-            std.tasks.Task.join_ok(move other)
-        }
-        return
-    }
-    while true {
-        let peer = std.sys.Net.accept_nonblocking(listener) catch {
-            std.sys.IoError { .. } => {
-                std.tasks.sleep(std.time.millis(100)) ?? ()
-                continue
-            }
-        }
-        serve_application(peer, options, app) ?? ()
-        finish_output(peer) ?? ()
-        std.sys.Net.close(move peer) ?? ()
     }
 }

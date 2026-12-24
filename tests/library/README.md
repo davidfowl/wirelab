@@ -13,6 +13,10 @@ Pass csharp, blood or rattle to select a subset. BLOOD_EXAMPLE and RATTLE_EXAMPL
 
 [consumers.py](consumers.py) checks HEAD with a successor, 100 Continue, binary echo, trailers, routing, closure and premature EOF. It splits a fixed-length request at every byte offset into two writes. TCP can combine the writes. The check observes responses and their boundaries, without assuming the server made two reads.
 
+## Fixture isolation
+
+Build the [standalone programs](../../README.md#explore-the-protocol-fixtures) and the examples above. Run `python -m tests.library.separation` with the native Rattle example. This checks for known route, address and client markers in the consumer artifacts and requires positive matches in each standalone build. It also verifies that the handler still receives all eight paths, including `/handoff` with a complete Upgrade offer. A binary string scan cannot establish the absence of arbitrary code.
+
 ## Independent connections
 
 After building the three hello examples above, build the stores and run the [listener checks](isolation.py).

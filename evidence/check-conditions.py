@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as td:
     out=Path(td)
     for file in [ROOT/'global.json',PROJECT/'Direct.csproj',*PROJECT.glob('*.cs')]:
         shutil.copy(file,out)
-    server_src=out/'Server.cs'
+    server_src=out/'FixtureApplication.cs'
     original=server_src.read_text()
     assert original.count('required.Push(value, true)')==1
     server_src.write_text(original.replace('required.Push(value, true)','required.Push(value, false)'))

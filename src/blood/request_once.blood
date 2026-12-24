@@ -68,7 +68,7 @@ priv fn request_once(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, st
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(p.to_u16()), .None)?
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?
-    let until = std.sys.Clock.now()+30_000_000_000u64
+    let until = deadline(FIXTURE_EXCHANGE_MS)
     transmit(peer, tx, until)?
     let stage = std.bytes.Bytes.new()
     let result: u64 = 0

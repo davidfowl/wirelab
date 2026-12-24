@@ -54,7 +54,7 @@ priv fn range_client(port: str, start: str, stop: str) -> u8 needs { std.sys.Net
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(p), .None)?
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?
-    let until = std.sys.Clock.now()+30_000_000_000u64
+    let until = deadline(FIXTURE_EXCHANGE_MS)
     tx.clear()
     tx.push_str("GET /health HTTP/1.1\r\nHost: localhost:$port\r\nRange: bytes=$a-$b\r\nConnection: close\r\n\r\n")
     transmit(peer, tx, until)?

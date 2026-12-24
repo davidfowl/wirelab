@@ -57,10 +57,10 @@ sealed partial class Wire
         if (trace)
         {
             if (sent) framing = "Transfer-Encoding: chunked";
-            await Write($"POST /trailers HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{framing}\r\nTrailer: X-Trace\r\nTE: trailers\r\nConnection: TE, close\r\n\r\n");
+            await Write($"POST {FixtureOptions.TrailerPath} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{framing}\r\nTrailer: X-Trace\r\nTE: trailers\r\nConnection: TE, close\r\n\r\n");
             if (sent) await SendBody(source, buf, 0, true);
         }
-        else await Write($"POST /echo HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{framing}\r\nConnection: close\r\n\r\n");
+        else await Write($"POST {FixtureOptions.EchoPath} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{framing}\r\nConnection: close\r\n\r\n");
         for (int i = 0; i <= Gate.MaximumInterim; i++)
         {
             var (status, mode, size, _) = await WhileSending(Head(false), writer);
@@ -81,5 +81,13 @@ sealed partial class Wire
             return;
         }
         throw new InvalidDataException("Too many interim responses");
+    }
+
+    internal static byte[] TrailerBlock(Trailer[] fields,bool traceOnly) {
+        var text=new StringBuilder();
+        foreach (var t in fields) {
+            if (!traceOnly || t.Name=="x-trace") text.Append(t.Name).Append(':').Append(t.Value).Append("\r\n");
+        }
+        return Encoding.Latin1.GetBytes(text.Append("\r\n").ToString());
     }
 }

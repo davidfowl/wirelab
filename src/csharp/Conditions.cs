@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-sealed partial class Wire {
+sealed partial class FixtureApplication {
     const string HealthTag="ok,v1";
     const string Validator="ETag: \""+HealthTag+"\"\r\n";
     struct Tags {

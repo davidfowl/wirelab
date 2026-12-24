@@ -95,7 +95,9 @@ sealed partial class Wire(Stream transport, CancellationToken token) : IDisposab
         }
     }
 
-    async ValueTask Write(string s)
+    internal ValueTask WriteBytes(ReadOnlyMemory<byte> data) => transport.WriteAsync(data, token);
+
+    internal async ValueTask Write(string s)
     {
         // A duplex upload can outlive the response reader. The write owns
         // this lease until the stream completes, even on cancellation.

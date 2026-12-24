@@ -10,10 +10,7 @@ using System.Threading.Tasks;
 
 sealed partial class Wire
 {
-    static readonly TimeSpan FixtureHandoffTimeout = TimeSpan.FromSeconds(5);
-    public static Task Listen() => Listen(new ServerOptions { Port = 18094, MaxConnections = 4 }, null, default);
-
-    internal static async Task Listen(ServerOptions settings, RequestHandler? handler, CancellationToken stop)
+    internal static async Task Listen(ServerOptions settings, Func<ServerApplication> createApplication, CancellationToken stop)
     {
         using var listener = new TcpListener(settings.Address, settings.Port);
         listener.Start(settings.Backlog);
@@ -27,14 +24,14 @@ sealed partial class Wire
                 try { accepted = await listener.AcceptTcpClientAsync(stop); }
                 catch (SocketException) when (!stop.IsCancellationRequested)
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(100), stop);
+                    await Task.Delay(settings.AcceptRetryDelay, stop);
                     continue;
                 }
                 using var socket = accepted;
                 try
                 {
                     socket.NoDelay = true;
-                    await RunAsync(socket.GetStream(), settings, handler, stop);
+                    await RunAsync(socket.GetStream(), settings, createApplication, stop);
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Client.Shutdown(SocketShutdown.Send);
                     using var closing = new CancellationTokenSource(settings.DrainTimeout);
@@ -145,12 +142,7 @@ sealed partial class Wire
                     await destination.FlushAsync(token);
                 }
                 else if (stage != null) stage.Write(input, pos, n);
-                else
-                {
-                    await Write($"{n:x}\r\n");
-                    await transport.WriteAsync(input.AsMemory(pos, n), token);
-                    await Write("\r\n");
-                }
+                else throw new InvalidOperationException("Missing body destination");
                 pos += n;
                 size -= n;
             }
@@ -162,7 +154,7 @@ sealed partial class Wire
         }
     }
 
-    static string Start(int status, bool close) =>
+    internal static string Start(int status, bool close) =>
         $"HTTP/1.1 {status} {(status == 200 ? "OK" : "")}\r\nDate: {DateTime.UtcNow:R}\r\n" +
         (close ? "Connection: close\r\n" : "");
 
@@ -181,7 +173,7 @@ sealed partial class Wire
         }
     }
 
-    async Task Session(CancellationTokenSource timeout)
+    async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
         uint used = 0;
         while (Quota.Admit(used))
@@ -213,12 +205,10 @@ sealed partial class Wire
                 var negotiation = new Negotiation();
                 string? host = null;
                 bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests;
-                Tags required = default, excluded = default;
-                Ranges ranges = default;
-                DateField ius = default, ims = default;
+                var app = createApplication();
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
-                List<HttpField>? headers = application == null ? null : [];
+                List<HttpField>? headers = app.CaptureHeaders ? [] : null;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
                 var chain = new TransferChain();
                 var preferences = new TransferChain();
@@ -230,15 +220,10 @@ sealed partial class Wire
                     if (raw == "") break;
                     if (count >= Limits.Fields) throw new Rejection(431);
                     var (name, value) = Field(raw);
-                    headers?.Add(new(name, value));
+                    if (headers != null) headers.Add(new(name, value));
+                    else app.ObserveHeader(name, value);
                     switch (name)
                     {
-                        case "range": ranges.Push(value); break;
-                        case "if-range": ranges.IfRange(value); break;
-                        case "if-unmodified-since": ius.Push(value); break;
-                        case "if-modified-since": ims.Push(value); break;
-                        case "if-match": required.Push(value, true); break;
-                        case "if-none-match": excluded.Push(value, false); break;
                         case "host":
                             if (host != null || !Host(value)) throw new InvalidDataException();
                             host = value;
@@ -249,7 +234,7 @@ sealed partial class Wire
                         case "te":
                             preferences.Push(value, preferences: true);
                             break;
-                        case "upgrade": negotiation.Upgrade(value); break;
+                        case "upgrade": negotiation.Upgrade(value, app.UpgradeProtocol); break;
                         case "connection": negotiation.Connection(value); break;
                         case "content-length":
                             foreach (string item in value.Split(','))
@@ -274,52 +259,51 @@ sealed partial class Wire
                 int error = Capability.Lookup((int)mode, chain.Unsupported ? 1 : 0);
                 if (error != 0) throw new Rejection(error);
                 if (expectations.Refused) throw new Rejection(417);
-                if (application != null && connect) throw new Rejection(501);
+                if (connect && app.TunnelAuthority == null) throw new Rejection(501);
                 if (length > options.MaxBodyBytes) throw new Rejection(413);
-                if (connect && parts[1] != "localhost:18094") throw new Rejection(403);
-                bool expect = expectations.Pending;
-                if (application == null && (connect || (parts[0] == "GET" && path == "/handoff")))
+                if (connect && parts[1] != app.TunnelAuthority) throw new Rejection(403);
+                bool expect = expectations.Pending && (mode == Mode.Chunks || length > 0);
+                var head = new RequestHead(parts[0], parts[1], path, SelectAuthority(absolute, host),
+                    close, expect, negotiation.Te, preferences.Willing);
+                var handling = app.Prepare(head);
+                if (handling == BodyHandling.Handoff)
                 {
-                    if (close || expect || length > 0 || coding != Transfer.Absent ||
-                        (connect ? host != "localhost:18094" : !negotiation.Nominated || !negotiation.Offered))
+                    if (close || expectations.Pending || length > 0 || coding != Transfer.Absent ||
+                        (connect ? host != app.TunnelAuthority : !negotiation.Nominated || !negotiation.Offered))
                         throw new InvalidDataException();
-                    timeout.CancelAfter(FixtureHandoffTimeout);
+                    timeout.CancelAfter(options.HandoffTimeout);
                     committed = true;
                     await Write(connect ? Start(200, false) + "\r\n" :
-                        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n");
-                    await Opaque(transport);
+                        $"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: {app.UpgradeProtocol}\r\n\r\n");
+                    await app.HandoffAsync(this, transport);
                     return;
                 }
-                int resource = application == null ? Resource(path) : 0;
-                int routing = application != null || path == "*" ? 0 : MethodTable.Step(resource, Verb(parts[0]));
-                bool tagged = application == null && path is "/health" or "/status/304";
-                if (routing == 0 && resource is 1 or 2)
-                    routing = Condition(required, excluded, tagged || path == "/authority", tagged, resource == 2, ius.Stamp, ims.Stamp);
-                int selected = routing == 0 && tagged && parts[0] == "GET" ? ranges.Select(3) : 200;
-                if (selected == 416) routing = 416;
-                if (routing is 304 or >= 400 && expect && (mode == Mode.Chunks || length > 0))
+                if (handling == BodyHandling.EarlyFinal)
                 {
+                    timeout.CancelAfter(options.WriteTimeout);
                     committed = true;
-                    await MethodReply(routing, resource, true, tagged);
+                    await app.RespondAsync(this, head with { Close = true }, headers, null, [], timeout);
                     return;
                 }
                 timeout.CancelAfter(options.BodyTimeout);
-                if (expect && (mode == Mode.Chunks || length > 0)) await Write("HTTP/1.1 100 Continue\r\n\r\n");
-                bool live = application == null && routing == 0 && parts[0] == "POST" && path == "/stream";
-                bool retain = application != null || routing == 0 && parts[0] == "POST" && path is "/echo" or "/trailers";
-                using var stage = retain ? new MemoryStream() : null;
-                if (live)
+                if (expect) await Write("HTTP/1.1 100 Continue\r\n\r\n");
+                bool buffer = handling == BodyHandling.Buffer;
+                bool hasPayload = mode == Mode.Chunks || length > 0;
+                using var stage = buffer && hasPayload ? new MemoryStream() : null;
+                Stream? destination = buffer ? null : Stream.Null;
+                if (handling == BodyHandling.Stream)
                 {
                     committed = true;
-                    await Write(Start(200, close) + "Transfer-Encoding: chunked\r\n\r\n");
+                    destination = await app.OpenBodyStreamAsync(this, head);
                 }
+                using var sink = destination;
                 Trailer[] trailers;
                 try
                 {
                     // RFC 9112 §9.3 requires reading the whole request or closing. Even an
                     // application that ignores the body must never inherit a partial read
                     // as the next request (CVE-2022-22720, evidence/DRAIN.md).
-                    trailers = await Pump(mode, Math.Max(0, length), stage, live || retain ? null : Stream.Null);
+                    trailers = await Pump(mode, Math.Max(0, length), stage, sink);
                 }
                 catch (EndOfStreamException ex) when (!committed)
                 {
@@ -327,53 +311,9 @@ sealed partial class Wire
                     // and EOF after response commitment must stay silent.
                     throw new InvalidDataException("Incomplete request body", ex);
                 }
-                if (application != null)
-                {
-                    var request = new HttpRequest(parts[0], parts[1], path, SelectAuthority(absolute, host),
-                        headers!, stage!.GetBuffer().AsMemory(0, (int)stage.Length),
-                        Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
-                    committed = true;
-                    if (!await DispatchAsync(request, close, negotiation.Te, preferences.Willing, timeout)) return;
-                }
-                else if (routing != 0)
-                {
-                    committed = true;
-                    await MethodReply(routing, resource, close, tagged);
-                }
-                else if (live) await Write("0\r\n\r\n");
-                else if (parts[0] == "POST" && path == "/trailers")
-                {
-                    committed = true;
-                    await TraceReply(stage!, trailers, negotiation.Te && preferences.Willing && !negotiation.LocalTrace, close);
-                }
-                else
-                {
-                    int status = 200;
-                    ReadOnlyMemory<byte> data = default;
-                    switch ((parts[0], path))
-                    {
-                        case ("OPTIONS", "*"): status = 204; break;
-                        case ("GET" or "HEAD", "/health" or "/status/304"): data = "ok\n"u8.ToArray(); break;
-                        case ("GET" or "HEAD", "/authority"): data = System.Text.Encoding.ASCII.GetBytes(SelectAuthority(absolute, host)); break;
-                        case ("GET" or "HEAD", "/status/204"): status = 204; break;
-                        case ("GET" or "HEAD", "/status/205"): status = 205; break;
-                        case ("POST", "/echo"): data = stage!.GetBuffer().AsMemory(0, (int)stage.Length); break;
-                        default: status = 404; break;
-                    }
-                    string extra = tagged ? Validator + AcceptBytes + LastModified : "";
-                    if (selected == 206)
-                    {
-                        status = 206;
-                        extra = Validator + AcceptBytes + (ranges.Guard is null ? LastModified : "") +
-                            $"Content-Range: bytes {ranges.Begin}-{ranges.End - 1}/{data.Length}\r\n";
-                        data = data[ranges.Begin..ranges.End];
-                    }
-                    string framing = status is 204 or 304 ? "" : $"Content-Length: {data.Length}\r\n";
-                    committed = true;
-                    if (path == "*") framing = "Allow: GET, HEAD, POST, OPTIONS\r\n";
-                    await Write(Start(status, close) + extra + framing + "\r\n");
-                    if (parts[0] != "HEAD") await transport.WriteAsync(data, token);
-                }
+                timeout.CancelAfter(options.WriteTimeout);
+                committed = true;
+                if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
                 if (close) return;
             }
             catch (Exception ex) when (ex is InvalidDataException or Rejection)

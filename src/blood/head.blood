@@ -18,7 +18,7 @@ priv fn number(d: [u8]) -> Option<u64> {
 
 // Compare normalized decimal strings before any bounded numeric conversion.
 // HEAD and 304 can describe a representation much larger than our body cap.
-priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> bool needs { std.sys.Clock } {
+priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> bool {
     let i: u64 = 0
     while i < d.len && token(d[i]) { i += 1 }
     if i == 0 || i == d.len || d[i] != 58 { return false }

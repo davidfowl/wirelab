@@ -6,7 +6,7 @@ sealed partial class Wire {
     // empty members in Connection and Upgrade across repeated fields.
     struct Negotiation {
         int protocols, emptyProtocols, emptyOptions;
-        public bool Closing, Nominated, Te, LocalTrace;
+        public bool Closing, Nominated, Te;
         public readonly bool Offered => protocols is 1 or 3;
         public readonly bool Selected => protocols==1;
 
@@ -19,13 +19,12 @@ sealed partial class Wire {
                 }
                 foreach (char c in option) if (!Token(c)) throw new InvalidDataException();
                 Te|=option.Equals("te",StringComparison.OrdinalIgnoreCase);
-                LocalTrace|=option.Equals("x-trace",StringComparison.OrdinalIgnoreCase);
                 Nominated|=option.Equals("upgrade",StringComparison.OrdinalIgnoreCase);
                 Closing|=option.Equals("close",StringComparison.OrdinalIgnoreCase);
             }
         }
 
-        public void Upgrade(ReadOnlySpan<char> list) {
+        public void Upgrade(ReadOnlySpan<char> list, string? supported) {
             foreach (var range in list.Split(',')) {
                 var item=list[range].Trim(" \t");
                 if (item.IsEmpty) {
@@ -36,8 +35,11 @@ sealed partial class Wire {
                 if (slash==0 || slash==item.Length-1) throw new InvalidDataException();
                 for (int i=0;i<item.Length;i++)
                     if (i!=slash && !Token(item[i])) throw new InvalidDataException();
-                bool hit=slash==7 && item[..slash].Equals("fixture",StringComparison.OrdinalIgnoreCase)
-                    && item[(slash+1)..].SequenceEqual("1");
+                // RFC 9110 §7.8. Compare the protocol name without regard
+                // to case and the version exactly, including its separator.
+                bool hit = supported != null && slash > 0 && slash == supported.IndexOf('/') &&
+                    item[..slash].Equals(supported.AsSpan(0, slash), StringComparison.OrdinalIgnoreCase) &&
+                    item[slash..].SequenceEqual(supported.AsSpan(slash));
                 protocols=UpgradeTable.Step(protocols,hit?1:0);
             }
         }

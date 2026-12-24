@@ -117,6 +117,7 @@ if (args is ["allow",var path]) {
     return;
 }
 
+bool fixtureHeader=args is ["fixture-header",_];
 bool buffered=args is ["buffered-body",_];
 bool declaration=args is ["declaration" or "declaration-caller",_];
 bool delivery=args is ["delivery",_];
@@ -125,10 +126,17 @@ bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload",_];
-var asm=Assembly.LoadFile(Path.GetFullPath(buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
+var asm=Assembly.LoadFile(Path.GetFullPath(fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
-if (buffered) {
+if (fixtureHeader) {
+    var endpoint = asm.GetType("FixtureApplication", true)!;
+    method = endpoint.GetMethod("ObserveHeader", BindingFlags.Public | BindingFlags.Instance)!;
+    if (!endpoint.IsSealed || method.GetBaseDefinition().DeclaringType != asm.GetType("ServerApplication", true) ||
+        method.ReturnType != typeof(void) || method.GetMethodBody()!.ExceptionHandlingClauses.Count != 0 ||
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(string), typeof(string) }))
+        throw new InvalidDataException("Unexpected fixture header observer");
+} else if (buffered) {
     method = wire.GetMethod("BufferedLength", BindingFlags.NonPublic | BindingFlags.Static)!;
     var info = method.GetMethodBody()!;
     if (method.IsGenericMethod || method.ReturnType != typeof(int) ||
@@ -256,7 +264,8 @@ if (ordinary || (dispatch && args[0]!="RequestLine") || step || chunk) {
         return field.MetadataToken;
     }
     Console.WriteLine(JsonSerializer.Serialize(new {
-        bytes=Convert.ToHexString(bytes),rows,roots,closing=Flag("Closing"),nomination=Flag("Nominated")
+        bytes=Convert.ToHexString(bytes),rows,roots,locals=body.LocalVariables.Select(v => v.LocalType.FullName),
+        closing=Flag("Closing"),nomination=Flag("Nominated")
     }));
     return;
 }

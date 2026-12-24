@@ -3,18 +3,23 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
+const IO_SECONDS: u64 = 10;
+const REQUEST_SECONDS: u64 = 30;
+const PIPELINE_ORIGIN: &str = "127.0.0.1:18093";
+
+fn set_timeouts(socket: &TcpStream, seconds: u64) -> Option<()> {
+    let timeout = Some(Duration::from_secs(seconds));
+    socket.set_read_timeout(timeout).ok()?;
+    socket.set_write_timeout(timeout).ok()
+}
+
 pub fn probe(port: &str) -> Option<()> {
     if port != "18090" && port != "18091" && port != "18092" {
         return None;
     }
     let addr = format!("127.0.0.1:{}", port);
     let socket = TcpStream::connect(addr.as_str()).ok()?;
-    socket
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .ok()?;
-    socket
-        .set_write_timeout(Some(Duration::from_secs(10)))
-        .ok()?;
+    set_timeouts(&socket, IO_SECONDS)?;
     let mut stream = BufReader::new(socket);
     let payload = b"\x00\xff\r\n\x80";
     let head = format!(
@@ -72,13 +77,8 @@ pub fn exchange(methods: &[String], download: bool, mut pipeline: bool, fields: 
             return None;
         }
         if connection.is_none() {
-            let socket = TcpStream::connect("127.0.0.1:18093").ok()?;
-            socket
-                .set_read_timeout(Some(Duration::from_secs(10)))
-                .ok()?;
-            socket
-                .set_write_timeout(Some(Duration::from_secs(10)))
-                .ok()?;
+            let socket = TcpStream::connect(PIPELINE_ORIGIN).ok()?;
+            set_timeouts(&socket, IO_SECONDS)?;
             connection = Some(BufReader::new(socket));
         }
         let stream = connection.as_mut()?;
@@ -86,7 +86,7 @@ pub fn exchange(methods: &[String], download: bool, mut pipeline: bool, fields: 
             let count = (methods.len()-idx).min(if pipeline { 16 } else { 1 });
             let mut header = String::new();
             for j in idx..idx+count {
-                header.push_str(&format!("{} /{} HTTP/1.1\r\nHost: 127.0.0.1:18093\r\n\r\n",methods[j],j+1));
+                header.push_str(&format!("{} /{} HTTP/1.1\r\nHost: {PIPELINE_ORIGIN}\r\n\r\n",methods[j],j+1));
             }
             stream.get_mut().write_all(header.as_bytes()).ok()?;
             issued += count;
@@ -132,11 +132,11 @@ pub fn exchange(methods: &[String], download: bool, mut pipeline: bool, fields: 
         // RFC 9110 §5.3. Keep occurrence order and withhold the entire
         // result until the final response has passed its body checks.
         if !matches!(fields, Fields::None) {
-            output.write_all(&message::field_block(&response.fields, false)).ok()?;
+            output.write_all(&crate::field_block(&response.fields, false)).ok()?;
         }
         // RFC 9110 §6.5.1. A same-name trailer stays in its own section.
         if matches!(fields, Fields::Both) {
-            output.write_all(&message::field_block(&trailers, false)).ok()?;
+            output.write_all(&crate::field_block(&trailers, false)).ok()?;
         }
         let record = format!("{} {}\n", response.status, data.len());
         output.write_all(record.as_bytes()).ok()?;
@@ -173,8 +173,7 @@ pub fn upload(port: &str, trace: bool) -> Option<()> {
     let addr = format!("127.0.0.1:{}", port);
     let socket = TcpStream::connect(addr.as_str()).ok()?;
     socket.set_nodelay(true).ok()?;
-    socket.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
-    socket.set_write_timeout(Some(Duration::from_secs(10))).ok()?;
+    set_timeouts(&socket, IO_SECONDS)?;
     let mut stream = BufReader::new(socket);
     let mut input = std::io::stdin();
     let mut block = [0u8; 8192];
@@ -213,7 +212,7 @@ pub fn upload(port: &str, trace: bool) -> Option<()> {
                 let mut out=std::io::stdout();
                 if trace { writeln!(out,"{}",body.len()).ok()?; }
                 out.write_all(&body).ok()?;
-                if trace { out.write_all(&message::field_block(&trailers,false)).ok()?; }
+                if trace { out.write_all(&crate::field_block(&trailers,false)).ok()?; }
                 return Some(());
             }
         }
@@ -234,8 +233,7 @@ pub fn get_range(port: &str, start: &str, stop: &str) -> Option<()> {
     let b=offset(stop.as_bytes())?;
     if a>b || b>16*1024*1024 { return None; }
     let socket=TcpStream::connect(format!("127.0.0.1:{port}")).ok()?;
-    socket.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
-    socket.set_write_timeout(Some(Duration::from_secs(10))).ok()?;
+    set_timeouts(&socket, IO_SECONDS)?;
     let mut stream=BufReader::new(socket);
     write!(stream.get_mut(),"GET /health HTTP/1.1\r\nHost: localhost:{port}\r\nRange: bytes={a}-{b}\r\nConnection: close\r\n\r\n").ok()?;
     for _ in 0..17 {
@@ -297,8 +295,7 @@ pub fn request_once(args: &[String]) -> Option<()> {
     head.push_str("\r\n");
     if head.len()>65536 { return None; }
     let mut socket=TcpStream::connect(host.as_str()).ok()?;
-    socket.set_read_timeout(Some(Duration::from_secs(30))).ok()?;
-    socket.set_write_timeout(Some(Duration::from_secs(30))).ok()?;
+    set_timeouts(&socket, REQUEST_SECONDS)?;
     socket.write_all(head.as_bytes()).ok()?;
     let mut stream=BufReader::new(socket);
     let sender=if body.is_empty() {

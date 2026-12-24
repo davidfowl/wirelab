@@ -54,7 +54,7 @@ priv fn reply(mut tx: std.bytes.Bytes, req: Incoming, body: std.bytes.Bytes, err
     if code == 206 { range_reply(mut tx, req.ranges); return }
     if code == 505 {
         tx.push_str("Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n")
-        if req.route != .Head { tx.push_str("HTTP/1.1 required\n") }
+        if !req.head_only { tx.push_str("HTTP/1.1 required\n") }
         return
     }
     if error == 0 && (req.routing == 204 || req.routing == 405) {

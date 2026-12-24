@@ -29,7 +29,7 @@ priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys
         while !close && index < end {
             let method = if live { "GET" } else { args[index] }
             if method != "HEAD" && method != "GET" { return 2 }
-            let until = std.sys.Clock.now()+30_000_000_000u64
+            let until = deadline(FIXTURE_EXCHANGE_MS)
             if issued == index {
                 tx.clear()
                 let window: u64 = if batch { 16 } else { 1 }

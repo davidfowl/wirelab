@@ -31,14 +31,14 @@ priv fn bounded_line(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut dst: std.byte
     }
 }
 
-priv fn fields(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.new()
     let budget: u64 = MAX_SECTION_BYTES
     if !trailer {
         let read = line(peer, mut rx, mut buf, until)?
         if read != 0 { return read }
         budget -= buf.len()+2
-        let err = start_line(buf.view_of(), mut req)
+        let err = start_line(policy, buf.view_of(), mut req)
         if err != 0 { return err }
     }
     for count in 0..(MAX_FIELDS+1) {
@@ -52,13 +52,12 @@ priv fn fields(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trai
             let error = request_error(mode, req.unsupported)
             if error != 0 { return error }
             if req.invitation == 2 { return 417 }
-            if !req.capture && req.route == .Connect && !req.tunnel_allowed { return 403 }
             req.expect = req.invitation == 1
             req.chunked = mode == .Chunks
             return 0
         }
         if count == MAX_FIELDS { return 431 }
-        let err = field(buf.view_of(), mut req, trailer)
+        let err = parse_field(policy, buf.view_of(), mut req, trailer)
         if err != 0 { return err }
     }
     431
@@ -84,7 +83,7 @@ priv fn body_in(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
             // The zero chunk starts the trailer section (RFC 9112 §7.1). Require
             // its final blank line before reuse, even with no fields. CVE-2023-46589,
             // spec/TRAILERS.md. A trailer error ends this exchange.
-            if n == 0 { return fields(peer, mut rx, mut req, true, until)? }
+            if n == 0 { return fields(Buffered {}, peer, mut rx, mut req, true, until)? }
             left = n
         }
         if left > remaining { return 413 }
@@ -111,66 +110,5 @@ priv fn body_in(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
         // CVE-2025-43859 (evidence/LINES.md). Even if the payload ends in CRLF,
         // RFC 9112 §7.1 requires another CRLF exactly here. Accept zero line bytes.
         if bounded_line(peer, mut rx, mut scratch, until, 0)? != 0 { return 400 }
-    }
-}
-
-priv fn session(peer: std.os.Fd) needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    let rx = std.bytes.Bytes.new()
-    let tx = std.bytes.Bytes.new()
-    for index in 0..MAX_REQUESTS {
-        let req = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), close: index+1 == MAX_REQUESTS }
-        let staged = std.bytes.Bytes.new()
-        let deadline = std.sys.Clock.now() + 10_000_000_000u64
-        let status = fields(peer, mut rx, mut req, false, deadline)?
-        if status == 1 { return }
-        let until = std.sys.Clock.now() + 30_000_000_000u64
-        if status == 0 && (req.route == .Connect || req.route == .Upgrade) {
-            let tunnel = req.route == .Connect
-            let accepted = if tunnel { std.bytes.eq(req.host.view_of(), b"localhost:18095") }
-                else { req.nominated && (req.protocols == 1 || req.protocols == 3) }
-            if !accepted || req.close || req.expect || req.length != 0 || req.chunked {
-                status = 400
-            } else {
-                switch_server(peer, mut rx, tunnel)?
-                return
-            }
-        }
-        if status == 0 { status = evaluate_tags(mut req) }
-        if status == 0 && (req.routing == 304 || req.routing >= 400) && req.expect && (req.chunked || req.length > 0) {
-            req.close = true
-            reply(mut tx, req, staged, 0)
-            transmit(peer, tx, until)?
-            return
-        }
-        let live = status == 0 && req.route == .Live
-        if status == 0 {
-            if req.expect && (req.chunked || req.length > 0) {
-                tx.clear()
-                tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
-                transmit(peer, tx, until)?
-            }
-            if live {
-                reply_start(mut tx, 200, req.close)
-                tx.push_str("Transfer-Encoding: chunked\r\n\r\n")
-                transmit(peer, tx, until)?
-            }
-            status = body_in(peer, mut rx, mut req, mut staged, until)?
-        }
-        if live {
-            if status != 0 { return }
-            tx.clear()
-            tx.push_str("0\r\n\r\n")
-        } else { reply(mut tx, req, staged, status) }
-        transmit(peer, tx, until)?
-        if status != 0 || req.close { return }
-    }
-}
-
-priv fn worker(listener: std.os.Fd) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
-    while true {
-        let peer = std.sys.Net.accept_nonblocking(listener)?
-        session(peer) ?? ()
-        finish_output(peer) ?? ()
-        std.sys.Net.close(move peer) ?? ()
     }
 }

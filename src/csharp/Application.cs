@@ -9,25 +9,23 @@ using Http11;
 sealed partial class Wire
 {
     readonly ServerOptions options = new();
-    readonly RequestHandler? application;
 
-    Wire(Stream stream, CancellationToken cancellation, ServerOptions settings, RequestHandler? handler)
+    Wire(Stream stream, CancellationToken cancellation, ServerOptions settings)
         : this(stream, cancellation)
     {
         options = settings;
-        application = handler;
     }
 
-    internal static async Task RunAsync(Stream stream, ServerOptions settings, RequestHandler? handler,
+    internal static async Task RunAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken cancellation)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        using var connection = new Wire(stream, lifetime.Token, settings, handler);
-        try { await connection.Session(lifetime); }
+        using var connection = new Wire(stream, lifetime.Token, settings);
+        try { await connection.Session(lifetime, createApplication); }
         catch (EndOfStreamException) { }
     }
 
-    async Task<bool> DispatchAsync(HttpRequest request, bool close, bool nominated, bool willing,
+    internal async Task<bool> DispatchAsync(RequestHandler handler, HttpRequest request, bool close, bool nominated, bool willing,
         CancellationTokenSource lifetime)
     {
         int headStart;
@@ -36,7 +34,7 @@ sealed partial class Wire
         try
         {
             lifetime.CancelAfter(options.HandlerTimeout);
-            var operation = application!(request, token);
+            var operation = handler(request, token);
             var response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
             data = response.Body;
             var plan = PlanResponse(response.StatusCode, data.Length, request.Method == "HEAD");

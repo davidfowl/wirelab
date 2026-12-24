@@ -22,6 +22,11 @@ def extract(assembly,path):
     if any(r['name'] in ('stfld','ldflda') and (r['symbol'] or '').endswith('System.String method')
            for r in m.rows.values()):
         raise ValueError('Unexpected update of captured method')
+    # The compiler can renumber the temporary when the state machine changes.
+    # Resolve its type here. Lean checks the exact store and reload operands.
+    slot=m.raw[again+7]
+    if slot>=len(m.locals) or m.locals[slot]!='System.Int32':
+        raise ValueError('Expected an Int32 loop temporary')
     def octets(n): return list(n.to_bytes(4,'little',signed=True))
     values=dict(
         init=m.fragment(begin-19,begin),inspectReply=m.fragment(start,start+79),
@@ -31,7 +36,7 @@ def extract(assembly,path):
         close=m.field(r'Boolean <close>5__\d+'),counter=m.field(r'Int32 <i>5__\d+'),
         message=m.operand(reject,'Too many interim responses'),
         error=m.operand(reject+5,'System.IO.InvalidDataException::Void .ctor(System.String)'),
-        threshold=m.raw[start+70],quota=m.raw[again+25])
+        threshold=m.raw[start+70],quota=m.raw[again+25],incrementSlot=slot)
     for n,(offset,ty) in enumerate([(12,'Int32'),(24,'Mode'),(32,'Int32'),(41,'Boolean')],1):
         values['item'+str(n)]=m.operand(start+offset,f'{tupleType}::{ty} Item{n}')
     print('Receive status limit',values['threshold'],'notice edge',start+74,again,'guard',again+18,

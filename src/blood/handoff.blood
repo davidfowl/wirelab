@@ -1,6 +1,6 @@
 namespace wire
 
-priv fn upgrade_line(d: [u8], mut msg: Incoming) -> bool {
+priv fn upgrade_line<P: RequestPolicy>(policy: P, d: [u8], mut msg: Incoming) -> bool {
     let i: u64 = 0
     loop {
         while i < d.len && whitespace(d[i]) { i += 1 }
@@ -11,14 +11,14 @@ priv fn upgrade_line(d: [u8], mut msg: Incoming) -> bool {
             let first = i
             while i < d.len && token(d[i]) { i += 1 }
             if first == i { return false }
-            let name_ok = same(d[first..i], "fixture")
+            let name = d[first..i]
             let hit = false
             if i < d.len && d[i] == 47 {
                 i += 1
                 let start = i
                 while i < d.len && token(d[i]) { i += 1 }
                 if i == start { return false }
-                hit = name_ok && std.bytes.eq(d[start..i], b"1")
+                hit = RequestPolicy.protocol(policy, name, d[start..i])
             }
             msg.protocols = upgrade_step(msg.protocols, hit)
             while i < d.len && whitespace(d[i]) { i += 1 }
@@ -30,7 +30,7 @@ priv fn upgrade_line(d: [u8], mut msg: Incoming) -> bool {
 }
 
 priv fn switch_server(peer: std.os.Fd, mut rx: std.bytes.Bytes, tunnel: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
-    let until = std.sys.Clock.now() + 5_000_000_000u64
+    let until = deadline(FIXTURE_HANDOFF_MS)
     let tx = std.bytes.Bytes.new()
     if tunnel {
         reply_start(mut tx, 200, false)
@@ -53,7 +53,7 @@ priv fn switch_field(d: [u8], status: u64, mut msg: Incoming) -> bool needs { st
     let key = d[0..i]
     if same(key, "connection") { return field(d, mut msg, false) == 0 }
     if same(key, "content-length") || same(key, "transfer-encoding") { msg.sized = true }
-    if status == 101 && same(key, "upgrade") { return upgrade_line(d[i+1..d.len], mut msg) }
+    if status == 101 && same(key, "upgrade") { return upgrade_line(Fixture { now: std.sys.Clock.wall() }, d[i+1..d.len], mut msg) }
     true
 }
 
@@ -100,7 +100,7 @@ priv fn switch_client(kind: str, port: str) -> u8 needs { std.sys.Net, std.sys.C
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(p), .None)?
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?
-    let until = std.sys.Clock.now() + 5_000_000_000u64
+    let until = deadline(FIXTURE_HANDOFF_MS)
     let tx = std.bytes.Bytes.new()
     let rx = std.bytes.Bytes.new()
     if tunnel {

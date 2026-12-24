@@ -10,6 +10,7 @@ class Machine:
         d=json.loads(subprocess.check_output(['dotnet',str(INSPECT),'ordinary' if name=='Head' else name,str(assembly)]))
         self.flags={k:list(d[k].to_bytes(4,'little')) for k in ('closing','nomination')}
         self.rows={r['start']:r for r in d['rows']}
+        self.locals=d.get('locals', [])
         self.raw=bytes.fromhex(d['bytes'])
         self.roots=set(d['roots'])
         self.targets=self.roots | {t for r in d['rows'] for t in r['targets']}

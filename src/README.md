@@ -4,6 +4,8 @@
 
 Start with a [consumer](../examples) and follow its callback into [C#](csharp/HttpServer.cs), [Blood](blood/application.blood) or [Rattle](rattle/src/lib.rs). See the [findings index](../docs) for the decisions behind the code comments.
 
+The application owns the routes. [One regression test](../tests/library/separation.py) requests eight fixture paths on each public example, including a real Upgrade offer and two POST bodies. The examples must return their own 404s and then handle a normal GET on the same connection.
+
 ## Protocol fixtures
 
 Follow a `POST /echo` through the three servers. Each connection keeps its own read buffer. The reader must consume exactly one body and leave the next request untouched, even when both arrive in a single read.
@@ -14,7 +16,7 @@ Follow a `POST /echo` through the three servers. Each connection keeps its own r
 | Read the request line and fields | [Session](csharp/Server.cs) · [ReadLine](csharp/Wire.cs) | [start_line and field](blood/request.blood) | [read_head](rattle/src/message.rs) |
 | Choose the body framing | [Policy.Select](csharp/Policy.g.cs) | [select](blood/policy.blood) | [select](rattle/src/policy.rs) |
 | Consume the body | [Pump](csharp/Server.cs) | [body_in](blood/server.blood) | [read_body](rattle/src/message.rs) |
-| Write the response and decide whether to loop | [Session](csharp/Server.cs) | [reply](blood/reply.blood) · [session](blood/server.blood) | [session](rattle/src/main.rs) |
+| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [reply](blood/reply.blood) · [session](blood/fixture.blood) | [session](rattle/src/main.rs) |
 
 For the other end of the connection, start with the [C#](csharp/RequestOnce.cs), [Blood](blood/request_once.blood) or [Rattle](rattle/src/client.rs) client. The [wire tests](../tests) exercise both sides. [Verification tools](../verification) extract selected decisions for Lean. The [comparison projects](../comparison) run separately.
 

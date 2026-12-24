@@ -22,7 +22,7 @@ mod expectations;
 mod invitation_table;
 mod message;
 mod phase;
-use phase::Phase;
+use phase::{Phase, MAX_REQUESTS};
 mod method_table;
 mod conditions;
 mod ranges;
@@ -37,7 +37,6 @@ mod line_table;
 mod extension_table;
 mod policy;
 mod target;
-use message::read_head;
 use std::io::{BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
@@ -79,10 +78,24 @@ fn method_reply(out: &mut TcpStream, status: usize, resource: usize, close: bool
     out.write_all(fields.as_bytes()).ok()
 }
 
-const WORKERS: usize = 8;
-const MAX_REQUESTS: usize = 100;
+fn field_block(fields: &[(String, Vec<u8>)], trace_only: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, value) in fields {
+        if !trace_only || name == "x-trace" {
+            out.extend_from_slice(name.as_bytes());
+            out.push(b':');
+            out.extend_from_slice(value);
+            out.extend_from_slice(b"\r\n");
+        }
+    }
+    out.extend_from_slice(b"\r\n");
+    out
+}
+
+// Standalone test origin. The library binds the caller's address.
+const ADDRESS: &str = "127.0.0.1:18092";
 const WRITE_SECONDS: u64 = 10;
-const ACCEPT_BACKOFF_MS: u64 = 100;
+const DRAIN_MILLIS: u64 = 100;
 
 fn serve(socket: TcpStream) -> Option<()> {
     // Send small payloads without waiting for an ACK of the response head.
@@ -101,7 +114,7 @@ fn finish_output(socket: &mut TcpStream) -> Option<()> {
     use std::io::Read;
     use std::time::Instant;
     socket.shutdown(std::net::Shutdown::Write).ok()?;
-    let until = Instant::now() + Duration::from_millis(100);
+    let until = Instant::now() + Duration::from_millis(DRAIN_MILLIS);
     let mut discard = [0u8; 8192];
     for _ in 0..8 {
         let left = until.checked_duration_since(Instant::now())?;
@@ -112,8 +125,8 @@ fn finish_output(socket: &mut TcpStream) -> Option<()> {
 }
 
 fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
+    let mut line = Vec::new();
     for index in 0..MAX_REQUESTS {
-        let mut line = Vec::new();
         let mut head = Phase::new(stream, Duration::from_secs(phase::HEADER_SECONDS));
         match message::line(&mut head, &mut line, message::LINE_WIRE) {
             Some(false) => return Some(()),
@@ -129,7 +142,7 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
             let response = format!("{head}Connection: close\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\n{body}");
             return stream.get_mut().write_all(response.as_bytes()).ok();
         }
-        let Some(h) = read_head(&mut head, &line, None) else {
+        let Some(h) = message::read_head_with_upgrade(&mut head, &line, None, Some(handoff::PROTOCOL)) else {
             if head.timed_out { return None; }
             return crate::date::reject(stream.get_mut(), "400 Bad Request");
         };
@@ -146,10 +159,10 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
         if h.refused_expectation {
             return crate::date::reject(stream.get_mut(), "417 Expectation Failed");
         }
-        if h.method == "CONNECT" || (h.method == "GET" && h.target.split('?').next()? == "/handoff") {
+        let path = h.target.split('?').next()?;
+        if h.method == "CONNECT" || (h.method == "GET" && path == "/handoff") {
             return handoff::serve(&mut stream, &h, index + 1 == MAX_REQUESTS);
         }
-        let path = h.target.split('?').next()?;
         let resource = match path {
             "/health" | "/authority" | "/status/204" | "/status/205" | "/status/304" => 1,
             "/echo" | "/stream" | "/trailers" => 2,
@@ -207,10 +220,8 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
             continue;
         }
         if h.method == "POST" && path == "/trailers" {
-            let nominated = |name: &[u8]| h.fields.iter().any(|(k,v)| k == "connection" &&
-                v.split(|&b| b == b',').any(|x| message::trim(x).eq_ignore_ascii_case(name)));
-            let block = if h.willing && nominated(b"te") && !nominated(b"x-trace") {
-                message::field_block(&trailers,true)
+            let block = if h.willing && h.nominates(b"te") && !h.nominates(b"x-trace") {
+                field_block(&trailers, true)
             } else { b"\r\n".to_vec() };
             let declaration = if block.len()>2 { "Trailer: X-Trace\r\n" } else { "" };
             let out=stream.get_mut();
@@ -336,22 +347,11 @@ fn main() {
         client::probe(&args[2]).unwrap();
         return;
     }
-    let listener = TcpListener::bind("127.0.0.1:18092").unwrap();
-    // Fixed concurrency. Additional connections stay in the kernel queue.
-    let mut workers = Vec::new();
-    for _ in 0..WORKERS {
-        let acceptor = listener.try_clone().unwrap();
-        workers.push(std::thread::spawn(move || {
-            loop {
-                match acceptor.accept() {
-                    Ok((socket, _)) => { let _ = serve(socket); }
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(_) => std::thread::sleep(Duration::from_millis(ACCEPT_BACKOFF_MS)),
-                }
-            }
-        }));
-    }
-    for worker in workers {
-        worker.join().unwrap();
-    }
+    let listener = TcpListener::bind(ADDRESS).unwrap();
+    phase::serve(
+        &listener,
+        phase::DEFAULT_WORKERS,
+        Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
+        serve,
+    ).unwrap();
 }

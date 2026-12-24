@@ -1,6 +1,6 @@
 using System;
 
-sealed partial class Wire {
+sealed partial class FixtureApplication {
     const string AcceptBytes="Accept-Ranges: bytes\r\n";
     struct Ranges {
         public string? Field, Guard;

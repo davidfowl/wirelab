@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Http11;
+
+// Protocol decisions that must be made before reading the body. The public
+// adapter always buffers. Other hosts can reject early or own a handoff.
+internal enum BodyHandling { Buffer, Drain, Stream, EarlyFinal, Handoff }
+
+internal readonly record struct RequestHead(
+    string Method, string Target, string Path, string Authority,
+    bool Close, bool Continue, bool Te, bool Willing);
+
+internal abstract class ServerApplication
+{
+    public virtual string? TunnelAuthority => null;
+    public virtual string? UpgradeProtocol => null;
+    public virtual bool CaptureHeaders => false;
+    public virtual void ObserveHeader(string name, string value) { }
+    public virtual BodyHandling Prepare(in RequestHead head) => BodyHandling.Buffer;
+
+    public virtual ValueTask<Stream> OpenBodyStreamAsync(Wire wire, RequestHead head) => throw new NotSupportedException();
+    public virtual Task HandoffAsync(Wire wire, Stream transport) => throw new NotSupportedException();
+
+    public abstract Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
+        MemoryStream? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime);
+}
+
+internal sealed class BufferedApplication(RequestHandler handler) : ServerApplication
+{
+    public override bool CaptureHeaders => true;
+
+    public override Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
+        MemoryStream? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
+    {
+        var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,
+            body == null ? ReadOnlyMemory<byte>.Empty : body.GetBuffer().AsMemory(0, (int)body.Length),
+            Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
+        return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, lifetime);
+    }
+}

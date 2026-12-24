@@ -25,12 +25,15 @@ def extract(modules):
     # Require the same helper in the request/trailer and response paths.
     # This checks the call sites, without inferring facts about control flow.
     call = "call fastcc i8 @blood$wire_wire.field_name_byte$" + symbol + "("
-    for helper, count in (("field", 2), ("reply_field", 1)):
-        pattern = rf"^define [^\n]*@blood\$wire_wire\.({helper}_[a-f0-9]+)\$"
-        names = {name for text in modules.values() for name in re.findall(pattern, text, re.M)}
-        if len(names) != 1:
-            raise ValueError(f"Expected one specialized {helper} function, got {names}")
-        _, callers = definitions(modules, names.pop())
+    # parse_field is specialized for Buffered and Fixture. Both must use
+    # the same normalizer when capturing a name and when storing a trailer.
+    pattern = r"^define [^\n]*@blood\$wire_wire\.(parse_field_[a-f0-9]+)\$"
+    parsers = {name for text in modules.values() for name in re.findall(pattern, text, re.M)}
+    if len(parsers) != 2:
+        raise ValueError(f"Expected two parse_field specializations, got {parsers}")
+    for helper in [*sorted(parsers), "reply_field"]:
+        count = 1 if helper == "reply_field" else 2
+        _, callers = definitions(modules, helper)
         if any(m[0].count(call) != count for m in callers):
             raise ValueError(f"Expected {count} field_name_byte calls in {helper}")
     return "".join(f"def FieldNameBytes.{key.lower()} : Nat := {value}\n"

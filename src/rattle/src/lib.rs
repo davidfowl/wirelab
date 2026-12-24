@@ -10,7 +10,7 @@ mod invitation_table;
 mod literal_table;
 mod message;
 mod phase;
-use phase::Phase;
+use phase::{Phase, MAX_REQUESTS};
 mod policy;
 mod target;
 mod upgrade_table;
@@ -191,11 +191,13 @@ fn trailer_name(name: &str) -> bool {
         || name.eq_ignore_ascii_case("server-timing")
 }
 
-const MAX_REQUESTS: usize = 100;
+const MAX_WORKERS: usize = 1024;
 
 pub struct ServerOptions {
     /// Maximum simultaneous connections. Each blocking worker owns one socket.
     pub workers: usize,
+    /// Backoff after a failed accept. Interrupted calls retry immediately.
+    pub accept_retry_delay: Duration,
     pub max_requests: usize,
     pub max_body_bytes: usize,
     /// Absolute budget for the start line and all header fields.
@@ -209,13 +211,33 @@ pub struct ServerOptions {
 impl Default for ServerOptions {
     fn default() -> Self {
         Self {
-            workers: 8,
+            workers: phase::DEFAULT_WORKERS,
+            accept_retry_delay: Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
             max_requests: MAX_REQUESTS,
             max_body_bytes: message::MAX_BODY,
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
         }
+    }
+}
+
+impl ServerOptions {
+    fn validate(&self) -> io::Result<()> {
+        let durations = [
+            self.accept_retry_delay,
+            self.header_timeout,
+            self.body_timeout,
+            self.write_timeout,
+        ];
+        if !(1..=MAX_WORKERS).contains(&self.workers)
+            || !(1..=MAX_REQUESTS).contains(&self.max_requests)
+            || self.max_body_bytes > message::MAX_BODY
+            || durations.iter().any(|d| d.is_zero() || d.as_nanos() > u64::MAX as u128)
+        {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid server options"));
+        }
+        Ok(())
     }
 }
 
@@ -226,32 +248,19 @@ pub struct Server {
 
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
-        if !(1..=1024).contains(&options.workers) || !(1..=MAX_REQUESTS).contains(&options.max_requests) || options.max_body_bytes > message::MAX_BODY
-            || [options.header_timeout, options.body_timeout, options.write_timeout]
-                .iter().any(|timeout| timeout.is_zero() || timeout.as_nanos() > u64::MAX as u128) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid server options"));
-        }
+        options.validate()?;
         Ok(Self { listener: TcpListener::bind(address)?, options })
     }
 
     /// Share the handler across workers. RFC 9112 §9.3.2 orders responses
     /// on one connection. Waiting for its next request must not block peers.
     pub fn serve(&self, handler: impl Fn(Request) -> Response + Sync) -> io::Result<()> {
-        std::thread::scope(|scope| {
-            for _ in 1..self.options.workers {
-                scope.spawn(|| self.worker(&handler));
-            }
-            self.worker(&handler)
-        })
-    }
-
-    fn worker(&self, handler: &impl Fn(Request) -> Response) -> io::Result<()> {
-        loop {
-            match self.listener.accept() {
-                Ok((socket, _)) => { self.serve_connection(socket, handler); }
-                Err(_) => std::thread::sleep(Duration::from_millis(50)),
-            }
-        }
+        phase::serve(
+            &self.listener,
+            self.options.workers,
+            self.options.accept_retry_delay,
+            |socket| self.serve_connection(socket, &handler),
+        )
     }
 
     pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
@@ -260,8 +269,8 @@ impl Server {
         socket.set_nodelay(true).ok()?;
         socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
+        let mut line = Vec::new();
         for index in 0..self.options.max_requests {
-            let mut line = Vec::new();
             let mut head = Phase::new(&mut reader, self.options.header_timeout);
             match message::line(&mut head, &mut line, message::LINE_WIRE) {
                 Some(false) => return Some(()),
@@ -305,8 +314,7 @@ impl Server {
             };
             let close = h.close || index + 1 == self.options.max_requests;
             let head_only = h.method == "HEAD";
-            let nominated = h.fields.iter().any(|(key, value)| key == "connection" &&
-                value.split(|&c| c == b',').any(|v| message::trim(v).eq_ignore_ascii_case(b"te")));
+            let nominated = h.nominates(b"te");
             // RFC 9112 §9.3.2. Finish the handler before the next dispatch.
             // Ordering writes alone can hide a stale GET (spec/PIPELINING.md).
             let response = handler(Request {

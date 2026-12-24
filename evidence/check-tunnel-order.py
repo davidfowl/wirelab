@@ -66,8 +66,8 @@ def main():
         cs=ROOT/'src/csharp'
         for f in [ROOT/'global.json',cs/'Direct.csproj',*cs.glob('*.cs')]:
             shutil.copy(f,work)
-        line='                if (connect && parts[1] != "localhost:18094") throw new Rejection(403);\n'
-        marker='                bool connect = parts[0] == "CONNECT";\n'
+        line='                if (connect && parts[1] != app.TunnelAuthority) throw new Rejection(403);\n'
+        marker='                var app = createApplication();\n'
         replace(work/'Server.cs',line,'')
         replace(work/'Server.cs',marker,marker+line)
         subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
@@ -82,7 +82,7 @@ def main():
         for f in (ROOT/'src/blood').glob('[!.]*.blood'):
             shutil.copy(f,blood)
         marker='        req.tunnel_allowed = std.bytes.eq(raw, b"localhost:18095")\n'
-        replace(blood/'request.blood',marker,marker+'        if !req.tunnel_allowed { return 403 }\n')
+        replace(blood/'fixture.blood',marker,marker+'        if !req.tunnel_allowed { return 403 }\n')
         subprocess.run(['blood','build','-o','changed'],cwd=blood,check=True)
         observe([str(blood/'changed'),'serve'],18095,True)
 

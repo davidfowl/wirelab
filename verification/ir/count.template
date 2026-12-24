@@ -3,25 +3,25 @@ entry_alloca: %slot_15 = alloca i64, align 8
 entry_alloca: %slot_20 = alloca i64, align 8
 entry_alloca: %slot_24 = alloca i8, align 1
 bb_53: store i64 0, ptr %slot_15, align 8
-bb_67: call fastcc void @reply(ptr sret(%E_R_t_7a0eb732dc53d36d6f57c8f68f5dee2046b8fd69bf8b5e5e3c4d60d943f54e53) align 8 %areg_736, ptr %slot_6, ptr %slot_12, ptr %slot_13, ptr %slot_14, i64 0, i64 %r_114)
-bb_79: store i64 %r_230, ptr %slot_20, align 8
-bb_92: %r_211 = load i64, ptr %slot_20, align 8
-bb_92: %r_212 = call fastcc i8 @gate(i1 false, i64 %r_210, i64 %r_211)
-bb_92: store i8 %r_212, ptr %slot_24, align 1
-bb_92: %r_214 = load i8, ptr %slot_24, align 1
-bb_92: %r_215 = icmp eq i8 %r_214, 2
-bb_92: br i1 %r_215, label %bb_94, label %bb_95
-bb_98: %r_220 = load i8, ptr %slot_24, align 1
-bb_98: %r_221 = icmp eq i8 %r_220, 1
-bb_98: br i1 %r_221, label %bb_100, label %bb_101
-bb_100: %r_223 = load i64, ptr %slot_20, align 8
-bb_100: %r_224 = add nuw i64 %r_223, 1
-bb_100: store i64 %r_224, ptr %slot_15, align 8
-bb_103: %r_234 = load i64, ptr %slot_15, align 8
-bb_103: %r_235 = icmp eq i64 %r_234, 0
-bb_103: br i1 %r_235, label %bb_105, label %bb_106
-bb_133: %r_489 = load i64, ptr %slot_15, align 8
-bb_133: call fastcc void @reply(ptr sret(%E_R_t_7a0eb732dc53d36d6f57c8f68f5dee2046b8fd69bf8b5e5e3c4d60d943f54e53) align 8 %areg_744, ptr %slot_6, ptr %slot_12, ptr %slot_13, ptr %slot_14, i64 %r_489, i64 %r_490)
+bb_67: call fastcc void @reply(ptr sret(%E_R_t_7a0eb732dc53d36d6f57c8f68f5dee2046b8fd69bf8b5e5e3c4d60d943f54e53) align 8 %areg_748, ptr %slot_6, ptr %slot_12, ptr %slot_13, ptr %slot_14, i64 0, i64 %r_113)
+bb_79: store i64 %r_242, ptr %slot_20, align 8
+bb_92: %r_223 = load i64, ptr %slot_20, align 8
+bb_92: %r_224 = call fastcc i8 @gate(i1 false, i64 %r_222, i64 %r_223)
+bb_92: store i8 %r_224, ptr %slot_24, align 1
+bb_92: %r_226 = load i8, ptr %slot_24, align 1
+bb_92: %r_227 = icmp eq i8 %r_226, 2
+bb_92: br i1 %r_227, label %bb_94, label %bb_95
+bb_98: %r_232 = load i8, ptr %slot_24, align 1
+bb_98: %r_233 = icmp eq i8 %r_232, 1
+bb_98: br i1 %r_233, label %bb_100, label %bb_101
+bb_100: %r_235 = load i64, ptr %slot_20, align 8
+bb_100: %r_236 = add nuw i64 %r_235, 1
+bb_100: store i64 %r_236, ptr %slot_15, align 8
+bb_103: %r_246 = load i64, ptr %slot_15, align 8
+bb_103: %r_247 = icmp eq i64 %r_246, 0
+bb_103: br i1 %r_247, label %bb_105, label %bb_106
+bb_133: %r_501 = load i64, ptr %slot_15, align 8
+bb_133: call fastcc void @reply(ptr sret(%E_R_t_7a0eb732dc53d36d6f57c8f68f5dee2046b8fd69bf8b5e5e3c4d60d943f54e53) align 8 %areg_756, ptr %slot_6, ptr %slot_12, ptr %slot_13, ptr %slot_14, i64 %r_501, i64 %r_502)
 upload_reply
 entry_alloca: %slot_4 = alloca i64, align 8
 entry_alloca: %slot_6 = alloca i64, align 8
@@ -40,11 +40,11 @@ bb_2: %r_10 = add nuw i64 %r_9, 1
 bb_2: store i64 %r_10, ptr %slot_9, align 8
 bb_2: %r_12 = load i64, ptr %slot_8, align 8
 bb_2: store i64 %r_12, ptr %slot_11, align 8
-bb_2: %r_121 = load i64, ptr %slot_11, align 8
-bb_2: store i64 %r_121, ptr %slot_10, align 8
+bb_2: %r_134 = load i64, ptr %slot_11, align 8
+bb_2: store i64 %r_134, ptr %slot_10, align 8
 bb_4: %r_11 = load i64, ptr %slot_9, align 8
 bb_4: store i64 %r_11, ptr %slot_8, align 8
-bb_11: %r_89 = load i64, ptr %slot_10, align 8
-bb_11: %r_90 = call fastcc i8 @gate(i1 true, i64 %r_88, i64 %r_89)
-bb_11: %r_92 = icmp eq i8 %r_90, 2
-bb_11: br i1 %r_92, label %bb_13, label %bb_14
+bb_11: %r_102 = load i64, ptr %slot_10, align 8
+bb_11: %r_103 = call fastcc i8 @gate(i1 true, i64 %r_101, i64 %r_102)
+bb_11: %r_105 = icmp eq i8 %r_103, 2
+bb_11: br i1 %r_105, label %bb_13, label %bb_14

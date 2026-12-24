@@ -1,6 +1,6 @@
 # HTTP/1.1
 
-Three HTTP/1.1 servers and clients built from scratch over TCP. Each implementation parses the wire format, streams bodies and decides when a connection can carry another request.
+Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. The public handlers buffer bodies. Separate protocol fixtures exercise streaming, clients and handoff.
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
@@ -9,7 +9,7 @@ Three HTTP/1.1 servers and clients built from scratch over TCP. Each implementat
 | Library | Handler | Run from the repository root |
 | --- | --- | --- |
 | [C# · .NET 11](src/csharp/Http11) | [Program.cs](examples/csharp/Program.cs) | `dotnet run --project examples/csharp -c Release` |
-| [Blood](src/blood/application.blood) | [main.blood](examples/blood/main.blood) | `(cd examples/blood && blood build -o hello && ./hello)` |
+| [Blood](src/blood) | [main.blood](examples/blood/main.blood) | `(cd examples/blood && blood build -o hello && ./hello)` |
 | [Rattle](src/rattle/src/lib.rs) | [hello.rs](src/rattle/examples/hello.rs) | `(cd src/rattle && bazel build :hello && bazel-bin/hello)` |
 
 Run one example, then try `curl --http1.1 http://127.0.0.1:8080/`. Each handler receives a buffered request and returns or fills a response. The library owns framing and connection reuse.
@@ -20,9 +20,9 @@ Run one example, then try `curl --http1.1 http://127.0.0.1:8080/`. Each handler 
 
 | Implementation | Server | Client | Message parsing |
 | --- | --- | --- | --- |
-| [C# · .NET 11](src/csharp) | [Server.cs](src/csharp/Server.cs) | [RequestOnce.cs](src/csharp/RequestOnce.cs) | [Wire.cs](src/csharp/Wire.cs) · [Response.cs](src/csharp/Response.cs) |
-| [Blood](src/blood) | [server.blood](src/blood/server.blood) | [request_once.blood](src/blood/request_once.blood) | [request.blood](src/blood/request.blood) · [head.blood](src/blood/head.blood) |
-| [Rattle](src/rattle) | [main.rs](src/rattle/src/main.rs#L163) | [client.rs](src/rattle/src/client.rs) | [message.rs](src/rattle/src/message.rs) |
+| [C# · .NET 11](src/csharp) | [FixtureApplication.cs](src/csharp/FixtureApplication.cs) | [RequestOnce.cs](src/csharp/RequestOnce.cs) | [Wire.cs](src/csharp/Wire.cs) · [Response.cs](src/csharp/Response.cs) |
+| [Blood](src/blood) | [fixture.blood](src/blood/fixture.blood) | [request_once.blood](src/blood/request_once.blood) | [request.blood](src/blood/request.blood) · [head.blood](src/blood/head.blood) |
+| [Rattle](src/rattle) | [main.rs](src/rattle/src/main.rs) | [client.rs](src/rattle/src/client.rs) | [message.rs](src/rattle/src/message.rs) |
 
 [Follow a request through the code](src) · [Run all three servers](docs/guide.md) · [Browse comparison projects](comparison)
 

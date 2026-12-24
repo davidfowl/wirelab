@@ -14,7 +14,8 @@ public static class HttpServer
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(handler);
         options.Validate();
-        return Wire.Listen(options, handler, cancellationToken);
+        var application = new BufferedApplication(handler);
+        return Wire.Listen(options, () => application, cancellationToken);
     }
 
     // The caller owns the duplex stream and closes it when this task completes.
@@ -25,6 +26,7 @@ public static class HttpServer
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
-        return Wire.RunAsync(stream, options, handler, cancellationToken);
+        var application = new BufferedApplication(handler);
+        return Wire.RunAsync(stream, options, () => application, cancellationToken);
     }
 }

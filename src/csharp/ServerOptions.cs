@@ -16,9 +16,16 @@ public sealed record ServerOptions
     public TimeSpan BodyTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan HandlerTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan AcceptRetryDelay { get; init; } = TimeSpan.FromMilliseconds(100);
+    public TimeSpan HandoffTimeout { get; init; } = TimeSpan.FromSeconds(5);
     public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromMilliseconds(100);
     public int MaxBodyBytes { get; init; } = Limits.BodyBytes;
     public int MaxRequests { get; init; } = Limits.Requests;
+
+    static void ValidateTimeout(TimeSpan timeout, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(timeout))] string? name = null)
+    {
+        if (timeout.TotalMilliseconds is < 1 or > int.MaxValue) throw new ArgumentOutOfRangeException(name);
+    }
 
     internal void Validate()
     {
@@ -28,9 +35,13 @@ public sealed record ServerOptions
         if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
         if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
         if (MaxRequests is < 1 or > Limits.Requests) throw new ArgumentOutOfRangeException(nameof(MaxRequests));
-        foreach (var timeout in new[] { HeaderTimeout, BodyTimeout, HandlerTimeout, WriteTimeout, DrainTimeout })
-            if (timeout.TotalMilliseconds is < 1 or > int.MaxValue)
-                throw new ArgumentOutOfRangeException(nameof(timeout));
+        ValidateTimeout(HeaderTimeout);
+        ValidateTimeout(BodyTimeout);
+        ValidateTimeout(HandlerTimeout);
+        ValidateTimeout(WriteTimeout);
+        ValidateTimeout(DrainTimeout);
+        ValidateTimeout(HandoffTimeout);
+        ValidateTimeout(AcceptRetryDelay);
     }
 }
 

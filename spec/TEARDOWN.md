@@ -25,7 +25,7 @@ or prolific peer can outlast them. Handoff traffic stays with its new
 owner until that handler finishes. Failed writes or an unsuccessful
 shutdown can still lead to an immediate close.
 
-* [Blood worker](../src/blood/server.blood) calls
+* [Blood worker](../src/blood/listener.blood) calls
   [finish_output](../src/blood/transport.blood) with one deadline.
 * [C# worker](../src/csharp/Server.cs) uses cancellation and reuses the
   session buffer after normal return. Exceptions may skip staged shutdown.

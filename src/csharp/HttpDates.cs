@@ -1,6 +1,6 @@
 using System;
 
-sealed partial class Wire {
+sealed partial class FixtureApplication {
     // A fixed test representation, with no dependency on filesystem timestamps.
     const long Modified=20000229123456;
     const string LastModified="Last-Modified: Tue, 29 Feb 2000 12:34:56 GMT\r\n";

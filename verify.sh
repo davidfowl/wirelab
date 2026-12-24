@@ -108,6 +108,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.response_trailers
   python -u evidence/check-trailer-separator.py
   python -u -m tests.library.consumers
+  python -u -m tests.library.separation
   python -u -m tests.library.isolation
   python -u -m tests.library.boundaries
   python -u -m tests.library.deadlines

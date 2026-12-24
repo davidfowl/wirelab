@@ -1418,3 +1418,11 @@ The fix also changed the API. Blood rejected sharing the old callback with a mut
 Replacing an inclusive capacity check with a strict one preserved every byte of the fixed response. The [new theorem](../lean/BodyWrite.lean) distinguishes whether an exact fit uses the existing buffer. The runtime checks separately suspend the transport before reporting an error or observing cancellation.
 
 The [short GET experiment](../bench/csharp/response) dropped from 2,907 to 1,053 allocated bytes per request and from two writes to one. Socket CPU varied widely and the median increased. The allocation counters support a narrower claim than a speedup.
+
+## 99 · Who owns a route?
+
+The standalone servers need agreed paths so the test clients can ask for a range, a trailer or a protocol switch. A library consumer needs the freedom to give those same paths a different meaning. Looking at the example handler alone missed the fact that the C# project also compiled the command-line clients and sample resources into its library.
+
+We separated [C# application policy](../src/csharp/FixtureApplication.cs) from the connection reader, specialized the [Blood parser](../src/blood/request.blood) for its two callers and moved Rattle's shared [worker loop](../src/rattle/src/phase.rs) out of the sample program. The [regression](../tests/library/separation.py) looks for selected fixture names in consumer builds and checks its detector against the standalone binaries. Then it asks each example for eight routes, including an Upgrade offer on `/handoff`. All 24 requests received the application's 404. The next GET on each socket still succeeded. This tests specific examples of leakage.
+
+Moving a decision also moves the evidence we need. The [conditional request check](../spec/CONDITIONS.md) now follows a parsed field into the C# application's observer. Changing only the argument for `If-Match` still leaves the lookup tables intact, yet changes the response from 412 to 304. Lean rejects the changed call. The [Blood check](../evidence/check-trailer-observation.py) looks for the same byte normalizer in both specializations of the request reader and in the response reader. Those call sites alone cannot establish that every field reaches the right handler.

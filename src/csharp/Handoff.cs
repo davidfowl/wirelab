@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 sealed partial class Wire {
     // The buffered suffix passes to the new owner before the next read.
-    async Task Opaque(Stream output) {
+    internal async Task Opaque(Stream output) {
         while (true) {
             if (pos==end) {
                 pos=0;
@@ -35,7 +35,7 @@ sealed partial class Wire {
                 if (fields>=100) throw new InvalidDataException();
                 var (key,value)=Field(raw);
                 if (key=="connection") negotiation.Connection(value);
-                if (key=="upgrade" && status==101) negotiation.Upgrade(value);
+                if (key=="upgrade" && status==101) negotiation.Upgrade(value, FixtureOptions.Protocol);
                 framing|=key is "content-length" or "transfer-encoding";
             }
             if (negotiation.Closing) throw new InvalidDataException();
@@ -51,13 +51,13 @@ sealed partial class Wire {
         if (kind is not ("connect" or "upgrade") || port is not ("18092" or "18093" or "18094" or "18095"))
             throw new InvalidDataException();
         bool connect=kind=="connect";
-        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout=new CancellationTokenSource(FixtureOptions.HandoffTimeout);
         using var socket=new TcpClient { NoDelay=true };
         await socket.ConnectAsync(IPAddress.Loopback,int.Parse(port),timeout.Token);
         using var wire=new Wire(socket.GetStream(),timeout.Token);
         await wire.Write(connect ?
             $"CONNECT localhost:{port} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n" :
-            $"GET /handoff HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n");
+            $"GET {FixtureOptions.HandoffPath} HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: Upgrade\r\nUpgrade: {FixtureOptions.Protocol}\r\n\r\n");
         await wire.AcceptSwitch(connect);
         using var input=Console.OpenStandardInput();
         using var output=Console.OpenStandardOutput();

@@ -6,15 +6,18 @@ import subprocess
 INSPECT=Path(__file__).resolve().parent/'inspect/bin/Release/net11.0/Inspect.dll'
 
 def extract(dll,path):
-    info=json.loads(subprocess.check_output(['dotnet',str(INSPECT),str(dll)]))
-    raw=bytes.fromhex(info['bytes'])
-    rows=info['rows']
-    by_pc={r['start']:i for i,r in enumerate(rows)}
-    pred={pc:set() for pc in by_pc}
-    for r in rows:
-        for dst in r['targets']: pred[dst].add(r['start'])
-        if r['flow'] in ['Next','Call','Cond_Branch','Meta']:
-            pred[r['end']].add(r['start'])
+    def inspect(*args):
+        data=json.loads(subprocess.check_output(['dotnet',str(INSPECT),*args,str(dll)]))
+        rows=data['rows']
+        index={r['start']:i for i,r in enumerate(rows)}
+        pred={pc:set() for pc in index}
+        for r in rows:
+            for dst in r['targets']: pred[dst].add(r['start'])
+            if r['flow'] in ['Next','Call','Cond_Branch','Meta']:
+                pred[r['end']].add(r['start'])
+        return data, bytes.fromhex(data['bytes']), rows, index, pred
+
+    info,raw,rows,by_pc,pred=inspect()
     def unique(symbol):
         [i]=[i for i,r in enumerate(rows) if r['symbol']==symbol]
         return i
@@ -36,14 +39,24 @@ def extract(dll,path):
             raise ValueError('wrong tuple element')
     name,value=code(unpack[2])[1],code(unpack[4])[1]
     if name==value: raise ValueError('aliased locals')
-    push='Wire+Tags::Void Push(System.String, Boolean)'
+    # Follow the exact normalized pair across the new application boundary.
+    call=unique('ServerApplication::Void ObserveHeader(System.String, System.String)')
+    receiver,field,key,arg,invoke=rows[call-4:call+1]
+    straight([field,key,arg,invoke],receiver['start'])
+    if (receiver['name']!='ldarg.0' or field['name']!='ldfld' or
+        '::ServerApplication <app>5__' not in field['symbol'] or
+        code(key)!=bytes([17,name]) or code(arg)!=bytes([17,value]) or invoke['name']!='callvirt'):
+        raise ValueError('Unexpected header forwarding')
+    forward=list(code(key)+code(arg))
+    info,raw,rows,by_pc,pred=inspect('fixture-header')
+    push='FixtureApplication+Tags::Void Push(System.String, Boolean)'
     calls=[r for r in rows if r['symbol']==push]
     if len(calls)!=2: raise ValueError('unexpected number of tag calls')
-    result={'valueSlot':value,'push':list(code(calls[0])[1:])}
+    result={'nameSlot':name,'valueSlot':value,'forward':forward,'push':list(code(calls[0])[1:])}
     for literal,member in [('if-match','required'),('if-none-match','excluded')]:
         i=unique(literal)
         load,string,eq,branch=rows[i-1:i+3]
-        if (code(load)!=bytes([17,name]) or string['name']!='ldstr'
+        if (load['name']!='ldarg.1' or string['name']!='ldstr'
             or eq['symbol']!='System.String::Boolean op_Equality(System.String, System.String)'
             or eq['name']!='call' or branch['name'] not in ('brtrue','brtrue.s')):
             raise ValueError('unexpected header comparison')
@@ -52,7 +65,7 @@ def extract(dll,path):
         j=by_pc[target]
         arm=rows[j:j+5]
         straight(arm,branch['start'])
-        if (arm[1]['name']!='ldflda' or '::Tags <'+member+'>5__' not in arm[1]['symbol']
+        if (arm[1]['name']!='ldflda' or arm[1]['symbol']!='FixtureApplication::Tags '+member
             or arm[-1]['symbol']!=push):
             raise ValueError('wrong condition destination')
         result[member+'Field']=list(code(arm[1])[1:])

@@ -46,7 +46,7 @@ priv fn upload(port: str, trace: bool) -> u8 needs { std.sys.Fs, std.tasks.Tasks
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(p), .None)?
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?
-    let until = std.sys.Clock.now() + 30_000_000_000u64
+    let until = deadline(FIXTURE_EXCHANGE_MS)
     let tx = std.bytes.Bytes.new()
     let path = if trace { "/trailers" } else { "/echo" }
     tx.push_str("POST $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n")

@@ -1,28 +1,24 @@
-use crate::message::{self, Head, trim};
+use crate::message::{self, Head};
 use crate::policy::Mode;
 use std::io::{BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
-fn nominated(h: &Head) -> bool {
-    h.fields.iter().any(|(k, v)| {
-        k == "connection"
-            && v.split(|&c| c == b',')
-                .any(|item| trim(item).eq_ignore_ascii_case(b"upgrade"))
-    })
-}
+pub const PROTOCOL: (&[u8], &[u8]) = (b"fixture", b"1");
+const AUTHORITY: &str = "localhost:18092";
+const HANDOFF_SECONDS: u64 = 5;
 
 pub fn serve(stream: &mut BufReader<TcpStream>, h: &Head, last: bool) -> Option<()> {
     let tunnel = h.method == "CONNECT";
     let accepted = if tunnel {
-        if h.target != "localhost:18092" {
+        if h.target != AUTHORITY {
             return crate::date::reject(stream.get_mut(), "403 Forbidden");
         }
         h.fields
                 .iter()
-                .any(|(k, v)| k == "host" && v == b"localhost:18092")
+                .any(|(k, v)| k == "host" && v.as_slice() == AUTHORITY.as_bytes())
     } else {
-        nominated(h) && matches!(h.protocols, 1 | 3)
+        h.nominates(b"upgrade") && matches!(h.protocols, 1 | 3)
     };
     if !accepted || last || h.close || h.expect || h.size != 0 || h.mode == Mode::Chunks {
         return crate::date::reject(stream.get_mut(), "400 Bad Request");
@@ -33,7 +29,7 @@ pub fn serve(stream: &mut BufReader<TcpStream>, h: &Head, last: bool) -> Option<
         String::from("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n")
     };
     stream.get_mut().write_all(response.as_bytes()).ok()?;
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + Duration::from_secs(HANDOFF_SECONDS);
     let mut block = [0u8; 8192];
     loop {
         let left = until.checked_duration_since(Instant::now())?;
@@ -54,7 +50,8 @@ fn accept(reader: &mut BufReader<TcpStream>, tunnel: bool) -> Option<()> {
         if !message::line(reader, &mut line, message::LINE_WIRE)? {
             return None;
         }
-        let h = message::read_head(reader, &line, Some(if tunnel { "CONNECT" } else { "GET" }))?;
+        let method = if tunnel { "CONNECT" } else { "GET" };
+        let h = message::read_head_with_upgrade(reader, &line, Some(method), Some(PROTOCOL))?;
         if h.close {
             return None;
         }
@@ -65,7 +62,7 @@ fn accept(reader: &mut BufReader<TcpStream>, tunnel: bool) -> Option<()> {
             return None;
         }
         if h.status == 101 {
-            if tunnel || !nominated(&h) {
+            if tunnel || !h.nominates(b"upgrade") {
                 return None;
             }
             if h.fields.iter().any(|(k,_)| k == "transfer-encoding" || k == "content-length") {
@@ -88,9 +85,9 @@ pub fn client(kind: &str, port: &str) -> Option<()> {
     };
     let addr = format!("127.0.0.1:{}", port);
     let mut socket = TcpStream::connect(addr.as_str()).ok()?;
-    socket.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    socket.set_read_timeout(Some(Duration::from_secs(HANDOFF_SECONDS))).ok()?;
     socket
-        .set_write_timeout(Some(Duration::from_secs(5)))
+        .set_write_timeout(Some(Duration::from_secs(HANDOFF_SECONDS)))
         .ok()?;
     let request = if tunnel {
         format!(

@@ -6,7 +6,7 @@ using System.Threading;
 
 if (args is ["serve"])
 {
-    await Wire.Listen();
+    await Wire.Listen(FixtureOptions.Server, static () => new FixtureApplication(), default);
     return 0;
 }
 
@@ -41,7 +41,7 @@ try
     string portText = args[1];
     if (portText is not ("18090" or "18091" or "18092" or "18093" or "18094" or "18095"))
         return 2;
-    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    using var timeout = new CancellationTokenSource(FixtureOptions.ExchangeTimeout);
     using var socket = new TcpClient { NoDelay = true };
     await socket.ConnectAsync(IPAddress.Loopback, int.Parse(portText), timeout.Token);
     using var wire = new Wire(socket.GetStream(), timeout.Token);

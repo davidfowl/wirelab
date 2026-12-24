@@ -131,16 +131,16 @@ sealed partial class Wire
         int index = 0;
         while (index < methods.Length)
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var timeout = new CancellationTokenSource(FixtureOptions.ConnectTimeout);
             using var socket = new TcpClient { NoDelay = true };
-            await socket.ConnectAsync(IPAddress.Loopback, 18093, timeout.Token);
+            await socket.ConnectAsync(IPAddress.Loopback, FixtureOptions.OriginPort, timeout.Token);
             using var wire = new Wire(socket.GetStream(), timeout.Token);
             if (fields != FieldOutput.None) wire.responseFields = [];
             wire.includeTrailers = fields == FieldOutput.Both;
             int issued = index;
             while (index < methods.Length)
             {
-                timeout.CancelAfter(30000);
+                timeout.CancelAfter(FixtureOptions.ExchangeTimeout);
                 if (issued == index)
                 {
                     int count = Math.Min(methods.Length - index, pipeline && !serial ? 16 : 1);

@@ -27,9 +27,7 @@ def builds(work,mode):
     src=ROOT/'src/csharp'
     for f in [ROOT/'global.json',src/'Direct.csproj',*src.glob('*.cs')]:
         shutil.copy(f,cs)
-    change(cs/'Server.cs','ranges.Select(3)',f'ranges.Select({N})')
-    change(cs/'Server.cs',r'"ok\n"u8',f'"{TEXT}"u8')
-    change(cs/'Methods.cs','bytes */3',f'bytes */{N}')
+    change(cs/'FixtureApplication.cs',r'"ok\n"u8',f'"{TEXT}"u8')
     subprocess.run(['dotnet','build','-c','Release'],cwd=cs,check=True)
     yield ['dotnet',str(cs/'bin/Release/net11.0/Direct.dll'),'serve'],18094,'.NET'
 
@@ -37,7 +35,7 @@ def builds(work,mode):
     blood.mkdir()
     for f in (ROOT/'src/blood').glob('[!.]*.blood'):
         shutil.copy(f,blood)
-    change(blood/'request.blood','range_plan(value, 3,',f'range_plan(value, {N},')
+    change(blood/'fixture.blood','range_plan(value, 3,',f'range_plan(value, {N},')
     change(blood/'ranges.blood',r'b"ok\n"',f'b"{TEXT}"')
     change(blood/'ranges.blood','"/3',f'"/{N}')
     change(blood/'reply.blood','bytes */3',f'bytes */{N}')

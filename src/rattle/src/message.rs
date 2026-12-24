@@ -135,10 +135,26 @@ pub fn unsupported_major(line: &[u8]) -> bool {
         && !target.is_empty() && target.iter().all(|&b| b.is_ascii_graphic() && b!=b'#')
 }
 
+impl Head {
+    pub fn nominates(&self, name: &[u8]) -> bool {
+        self.fields.iter().any(|(key, value)| key == "connection" &&
+            value.split(|&c| c == b',').any(|v| trim(v).eq_ignore_ascii_case(name)))
+    }
+}
+
 pub fn read_head<R: BufRead>(
     reader: &mut R,
     start: &[u8],
     response_to: Option<&str>,
+) -> Option<Head> {
+    read_head_with_upgrade(reader, start, response_to, None)
+}
+
+pub fn read_head_with_upgrade<R: BufRead>(
+    reader: &mut R,
+    start: &[u8],
+    response_to: Option<&str>,
+    supported: Option<(&[u8], &[u8])>,
 ) -> Option<Head> {
     let mut parts = start.splitn(3, |&c| c == b' ');
     let first = std::str::from_utf8(parts.next()?).ok()?;
@@ -229,7 +245,11 @@ pub fn read_head<R: BufRead>(
                     if name.is_empty() || !name.iter().copied().all(token)
                         || version.is_some_and(|v| v.is_empty() || !v.iter().copied().all(token))
                         || parts.next().is_some() { return None; }
-                    let hit = name.eq_ignore_ascii_case(b"fixture") && version == Some(&b"1"[..]);
+                    // RFC 9110 §7.8. Validate the syntax even if this host
+                    // has no upgrade protocol. Versions are case-sensitive.
+                    let hit = supported.is_some_and(|(protocol, expected)| {
+                        name.eq_ignore_ascii_case(protocol) && version == Some(expected)
+                    });
                     protocols = crate::upgrade_table::step(protocols,hit);
                 }
             }
@@ -320,20 +340,6 @@ fn forward<R: BufRead, W: std::io::Write>(
 }
 
 pub type Trailers = Vec<(String, Vec<u8>)>;
-
-pub fn field_block(fields: &[(String, Vec<u8>)], trace_only: bool) -> Vec<u8> {
-    let mut out = Vec::new();
-    for (name, value) in fields {
-        if !trace_only || name == "x-trace" {
-            out.extend_from_slice(name.as_bytes());
-            out.push(b':');
-            out.extend_from_slice(value);
-            out.extend_from_slice(b"\r\n");
-        }
-    }
-    out.extend_from_slice(b"\r\n");
-    out
-}
 
 pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {
     pump_bounded(r, h, out, MAX_BODY)

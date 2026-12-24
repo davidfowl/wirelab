@@ -35,7 +35,7 @@ priv fn valid_weekday(day: [u8], index: u64, long: bool) -> bool {
     }
 }
 
-priv fn read_date(d: [u8]) -> u64 needs { std.sys.Clock } {
+priv fn read_date(d: [u8], now: std.time.Timestamp) -> u64 {
     let day: u64 = 0
     let year: u64 = 0
     let w: u64 = 3
@@ -75,7 +75,7 @@ priv fn read_date(d: [u8]) -> u64 needs { std.sys.Clock } {
     if month == 12 { return 0 }
     let rest = date_suffix(month+1, day, hour, minute, second)
     if w != 3 {
-        let dt = std.time.utc(std.sys.Clock.wall())
+        let dt = std.time.utc(now)
         let today = date_suffix(dt.date.month.to_u64(), dt.date.day.to_u64(), dt.time.hour.to_u64(), dt.time.minute.to_u64(), dt.time.second.to_u64())
         let limit = dt.date.year.to_u64() + (if rest <= today { 50 } else { 49 })
         year = limit - (limit-year)%100
@@ -91,7 +91,7 @@ priv fn read_date(d: [u8]) -> u64 needs { std.sys.Clock } {
     year*10000000000 + rest
 }
 
-priv fn date_line(d: [u8], mut f: DateField) needs { std.sys.Clock } {
-    f.stamp = if f.seen { 0 } else { read_date(d) }
+priv fn date_line(d: [u8], mut f: DateField, now: std.time.Timestamp) {
+    f.stamp = if f.seen { 0 } else { read_date(d, now) }
     f.seen = true
 }

@@ -49,7 +49,7 @@ sealed partial class Wire
         }
         head.Append("\r\n");
         if (head.Length > 65536) return 2;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(FixtureOptions.ExchangeTimeout);
         using var socket = new TcpClient { NoDelay = true };
         await socket.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
         using var wire = new Wire(socket.GetStream(), timeout.Token);

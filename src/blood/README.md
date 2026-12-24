@@ -1,6 +1,10 @@
 # HTTP/1.1 in Blood
 
-[application.blood](application.blood) exports Request, Response, ServerOptions, Handler and listen. The [example](../../examples/blood) uses the package directly. Set `ServerOptions.workers` to bound simultaneous connections. Eight scoped tasks share the listener by default. Header, body and write deadlines apply to I/O. Handler execution has no deadline. [limits.blood](limits.blood) defines the profile ceilings.
+The [handler API](application.blood) defines `Request`, `Response` and `Handler`. The [listener](listener.blood) exports `ServerOptions` and `listen`. Start with the [example application](../../examples/blood).
+
+Eight scoped workers share a loopback listener by default. Each owns one connection at a time. Set `workers` and `max_body_bytes` together to fit your memory budget. Header, body and write deadlines apply to I/O. Handler execution has no deadline. `drain_timeout_ms` bounds the wait for late bytes after shutdown and `accept_retry_ms` controls the delay after an accept error. See [limits.blood](limits.blood) for the profile ceilings.
+
+The parser uses a [request policy](request.blood) selected at compile time. Public handlers receive the validated target and ordered fields. The [loopback fixture](fixture.blood) supplies its own resource table, conditional headers and CONNECT destination policy. Its four workers use the same bind, accept, retry and drain code. The public listener uses scoped forks because Blood’s `run_workers` groups indices above 64 onto sequential runs. A worker waiting for a connection may never return to serve the next index. A request for `/health` has no special meaning to a library handler.
 
 Implement `wire.Handler` on a shareable type and provide `std.tasks.PoolTasks` at the entry point. This replaces the earlier callback API, which accepted closures capturing mutable state. The [stateful example](../../comparison/boundary/blood/main.blood) protects the map with a mutex during handler execution. The lock is released before response I/O. [How we check independent progress](../../spec/CONNECTIONS.md).
 
@@ -10,7 +14,7 @@ Add optional response metadata to `Response.trailers` in order. The writer valid
 
 [main.blood](main.blood) starts the listener on `127.0.0.1:18095` or dispatches a client command. Build with `blood build -o wire` in this directory and run `./wire serve`.
 
-- [server.blood](server.blood) owns each connection. Start in `session`, then follow `fields` and `body_in`.
+- [fixture.blood](fixture.blood) runs the standalone origin. Follow `session` into the [shared reader](server.blood) for `fields` and `body_in`.
 - [request.blood](request.blood) parses request lines, fields and chunk sizes. [reply.blood](reply.blood) serializes responses.
 - [request_once.blood](request_once.blood) sends a single request. [exchange.blood](exchange.blood) manages multiple outstanding requests. [head.blood](head.blood) reads response heads.
 - [transport.blood](transport.blood) handles socket readiness and deadlines. [handoff.blood](handoff.blood) transfers ownership after CONNECT or Upgrade.

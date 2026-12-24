@@ -1,9 +1,12 @@
-//! One absolute read deadline across a complete HTTP head or body.
+//! Bound simultaneous connection owners and the lifetime of each read phase.
 //! The connection owns read-ahead, including any bytes for a successor.
 use std::io::{self, BufRead, BufReader, Read};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
+pub const DEFAULT_WORKERS: usize = 8;
+pub const MAX_REQUESTS: usize = 100;
+pub const ACCEPT_BACKOFF_MS: u64 = 100;
 pub const HEADER_SECONDS: u64 = 10;
 pub const BODY_SECONDS: u64 = 30;
 
@@ -78,5 +81,36 @@ impl BufRead for Phase<'_> {
             self.timed_out = matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock);
         }
         result
+    }
+}
+
+// RFC 9112 §9.3.2 orders replies on one connection. An idle keep-alive
+// occupies a single worker. At capacity the listener queues new peers.
+// Scope the workers so the handler can borrow synchronized state.
+pub fn serve(
+    listener: &TcpListener,
+    workers: usize,
+    retry_delay: Duration,
+    handler: impl Fn(TcpStream) -> Option<()> + Sync,
+) -> io::Result<()> {
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            scope.spawn(|| worker(listener, retry_delay, &handler));
+        }
+        worker(listener, retry_delay, &handler)
+    })
+}
+
+fn worker(
+    listener: &TcpListener,
+    retry_delay: Duration,
+    handler: &impl Fn(TcpStream) -> Option<()>,
+) -> io::Result<()> {
+    loop {
+        match listener.accept() {
+            Ok((socket, _)) => { let _ = handler(socket); }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => std::thread::sleep(retry_delay),
+        }
     }
 }
