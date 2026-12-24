@@ -12,6 +12,8 @@ A client that treats 205 like 204 reports the correct content length.
 It leaves the reader on the digit 0. The next status begins at H.
 Testing only the length misses the error.
 
+We saw exactly this encoding on [Node in the live comparison](../comparison/boundary#two-ways-to-send-an-empty-205). [The client replay](../spec/OUTBOUND.md#when-can-the-client-report-success) cuts the response at every incomplete position in those five bytes.
+
 ## From source to contract
 
 The [Kestrel response checks](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L1200-L1219)

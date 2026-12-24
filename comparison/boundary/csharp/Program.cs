@@ -8,6 +8,9 @@ await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handl
 
 HttpResponse Handle(HttpRequest request)
 {
+    if (request is { Method: "GET", Target: "/control/reset" })
+        return new HttpResponse(205);
+
     if (request.Method == "PUT")
     {
         var data = request.Body.ToArray();

@@ -94,7 +94,8 @@ if [[ ${1:-native} == native ]]; then
   (cd examples/blood && blood check && blood lint && blood build -o hello)
   dotnet build comparison/boundary/csharp -c Release
   (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
-  python -u comparison/boundary/run.py --libraries-only --histories
+  python -u comparison/boundary/run.py --libraries-only --histories --replay-clients
+  python -u tla/check-reset.py --replay
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.handlers
   python -u -m tests.library.consumers

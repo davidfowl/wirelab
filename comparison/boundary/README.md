@@ -2,9 +2,9 @@
 
 # Where does the next HTTP/1.1 message begin?
 
-[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [Run locally](#reproduce-the-run)
+[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
 
-**60 cases on each of seven servers.** All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three pipelines with bodyless responses and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
+**74 cases on each of seven servers.** All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
 
 ## What we observed
 
@@ -86,6 +86,39 @@ The conditional requests use `If-None-Match: *` on an existing key. ASP.NET Core
 
 [How the project selects a response and checks the exact boundary](../../spec/OUTBOUND.md)
 
+## Two ways to send an empty 205
+
+We gave each HTTP engine an empty 205 after GET and let it choose the framing. The client sent **PUT → HEAD → GET → GET /control/reset → GET** in one write. Both ordinary GETs had to return the exact bytes stored by PUT. We repeated this with zero bytes, one byte, and both sides of the decimal boundaries from 9/10 to 99,999/100,000.
+
+| Application | Field on 205 | Bytes after the blank line before the next status | Results |
+| --- | --- | --- | --- |
+| Kestrel, Go, nginx | `Content-Length: 0` | None | 12/12 each |
+| Node with `writeHead(205)` then `end()` | `Transfer-Encoding: chunked` | `0\r\n\r\n` | 12/12 |
+| Project C#, Blood, native Rattle | `Content-Length: 0` | None | 12/12 each |
+
+Both choices preserve the next response. [Kestrel](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L1225-L1231) can add a zero length when the application finishes. [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1461-L1477) can calculate the length at handler completion. Our nginx location uses `return 205`, which [sets the length from the supplied text](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L1857-L1868). In the Node application, committing headers before calling `end()` leaves the length unknown. [Node selects chunked framing](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L631-L646) and [writes the terminator](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L1436-L1443). These results describe the specific handlers and versions above.
+
+For each project writer we also checked the exact final field, including capitalization, decimal digits, space, CRLF and the blank line. The [Lean proof](../../spec/OUTBOUND.md#from-decimal-digits-to-the-next-response) starts there. Other servers may choose a different field order or spelling.
+
+### What did the three clients read?
+
+We captured the four responses after each PUT, then [replayed those bytes](replay.py) to the three project clients. Each had to report the ordered statuses 200, 200, 205, 200 and exactly the expected content for each. Our client fixtures use their own numbered targets, so the harness waits for all four requests and plays back the original response stream unchanged. This isolates the response reader from request generation and routing.
+
+All **21 pairings** passed. Each client read 84 streams, plus six two-write schedules around Node’s five-byte terminator for the ten-byte resource. That gives **270 successful replays**. TCP may coalesce writes. [The model and EOF tests](../../spec/OUTBOUND.md#when-can-the-client-report-success) check a different claim about partial input.
+
+## Can an empty PUT carry a trailer?
+
+The first fixed-length PUT with `Content-Length: 0` returned 500 in our Kestrel application. We copied the entire body, called `SupportsTrailers()` and then used `GetTrailer()`. The latter threw `InvalidOperationException`. Kestrel has [a separate path for zero length](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L210-L219). The [API distinguishes feature support from availability](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Http/Http.Abstractions/src/Extensions/RequestTrailerExtensions.cs#L25-L53). We fixed [our handler](kestrel/Program.cs) to call `CheckTrailersAvailable()` before reading a trailer.
+
+Skipping the check whenever the payload is empty would lose a valid trailer. We added two more PUTs with `Transfer-Encoding: chunked` and `Trailer: X-Note`.
+
+| Bytes after the head | Stored bytes | Handler saw `X-Note: end` |
+| --- | ---: | --- |
+| `0\r\n\r\n` | 0 | No |
+| `0\r\nX-Note: end\r\n\r\n` | 0 | Yes |
+
+All seven served the empty resource on the same connection. All six observable handlers distinguished the two cases. [TrailerObservation.signaled](../../lean/TrailerObservation.lean) covers the model with an empty list of writes and an independent list of trailer fields. The ASP.NET Core feature state is outside that theorem.
+
 ## How upstream tests shaped the experiment
 
 * [Go's trailer tests](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer_test.go#L19-L43) distinguish reading data from completing the body. This motivated our [incomplete-prefix checks](../../tests/library/boundaries.py).
@@ -99,11 +132,11 @@ The source links identify the revisions we read. The version column identifies t
 
 A useful comparison also shows where we should expect differences. Consider a request line ending in `HTTP/1.2`. [Kestrel’s test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L640-L649) expects 505. [nginx’s request parser](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L749-L822) checks the major digit and accumulates the minor number. A parser reaching that state alone cannot tell us the response the server will send.
 
-We follow [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) by interpreting a higher single-digit minor in the same major version under HTTP/1.1 semantics. Our [start-line chapter](../../spec/START-LINES.md) records the local choice and its limits. This comparison comes from source and upstream tests. The 60 live cases above all use HTTP/1.1.
+We follow [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) by interpreting a higher single-digit minor in the same major version under HTTP/1.1 semantics. Our [start-line chapter](../../spec/START-LINES.md) records the local choice and its limits. This comparison comes from source and upstream tests. The 74 live cases above all use HTTP/1.1.
 
 ## Reproduce the run
 
-Use Linux with Python 3.10 or newer, Git, a C toolchain, Make, Go, Node and the [pinned .NET SDK](../../global.json). From the repository root, point the build script at a local nginx Git checkout containing commit `52f869bc2629281372a8cf5756881d467afec23b`. It exports that revision into a new build directory. The checkout stays unchanged.
+Use Linux with Python 3.10 or newer, Git, a C toolchain, PCRE2 development headers, Make, Go, Node and the [pinned .NET SDK](../../global.json). From the repository root, point the build script at a local nginx Git checkout containing commit `52f869bc2629281372a8cf5756881d467afec23b`. It exports that revision into a new build directory. The checkout stays unchanged.
 
 ```sh
 out=$(mktemp -d)
@@ -113,7 +146,7 @@ bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
-The command above runs 44 cases on the four production engines. For all 60 cases on all seven, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
+The command above runs 58 cases on the four production engines. For all 74 cases on all seven, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
 
 ```sh
 source env.sh
@@ -121,6 +154,15 @@ dotnet build comparison/boundary/csharp -c Release
 (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :store)
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx" --include-libraries --histories
+```
+
+To include the three client readers, build the protocol fixtures and add `--replay-clients`. The replays reserve loopback port 18093. Use a fresh nginx build with the rewrite module for the 205 location.
+
+```sh
+dotnet build src/csharp -c Release
+(cd src/blood && blood build -o wire)
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire)
+python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx" --include-libraries --histories --replay-clients
 ```
 
 For the project libraries alone, use `python comparison/boundary/run.py --libraries-only --histories` after building the three stores. The runner uses ports 18121–18124 for production engines and 18125–18127 for the libraries. It creates a temporary nginx document root and stops each listener. The in-memory applications retain test keys for the life of the process. They are loopback fixtures with no persistence or eviction policy.

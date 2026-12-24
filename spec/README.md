@@ -77,6 +77,8 @@ Then we sent the next request before reading the first reply. Our Node applicati
 
 On HEAD, six servers sent `Content-Length: 3` and Node omitted it. All seven sent zero content bytes. [See why both answers work](OUTBOUND.md) and why omitting a length can break reuse after 205.
 
+On 205, the same Node application sent five bytes after the blank line. The other six sent none. [Follow the five bytes](OUTBOUND.md#when-can-the-client-report-success) into a TLA+ counterexample and the three client readers.
+
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)
 
 ## How we build the specification

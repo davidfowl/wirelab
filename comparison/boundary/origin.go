@@ -14,6 +14,9 @@ import (
 func main() {
 	var items sync.Map
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /control/reset", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusResetContent)
+	})
 	mux.HandleFunc("PUT /{key}", func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(r.Body)
 		if err != nil {

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 var builder = WebApplication.CreateSlimBuilder();
@@ -8,11 +9,14 @@ builder.WebHost.ConfigureKestrel(options =>
 
 var app = builder.Build();
 var items = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>();
+app.MapGet("/control/reset", () => Results.StatusCode(StatusCodes.Status205ResetContent));
 app.MapPut("/{key}", async (string key, HttpRequest request) =>
 {
     using var data = new MemoryStream();
     await request.Body.CopyToAsync(data, request.HttpContext.RequestAborted);
-    if (request.SupportsTrailers() && request.GetTrailer("X-Note") == "end")
+    // An empty fixed-length body may finish without making trailers
+    // available. SupportsTrailers alone only reports the feature.
+    if (request.CheckTrailersAvailable() && request.GetTrailer("X-Note") == "end")
         request.HttpContext.Response.Headers["X-Observed-Note"] = "yes";
     var bytes = data.ToArray();
     if (items.TryAdd(key, bytes))
@@ -23,9 +27,8 @@ app.MapPut("/{key}", async (string key, HttpRequest request) =>
 app.MapMethods("/{key}", ["GET", "HEAD"], (string key) =>
 {
     var data = items[key];
-    // The fixture uses three-byte representations. Let ASP.NET Core
-    // evaluate the condition and suppress the response body.
-    var tag = new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{Convert.ToHexString(data)}\"");
+    // Keep the validator fixed in size as the representation grows.
+    var tag = new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(data))}\"");
     return Results.Bytes(data, entityTag: tag);
 });
 await app.RunAsync();

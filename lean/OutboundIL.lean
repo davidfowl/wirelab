@@ -1,4 +1,4 @@
-import Outbound
+import ResponseLength
 import OutboundBytes
 
 namespace Outbound
@@ -59,6 +59,17 @@ theorem boundary (s : Nat) (h : Bool) (body rest : List UInt8) (p : Nat)
   refine ⟨(bloodAgreement s body.length h).trans selected.symm, ?_, suffix s h body rest p selected⟩
   simp [csharpAgreement, selected]
 
+-- Extend the agreement through the modeled Content-Length line and
+-- terminating blank line. The reader is given only the status and method.
+theorem wireBoundary (s : Nat) (h : Bool) (body rest : List UInt8) (p : Nat)
+    (native : outboundSpec s body.length h p) (accepted : p ≠ 0)
+    (small : body.length ≤ Decimal.limit) :
+    blood s body.length h = p ∧ compiled s body.length h = some p ∧
+    ResponseLength.read s h (ResponseLength.finish body.length p (send p body rest)) = some rest := by
+  obtain ⟨bloodOK, cilOK, _⟩ := boundary s h body rest p native
+  exact ⟨bloodOK, cilOK, ResponseLength.boundary s h body rest p native accepted small⟩
+
+#print axioms wireBoundary
 #print axioms boundary
 #print axioms bloodAgreement
 #print axioms csharpAgreement

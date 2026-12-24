@@ -15,6 +15,11 @@ async function store(request, response) {
 
 createServer(async (request, response) => {
     try {
+        if (request.method === "GET" && request.url === "/control/reset") {
+            response.writeHead(205);
+            response.end();
+            return;
+        }
         if (request.method === "PUT") {
             // RFC 9112 §9.3.2. A pipelined GET can enter before the PUT
             // finishes reading. Publish its promise before yielding.

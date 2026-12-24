@@ -17,27 +17,40 @@ NATIVE = ROOT / "src/rattle/outbound/src/lib.rt"
 def verify(work, code, modules):
     env = dict(os.environ, LEAN_PATH=str(work))
 
-    def lean(name, *theorems, reject=None):
+    def lean(name, *theorems, reject=None, namespace="Outbound"):
         args = ["lean", "-o", name + ".olean", name + ".lean"]
         proc = subprocess.run(args, cwd=work, env=env, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, timeout=180)
         if reject:
-            if proc.returncode != 1 or not any(f"'Outbound.{reject}'" in line and "sorryAx" in line
+            if proc.returncode != 1 or not any(f"'{namespace}.{reject}'" in line and "sorryAx" in line
                                                for line in proc.stdout.splitlines()):
                 raise RuntimeError(proc.stdout[:1800])
             return
         if proc.returncode or "sorryAx" in proc.stdout or any(
-                f"'Outbound.{name}'" not in proc.stdout for name in theorems):
+                f"'{namespace}.{name}'" not in proc.stdout for name in theorems):
             raise RuntimeError(proc.stdout[:1800])
         print(proc.stdout, end="")
 
-    for name in ("Policy", "Outbound", "OutboundIL"):
+    for name in ("Policy", "Outbound", "OutboundIL", "DecimalBytes", "Decimal", "Positional", "ResponseLength"):
         shutil.copy(ROOT / "lean" / (name + ".lean"), work)
 
     translate(NATIVE, work / "OutboundSpec.lean")
     lean("Policy")
     lean("OutboundSpec")
     lean("Outbound", "unique", "suffix")
+
+    for dependency in ("DecimalBytes", "Decimal", "Positional"):
+        lean(dependency)
+    lean("ResponseLength", "recover", "boundary", "segmented", "shifted", namespace="ResponseLength")
+
+    # Perturb only the writer. The decoder must still use the exact wire value.
+    source = (work / "ResponseLength.lean").read_text()
+    field = "(digits n).map UInt8.ofNat"
+    if source.count(field) != 1:
+        raise ValueError("Missing length formatter")
+    (work / "LongField.lean").write_text(source.replace(field, "(digits (n + 1)).map UInt8.ofNat"))
+    lean("LongField", reject="recover", namespace="ResponseLength")
+    print("Lean rejected an extra byte in the declared length.")
 
     # Distinguish a missing requirement from a defect in a function body.
     clause = "    ensures { status ≡ 205 → size ≡ 0 → result ≡ 2 }\n"
@@ -64,7 +77,7 @@ end Outbound
     def check(binary, ir, reject=None):
         emit(work / "OutboundBytes.lean", binary, blood(ir))
         lean("OutboundBytes")
-        lean("OutboundIL", "bloodAgreement", "csharpAgreement", "boundary", reject=reject)
+        lean("OutboundIL", "bloodAgreement", "csharpAgreement", "boundary", "wireBoundary", reject=reject)
 
     check(code, modules)
     if code[61] != 0x18:

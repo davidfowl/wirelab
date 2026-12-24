@@ -68,7 +68,57 @@ The decision has four outcomes. Reject the handler response before sending it, o
 | [Blood](../src/blood/application.blood) | The [extractor](../verification/outbound.py) matches the complete unoptimized [LLVM helper](../verification/ir/response_plan.template) and checks for its call in the encoder. Lean checks the unsigned comparisons and results. | Matching a call does not establish execution on every path. Optimization, storage and writes remain trusted. |
 | [.NET 11](../src/csharp/Application.cs) | The [inspector](../verification/inspect/Program.cs) checks the signature and enum. Lean recognizes all 63 CIL bytes, including signed status comparisons, and checks the resulting decision. | This is a restricted instruction model. The async caller, JIT, runtime and transport remain outside it. |
 
-[Outbound.boundary](../lean/OutboundIL.lean) connects these results to the [reader policy](../lean/Policy.lean). Given a result satisfying the translated Rattle clauses, the two extracted decisions agree. For accepted output, if the head accurately encodes the selected length and the method and status are correlated correctly, reading the modeled body leaves every following byte untouched. This holds for arbitrary finite bodies and suffixes. The proof starts after the head. It assumes correct header serialization, field parsing and successful I/O.
+[Outbound.boundary](../lean/OutboundIL.lean) connects these results to the [reader policy](../lean/Policy.lean). Given a result satisfying the translated Rattle clauses, the two extracted decisions agree. For accepted output, if the head accurately encodes the selected length and the method and status are correlated correctly, reading the modeled body leaves every following byte untouched. This holds for arbitrary finite bodies and suffixes. This first theorem starts after the head. The next one moves the boundary back by one field.
+
+## From decimal digits to the next response
+
+The first proof supplied the length to the reader. What if the decision is right, but the writer formats the wrong number? Consider a ten-byte representation and a GET immediately after HEAD. The reader starts at the last field.
+
+```text
+Content-Length: 10\r\n\r\nHTTP/1.1 200 OK\r\n…
+                ^^        ^
+                10        H starts the next response
+```
+
+[ResponseLength.finish](../lean/ResponseLength.lean) formats a natural number by repeatedly dividing by ten. The decoder gets the status, the request’s HEAD flag and the bytes. It has to find the line ending, parse the decimal, consume the blank line and decide whether to skip any body bytes. No offset or size is passed to the decoder.
+
+| Claim | How to read it |
+| --- | --- |
+| `roundTrip` | The existing [decimal parser](../lean/Decimal.lean) reads the rendered number back exactly within its 16 MiB limit. A larger rendered number fails that check. This is a model limit, independent of HTTP’s decimal grammar. |
+| `segmented` | Every partition of the digits, including empty fragments, gives the same number. This covers the digit scanner. It leaves transport buffering and finding the field across reads open. |
+| `recover` | Reading the generated last field and blank line returns the intended length or its absence, followed by the untouched input. |
+| [`Outbound.wireBoundary`](../lean/OutboundIL.lean) | For accepted plans in that size range, the compiled decision models agree with the native contract and the modeled reader leaves exactly the original suffix, for **every** body and suffix. |
+
+We changed only the model writer to declare one extra byte. The proof of `recover` failed. The [`shifted` theorem](../lean/ResponseLength.lean) explains the consequence. With length one on an empty GET response carrying status 205, the framing step takes the first byte of the next message. A later content check can reject the response, but it cannot undo that read.
+
+**Where the proof stops.** The model starts immediately before the optional last Content-Length field. It assumes correct earlier fields, status and method correlation, and no competing framing field. The scanner uses [previously extracted arithmetic](../lean/DecimalBytes.lean). The live libraries use their own formatters and readers. Their correspondence to this byte model is tested at [12 sizes across seven servers](../comparison/boundary#two-ways-to-send-an-empty-205). We have no general proof about those formatting routines, the entire header block or socket writes.
+
+## When can the client report success?
+
+In the [production comparison](../comparison/boundary#two-ways-to-send-an-empty-205), Node framed a 205 with a zero chunk. The other six applications sent a zero length. In both cases the application receives zero content bytes. The client has to wait for **different numbers of framing bytes**.
+
+```mermaid
+flowchart LR
+    H["GET response · 205"] -->|Length 0| P["Report success"]
+    H -->|Chunked| Z["Read 0 + CRLF"]
+    Z --> T["Read final CRLF"]
+    T --> P
+    Z -->|EOF here| R["Reject incomplete response"]
+    P --> G["Read next GET response"]
+```
+
+The [TLA+ model](../tla/ResetPipeline.tla) separates receiving bytes from reporting success. We let a faulty client report success after the three bytes `0\r\n`, then continue reading. With only ordering, final outcome and progress checks, TLC accepted all 174 reachable states. One state recorded **both a published 205 and a subsequent rejection**. Checking the final error alone missed the earlier success.
+
+The added invariant, `CompleteBeforePublish`, says that the client must consume the full framing before publishing the result. TLC now finds the following trace.
+
+```text
+Origin sends     0 CR LF
+Proxy forwards   0 CR LF
+Client consumes  0 CR LF
+Client reports   205       ← two bytes still missing
+```
+
+The [checker](../tla/check-reset.py) extracts all five premature EOF offsets from the correct model. It finds the observed chunked 205 in a real Node response stream and closes the replay socket at each offset. Each native client must return the preceding HEAD and GET results, report failure, and withhold the 205 and following GET. All 15 checks passed. [Model bounds, fairness and controls](../tla#when-may-a-client-publish-an-empty-response) explain the scope.
 
 ## Reproduce the evidence
 
@@ -85,4 +135,4 @@ python -m tests.library.handlers
 
 The Lean checks reject changing the HEAD result in CIL and omitting the 205 length in Blood IR. The [socket test](../tests/library/handlers.py) covers 501 status values from 100 through 600, two methods and two buffer sizes. Per library, **1,594** accepted cases preserve a second reply and **410** rejected cases produce a single 500 and close. The handler adds a marker so that an intentional 500 cannot be confused with a rejection. The sweep checks framing only. It makes no claim that every status is semantically appropriate for every request.
 
-[Compare HEAD and 304 responses across seven servers](../comparison/boundary#when-a-length-does-not-count-body-bytes)
+For the [cross-server client replay](../comparison/boundary#reproduce-the-run), build all three protocol fixtures. Run `python tla/check-reset.py --replay` for the [TLC checks and EOF controls](../tla#when-may-a-client-publish-an-empty-response).

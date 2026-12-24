@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 fn handle(items: &mut HashMap<String, Vec<u8>>, request: Request) -> Response {
     match request.method.as_str() {
+        "GET" if request.target == "/control/reset" => Response::new(205, Vec::new()),
         "PUT" => {
             let observed = request.trailers.iter()
                 .any(|(name, value)| name == "x-note" && value.as_slice() == b"end");

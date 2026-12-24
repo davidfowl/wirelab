@@ -1304,3 +1304,15 @@ We stored three bytes and sent HEAD followed by GET without waiting. In the [sev
 An empty 205 after GET looks similar, but the reader still needs a delimiter. Our buffered writer chooses `Content-Length: 0` so the connection can stay open. We removed that requirement and changed the writer decision to omit the field. Native Rattle proved the changed function. [Lean showed why](../spec/OUTBOUND.md#what-happens-if-we-leave-out-one-rule). The weakened contract accepts both decisions. One leaves the reader waiting for EOF.
 
 The restored contract determines a unique decision. We connected it to the Blood and C# helpers and the reader model, then checked 2,004 exchanges per library over TCP. The proof assumes the writer encodes the chosen fields correctly. The socket checks exercise that assumption on concrete examples.
+
+## 84 · The reader already knew the answer
+
+[Entry 83](#83--when-does-an-empty-response-need-a-length) supplied the body length directly to the reader model. A writer could have formatted the wrong number and that proof would still pass. [The new theorem](../spec/OUTBOUND.md#from-decimal-digits-to-the-next-response) makes the reader recover the number from the last field. Declaring one extra byte now fails the proof. We checked the actual field and blank line in the three libraries across 12 sizes. The runtime formatters and earlier headers remain outside the proof.
+
+Zero turned out to be the most informative size. Our Kestrel comparison handler threw on a zero-length PUT because it confused trailer support with availability. Skipping all empty bodies would have hidden trailers on a chunked PUT. [We added both cases](../comparison/boundary#can-an-empty-put-carry-a-trailer).
+
+## 85 · A client can report both success and failure
+
+The Node handler sent five framing bytes on a 205. The other six sent none after the header block. We captured the replies and [replayed them](../comparison/boundary#what-did-the-three-clients-read) in all three project clients.
+
+In the [TLA+ experiment](../tla#when-may-a-client-publish-an-empty-response), we let the client publish success just after the zero chunk line. The client later rejected an interrupted response. Our final error check passed. We added an invariant for the moment the application first sees the 205, then replayed every premature EOF offset from TLC. All three clients kept the two earlier results and withheld the 205 at every cut.

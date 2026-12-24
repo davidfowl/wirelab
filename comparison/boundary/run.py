@@ -1,6 +1,7 @@
 """Compare valid HTTP/1.1 body delivery and reuse on local production HTTP engines."""
 import argparse
 import http.client
+import io
 from pathlib import Path
 import socket
 import subprocess
@@ -57,12 +58,22 @@ def check_origin(engine, port, index, fields, first, last, expect_note):
         assert result == (200, PAYLOAD), result
 
 
-def read_head(reader, status):
+def read_head(reader, status, *, last_field=None):
     # Keep one buffered stream across all responses. HTTPResponse.begin()
     # would silently skip 100, which is one of the observations here.
     line = reader.readline()
     assert line.startswith(b"HTTP/1.1 %d " % status) and line.endswith(b"\r\n"), line
-    return http.client.parse_headers(reader)
+    if last_field is None:
+        return http.client.parse_headers(reader)
+    raw = []
+    while True:
+        field = reader.readline()
+        assert field.endswith(b"\r\n"), field
+        raw.append(field)
+        if field == b"\r\n":
+            break
+    assert raw[-2:] == [last_field, b"\r\n"], raw
+    return http.client.parse_headers(io.BytesIO(b"".join(raw)))
 
 
 def receive(reader, status, expected):
@@ -146,6 +157,82 @@ def check_bodyless(engine, port):
     print(engine, "HEAD 200 / GET 304 / HEAD 304 Content-Length", observed, flush=True)
 
 
+# Cover zero and both sides of decimal width changes. Each case ends with
+# an exact GET after a 205, including when the stored value is empty.
+LENGTHS = (0, 1, *(n for k in range(1, 6) for n in (10**k - 1, 10**k)))
+LIBRARIES = {"C#", "Blood", "Rattle"}
+
+
+def read_length(reader, engine, status, data, *, head=False):
+    # Compare the exact bytes of the modeled field and terminating blank line.
+    size = str(len(data))
+    field = b"Content-Length: " + size.encode("ascii") + b"\r\n" if engine in LIBRARIES else None
+    fields = read_head(reader, status, last_field=field)
+    lengths = fields.get_all("Content-Length", [])
+    codings = fields.get_all("Transfer-Encoding", [])
+    if head and not lengths:
+        assert not codings
+        return "absent"
+    if status == 205 and codings:
+        # RFC 9112 §7.1. The zero-size chunk occupies five bytes here.
+        assert not lengths and codings == ["chunked"] and not data
+        assert reader.read(5) == b"0\r\n\r\n"
+        return "chunked"
+    assert not codings and lengths == [size], (codings, lengths, size)
+    if not head:
+        assert reader.read(len(data)) == data
+    return "length"
+
+
+def check_empty_trailers(engine, port):
+    # RFC 9112 §§7.1–7.1.2. No nonempty chunks are required for a trailer.
+    for present in (False, True):
+        key = f"/empty-{int(present)}".encode("ascii")
+        note = b"X-Note: end\r\n" if present else b""
+        batch = (request(b"PUT", key, CHUNKED + b"Trailer: X-Note\r\n") +
+                 b"0\r\n" + note + b"\r\n" + request(b"GET", key, b"Connection: close\r\n"))
+        with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+            peer.sendall(batch)
+            marker = receive(reader, 201, b"")
+            if engine != "nginx":
+                assert marker == (["yes"] if present else []), (engine, marker)
+            read_length(reader, engine, 200, b"")
+            assert reader.read(1) == b""
+    print(engine, "2 empty chunked PUT pipelines passed", flush=True)
+
+
+def check_lengths(engine, port):
+    observed = set()
+    captures = []
+    for size in LENGTHS:
+        key = f"/length-{size}".encode("ascii")
+        data = (bytes(range(256)) * ((size + 255) // 256))[:size]
+        batch = (request(b"PUT", key, b"Content-Length: %d\r\n" % size) + data +
+                 request(b"HEAD", key) + request(b"GET", key) +
+                 request(b"GET", b"/control/reset") +
+                 request(b"GET", key, b"Connection: close\r\n"))
+        try:
+            with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+                peer.sendall(batch)
+                assert receive(reader, 201, b"") == []
+                # The last GET closes the connection. Preserve the next four
+                # responses verbatim, including both sets of GET payload bytes.
+                wire = reader.read()
+                stream = io.BytesIO(wire)
+                head = read_length(stream, engine, 200, data, head=True)
+                read_length(stream, engine, 200, data)
+                reset = read_length(stream, engine, 205, b"")
+                body_start = stream.tell() - (5 if reset == "chunked" else 0)
+                read_length(stream, engine, 200, data)
+                assert stream.read(1) == b""
+                captures.append((wire, data, body_start, reset))
+                observed.add((head, reset))
+        except Exception as error:
+            raise RuntimeError(f"{engine} failed length {size}") from error
+    print(engine, len(LENGTHS), "length pipelines passed. HEAD and 205 framing", sorted(observed), flush=True)
+    return captures
+
+
 def check_replacement(engine, port):
     # Both reads have status 200 and length 3. Only the bytes distinguish
     # a stale read. Swap the encodings to catch a leaked trailer as well.
@@ -202,6 +289,7 @@ http {{
     server {{
         listen 127.0.0.1:{port};
         root items;
+        location = /control/reset {{ return 205; }}
         location / {{ dav_methods PUT; }}
     }}
 }}
@@ -213,6 +301,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nginx", type=Path)
     parser.add_argument("--go-origin", type=Path)
+    parser.add_argument("--replay-clients", action="store_true", help="replay captured response bytes to each native client")
     parser.add_argument("--histories", action="store_true", help="check and replay the Lean two-key pipelines")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--include-libraries", action="store_true", help="also exercise the three project stores")
@@ -253,6 +342,8 @@ def main():
                 check_pipeline(engine, port)
                 check_replacement(engine, port)
                 check_bodyless(engine, port)
+                captures = check_lengths(engine, port)
+                check_empty_trailers(engine, port)
                 for index, rows in enumerate(sequences):
                     try:
                         check_history(port, rows)
@@ -260,6 +351,9 @@ def main():
                         raise RuntimeError(f"{engine} failed history {index}") from error
                 if sequences:
                     print(engine, len(sequences), "eight-request Lean histories passed", flush=True)
+            if args.replay_clients:
+                from comparison.boundary.replay import replay
+                replay(engine, captures, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
             print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 

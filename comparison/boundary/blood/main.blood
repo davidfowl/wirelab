@@ -4,6 +4,10 @@ namespace store
 priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res: wire.Response) {
     let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
     let method = req.method.view_of()
+    if std.bytes.eq(method, b"GET") && std.bytes.eq(req.target.view_of(), b"/control/reset") {
+        res.status = 205
+        return
+    }
     if std.bytes.eq(method, b"PUT") {
         res.status = if items.contains(key) { 204 } else { 201 }
         let data = std.bytes.Bytes.new()

@@ -17,6 +17,8 @@ successful experiment only when the named property fails.
 
 The separate [PipelineEffects model](PipelineEffects.tla) checks whether a pipelined GET sees a preceding PUT. Run `python tla/check-effects.py --replay` with Node installed. [Trace, assumptions, fairness and controls](../spec/PIPELINING.md) explain why both the order check and a 200 status check can pass with stale data. The checker explores a fresh key and a key with an existing value.
 
+The [empty response model](#when-may-a-client-publish-an-empty-response) checks the point at which a client reports a 205.
+
 These are separate bounded models. A property of one need not survive
 composition with the others. The loopback fixtures exercise selected
 projections of their behaviors. None of these checks proves refinement
@@ -332,3 +334,21 @@ separates queuing a successor from parsing it. Run
 from the project root after sourcing env.sh. The [study](../evidence/AFTER-FINAL.md)
 records assumptions, six changes, the Lean move comparison and the
 separate Go and direct-server experiments.
+
+## When may a client publish an empty response?
+
+[ResetPipeline](ResetPipeline.tla) starts after the client has read the head of a 205 response to GET. A second GET is outstanding. The two framing widths come from [our seven-server comparison](../comparison/boundary#two-ways-to-send-an-empty-205). The fixed response requires zero more bytes. The chunked response requires five, `0\r\n\r\n`, with no trailers. One additional token represents the complete GET response.
+
+The origin can send one byte at a time or close at any incomplete cut. An ordered proxy forwards one unit at a time and propagates EOF after flushing its queued bytes. The client can drain, publish, reject or accept the next response. Publication means making the 205 visible to its caller. Weak fairness of `Work` excludes infinite stuttering while an action remains possible. Every working step advances bounded counters or a one-way flag. The only intended resting states are rejection and successful delivery of the next reply.
+
+| Configuration | Observed result |
+| --- | --- |
+| [Baseline](ResetPipeline.cfg) | 149 states. Ordered transfer, correct terminal outcome, complete framing before publication, deadlock freedom and eventual completion passed. |
+| Report success after `0\r\n`, omit `CompleteBeforePublish` | 174 states passed. A reachable rejection still has the published flag set. |
+| Same client with full specification | TLC rejects publication at offset 3. |
+| Treat 205 like 204 | TLC rejects publication at offset 0. |
+| Proxy waits for publication before forwarding the fifth byte | Deadlock after four bytes reach the client. |
+
+Use the pinned TLC jar from `python tla/check.py` or set `TLC_JAR` to a local copy. From the project root, run `python tla/check-reset.py`. With Node and the [three protocol fixtures](../comparison/boundary#reproduce-the-run) built, add `--replay`. The [checker](check-reset.py) verifies the expected counterexamples and reads the rejected offsets from TLC's reachable states. It applies each offset to the [captured Node stream](../comparison/boundary/replay.py) before half-closing the test connection.
+
+The replay observes client output and exit status. The relay is modeled, and no proxy process participates in the replay. The model assumes a correctly decoded header, a reliable ordered byte stream up to EOF, and no retry. It does not model clocks, malformed chunk lines, arbitrary trailers or loss after the 205. See the [walkthrough](../spec/OUTBOUND.md#when-can-the-client-report-success).
