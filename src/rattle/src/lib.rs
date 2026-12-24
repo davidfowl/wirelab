@@ -16,6 +16,8 @@ mod literal_table;
 mod message;
 mod phase;
 mod shutdown;
+mod server_handoff;
+pub use server_handoff::{ServerHandoff, ServerTransport};
 pub use shutdown::{GracefulServer, ShutdownHandle, ShutdownResult};
 use phase::{Phase, MAX_REQUESTS};
 mod policy;
@@ -38,6 +40,12 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn server_handoff(tunnel: bool, get: bool, closing: bool, expect: bool, payload: bool,
+                          destination: bool, nominated: bool, offered: bool) -> u8 {
+        let allowed = if tunnel { destination } else { get && nominated && offered };
+        (allowed && !closing && !expect && !payload) as u8
+    }
+
     pub fn handoff(tunnel: bool, status: usize, closing: bool, nominated: bool, summary: usize, framed: bool) -> u8 {
         let eligible = if tunnel { (200..300).contains(&status) }
             else { status == 101 && nominated && summary == 1 && !framed };
@@ -107,6 +115,8 @@ pub struct Request {
     pub method: String,
     pub target: String,
     pub authority: String,
+    /// Configured protocol if this GET is eligible. The handler chooses whether to accept.
+    pub upgrade_protocol: Option<String>,
     pub headers: Fields,
     pub body: Vec<u8>,
     pub trailers: Fields,
@@ -136,7 +146,7 @@ struct Stream {
 }
 
 pub struct ResponseBody<'a> {
-    socket: &'a mut TcpStream,
+    socket: &'a mut dyn ServerTransport,
     started: std::time::Instant,
     timeout: Duration,
     remaining: Option<usize>,
@@ -154,7 +164,7 @@ impl ResponseBody<'_> {
 
     fn send(&mut self, mut bytes: &[u8]) -> io::Result<()> {
         while !bytes.is_empty() {
-            self.socket.set_write_timeout(Some(self.budget()?))?;
+            self.socket.write_timeout(self.budget()?)?;
             match self.socket.write(bytes) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(n) => bytes = &bytes[n..],
@@ -205,6 +215,7 @@ impl ResponseBody<'_> {
 
 pub struct Response {
     stream: Option<Stream>,
+    switch: Option<server_handoff::Switch>,
     pub status: usize,
     pub headers: Fields,
     pub body: Vec<u8>,
@@ -214,7 +225,7 @@ pub struct Response {
 
 impl Response {
     pub fn new(status: usize, body: Vec<u8>) -> Self {
-        Self { status, headers: Vec::new(), body, trailers: Vec::new(), stream: None }
+        Self { status, headers: Vec::new(), body, trailers: Vec::new(), stream: None, switch: None }
     }
 
     /// Supply an exact length, or None for chunked output. HEAD skips the producer.
@@ -251,6 +262,18 @@ impl Response {
         Some(())
     }
 
+    fn append_headers(&self, head: &mut Vec<u8>) -> Option<()> {
+        const RESERVED: &[&str] = &[
+            "content-length", "transfer-encoding", "connection", "date", "te", "keep-alive",
+            "trailer", "proxy-connection", "upgrade", "host", "expect",
+        ];
+        for (name, value) in &self.headers {
+            if RESERVED.iter().any(|field| name.eq_ignore_ascii_case(field)) { return None; }
+            Self::append_field(head, name, value, 0)?;
+        }
+        Some(())
+    }
+
     fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool) -> Option<Envelope> {
         if self.stream.is_some() && !self.body.is_empty() { return None; }
         let length = match &self.stream { Some(s) => s.length, None => Some(self.body.len()) };
@@ -268,14 +291,7 @@ impl Response {
         } else {
             date::start(&format!("{} ", self.status))
         }?.into_bytes();
-        const RESERVED: &[&str] = &[
-            "content-length", "transfer-encoding", "connection", "date", "te", "keep-alive",
-            "trailer", "proxy-connection", "upgrade", "host", "expect",
-        ];
-        for (name, value) in &self.headers {
-            if RESERVED.iter().any(|field| name.eq_ignore_ascii_case(field)) { return None; }
-            Self::append_field(&mut head, name, value, 0)?;
-        }
+        self.append_headers(&mut head)?;
         if close { head.extend_from_slice(b"Connection: close\r\n"); }
         let mut end = Vec::new();
         if !self.trailers.is_empty() {
@@ -351,6 +367,12 @@ pub struct ServerOptions {
     pub body_timeout: Duration,
     /// Per blocking socket write.
     pub write_timeout: Duration,
+    /// Exact CONNECT authority with port. None disables tunneling.
+    pub tunnel_authority: Option<String>,
+    /// One supported protocol name and optional version.
+    pub upgrade_protocol: Option<String>,
+    /// Single budget for the switching head, flush and borrowed channel.
+    pub handoff_timeout: Duration,
     /// Absolute deadline for discarding late input after output shutdown.
     pub drain_timeout: Duration,
 }
@@ -366,6 +388,9 @@ impl Default for ServerOptions {
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
+            tunnel_authority: None,
+            upgrade_protocol: None,
+            handoff_timeout: Duration::from_secs(5),
             drain_timeout: Duration::from_millis(phase::DRAIN_MILLIS),
         }
     }
@@ -378,10 +403,12 @@ impl ServerOptions {
             self.header_timeout,
             self.body_timeout,
             self.write_timeout,
+            self.handoff_timeout,
             self.drain_timeout,
         ];
         if !(1..=MAX_WORKERS).contains(&self.workers)
             || !(1..=MAX_REQUESTS).contains(&self.max_requests)
+            || !self.valid_handoff()
             || self.max_body_bytes > message::MAX_BODY
             || self.max_buffered_body_bytes < self.max_body_bytes
             || durations.iter().any(|d| d.is_zero() || d.as_nanos() > u64::MAX as u128)
@@ -406,25 +433,22 @@ impl Drop for Reservation<'_> {
     }
 }
 
-pub struct Server {
+/// Shared connection policy and buffered request budget for a listener
+/// or an application supplying its own duplex transports.
+pub struct ServerProtocol {
     available: AtomicUsize,
-    listener: TcpListener,
     options: ServerOptions,
+}
+
+pub struct Server {
+    listener: TcpListener,
+    protocol: ServerProtocol,
 }
 
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
-        options.validate()?;
-        let available = AtomicUsize::new(options.max_buffered_body_bytes);
-        Ok(Self { listener: TcpListener::bind(address)?, options, available })
-    }
-
-    fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
-        if bytes != 0 {
-            self.available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
-                |free| free.checked_sub(bytes)).ok()?;
-        }
-        Some(Reservation { available: &self.available, bytes })
+        let protocol = ServerProtocol::new(options)?;
+        Ok(Self { listener: TcpListener::bind(address)?, protocol })
     }
 
     /// Share the handler across workers. RFC 9112 §9.3.2 orders responses
@@ -432,8 +456,8 @@ impl Server {
     pub fn serve(&self, handler: impl Fn(Request) -> Response + Sync) -> io::Result<()> {
         phase::serve(
             &self.listener,
-            self.options.workers,
-            self.options.accept_retry_delay,
+            self.protocol.options.workers,
+            self.protocol.options.accept_retry_delay,
             |socket| self.serve_connection(socket, &handler),
         )
     }
@@ -447,16 +471,41 @@ impl Server {
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
         socket.set_nodelay(true).ok()?;
-        socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
+        socket.set_write_timeout(Some(self.protocol.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
         // Both normal completion and early error replies own the same teardown.
-        let outcome = self.session(&mut reader, &mut handler, worker);
-        phase::finish_output(reader.get_mut(), self.options.drain_timeout);
+        let outcome = self.protocol.session(&mut reader, &mut handler, worker);
+        phase::finish_output(reader.get_mut(), self.protocol.options.drain_timeout);
         outcome
     }
 
-    fn session(&self, reader: &mut BufReader<TcpStream>, handler: &mut impl FnMut(Request) -> Response,
+}
+
+impl ServerProtocol {
+    pub fn new(options: ServerOptions) -> io::Result<Self> {
+        options.validate()?;
+        let available = AtomicUsize::new(options.max_buffered_body_bytes);
+        Ok(Self { options, available })
+    }
+
+    /// Consume one transport. The transport's Drop owns final teardown.
+    pub fn serve_transport<T: ServerTransport>(&self, transport: T, mut handler: impl FnMut(Request) -> Response)
+        -> Option<()> {
+        transport.write_timeout(self.options.write_timeout).ok()?;
+        self.session(&mut BufReader::new(transport), &mut handler, None)
+    }
+
+    fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
+        if bytes != 0 {
+            self.available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+                |free| free.checked_sub(bytes)).ok()?;
+        }
+        Some(Reservation { available: &self.available, bytes })
+    }
+
+    fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, handler: &mut impl FnMut(Request) -> Response,
                worker: Option<&shutdown::Worker<'_>>) -> Option<()> {
+        let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
         for index in 0..self.options.max_requests {
             if let Some(slot) = worker { slot.phase(false)?; }
@@ -470,7 +519,7 @@ impl Server {
             if message::unsupported_major(&line) {
                 return date::reject(reader.get_mut(), "505 HTTP Version Not Supported");
             }
-            let Some(h) = message::read_head(&mut head, &line, None) else {
+            let Some(h) = message::read_head_with_upgrade(&mut head, &line, None, supported) else {
                 if head.timed_out || worker.is_some_and(|slot| slot.stopping()) { return None; }
                 return date::reject(reader.get_mut(), "400 Bad Request");
             };
@@ -486,9 +535,12 @@ impl Server {
             if h.refused_expectation {
                 return date::reject(reader.get_mut(), "417 Expectation Failed");
             }
-            if h.method == "CONNECT" {
-                return date::reject(reader.get_mut(), "501 Not Implemented");
-            }
+            let tunnel = h.method == "CONNECT";
+            let close = h.close || index + 1 == self.options.max_requests;
+            let eligible = match self.options.eligible(&h, close) {
+                Ok(value) => value,
+                Err(status) => return date::reject(reader.get_mut(), status),
+            };
             // Stop must honor any 100 Continue granted beyond this point.
             if let Some(slot) = worker { slot.phase(true)?; }
             // Local admission policy before RFC 9110 §10.1.1 Continue. Chunk
@@ -510,7 +562,6 @@ impl Server {
                 return date::reject(reader.get_mut(), "400 Bad Request");
             };
             if worker.is_some_and(|slot| slot.cancelled()) { return None; }
-            let close = h.close || index + 1 == self.options.max_requests;
             let head_only = h.method == "HEAD";
             let nominated = h.nominates(b"te");
             // RFC 9112 §9.3.2. Finish the handler before the next dispatch.
@@ -518,9 +569,22 @@ impl Server {
             let response = handler(Request {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
+                upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },
             });
             // RFC 9112 §9.6. Announce closure if the head is still ours.
             let close = close || worker.is_some_and(|slot| slot.stopping());
+            if response.switch.is_some() {
+                if close || !eligible { return date::reject(reader.get_mut(), "500 Internal Server Error"); }
+                let Some(head) = response.switching_head(tunnel, self.options.upgrade_protocol.as_deref()) else {
+                    return date::reject(reader.get_mut(), "500 Internal Server Error");
+                };
+                return response.switch?.run(reader, &head, self.options.handoff_timeout).ok();
+            }
+            // RFC 9112 §6.3. An ordinary 2xx would promise a tunnel with no owner.
+            if tunnel && (200..300).contains(&response.status) {
+                return date::reject(reader.get_mut(), "500 Internal Server Error");
+            }
+            let close = close || tunnel;
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
                 return date::reject(reader.get_mut(), "500 Internal Server Error");
             };
@@ -535,7 +599,7 @@ impl Server {
                     (stream.produce)(&mut writer).ok()?;
                     writer.complete(&envelope.end).ok()?;
                 }
-                socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
+                socket.write_timeout(self.options.write_timeout).ok()?;
             } else {
                 socket.write_all(&envelope.head).ok()?;
                 if envelope.send_body { socket.write_all(&response.body).ok()?; }

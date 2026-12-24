@@ -121,7 +121,23 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted declining all upgrades under the weakened switch contract', digest(out))
+        # The server has already checked the target. Its Host comparison
+        # still needs its own obligation, even for an approved destination.
+        host = '    ensures { tunnel ≡ true → destination ≡ false → result ≡ 0 }\n'
+        match = 'if destination { 1 } else { 0 }'
+        if source.count(host) != 1 or source.count(match) != 1:
+            raise ValueError("missing server destination obligation")
+        weak.write_text(source.replace(host, '').replace(match, '1'))
+        out = work / 'ignore_host_weak.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted ignoring a CONNECT Host mismatch under the weakened contract', digest(out))
         controls=[
+            ('ignore_connect_host', match, '1', ['destination ≡ false → result ≡ 0']),
+            ('ignore_upgrade_nomination', 'get && nominated && offered', 'get && offered',
+             ['tunnel ≡ false → nominated ≡ false → result ≡ 0']),
+            ('miss_upgrade_offer', 'get && nominated && offered { 1 }', 'get && nominated && offered { 0 }',
+             ['get ≡ true → nominated ≡ true → offered ≡ true → result ≡ 1']),
             ('decline_all_upgrades', accept, deny, ['summary ≡ 1 → framed ≡ false → result ≡ 1']),
             ('accept_advertisement', 'status == 101 && nominated', 'status >= 101 && nominated',
              ['101 < status → result ≡ 0']),

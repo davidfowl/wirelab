@@ -30,6 +30,7 @@
     },
     {
       "name": "Native Rattle",
+      "serverHandoff": ["src/rattle/bazel-bin/handler_checks", "--server-handoff"],
       "handoff": ["src/rattle/bazel-bin/handler_checks", "--handoff"],
       "controlledReads": ["src/rattle/bazel-bin/handler_checks", "--window"],
       "adapters": [

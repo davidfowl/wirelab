@@ -1,6 +1,6 @@
 # Crossing the HTTP/1.1 boundary
 
-The [public clients](../examples/client) can give the application a stream after CONNECT or a successful single-layer Upgrade. The [status 299 experiment](#what-did-841-handoff-tests-miss) shows how to test that decision in a new implementation. The [.NET server](#when-may-a-server-publish-the-channel) exposes a scoped callback. The [portable checks](../conformance#transfer-a-server-connection) let another server test the same boundary.
+The [public clients](../examples/client) can give the application a stream after CONNECT or a successful single-layer Upgrade. The [status 299 experiment](#what-did-841-handoff-tests-miss) shows how to test that decision in a new implementation. The [.NET and Rattle servers](#when-may-a-server-publish-the-channel) expose scoped callbacks. The [portable checks](../conformance#transfer-a-server-connection) let another server test the same boundary.
 
 The direct client and server support a local echo protocol named
 `fixture/1` and a CONNECT endpoint that terminates at the listener itself.
@@ -66,7 +66,7 @@ With [Blood](../src/blood/client_handoff.blood), the original variable is consum
 
 ## When may a server publish the channel?
 
-A client can send the head and the first bytes of the new protocol in one read. Suppose those bytes happen to form a second GET. Whether that GET belongs to HTTP depends on the outcome of the first request. The [public .NET server](../src/csharp/Http11#accepting-a-protocol-switch) makes three decisions in order.
+A client can send the head and the first bytes of the new protocol in one read. Suppose those bytes happen to form a second GET. Whether that GET belongs to HTTP depends on the outcome of the first request. The public [.NET](../src/csharp/Http11#accepting-a-protocol-switch) and [Rattle](../src/rattle#accepting-a-protocol-switch) servers make three decisions in order.
 
 ```mermaid
 flowchart LR
@@ -84,7 +84,7 @@ flowchart LR
 
 1. **Eligibility.** [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires Connection to nominate Upgrade. The server can select a protocol from a longer offer. Compare names without ASCII case and versions exactly. [CONNECT](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) uses the destination instead. We restrict CONNECT to one configured authority with matching Host and Upgrade to one configured layer on GET. Our profile rejects switching with pending Expect, positive content length, transfer coding, close or an exhausted request budget.
 2. **Consent.** An eligible request can still get a 403. Only an explicit acceptance supplies an owner. We validate the status and extra fields before starting the write. The server emits 200 for a tunnel and 101 for Upgrade. Neither response has HTTP content or framing fields. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) puts the boundary at the end of the head.
-3. **Commitment.** A buffered write can succeed while a flush fails. Our library requires both to finish before the callback runs. A flush is a local transport observation. It says nothing about delivery to the peer. Once writing starts, a failure cannot produce a second status. After transfer the callback reads the pooled prefix before any further socket input. HTTP never resumes.
+3. **Commitment.** A buffered write can succeed while a flush fails. Our library requires both to finish before the callback runs. A flush is a local transport observation. It says nothing about delivery to the peer. Once writing starts, a failure cannot produce a second status. After transfer the callback reads the buffered prefix before any further socket input. HTTP never resumes.
 
 ### How could the proof pass with a missing flush?
 
@@ -95,7 +95,25 @@ flowchart LR
 | Ignore Connection nomination | An offer alone changed the compiled answer from false to true. | A callback ran for a GET with only `Upgrade: ChAt/Ab`. |
 | Remove the flush | The eligibility instructions stayed identical. The ownership theorem still assumes accurate completion events. | At entry the callback saw zero flushed bytes, even though the complete 200 head was in the write buffer. |
 
-Run [the experiment](../evidence/check-server-handoff.py) after building the Release [test programs](../tests/library#public-server-handoff). The proof trusts the extractor, the CIL interpretation and the classified inputs. It does not establish that the caller passed the right arguments or waited for the right operations. The [lifetime checks](../tests/library/csharp/ServerHandoffLifetime.cs) exercise cancellation and revocation. The [switch model](../tla/Switch.tla) studies client ownership. Neither verifies live server transport scheduling. Blood and native Rattle still need public server adapters.
+Run [the experiment](../evidence/check-server-handoff.py) after building the Release [test programs](../tests/library#public-server-handoff). The proof trusts the extractor, the CIL interpretation and the classified inputs. It does not establish that the caller passed the right arguments or waited for the right operations. The [lifetime checks](../tests/library/csharp/ServerHandoffLifetime.cs) exercise cancellation and revocation. The [switch model](../tla/Switch.tla) studies client ownership. Neither verifies live server transport scheduling. Blood still needs a public server adapter.
+
+### Which decisions can a new server test on the wire?
+
+[Native Rattle](../src/rattle/src/server_handoff.rs) and [.NET](../src/csharp/ServerHandoff.cs) use the same eight classified inputs. Their implementations reach the rule in different ways. Lean interprets the .NET helper's instructions. Rattle checks the native function against [nine postconditions](../src/rattle/outbound/src/lib.rt). [Lean](../lean/ServerHandoffGate.lean) proves that every natural number satisfying those translated clauses equals the required answer, including every case where a switch must be allowed. That also rules out stray result codes.
+
+Eight Boolean inputs give 256 combinations. Some are impossible on the wire. A request cannot be both GET and CONNECT. Others collapse several encodings into the same decision. The [observer](../conformance/server_handoff.py) sends 288 combinations of method, close, Expect, framing, Host, nomination and offer. It varies framing even when the decoded body is empty. [Lean](../conformance/ServerHandoffStatus.lean) projects the same choices through a proven adapter and compares the expected final status of every row. The application in this test accepts every eligible request.
+
+| Request variation | Eligible | What the adapter must observe |
+|---|---|---|
+| GET with a nominated matching offer and no framing | Yes | 101, then exactly one new owner |
+| Same GET with Content-Length zero | Yes | Same boundary, covered by the read-width sweep |
+| Same GET with a zero chunk | No | Ordinary HTTP dispatch, then 403 |
+| Same chunked GET with Expect | No | 100, consume the chunk terminator, dispatch, then 403 |
+| CONNECT to the configured target with another valid Host | No | 400 before dispatch, even if the offer also matches |
+
+The last row is a local destination policy. The request target already passed the allowlist. We changed the helper to disregard the Host comparison. Rattle rejected the change. We then removed just the clause for a mismatched destination. Rattle proved the altered function against that weaker contract, and Lean showed that **both answers** satisfy it for the very same input. The wire case survives either change to the contract because its expected rejection is specified independently.
+
+To reproduce, build the [native adapters](../tests/library#public-server-handoff), then run `python evidence/check-native-grant.py --outbound` for the native mutations and `python evidence/check-handoff-gate.py` for the translation and ambiguity proof. The result assumes faithful extraction of the clauses and the supplied classification. The [scripted transport](../src/rattle/checks/server_handoff.rs) tests the actual parser, dispatch and borrowed channel. It cannot establish that every caller computes the eight inputs correctly.
 
 ## Why transfer the buffer?
 
@@ -249,7 +267,7 @@ We replaced that slice with an empty array in a [temporary client build](../evid
 | [UpgradeIL](../lean/UpgradeIL.lean) and [SwitchIL](../lean/SwitchIL.lean) | The [checker](../evidence/check-upgrade.py) extracts the table and 101 branch from the consumer's Http11.dll and separately checks the direct fixture. | Classified inputs, reflected metadata and restricted CIL semantics. This decision does not cover CONNECT or the stream wrapper. |
 | [Release CIL copy check](../verification/client_reuse.py) | The success path passes a copy of `input[pos..end]` and the transport to the new stream. Replacing the slice with an empty array fails this check. | This is a structural instruction check. Cursor correctness, runtime semantics and the constructor implementation remain assumptions. |
 | [HandoffReads.ownership](../lean/HandoffReads.lean) | For arbitrary HTTP read boundaries and application read sizes, bytes delivered so far, bytes still buffered and later bytes reconstruct the original payload in order. | The handoff was authorized and supplied the correct unread bytes. |
-| [Public client checks](../tests/library#public-client-handoff) | All three public client adapters each exercised 1,841 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
+| [Public client checks](../tests/library#public-client-handoff) | All three public client adapters each exercised 1,841 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers and two public servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
 
 ## Can refusing every Upgrade pass verification?
 

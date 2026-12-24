@@ -55,6 +55,26 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, message):
                 server_handoff.observe(case, altered)
 
+    def test_server_decisions_distinguish_framing_from_decoded_size(self):
+        rows = {c.name: c for c in server_handoff.decisions()}
+        self.assertEqual(len(rows), 288)
+        self.assertEqual(sum(c.interim for c in rows.values()), 64)
+        self.assertEqual(sum(c.transfer >= 0 for c in rows.values()), 6)
+        self.assertEqual(rows["gate.GET.0.0.empty.1.1.1"].status, 101)
+        zero = rows["gate.GET.0.0.chunks.1.1.1"]
+        self.assertTrue(zero.data.endswith(b"0\r\n\r\n"))
+        self.assertEqual((zero.calls, zero.status, zero.transfer), (1, 403, -1))
+        denied = rows["gate.CONNECT.0.1.fixed.1.0.0"]
+        self.assertEqual((denied.calls, denied.status, denied.interim), (0, 400, False))
+        ordinary = rows["gate.GET.0.1.fixed.1.1.1"]
+        reject = b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+        hint = b"HTTP/1.1 100 Continue\r\n\r\n"
+        server_handoff.observe(ordinary, f"1 0 -1 0 - {(hint + reject).hex()}")
+        with self.assertRaisesRegex(ValueError, "missing 100 Continue"):
+            server_handoff.observe(ordinary, f"1 0 -1 0 - {reject.hex()}")
+        with self.assertRaisesRegex(ValueError, "wrong response status"):
+            server_handoff.observe(ordinary, f"1 0 -1 0 - {(hint + hint + reject).hex()}")
+
     def test_server_flush_failure_never_grants_ownership(self):
         case = next(c for c in server_handoff.schedules() if c.name == "connect flush-error")
         head = b"HTTP/1.1 200 OK\r\nX-Accept: yes\r\n\r\n"
@@ -497,9 +517,9 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(result["failedServerHandoffs"], 1)
         self.assertEqual(result["untestedHandoffs"], 1)
         self.assertEqual(result["serverHandoffs"]["demo"]["error"], "early owner")
-        with patch("server_handoff.check", return_value=1234):
+        with patch("server_handoff.check", return_value=1522):
             result = self.report()
-        self.assertEqual(result["passedServerHandoffSchedules"], 1234)
+        self.assertEqual(result["passedServerHandoffSchedules"], 1522)
         self.assertEqual(result["passedSchedules"] + result["passedHandoffSchedules"], 0)
 
     def test_handoff_is_independent_and_can_be_required(self):

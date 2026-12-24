@@ -251,7 +251,7 @@ fn next_head<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, line: &mut Ve
 
 fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, h: message::Head) -> Option<Response> {
     let (body, trailers) = message::read_sections(reader, &h)?;
-    Some(Response { status: h.status, headers: h.fields, body, trailers, stream: None })
+    Some(Response { status: h.status, headers: h.fields, body, trailers, stream: None, switch: None })
 }
 
 fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, mut remaining: usize,

@@ -1,3 +1,4 @@
+mod server_handoff;
 mod window;
 mod handoff;
 mod eof;
@@ -130,6 +131,12 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let port = args.next().unwrap();
+    if port == "--server-handoff" {
+        return match args.next() {
+            Some(port) => server_handoff::listen(&port),
+            None => server_handoff::run(),
+        };
+    }
     if port == "--handoff" {
         return match args.next() {
             Some(kind) => handoff::echo(&kind, &args.next().unwrap()),

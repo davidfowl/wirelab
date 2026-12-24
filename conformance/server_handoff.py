@@ -1,6 +1,7 @@
 """Observe the server's transition from HTTP to a borrowed application channel."""
 import argparse
 from dataclasses import dataclass
+from itertools import product
 import subprocess
 
 TUNNEL = b"CONNECT origin.test:443 HTTP/1.1\r\n"
@@ -23,6 +24,47 @@ class Case:
     calls: int
     transfer: int = -1
     payload: bytes = b""
+    interim: bool = False
+
+
+def decisions():
+    """Vary the request facts independently of the byte segmentation sweep."""
+    for method, close, expect, framing, match, nominate, offer in product(
+            ("CONNECT", "GET", "POST"), (0, 1), (0, 1), ("empty", "fixed", "chunks"), (0, 1), (0, 1), (0, 1)):
+        tunnel = method == "CONNECT"
+        head = TUNNEL if tunnel else f"{method} /chat HTTP/1.1\r\n".encode()
+        head += HOST if match else b"Host: another.test:443\r\n"
+        if nominate:
+            head += NOMINATE
+        if close:
+            head += b"Connection: close\r\n"
+        if offer:
+            head += OFFER
+        if expect:
+            head += b"Expect: 100-continue\r\n"
+        if framing == "fixed":
+            head += b"Content-Length: 1\r\n"
+            body = b"x"
+        elif framing == "chunks":
+            head += b"Transfer-Encoding: chunked\r\n"
+            body = b"0\r\n\r\n"
+        else:
+            body = b""
+        head += b"\r\n"
+        name = f"gate.{method}.{close}.{expect}.{framing}.{match}.{nominate}.{offer}"
+        # The tunnel is refused before dispatch. Ordinary requests can
+        # still reach the application and receive its fallback 403.
+        if tunnel:
+            status = 400 if close or expect or body or not match else 200
+        elif method == "GET" and nominate and offer and not (close or expect or body):
+            status = 101
+        else:
+            status = 403
+        switches = status in (101, 200)
+        data = head + (PAYLOAD if switches else body)
+        yield Case(name, "accept", len(data), data, status, int(status != 400),
+                   len(data) if switches else -1, PAYLOAD if switches else b"",
+                   bool(not tunnel and expect and body))
 
 
 def schedules():
@@ -67,6 +109,8 @@ def schedules():
         for width in (1, len(data)):
             yield Case(f"{label} width={width}", "accept", width, data, status, calls)
 
+    yield from decisions()
+
 
 def observe(case, line):
     def require(ok, message):
@@ -87,6 +131,10 @@ def observe(case, line):
         expected = b"" if not case.status else b"HTTP/1."
         require(output == expected, "unexpected output after EOF or partial write")
         return
+    if case.interim:
+        temporary = b"HTTP/1.1 100 Continue\r\n\r\n"
+        require(output.startswith(temporary), "missing 100 Continue before ordinary dispatch")
+        output = output[len(temporary):]
     raw, end, suffix = output.partition(b"\r\n\r\n")
     require(end, "missing head terminator")
     start, *lines = raw.split(b"\r\n")

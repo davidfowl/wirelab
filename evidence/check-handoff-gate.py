@@ -62,6 +62,40 @@ theorem bothAnswers :
         else:
             compile_module("HandoffGate", "HandoffGate.exact", "HandoffGate.agreement")
 
+    # Server-side controls. Removing the destination rejection permits a
+    # wrong Host even if the implementation still checks the CONNECT target.
+    for module in ("ServerHandoff", "ServerHandoffGate"):
+        shutil.copyfile(ROOT / "lean" / (module + ".lean"), work / (module + ".lean"))
+    compile_module("ServerHandoff", "ServerHandoff.owner")
+    negative = "    ensures { tunnel ≡ true → destination ≡ false → result ≡ 0 }\n"
+    if source.count(negative) != 1:
+        raise ValueError("Expected one CONNECT destination obligation")
+    for control in (False, True):
+        path = work / "server.rt"
+        path.write_text(source.replace(negative, "") if control else source)
+        translate_clauses(path, work / "ServerHandoffClauses.lean",
+                          "pub fn server_handoff(tunnel: bool, get: bool, closing: bool, expect: bool, "
+                          "payload: bool, destination: bool, nominated: bool, offered: bool) -> u8",
+                          r"(?:tunnel|get|closing|expect|payload|destination|nominated|offered) ≡ "
+                          r"(?:true|false)|result ≡ [01]",
+                          "def serverHandoffSpec (tunnel get closing expect payload destination nominated offered "
+                          ": Bool) (result : Nat) : Prop :=")
+        compile_module("ServerHandoffClauses")
+        if control:
+            (work / "ServerWitness.lean").write_text("""import ServerHandoffClauses
+
+theorem wrongHost :
+    serverHandoffSpec true false false false false false false false 0 ∧
+    serverHandoffSpec true false false false false false false false 1 := by
+  simp [serverHandoffSpec]
+
+#print axioms wrongHost
+""")
+            compile_module("ServerWitness", "wrongHost")
+            print("Lean proved both answers are permitted for a mismatched CONNECT Host")
+        else:
+            compile_module("ServerHandoffGate", "ServerHandoffGate.exact", "ServerHandoffGate.agreement")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:

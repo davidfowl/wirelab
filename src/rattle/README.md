@@ -10,6 +10,49 @@ Start with the [standalone handler](examples). The [http11 library](src/lib.rs) 
 
 The [native contract](outbound/src/lib.rt) covers the decision on a classified head. The [Lean comparison](../../spec/HANDOFF.md#can-refusing-every-upgrade-pass-verification) checks its completeness. [Scripted reads](checks/handoff.rs) exercise byte ownership and connection lifetime.
 
+## Accepting a protocol switch
+
+Set either option on the listener. Both default to `None`. The handler can still refuse an eligible request. This example echoes opaque bytes and opens no outbound connection. Add application authorization before accepting a real switch.
+
+```rust
+use http11::{Response, Server, ServerHandoff, ServerOptions};
+use std::io;
+
+fn echo(channel: &mut dyn ServerHandoff) -> io::Result<()> {
+    let mut buffer = [0; 8192];
+    loop {
+        let n = channel.read(&mut buffer)?;
+        if n == 0 { return Ok(()); }
+        channel.write_all(&buffer[..n])?;
+        channel.flush()?;
+    }
+}
+
+fn main() -> io::Result<()> {
+    let options = ServerOptions {
+        tunnel_authority: Some("origin.test:443".to_owned()),
+        upgrade_protocol: Some("chat/Ab".to_owned()),
+        ..ServerOptions::default()
+    };
+    Server::bind("127.0.0.1:8080", options)?.serve(|request| {
+        if request.method == "CONNECT" { Response::accept_tunnel(echo) }
+        else if request.path() == "/chat" && request.upgrade_protocol.is_some() {
+            Response::accept_upgrade(echo)
+        } else { Response::new(403, Vec::new()) }
+    })
+}
+```
+
+CONNECT requires an exact configured target with port and a matching Host. For GET the server sets `request.upgrade_protocol` only when Connection nominates Upgrade and the offer contains the configured layer. The [profile](../../spec/HANDOFF.md#when-may-a-server-publish-the-channel) also requires another request slot, no close decision, no Expect, no transfer coding and no positive content length. The parsed decision survives changes to the application headers.
+
+The server checks status and optional application headers before writing 200 or 101. A body, trailers, reserved field or ordinary successful CONNECT response produces a 500 and closure. Once the write starts, a failure ends the exchange. The [callback](src/server_handoff.rs) runs only after the head flushes. Its mutable borrow routes reads through the original buffered reader, writes directly to the transport and ends when the callback returns. No HTTP successor is dispatched. The [native lifetime check](../../evidence/check-rattle-borrow.py) compiles this example, then confirms that extending the callback borrow to `'static` fails. The blocking worker checks the shared budget at I/O and completion boundaries. It cannot interrupt arbitrary application code.
+
+### Supplying a transport
+
+For an application that already owns a duplex transport, create one `ServerProtocol::new(options)?` and share it across connections. Call `protocol.serve_transport(transport, handler)` for each one. It consumes the transport and shares the buffered request budget. The host manages concurrency and final teardown. The TCP listener already handles those tasks.
+
+Implement `TimedRead`, `Write` and `ServerTransport`. Respect the latest read or write timeout, make ordinary HTTP writes visible without waiting for a later flush, and report errors on failure. The [test transport](checks/server_handoff.rs) observes the explicit switch flush, limits each read and records the exact position when the callback starts. The [portable server checks](../../conformance#transfer-a-server-connection) run without binding a listener.
+
 ## Client transports
 
 `ClientConnection<T>` owns one duplex byte stream. The default type is `TcpStream`. Existing TCP applications keep using `ClientConnection::new(socket, authority, options)`. The [controlled reader](checks/window.rs) supplies its own stream so a test can choose exactly which bytes the parser sees on each refill.
@@ -70,12 +113,13 @@ The library and the protocol fixture use the [same scoped workers and phase read
 | `header_timeout` | 10 s | Start line and all headers, including refills |
 | `body_timeout` | 30 s | Entire request body, including chunk framing and trailers |
 | `write_timeout` | 30 s | Per buffered write or one streaming response |
+| `handoff_timeout` | 5 s | Switching head, flush and protocol callback together |
 | `drain_timeout` | 100 ms | One budget for up to eight late reads after [output shutdown](../../spec/TEARDOWN.md) |
 | `max_requests` | 100 | Request count per connection |
 | `max_body_bytes` | 16 MiB | Decoded request body per exchange |
 | `max_buffered_body_bytes` | 128 MiB | [Shared reservations](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for all requests on this Server, including full per-request charges for chunks |
 
-Callers constructing every field explicitly must supply the new shared limit. You can also use `..ServerOptions::default()` for unspecified fields. The synchronous handler has no deadline. The public listener validates Upgrade syntax and supplies the headers to the handler. Only the [fixture](src/handoff.rs) selects its test protocol or opens a tunnel.
+Use `..ServerOptions::default()` for unspecified fields. The synchronous handler has no deadline. The listener validates Upgrade syntax even when switching is disabled.
 
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 

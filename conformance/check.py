@@ -23,7 +23,7 @@ def export(path):
     files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "server_handoff.py", "ServerHandoffAdapter.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -214,18 +214,25 @@ theorem candidateProbes (free n : Nat) :
 
 def handoff_oracle(work):
     from handoff import status_cases
-    shutil.copyfile(HERE / "HandoffStatus.lean", work / "HandoffStatus.lean")
-    run = subprocess.run(["lean", "--run", "HandoffStatus.lean"], cwd=work,
-                         env=dict(os.environ, LEAN_PATH=str(work)), text=True, timeout=120,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if run.returncode:
-        raise RuntimeError(run.stdout)
-    answers = run.stdout.splitlines()
-    for case, actual in zip(status_cases(), answers, strict=True):
-        expected = f"{case[0]} {case[4]}"
-        if actual != expected:
-            raise RuntimeError(f"observer {expected}, Lean {actual}")
-    print(f"Lean and observer agreed on {len(answers)} CONNECT and Upgrade status decisions.")
+    from server_handoff import decisions
+
+    def compare(module, expected, label):
+        shutil.copyfile(HERE / module, work / module)
+        run = subprocess.run(["lean", "--run", module], cwd=work,
+                             env=dict(os.environ, LEAN_PATH=str(work)), text=True, timeout=120,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if run.returncode:
+            raise RuntimeError(run.stdout)
+        answers = run.stdout.splitlines()
+        for row, actual in zip(expected, answers, strict=True):
+            if actual != row:
+                raise RuntimeError(f"observer {row}, Lean {actual}")
+        print(f"Lean and observer agreed on {len(answers)} {label}.")
+
+    compare("HandoffStatus.lean", (f"{c[0]} {c[4]}" for c in status_cases()),
+            "CONNECT and Upgrade status decisions")
+    compare("ServerHandoffStatus.lean", (f"{c.name} {c.status}" for c in decisions()),
+            "server handoff decisions")
 
 
 def eof_oracle(work):

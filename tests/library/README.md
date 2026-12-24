@@ -69,7 +69,7 @@ python conformance/handoff.py -- src/rattle/bazel-bin/handler_checks --handoff
 RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.library.handoff
 ```
 
-[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [native probe](../../src/rattle/checks/handoff.rs) checks local validation, connection retirement, transport lifetime, empty reads and restoration of the read timeout. The [Blood probe](blood/handoff.blood) records descriptor closure, outbound data and short reads through its network layer. The [portable observer](../../conformance#transfer-a-client-connection) runs 841 boundary and refusal cases and 1,000 status decisions for each client. Run `python evidence/check-blood-handoff.py` to reproduce the [299 omission](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) and the compiler rejection of a moved handle. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public .NET server adds six more exchanges to the 18 fixture exchanges.
+[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [native probe](../../src/rattle/checks/handoff.rs) checks local validation, connection retirement, transport lifetime, empty reads and restoration of the read timeout. The [Blood probe](blood/handoff.blood) records descriptor closure, outbound data and short reads through its network layer. The [portable observer](../../conformance#transfer-a-client-connection) runs 841 boundary and refusal cases and 1,000 status decisions for each client. Run `python evidence/check-blood-handoff.py` to reproduce the [299 omission](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) and the compiler rejection of a moved handle. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public .NET and Rattle servers add twelve exchanges to the 18 fixture exchanges.
 
 ## Public server handoff
 
@@ -84,7 +84,17 @@ python conformance/server_handoff.py -- dotnet tests/library/csharp/bin/Release/
 python evidence/check-server-handoff.py
 ```
 
-[The probe](csharp/ServerHandoffProbe.cs) records the callback's exact input and flush positions in 1,234 [portable schedules](../../conformance#transfer-a-server-connection). [Lifetime tests](csharp/ServerHandoffLifetime.cs) exercise overlapping operations, invalid response metadata, deadlines and an abandoned read. The [two changed builds](../../spec/HANDOFF.md#how-could-the-proof-pass-with-a-missing-flush) distinguish a wrong decision from an early callback. The loopback command above also runs all three clients against the public .NET server in both modes.
+For Rattle, build with the native toolchain and run the same adapter protocol.
+
+```sh
+(cd src/rattle && bazel build :handler_checks)
+python conformance/server_handoff.py -- src/rattle/bazel-bin/handler_checks --server-handoff
+python evidence/check-native-grant.py --outbound
+python evidence/check-rattle-borrow.py
+python evidence/check-handoff-gate.py
+```
+
+The [.NET](csharp/ServerHandoffProbe.cs) and [Rattle](../../src/rattle/checks/server_handoff.rs) probes each record the callback's exact input and flush positions in 1,522 [portable schedules](../../conformance#transfer-a-server-connection). [Lifetime tests](csharp/ServerHandoffLifetime.cs) exercise overlapping operations, invalid response metadata, deadlines and an abandoned read. The [two changed builds](../../spec/HANDOFF.md#how-could-the-proof-pass-with-a-missing-flush) distinguish a wrong decision from an early callback. The loopback command above also runs all three clients against both public servers in both modes.
 
 ## EOF and client reuse
 
@@ -226,6 +236,7 @@ dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
 (cd src/rattle && bazel build :handler_checks)
 python evidence/check-stream-length.py
 python evidence/check-native-grant.py --outbound
+python evidence/check-rattle-borrow.py
 python conformance/run.py stream -- tests/library/blood/checks
 python conformance/run.py stream -- src/rattle/bazel-bin/handler_checks
 python conformance/run.py stream -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll

@@ -17,9 +17,11 @@ CLIENTS = {
 if __name__ == "__main__":
     if RATTLE.read_bytes() != RATTLE.with_suffix(".verdict").read_bytes():
         raise RuntimeError("Rattle handoff adapter differs from the verdict")
-    public_port = 18093
-    public = [*CLIENTS[".NET 11"], "--server-handoff", str(public_port)]
-    for command, port in [*DIRECT, (public, public_port)]:
+    public = [
+        ([*CLIENTS[name], "--server-handoff", str(port)], port)
+        for name, port in ((".NET 11", 18093), ("Native Rattle", 18096))
+    ]
+    for command, port in [*DIRECT, *public]:
         with server(command, port):
             for name, client in CLIENTS.items():
                 for kind in ("connect", "upgrade"):

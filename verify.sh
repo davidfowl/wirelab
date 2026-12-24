@@ -70,6 +70,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-native-grant.py --outbound
+  python -u evidence/check-rattle-borrow.py
   python -u evidence/check-native-grant.py --declaration
   python -u evidence/check-request-weak.py
   sha256sum ../.tools/rattle/rattle/build/rattle src/rattle/bazel-bin/wire
@@ -132,7 +133,7 @@ if [[ ${1:-native} == native ]]; then
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
-    --require-server-handoff-for ".NET 11" > ../scratch/http11-coverage.json
+    --require-server-handoff-for ".NET 11" --require-server-handoff-for "Native Rattle" > ../scratch/http11-coverage.json
   python -u -m tests.library.admission
   python -m bench.csharp.dispatch --check --window-ms 2000
   python -u -m tests.library.handlers

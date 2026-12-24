@@ -1,0 +1,191 @@
+// Transport and callback observations only. The public implementation owns
+// the HTTP parser, eligibility decision and all writes of HTTP bytes.
+use super::window::{Script, Trace};
+use http11::{Response, Server, ServerHandoff, ServerOptions, ServerProtocol, ServerTransport, TimedRead};
+use std::io::{self, BufRead, Read, Write};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Default)]
+struct Observations {
+    fetched: usize,
+    flushed: usize,
+    entry: Option<(usize, usize)>,
+    payload: Vec<u8>,
+}
+
+struct Transport<'a> {
+    stream: Script<'a>,
+    trace: &'a Trace,
+    mode: &'a str,
+    events: Arc<Mutex<Observations>>,
+}
+
+impl Read for Transport<'_> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        let n = self.stream.read(dst)?;
+        self.events.lock().unwrap().fetched += n;
+        Ok(n)
+    }
+}
+
+impl TimedRead for Transport<'_> {
+    fn read_timeout(&self, timeout: Duration) -> io::Result<()> { self.stream.read_timeout(timeout) }
+}
+
+impl ServerTransport for Transport<'_> {
+    fn write_timeout(&self, timeout: Duration) -> io::Result<()> {
+        assert!(!timeout.is_zero());
+        Ok(())
+    }
+}
+
+impl Write for Transport<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.mode == "write-error" {
+            let left = 7usize.saturating_sub(self.trace.sent.borrow().len());
+            if left == 0 { return Err(io::ErrorKind::BrokenPipe.into()); }
+            return self.stream.write(&bytes[..left.min(bytes.len())]);
+        }
+        self.stream.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.mode == "flush-error" { return Err(io::ErrorKind::BrokenPipe.into()); }
+        self.events.lock().unwrap().flushed = self.trace.sent.borrow().len();
+        Ok(())
+    }
+}
+
+fn options() -> ServerOptions {
+    ServerOptions {
+        tunnel_authority: Some("origin.test:443".to_owned()),
+        upgrade_protocol: Some("chat/Ab".to_owned()),
+        ..ServerOptions::default()
+    }
+}
+
+fn preflight() -> io::Result<()> {
+    for protocol in ["", "/1", "chat/", "chat/1/2", "chat,other", "chat\r\n"] {
+        assert!(ServerProtocol::new(ServerOptions {
+            upgrade_protocol: Some(protocol.to_owned()), ..options()
+        }).is_err());
+    }
+    assert!(ServerProtocol::new(ServerOptions {
+        tunnel_authority: Some("no-port".to_owned()), ..options()
+    }).is_err());
+    let unexpected = |_: &mut dyn ServerHandoff| -> io::Result<()> { panic!("unexpected callback") };
+    let mut bad_body = Response::accept_tunnel(unexpected);
+    bad_body.body.push(42);
+    let mut bad_field = Response::accept_tunnel(unexpected);
+    bad_field.headers.push(("Content-Length".to_owned(), b"0".to_vec()));
+    let mut bad_tail = Response::accept_tunnel(unexpected);
+    bad_tail.trailers.push(("X-Note".to_owned(), Vec::new()));
+    let mut bad_status = Response::accept_tunnel(unexpected);
+    bad_status.status = 101;
+    let server = ServerProtocol::new(options())?;
+    let head = b"CONNECT origin.test:443 HTTP/1.1\r\nHost: origin.test:443\r\n\r\n";
+    let mut hex = Vec::new();
+    for byte in head { write!(hex, "{byte:02x}")?; }
+    for response in [bad_body, bad_field, bad_tail, bad_status, Response::accept_upgrade(unexpected),
+                     Response::new(200, Vec::new())] {
+        let trace = Trace::default();
+        let peer = Transport { stream: trace.peer(1, std::str::from_utf8(&hex).unwrap(), false)?,
+            trace: &trace, mode: "accept", events: Arc::default() };
+        let mut once = Some(response);
+        server.serve_transport(peer, |_| once.take().unwrap()).ok_or(io::ErrorKind::Other)?;
+        assert!(trace.sent.borrow().starts_with(b"HTTP/1.1 500 "));
+        assert!(trace.dropped.get());
+    }
+    Ok(())
+}
+
+fn emit(out: &mut impl Write, data: &[u8]) -> io::Result<()> {
+    if data.is_empty() { write!(out, "-")?; }
+    for byte in data { write!(out, "{byte:02x}")?; }
+    Ok(())
+}
+
+pub fn run() -> io::Result<()> {
+    preflight()?;
+    let server = ServerProtocol::new(options())?;
+    let mut out = io::stdout();
+    for line in io::stdin().lock().lines() {
+        let row = line?;
+        let mut fields = row.split_ascii_whitespace();
+        let mode = fields.next().ok_or(io::ErrorKind::InvalidInput)?;
+        let width = fields.next().and_then(|n| n.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+        let hex = fields.next().ok_or(io::ErrorKind::InvalidInput)?;
+        if fields.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
+
+        let trace = Trace::default();
+        let events = Arc::new(Mutex::new(Observations::default()));
+        let peer = Transport { stream: trace.peer(width, hex, false)?, trace: &trace, mode, events: events.clone() };
+        let mut calls = 0;
+        let result = server.serve_transport(peer, |request| {
+            calls += 1;
+            let tunnel = request.method == "CONNECT";
+            if mode == "decline" || (!tunnel && request.upgrade_protocol.is_none()) {
+                return Response::new(403, Vec::new());
+            }
+            let shared = events.clone();
+            let fail = mode == "owner-error";
+            let owner = move |channel: &mut dyn ServerHandoff| -> io::Result<()> {
+                {
+                    let mut log = shared.lock().unwrap();
+                    assert!(log.entry.is_none());
+                    log.entry = Some((log.fetched, log.flushed));
+                }
+                if fail { return Err(io::ErrorKind::Other.into()); }
+                assert_eq!(channel.read(&mut [])?, 0);
+                channel.write_all(&[0, 255])?;
+                channel.flush()?;
+                let mut buf = [0; 3];
+                loop {
+                    let n = channel.read(&mut buf)?;
+                    if n == 0 { break; }
+                    shared.lock().unwrap().payload.extend_from_slice(&buf[..n]);
+                }
+                Ok(())
+            };
+            let mut response = if tunnel { Response::accept_tunnel(owner) } else { Response::accept_upgrade(owner) };
+            response.headers.push(("X-Accept".to_owned(), b"yes".to_vec()));
+            response
+        });
+        assert_eq!(result.is_none(), mode.ends_with("-error"));
+        assert!(trace.dropped.get());
+        let log = events.lock().unwrap();
+        match log.entry {
+            Some((n, flushed)) => write!(out, "{calls} 1 {n} {flushed} ")?,
+            None => write!(out, "{calls} 0 -1 0 ")?,
+        }
+        emit(&mut out, &log.payload)?;
+        write!(out, " ")?;
+        emit(&mut out, &trace.sent.borrow())?;
+        writeln!(out)?;
+    }
+    Ok(())
+}
+
+fn echo(channel: &mut dyn ServerHandoff) -> io::Result<()> {
+    let mut buffer = [0; 8192];
+    loop {
+        let n = channel.read(&mut buffer)?;
+        if n == 0 { return Ok(()); }
+        channel.write_all(&buffer[..n])?;
+        channel.flush()?;
+    }
+}
+
+pub fn listen(port: &str) -> io::Result<()> {
+    let options = ServerOptions {
+        tunnel_authority: Some(format!("localhost:{port}")),
+        upgrade_protocol: Some("fixture/1".to_owned()),
+        ..ServerOptions::default()
+    };
+    Server::bind(&format!("127.0.0.1:{port}"), options)?.serve(|request| {
+        if request.method == "CONNECT" { Response::accept_tunnel(echo) }
+        else if request.path() == "/handoff" && request.upgrade_protocol.is_some() { Response::accept_upgrade(echo) }
+        else { Response::new(404, Vec::new()) }
+    })
+}

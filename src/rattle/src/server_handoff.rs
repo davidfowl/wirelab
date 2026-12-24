@@ -1,0 +1,151 @@
+//! RFC 9110 §§7.8, 9.3.6 and RFC 9112 §6.3. A protocol callback borrows
+//! the only reader, including any bytes after the HTTP head.
+#[cfg(not(feature = "contracts"))]
+use crate::outbound;
+use crate::{date, message, phase, policy, target, Response, ServerOptions, TimedRead};
+use std::io::{self, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+/// A duplex transport. Each blocking operation must honor its most recent timeout.
+pub trait ServerTransport: TimedRead + Write {
+    fn write_timeout(&self, timeout: Duration) -> io::Result<()>;
+}
+
+impl ServerTransport for TcpStream {
+    fn write_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.set_write_timeout(Some(timeout))
+    }
+}
+
+/// Opaque bytes after the HTTP boundary. The borrow ends with the callback.
+pub trait ServerHandoff: Read + Write {}
+
+type Owner = Box<dyn FnOnce(&mut dyn ServerHandoff) -> io::Result<()> + Send>;
+
+pub(super) struct Switch {
+    tunnel: bool,
+    owner: Owner,
+}
+
+impl ServerOptions {
+    pub(super) fn valid_handoff(&self) -> bool {
+        self.tunnel_authority.as_deref().is_none_or(|s|
+            s.len() <= message::LINE_WIRE - b"CONNECT  HTTP/1.1\r\n".len()
+            && target::resolve("CONNECT", s, s).is_some())
+        && self.upgrade_protocol.as_deref().is_none_or(|s|
+            s.len() <= message::LINE_WIRE - b"Upgrade: \r\n".len()
+            && message::protocol(s.as_bytes()).is_some())
+    }
+
+    // The request parser preserves the raw Host on CONNECT. Compare it to
+    // the allowlisted destination only after validating the complete head.
+    pub(super) fn eligible(&self, head: &message::Head, closing: bool) -> Result<bool, &'static str> {
+        let tunnel = head.method == "CONNECT";
+        let destination = if tunnel {
+            let authority = self.tunnel_authority.as_deref().ok_or("501 Not Implemented")?;
+            if head.target != authority { return Err("403 Forbidden"); }
+            head.fields.iter().any(|(k,v)| k == "host" && v == authority.as_bytes())
+        } else {
+            if self.upgrade_protocol.is_none() { return Ok(false); }
+            false
+        };
+        // CVE-2024-23326, spec/HANDOFF.md. An advertisement alone grants
+        // nothing. An offer may contain other layers alongside the match.
+        let allowed = outbound::server_handoff(tunnel, head.method == "GET", closing, head.expect,
+            head.size != 0 || head.mode == policy::Mode::Chunks, destination,
+            head.nominates(b"upgrade"), matches!(head.protocols, 1 | 3)) == 1;
+        if tunnel && !allowed { return Err("400 Bad Request"); }
+        Ok(allowed)
+    }
+}
+
+impl Response {
+    pub fn accept_tunnel(owner: impl FnOnce(&mut dyn ServerHandoff) -> io::Result<()> + Send + 'static) -> Self {
+        Self::accept(true, Box::new(owner))
+    }
+
+    pub fn accept_upgrade(owner: impl FnOnce(&mut dyn ServerHandoff) -> io::Result<()> + Send + 'static) -> Self {
+        Self::accept(false, Box::new(owner))
+    }
+
+    fn accept(tunnel: bool, owner: Owner) -> Self {
+        let mut response = Self::new(if tunnel { 200 } else { 101 }, Vec::new());
+        response.switch = Some(Switch { tunnel, owner });
+        response
+    }
+
+    pub(super) fn switching_head(&self, tunnel: bool, protocol: Option<&str>) -> Option<Vec<u8>> {
+        if self.switch.as_ref()?.tunnel != tunnel || self.status != (if tunnel { 200 } else { 101 })
+            || !self.body.is_empty() || !self.trailers.is_empty() || self.stream.is_some()
+            || self.headers.len() > message::MAX_FIELDS - if tunnel { 1 } else { 2 } {
+            return None;
+        }
+        let mut head = if tunnel {
+            date::start("200 Connection Established")?.into_bytes()
+        } else {
+            let mut bytes = b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n".to_vec();
+            Self::append_field(&mut bytes, "Upgrade", protocol?.as_bytes(), 0)?;
+            bytes
+        };
+        self.append_headers(&mut head)?;
+        head.extend_from_slice(b"\r\n");
+        (head.len() <= message::SECTION).then_some(head)
+    }
+}
+
+struct Channel<'a, T> {
+    reader: &'a mut BufReader<T>,
+    budget: phase::Budget,
+}
+
+impl<T: ServerTransport> ServerHandoff for Channel<'_, T> {}
+
+impl<T> Channel<'_, T> {
+    fn remaining(&self) -> io::Result<Duration> {
+        let nanos = self.budget.remaining();
+        if nanos == 0 { return Err(io::ErrorKind::TimedOut.into()); }
+        Ok(Duration::from_nanos(nanos))
+    }
+}
+
+impl<T: ServerTransport> Read for Channel<'_, T> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if bytes.is_empty() { return Ok(0); }
+        let left = self.remaining()?;
+        if self.reader.buffer().is_empty() { self.reader.get_ref().read_timeout(left)?; }
+        let count = self.reader.read(bytes)?;
+        self.remaining()?;
+        Ok(count)
+    }
+}
+
+impl<T: ServerTransport> Write for Channel<'_, T> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.reader.get_ref().write_timeout(self.remaining()?)?;
+        let count = self.reader.get_mut().write(bytes)?;
+        self.remaining()?;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.reader.get_ref().write_timeout(self.remaining()?)?;
+        self.reader.get_mut().flush()?;
+        self.remaining()?;
+        Ok(())
+    }
+}
+
+impl Switch {
+    pub(super) fn run<T: ServerTransport>(self, reader: &mut BufReader<T>, head: &[u8], timeout: Duration)
+        -> io::Result<()> {
+        // A failed write or flush may already have sent bytes. No HTTP
+        // recovery or subsequent dispatch is possible from this point.
+        let mut channel = Channel { reader, budget: phase::Budget::start(timeout) };
+        channel.write_all(head)?;
+        channel.flush()?;
+        (self.owner)(&mut channel)?;
+        channel.remaining()?;
+        Ok(())
+    }
+}

@@ -64,9 +64,9 @@ impl Server {
         // the backlog. Only use the duplicate for shutdown, never for I/O.
         let listener = TcpStream::from(OwnedFd::from(self.listener.try_clone()?));
         let mut slots = Vec::new();
-        for _ in 0..self.options.workers { slots.push(None); }
+        for _ in 0..self.protocol.options.workers { slots.push(None); }
         let state = State {
-            listener: Some(listener), slots, workers: self.options.workers,
+            listener: Some(listener), slots, workers: self.protocol.options.workers,
             grace, stopped: None, expired: false,
         };
         let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new() });
@@ -145,7 +145,7 @@ impl Worker<'_> {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => {
                     let state = shared.state.lock().unwrap();
-                    let _ = shared.changed.wait_timeout_while(state, server.options.accept_retry_delay,
+                    let _ = shared.changed.wait_timeout_while(state, server.protocol.options.accept_retry_delay,
                         |s| s.stopped.is_none()).unwrap();
                 }
             }
@@ -170,12 +170,12 @@ impl GracefulServer {
         let server = &self.server;
         let handler = &handler;
         std::thread::scope(|scope| {
-            for index in 0..server.options.workers {
+            for index in 0..server.protocol.options.workers {
                 let worker = Worker { control: &self.control, index };
                 if let Err(e) = std::thread::Builder::new().spawn_scoped(scope, move || worker.run(server, handler)) {
                     // The failed spawn drops its worker. Exclude the remaining
                     // unstarted slots and bound any operations already in flight.
-                    self.control.shared.state.lock().unwrap().workers -= server.options.workers - index - 1;
+                    self.control.shared.state.lock().unwrap().workers -= server.protocol.options.workers - index - 1;
                     self.control.stop()?;
                     self.monitor();
                     return Err(e);

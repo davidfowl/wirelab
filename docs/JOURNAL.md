@@ -1660,3 +1660,13 @@ We gave the [public .NET server](../src/csharp/Http11#accepting-a-protocol-switc
 We [changed two builds](../spec/HANDOFF.md#how-could-the-proof-pass-with-a-missing-flush). Lean and the observer both caught a missing Connection check. Removing the flush preserved the entire compiled decision. Even the captured output looked right. Recording **bytes flushed when the callback started** exposed the error. Future servers can reuse that observation without sharing our API.
 
 The larger async method also changed compiler-generated field numbers and branch distances. The [EOF extractor](../verification/eof_path.py) now identifies the selector store and both skip targets by their instructions and passes the actual distances to [Lean](../lean/EOFIL.lean). We reran the head and body EOF controls. The changed error paths still failed. This was a change in the verification tooling, with no change to the EOF rule.
+
+## 127 · Two servers, one callback contract
+
+The [Rattle server](../src/rattle#accepting-a-protocol-switch) now accepts the same scripted transport as .NET through its own API. The key observation is still the number of bytes fetched and flushed **at callback entry**. We reused the observer unchanged for the original 1,234 schedules. Then we added [288 request combinations](../spec/HANDOFF.md#which-decisions-can-a-new-server-test-on-the-wire) for both servers. The method, Host, offer and framing have to agree before the new protocol can start.
+
+The most useful pair has the same decoded body. A GET with a matching nominated offer and zero Content-Length may switch. Send an empty chunked body instead and our policy keeps it in HTTP. An application that tries to reconstruct eligibility from the decoded body length has already lost that distinction. The two APIs carry the parsed decision into the handler.
+
+We [removed the Host obligation](../evidence/check-native-grant.py) from the Rattle contract and changed the helper to ignore a mismatch. Rattle proved it. Lean showed that the weakened clauses allowed either outcome. Restoring that single clause made Rattle reject the altered helper. The wire case has its own expected answer, so it can challenge an implementation even when the helper and its contract change together.
+
+The same ownership rule also calls for different kinds of evidence. .NET revokes the channel and drains outstanding operations. Native Rattle [rejects a callback that tries to extend the borrow](../evidence/check-rattle-borrow.py) during compilation. Neither check proves the parser supplied the right suffix. That still requires observing the bytes and connecting the real reader to the model.

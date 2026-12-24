@@ -140,7 +140,7 @@ python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
-    --require-server-handoff-for ".NET 11" > coverage.json
+    --require-server-handoff-for ".NET 11" --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
 Each public library covers 951 schedules. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
@@ -366,7 +366,7 @@ The HTTP handler decides whether to switch. The new protocol can start only afte
 python conformance/server_handoff.py -- ./my-server --server-handoff
 ```
 
-Start a fresh connection for each line of stdin. Read `MODE WIDTH INPUT_HEX`, using `-` for empty input. Each transport read returns the smaller of the requested size, WIDTH and the remaining input, followed by EOF. Enable persistent connections with room for another request. Configure CONNECT for `origin.test:443` and GET Upgrade for `chat/Ab`. Use the library's own parsing and eligibility checks. Have the handler accept an eligible CONNECT with 200 or an eligible Upgrade with 101, adding `X-Accept: yes` to either. Return 403 with zero content length otherwise. Malformed heads and invalid CONNECT requests can fail before dispatch. The [C# adapter](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/ServerHandoffProbe.cs) shows the separation.
+Start a fresh connection for each line of stdin. Read `MODE WIDTH INPUT_HEX`, using `-` for empty input. Each transport read returns the smaller of the requested size, WIDTH and the remaining input, followed by EOF. Enable persistent connections with room for another request. Configure CONNECT for `origin.test:443` and GET Upgrade for `chat/Ab`. Use the library's own parsing and eligibility checks. Have the handler accept an eligible CONNECT with 200 or an eligible Upgrade with 101, adding `X-Accept: yes` to either. Return 403 with zero content length otherwise. Malformed heads and invalid CONNECT requests can fail before dispatch. The [C#](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/ServerHandoffProbe.cs) and [native Rattle](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/server_handoff.rs) adapters show how to instrument two different transport APIs.
 
 | MODE | Behavior |
 |---|---|
@@ -376,7 +376,11 @@ Start a fresh connection for each line of stdin. Read `MODE WIDTH INPUT_HEX`, us
 | `flush-error` | Record the complete response head and fail its flush. |
 | `owner-error` | Fail on entry to the owner before any opaque I/O. |
 
-Print `CALLS OWNERS FETCHED COMMITTED INPUT_HEX OUTPUT_HEX` once per line. The first two counts measure HTTP handler and protocol callback entries. At callback entry record cumulative bytes fetched from the transport and bytes successfully flushed. With no callback report `-1 0` for those positions. Finish with opaque bytes delivered to the owner and **all** captured output, using `-` for empty buffers. A failed switch cannot append a second HTTP response. The 1,234 schedules include a suffix that looks like a second request, every read width for five accepted heads, truncated heads and failures on both sides of the switch.
+Print `CALLS OWNERS FETCHED COMMITTED INPUT_HEX OUTPUT_HEX` once per line. The first two counts measure HTTP handler and protocol callback entries. At callback entry record cumulative bytes fetched from the transport and bytes successfully flushed. With no callback report `-1 0` for those positions. Finish with opaque bytes delivered to the owner and **all** captured output, using `-` for empty buffers. A failed switch cannot append a second HTTP response. The first 1,234 schedules include a suffix that looks like a second request, every read width for five accepted heads, truncated heads and failures on both sides of the switch.
+
+Another 288 cases vary method (CONNECT, GET, POST), closure, Expect, framing, Host, Connection nomination and protocol membership. **An empty decoded body can still have framing.** With the matching GET offer, no length permits a switch, while a zero chunk completes an ordinary HTTP request. For this profile the handler returns 403 on an ineligible GET or POST. Send exactly `HTTP/1.1 100 Continue\r\n\r\n` first if that request has Expect and a fixed or chunked body. Ineligible CONNECT gets 400 before dispatch and before Continue. These are local admission and application choices. A different destination and disabled CONNECT have separate rules.
+
+Run `python conformance/check.py --lean` to compare the [288 final status decisions](ServerHandoffStatus.lean) with the adapter proven against the portable rule. The observer checks the actual interim responses and callback entries independently. A complete run has 1,522 server schedules per implementation.
 
 In CI set `"serverHandoff": ["./my-server", "--server-handoff"]` beside `adapters` and pass `--require-server-handoff-for NAME`. Missing commands remain untested under `serverHandoffs`.
 
