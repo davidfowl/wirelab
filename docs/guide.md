@@ -171,12 +171,17 @@ listed SDK 11.0.101 and ASP.NET Core 11.0.1 at the time of this build.
 This uses the shipped runtime. The latest main-branch Kestrel tests are
 source references, separate from runtime binaries.
 
+[scripts/setup-toolchains.sh](../scripts/setup-toolchains.sh) installs the pinned Lean,
+Dafny, Bazel and Blood releases and the SDK beside the checkout, checking each download
+against a recorded SHA-256. Install Clang 19, LLD 19 and rustup first. Pass `--rattle` to
+bootstrap the Rattle compiler too and compare it with the [recorded hash](../evidence/rattle-bootstrap.log).
+
 See [env.sh](../env.sh) for workspace-local paths. Versions used here are Lean
 4.19.0, Blood 0.0.19 with Clang/LLD 19, .NET SDK 11.0.101, Dafny 4.11.0,
 Rust 1.100.1 for compatibility, Bazel 9.3.1 and anthropics/rattle
-3237c1496bb7566637d2bacf51c67d8c984d4e56 in /workspace/.tools/rattle.
+3237c1496bb7566637d2bacf51c67d8c984d4e56 in ../.tools/rattle.
 The Rattle bootstrap uses its pinned nightly and musl target. Check
-/workspace/scratch/bootstrap.log before running another bootstrap. Upstream's
+../scratch/bootstrap.log before running another bootstrap. Upstream's
 bootstrap script deletes intermediate stage directories on restart.
 
 See the [coverage matrix](COVERAGE.md) for remaining work.
