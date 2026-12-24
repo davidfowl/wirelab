@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Http11;
@@ -113,7 +114,10 @@ sealed partial class Wire
         }
     }
 
-    internal async Task<(ClientResponse Response, bool Reusable)> ExchangeAsync(
+    // These internal operations have a single awaiter. Pool the suspended
+    // state machine without reusing a request, response or timeout source.
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    internal async ValueTask<(ClientResponse Response, bool Reusable)> ExchangeAsync(
         ClientRequest request, ClientOptions options, CancellationTokenSource exchange)
     {
         int remaining = options.MaxInterim;
@@ -190,7 +194,8 @@ sealed partial class Wire
         await transport.FlushAsync(cancellation);
     }
 
-    async Task<(ClientResponse Response, bool Reusable)> ReadClientReplyAsync(
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    async ValueTask<(ClientResponse Response, bool Reusable)> ReadClientReplyAsync(
         string method, int remaining, CancellationTokenSource? upload)
     {
         var (status, mode, size, close) = await ReadFinalHeadAsync(method, remaining);
@@ -206,7 +211,8 @@ sealed partial class Wire
         return (result, ClientReuse(close, end - pos));
     }
 
-    async Task<(int status, Mode mode, int size, bool close)> ReadFinalHeadAsync(string method, int remaining)
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    async ValueTask<(int status, Mode mode, int size, bool close)> ReadFinalHeadAsync(string method, int remaining)
     {
         while (true)
         {

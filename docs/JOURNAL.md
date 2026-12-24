@@ -1878,3 +1878,9 @@ We made the transport peer, the previous request and the destination all differe
 A second question came from [Go's writer](../comparison/forward). Does appending a slash always preserve meaning? For server-wide OPTIONS the last proxy uses an empty path to recognize the asterisk form. Deleting that obligation let native Rattle prove a decision that kept the asterisk in the URI. [Lean](../evidence/check-forward.py) exhibited both allowed results. The repaired contract fixes the decision. The [socket test](../spec/TARGETS.md#why-does-a-trailing-slash-matter) still has to check what gets written.
 
 The [first .NET comparison](../bench/csharp/forward) found an allocation deficit on all six pairs. Identical bytes on the wire gave us a way to investigate the client without changing the workload.
+
+## 151 · Does pooling close the allocation gap?
+
+Each of three internal .NET client operations has one consumer. That let us use a pooling async method builder without exposing pooled operations through the library API. The [controlled reader](../tests/library/csharp/ClientChecks.cs) checks earlier responses after later operations succeed or cancel. We still trust the runtime to recycle state machines correctly.
+
+In [six matched groups](../bench/csharp/forward#what-if-the-internal-awaiters-can-be-reused), median allocation fell 19.8%. We still allocate almost twice as much as SocketsHttpHandler. Timing varied considerably, including a group where pooling almost doubled CPU time. The next measurement should separate inline completion from suspension and attribute the remaining allocations before making another change.

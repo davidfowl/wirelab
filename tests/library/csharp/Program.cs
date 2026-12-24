@@ -29,6 +29,7 @@ if (args is ["--forward", var forwardPort, var verb, var origin, var path, var f
     await PipelineChecks.Forward(int.Parse(forwardPort), verb, origin, path, forwardMode);
     return;
 }
+
 if (args is ["--pipeline", var pipelinePort, var pipelineMode])
 {
     await PipelineChecks.Observe(int.Parse(pipelinePort), pipelineMode);

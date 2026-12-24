@@ -28,8 +28,55 @@ sealed class ClientChecks(byte[] input, bool stall = false) : TestConnection(inp
         throw new Exception($"Expected {typeof(T).Name}");
     }
 
+    // Suspend every exchange before its first response byte. Each caller
+    // must still own its result after other requests reuse async machinery.
+    sealed class Delayed(byte[] input) : TestConnection(input)
+    {
+        readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Release() => release.SetResult();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            await release.Task.WaitAsync(token);
+            return await base.ReadAsync(buffer, token);
+        }
+    }
+
+    static async Task CheckIsolation()
+    {
+        List<(int Id, ClientResponse Response)> retained = [];
+        for (int i = 0; i < 64; ++i)
+        {
+            var bytes = System.Text.Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 200 OK\r\nX-Id: {i}\r\nContent-Length: 1\r\n\r\n{(char)('A' + i % 26)}");
+            var peer = new Delayed(bytes);
+            await using var client = new ClientConnection(peer, "proxy.test");
+            using var stop = new CancellationTokenSource();
+            var request = new ClientRequest("GET", "/") { ForwardAuthority = $"origin-{i}.test" };
+            var pending = client.SendAsync(request, stop.Token);
+            if (pending.IsCompleted) throw new Exception("Expected a suspended read");
+            if (i % 4 == 1)
+            {
+                stop.Cancel();
+                await Reject<OperationCanceledException>(pending);
+                if (client.CanSend) throw new Exception("Reused a cancelled exchange");
+            }
+            else
+            {
+                peer.Release();
+                retained.Add((i, await pending));
+                if (!client.CanSend) throw new Exception("Lost a completed exchange");
+            }
+        }
+        foreach (var (id, response) in retained)
+            if (response.Headers[0].Value != id.ToString() || response.Body.Length != 1 ||
+                response.Body.Span[0] != 'A' + id % 26)
+                throw new Exception("Retained response changed after another exchange");
+    }
+
     public static async Task Check()
     {
+        await CheckIsolation();
         var get = new ClientRequest("GET", "/");
         var input = "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx"u8.ToArray();
         var stream = new ClientChecks(input);
@@ -104,6 +151,6 @@ sealed class ClientChecks(byte[] input, bool stall = false) : TestConnection(inp
             if (!stream.closed || client.CanSend || sent == 0 || stream.output.WrittenCount != sent)
                 throw new Exception("Unexpected write after cancellation");
         }
-        Console.WriteLine("Client preflight, read-ahead, interim limit, cancellation and single-owner checks passed");
+        Console.WriteLine("Client isolation, preflight, read-ahead, interim limit, cancellation and single-owner checks passed");
     }
 }

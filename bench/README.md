@@ -1,5 +1,7 @@
 # HTTP/1.1 performance experiments
 
+[Client proxy traffic](csharp/forward) compares .NET 11 allocations, CPU time, elapsed time and peak RSS against SocketsHttpHandler.
+
 Start with the [latest seven-server comparison](csharp/fields#how-do-the-seven-servers-compare-now) and [how we measure CPU, memory and latency](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
 
 The [.NET 11 allocation study](csharp) separates request reading, handler execution and response writing. It includes the before and after socket measurements.
