@@ -8,7 +8,7 @@ Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independen
 
 ## Test a new HTTP implementation
 
-Start with the [portable conformance kit](conformance). Supply a small server or client adapter. Run the same wire cases, check the independent Lean contracts and replay the TLA+ models. The kit explains how to add a rule and how to show that a test or proof actually detects a broken decision.
+Start with the [portable conformance kit](conformance). Start with [48 framing decisions](conformance#check-a-framing-decision-before-opening-a-socket) or supply a small server or client adapter. Run the same wire cases, check the independent Lean contracts and replay the TLA+ models. The kit explains how to add a rule and how to show that a test or proof actually detects a broken decision.
 
 ```sh
 python conformance/check.py --export http11-kit.zip

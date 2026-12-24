@@ -2,6 +2,8 @@
 
 Take one rule from the specification, make it observable at the application boundary, and run it against your own implementation. The [wire cases](cases.json) need Python 3.10+ and a loopback TCP adapter. The [Lean contracts](../lean/StreamLength.lean) and [TLA+ model](../tla/Reuse.tla) run separately. None of these steps imports the project's server or client code.
 
+For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
+
 This is a starter suite. It checks 42 behaviors across eight profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
@@ -183,6 +185,41 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 | admission.overlap, admission.release | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits an immediate final response. [§15.6.4](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) describes temporary overload. Exact charging is local policy. | [BodyBudget.fits](../lean/BodyBudget.lean) assumes atomic debits and one release per live charge. [Admission](../tla/Admission.tla) tests what happens if a caller breaks those assumptions. |
 
 ## 3. Connect an implementation to a proof
+
+### Check a framing decision before opening a socket
+
+A useful first adapter is a function with three arguments. Ask the **actual framing selector** how it will find the next message. For example, an ordinary request and response without framing fields look similar. The request ends at the blank line. The response can run until EOF. One extra bit of context changes whether the next octet belongs to this message.
+
+```sh
+python conformance/framing.py --inputs > inputs.txt
+./my-framing-adapter < inputs.txt > modes.txt
+python conformance/framing.py modes.txt
+```
+
+Each input line contains three space-separated names. Map these to your implementation's internal types and print one result per line, in order. The [driver](framing.py) emits the full product in the order below, with length changing fastest.
+
+| Input | Values | What the caller has established |
+| --- | --- | --- |
+| Role | `request response noBody handoff` | Ordinary request, ordinary response, response ending with its head, or approved protocol change. |
+| Transfer-Encoding | `absent chunked other invalid` | Missing, ends in chunked, ends in another coding, or fails validation. |
+| Content-Length | `absent valid invalid` | Missing, accepted decimal length including zero, or fails validation. |
+
+Print one of `Empty Fixed Chunks Eof Switch Reject`. These name the boundary rule. A fixed length of zero still selects `Fixed`. Validate metadata and authorize upgrades separately. A `noBody` row returning `Empty` never grants permission to send a prohibited field. A `handoff` row assumes the application already agreed to switch. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) governs precedence. Rejecting conflicting framing fields on ordinary messages is the project's conservative choice.
+
+The checker first reports any differing input by name and line number. It then translates only the enumerated observations to a Lean function. Lean checks the entire function against [Wire.decide](../lean/Policy.lean), including rejection of conflicting framing fields, absence of EOF on requests, HEAD boundaries and successful CONNECT handoffs. As a control, the checker changes the first observation to `Eof`. Lean must identify the request with both fields absent. A test of conflicting fields alone would miss that mistake.
+
+**The theorem covers the observed table.** It assumes a faithful adapter. It cannot establish that real bytes map to the correct row, that the live path uses the selector, or that the parser obeys the chosen boundary. Pair it with `server.fixed-binary-reuse`, `client.hints-head-chunks` and `client.close-delimited`. Bind the decision to your build separately. See the [compiled selector example](https://github.com/davidfowl/http11/blob/main/lean/FramingBridge.lean).
+
+The three project fixtures already export these rows. From a built checkout, compare all three at once.
+
+```sh
+dotnet src/csharp/bin/Release/net11.0/Direct.dll policy > dotnet.txt
+src/blood/wire policy > blood.txt
+src/rattle/bazel-bin/wire policy > rattle.txt
+python conformance/framing.py dotnet.txt blood.txt rattle.txt
+```
+
+### Prove your transition rules
 
 ```sh
 python conformance/check.py --lean

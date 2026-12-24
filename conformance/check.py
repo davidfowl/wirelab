@@ -11,7 +11,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-MODULES = ("Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
+MODULES = ("Policy", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "ClientReuse", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
@@ -21,7 +21,7 @@ def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
     files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue") for ext in ("tla", "cfg")]
     files += ["conformance/" + name for name in
-              ("README.md", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "framing.py", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "project.json", "cases.json", "run.py", "suite.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
         for name in sorted(files):

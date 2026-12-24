@@ -118,6 +118,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet build bench/csharp -c Release
   python -m bench.upload_storage bench/csharp/bin/Release/net11.0/AllocationProbe.dll --aborts
   python conformance/test_runner.py
+  python conformance/framing.py ../scratch/{direct,blood,rattle}-modes
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"
   python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > ../scratch/http11-coverage.json

@@ -1526,3 +1526,11 @@ We split the decision in two. Choose framing from the request, status and metada
 The [Blood callback](../src/blood#streaming-a-response) and [Rattle writer](../src/rattle#streaming-a-response) brought all three libraries to eleven streaming schedules each. We now require every profile for each named library in CI. The separate client fixtures cover their own ten schedules apiece. A passing run contains 405 public library schedules and 30 fixture schedules.
 
 The [CPU and memory experiment](../bench/STREAMING.md) also changed the next question. Removing an explicit scheduler yield from the C# test producer had no consistent effect across framing modes. The worker models, runtime and connection setup differ. We still need to isolate where the CPU goes and measure behavior when writers stay blocked.
+
+## 112 · How early can a new implementation use the framing proof?
+
+Before it has a socket. A request and an ordinary response both lack framing fields. If both readers wait for EOF, the server can wait forever for a client that is waiting for a response. A suite about rejecting conflicting fields can pass while missing this distinction.
+
+We took the 48 decisions already compared inside this repository and made them a [portable first adapter](../conformance#check-a-framing-decision-before-opening-a-socket). An implementer can now enumerate the inputs and supply a file of observed outputs. The checker names the first differing triple. Lean proves agreement across the observed table and rejects an altered request row. The .NET 11, Blood and native Rattle fixtures each supplied a matching table.
+
+This is a useful place to separate two obligations. The table assumes the role and framing fields were classified correctly. A client that pairs a final response with the wrong method after a 103 can select the wrong row of a perfect table. Keep the wire test and require evidence for how a build reaches the selector.

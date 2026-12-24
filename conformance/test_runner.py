@@ -5,6 +5,7 @@ import socket
 import unittest
 from unittest.mock import patch
 
+import framing
 import suite
 
 from run import CASES, equal, observe_request, quiet, reply, upload_bytes, wire
@@ -14,6 +15,21 @@ class ObserverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
+
+    def test_framing_order_and_diagnostics(self):
+        inputs = framing.INPUTS
+        self.assertEqual(len(set(inputs)), 48)
+        self.assertEqual(inputs[0], ("request", "absent", "absent"))
+        self.assertEqual(inputs[47], ("handoff", "invalid", "invalid"))
+        expected = framing.observation(b"Empty\n" * 48)
+        for i in range(48):
+            changed = expected.copy()
+            changed[i] = "Eof"
+            with self.assertRaisesRegex(ValueError, f"line {i+1} {' '.join(inputs[i])}: expected Empty, got Eof"):
+                framing.compare(changed, expected)
+        for data in [b"Empty\n" * 47, b"Empty\n" * 49, b"Empty\n" * 47 + b"Empty #check\n"]:
+            with self.assertRaises(ValueError):
+                framing.observation(data)
 
     def test_expect_observer(self):
         reader, writer = socket.socketpair()
