@@ -88,7 +88,34 @@ theorem validDecode (fuel : Nat) (wire payload tail : Bytes)
                   · omega
             · simp [hd,l] at h
           · simp [hd,e] at h
+
+theorem sizeAppend (wire suffix : Bytes) (acc : Option Nat) (n : Nat) (rest : Bytes)
+    (ok : readSize wire acc = some (n,rest)) :
+    readSize (wire ++ suffix) acc = some (n,rest ++ suffix) := by
+  induction wire generalizing acc with
+  | nil => simp [readSize] at ok
+  | cons b bs ih =>
+    by_cases cr : b = 13
+    · subst b
+      cases acc with
+      | none => simp [readSize] at ok
+      | some a =>
+        cases bs with
+        | nil => simp [readSize] at ok
+        | cons lf tail =>
+          by_cases h : lf = 10
+          · subst lf
+            simp [readSize] at ok
+            simp [readSize,ok.1,ok.2]
+          · simp [readSize,h] at ok
+    · cases hex : unhex b with
+      | none => simp [readSize,cr,hex] at ok
+      | some d =>
+        simp [readSize,cr,hex] at ok ⊢
+        exact ih _ ok
+
 end Chunks
 
+#print axioms Chunks.sizeAppend
 #print axioms Chunks.sizeTerminated
 #print axioms Chunks.validDecode

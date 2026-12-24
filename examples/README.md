@@ -18,4 +18,6 @@ curl --http1.1 --data-binary 'hello world' http://127.0.0.1:8080/echo
 
 The handler receives a complete request with ordered fields, decoded body bytes and separate trailers. It selects a status, headers and body. The server writes the date, length and connection fields, suppresses the body for HEAD and owns connection reuse. Invalid response metadata produces a single 500 and closes the connection.
 
+The echo handler adds `X-Observed-Note: yes` when it receives a separate trailer named `x-note` with the exact value `end`. This lets the [comparison](../comparison/boundary) check what reached the application without reflecting user input. A header with the same name has no effect.
+
 These examples buffer the request and response. Choose a body limit appropriate for the application's memory budget. The request ceiling is 16 MiB and the connection ceiling is 100 requests. The [fixture programs](../docs/guide.md) exercise streaming, handoff and clients separately. See the [consumer tests](../tests/library) for observable behavior.

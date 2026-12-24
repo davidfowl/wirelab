@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from tests.interop import server
-from tests.library.boundaries import BODY
+from tests.library.boundaries import BODY, MARKER, note_cases
 from tests.library.consumers import EXAMPLES, HELLO, request
 
 PORTS = {"Kestrel": 18121, "Go": 18122, "Node": 18123, "nginx": 18124}
@@ -21,21 +21,23 @@ TIMEOUT = 6
 
 
 def examples():
-    yield "fixed", b"Content-Length: 3\r\n", PAYLOAD, b""
-    yield "two chunks", CHUNKED, b"1\r\na\r\n2\r\n\r\n\r\n0\r\n\r\n", b""
-    yield "extension", CHUNKED, b"3;id=1\r\na\r\n\r\n0\r\n\r\n", b""
+    yield "fixed", b"Content-Length: 3\r\n", PAYLOAD, b"", False
+    yield "two chunks", CHUNKED, b"1\r\na\r\n2\r\n\r\n\r\n0\r\n\r\n", b"", False
+    yield "extension", CHUNKED, b"3;id=1\r\na\r\n\r\n0\r\n\r\n", b"", False
     for cut in range(len(BODY) + 1):
-        yield f"trailer split {cut}", CHUNKED + b"Trailer: X-Note\r\n", BODY[:cut], BODY[cut:]
+        yield f"trailer split {cut}", CHUNKED + b"Trailer: X-Note\r\n", BODY[:cut], BODY[cut:], True
+    for name, headers, trailers, expected in note_cases():
+        yield name, CHUNKED + headers, b"3\r\na\r\n\r\n0\r\n" + trailers + b"\r\n", b"", expected
 
 
 def read(peer):
     with http.client.HTTPResponse(peer) as reply:
         reply.begin()
         assert reply.version == 11, reply.version
-        return reply.status, reply.read(), reply.getheader("X-Observed-Note")
+        return reply.status, reply.read(), reply.getheader(MARKER)
 
 
-def check_origin(engine, port, index, fields, first, last):
+def check_origin(engine, port, index, fields, first, last, expect_note):
     # Only issue GET after reading the PUT response. One socket, no automatic retries.
     item = f"/item{index} HTTP/1.1\r\nHost: example.org\r\n".encode("ascii")
     with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
@@ -45,25 +47,25 @@ def check_origin(engine, port, index, fields, first, last):
         status, _, observed = read(peer)
         assert status == 201, status
         if engine != "nginx":
-            expected = "yes" if b"Trailer: X-Note" in fields else None
+            expected = "yes" if expect_note else None
             assert observed == expected, (observed, expected)
         peer.sendall(b"GET " + item + b"Connection: close\r\n\r\n")
         result = read(peer)[:2]
         assert result == (200, PAYLOAD), result
 
 
-def check_library(port, fields, first, last):
+def check_library(port, fields, first, last, expect_note):
     # The example handlers echo instead of storing resources. Keep the body
     # encoding and the wait for the first response identical to the PUT run.
     with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
         peer.sendall(request(b"POST", b"/echo", fields) + first)
         if last:
             peer.sendall(last)
-        echoed = read(peer)[:2]
-        assert echoed == (200, PAYLOAD), echoed
+        echoed = read(peer)
+        assert echoed == (200, PAYLOAD, "yes" if expect_note else None), echoed
         peer.sendall(request(b"GET", b"/", b"Connection: close\r\n"))
-        result = read(peer)[:2]
-        assert result == (200, HELLO), result
+        result = read(peer)
+        assert result == (200, HELLO, None), result
 
 
 def nginx_command(binary, prefix, port):
@@ -124,7 +126,7 @@ def main():
                             check_library(port, *parts)
                         except Exception as error:
                             raise RuntimeError(f"{language} failed {case}") from error
-                print(language, len(cases), "POST 200 with exact three bytes then GET 200", flush=True)
+                print(language, len(cases), "POST 200 with exact three bytes then GET 200, trailer signal checked", flush=True)
 
 
 if __name__ == "__main__":

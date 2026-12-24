@@ -38,6 +38,70 @@ values in order. We keep all accepted trailer occurrences separate.
 empty line. [Rattle](../src/rattle/src/message.rs) returns an ordered vector
 from the body reader. Existing streaming routes can discard this result.
 
+## What the handler sees
+
+Suppose the initial fields contain `X-Note: end` and the trailer contains
+`X-Note: begin`. Which value should the application see? Both, in separate
+collections. [RFC 9110 §6.5.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1)
+allows recipients to discard trailers and restricts when they may merge
+them. Our buffered API makes a stronger promise. It exposes every accepted
+trailer, in order. [§5.1](https://www.rfc-editor.org/rfc/rfc9110#section-5.1)
+makes names case insensitive. Returning lowercase names is our API choice.
+
+We define `X-Note` as optional test metadata allowed in either section.
+The [echo examples](../examples) set `X-Observed-Note: yes` exactly when
+a **trailer** named `x-note` has the case-sensitive value `end`. In this
+table, `\t` represents a tab. The last five cases announce `Trailer: X-Note`.
+
+| Initial X-Note | Trailer line | Signal | What this distinguishes |
+| --- | --- | --- | --- |
+| `end` | absent | absent | Looking in the wrong collection |
+| absent | absent | absent | Treating an announcement as a delivered field |
+| absent | `X-Note: END` | absent | Lowercasing the value |
+| absent | `x-NoTe:\tend \t` | yes | Normalizing the name and stripping outer whitespace |
+| `begin` | `X-Note:end` | yes | Giving the initial field precedence |
+| `end` | `X-Note:begin` | absent | Searching both collections for a match |
+
+The [original Blood reader](https://github.com/davidfowl/http11/blob/57a03e7/src/blood/request.blood#L139-L160)
+lowercased names in the fixture buffer but copied the wire spelling into
+the public request. Rebuilding that reader with the new handler reproduced
+the missing signal in row four. The [fix](../src/blood/request.blood)
+uses one function for both paths. [All six observable handlers](../comparison/boundary)
+now give the expected results. The [library test](../tests/library/boundaries.py)
+also sends a second empty echo to catch stale state on a reused connection.
+
+### How much of this is proved?
+
+[TrailerObservation](../lean/TrailerObservation.lean) connects three claims.
+
+1. **One byte.** The [checker](../evidence/check-trailer-observation.py) matches
+   the entire unoptimized Blood helper against an [LLVM template](../verification/ir/field_name_byte.template).
+   It extracts the unsigned bounds and increment. Lean checks all 256 inputs
+   against its own character conversion, including the no-overflow condition.
+2. **One message.** Induction extends the conversion to arbitrary names and
+   ordered lists of fields, including duplicates. The [segmented reader](../lean/SegmentedTrailers.lean)
+   supplies the content, pairs and unread bytes. With enough decoder steps,
+   every partition of the canonical serialization produces the same normalized
+   list and leaves the entire suffix intact. Every strict prefix of the message
+   produces no completed result.
+3. **One application decision.** `signaled` proves both directions. A positive
+   signal requires a matching trailer and every matching trailer produces a
+   signal. Initial fields can have any values. The model defines trimming as
+   removing outer spaces and tabs.
+
+Run `source env.sh` and `python evidence/check-trailer-observation.py` in the
+[provisioned workspace](../docs/guide.md#toolchains). Changing the compiled
+upper bound from 90 to 89 skips `Z` and breaks `correct`. Combining headers
+and trailers in the model breaks `complete`.
+
+The proof assumes the template interpretation and the delimiter-safe
+[canonical field grammar](../lean/TrailerPairs.lean). The checker counts
+two calls in Blood's field reader. It cannot establish when those calls
+execute or where the resulting bytes go. The capture loops, trimming code,
+compiler optimizations, policy filters and socket delivery remain outside
+this proof. C# and native Rattle have live tests for this handler decision.
+Neither handler has a refinement proof here.
+
 ## Sender and demonstration
 
 POST /trailers echoes the staged binary body with chunked framing.
@@ -138,7 +202,10 @@ section. [Loopback results](../evidence/trailers.log) cover all nine
 pairings with empty, short binary and multi-chunk bodies. Additional
 probes withhold the last LF, exercise an 8,192-byte field and a subsequent
 empty section, and check forbidden names and truncation. The silence
-interval is a finite observation. Native Rattle evidence is still open.
+interval is a finite observation. The linked log records the earlier run.
+The [comparison](../comparison/boundary) includes the native Rattle example.
+To use the native fixture here, set `RATTLE_EXE=src/rattle/bazel-bin/wire`
+for the Python trailer checks after building that target.
 
 ## From application writes to the following message
 

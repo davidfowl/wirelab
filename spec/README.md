@@ -69,7 +69,9 @@ After [building all three examples](../tests/library), omit `csharp` to run the 
 
 We ran the same 25 body bytes through Kestrel, Go, Node and nginx. Each stored the three payload bytes and served them back on the same connection, at all 26 write boundaries. We also tried a fixed length, two chunks and a chunk extension.
 
-Kestrel, Go and Node let us check the trailer in application code. The nginx WebDAV test only exposed the stored bytes and the next response. That distinction changed how we write the requirement. **Reading past a trailer and delivering it to the handler are separate claims.**
+**Reading past a trailer and delivering it to the handler are separate claims.** The nginx WebDAV test only exposed the stored bytes and the next response. Kestrel, Go and Node let us check the trailer in application code. We added the same check to our three examples.
+
+That exposed a bug the original comparison missed. Blood returned the right body but preserved the spelling `x-NoTe` where our handler expected `x-note`. [Follow the six controls, the fix and the Lean proof](TRAILERS.md#what-the-handler-sees).
 
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)
 

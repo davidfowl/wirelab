@@ -1,0 +1,31 @@
+define internal fastcc noundef i8 @blood$wire_wire.field_name_byte$HASH(i8 noundef %arg_0) inlinehint align 64 #0 {
+entry_alloca:
+  %slot_0 = alloca i8, align 1
+  %slot_1 = alloca i8, align 1
+  store i8 %arg_0, ptr %slot_0, align 1
+  br label %bb_0
+bb_0:
+  %r_1 = load i8, ptr %slot_0, align 1
+  %r_2 = icmp uge i8 %r_1, LOW
+  br i1 %r_2, label %bb_2, label %bb_3
+bb_1:
+  %r_10 = load i8, ptr %slot_0, align 1
+  store i8 %r_10, ptr %slot_1, align 1
+  br label %bb_6
+bb_2:
+  %r_4 = load i8, ptr %slot_0, align 1
+  %r_5 = icmp ule i8 %r_4, HIGH
+  br i1 %r_5, label %bb_4, label %bb_5
+bb_3:
+  br label %bb_1
+bb_4:
+  %r_7 = load i8, ptr %slot_0, align 1
+  %r_8 = add nuw i8 %r_7, DELTA
+  store i8 %r_8, ptr %slot_1, align 1
+  br label %bb_6
+bb_5:
+  br label %bb_1
+bb_6:
+  %r_9 = load i8, ptr %slot_1, align 1
+  ret i8 %r_9
+}

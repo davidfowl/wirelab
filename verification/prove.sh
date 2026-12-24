@@ -81,6 +81,7 @@ python "$project/tools/cil.py" "$project/src/csharp/bin/Release/net11.0/Direct.d
     for mod in Chunks ChunkSafety Writes Trailers TrailerPairs TrailerBody InterruptedUpload InterruptedTrailers SegmentedTrailers SourceEnd; do
         lean -o "$mod.olean" "$mod.lean"
     done
+    python -u "$project/evidence/check-trailer-observation.py" --prebuilt
     python -u "$project/evidence/check-reset.py" --boundaries
     bash "$project/evidence/check-grant-bridge.sh"
     lean -o GrantBridge.olean GrantBridge.lean

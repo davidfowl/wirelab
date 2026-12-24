@@ -1276,3 +1276,11 @@ The library and fixture now share the [reader](../src/rattle/src/phase.rs). [Rat
 The [three-byte example](../spec) separates payload from the chunk delimiter. All seven implementations delivered the expected bytes and handled a following GET in [29 cases each](../comparison/boundary). That observation alone could not tell us whether application code saw the trailer. The Kestrel, Go and Node handlers now report the observed trailer value through a test-only signal. The nginx WebDAV result remains limited to stored content and reuse. We record those observations in separate columns.
 
 The production applications stored via PUT. The project examples echoed via POST. Keeping the body encoding fixed lets us compare framing behavior across those different routes. The exercises provide no throughput or security ranking.
+
+## 80 · The fixture and the application saw different names
+
+We gave the three examples the same job as the Kestrel, Go and Node handlers in [entry 79](#79--what-the-second-request-tells-us). Report whether a completed trailer has the name `x-note` and value `end`. Then swap `begin` and `end` between the initial fields and the trailers. A body comparison alone cannot tell those two requests apart.
+
+The old Blood reader passed the body check and failed the [mixed-case control](../spec/TRAILERS.md#what-the-handler-sees). Its fixture normalized names while its public request kept the original bytes. We fixed the capture path and reran 35 cases on each of seven engines. The six applications with access to trailers agreed in all 35.
+
+The [earlier theorem](../lean/SegmentedTrailers.lean) recovered exactly the wire pairs. Preserving capitalization satisfied it. The [new theorem](../lean/TrailerObservation.lean) goes one step further and specifies the application view. Lean catches a missing `Z` in the Blood helper even though our example name contains no Z. The live check still matters because the correct helper can exist while the caller copies the wrong buffer.

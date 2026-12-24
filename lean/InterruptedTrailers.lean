@@ -1,4 +1,4 @@
-import InterruptedUpload
+import ChunkSafety
 import TrailerBody
 
 namespace InterruptedTrailers
@@ -31,7 +31,7 @@ theorem appendInput (f more : Nat) (wire extra payload : Bytes) (fs : Fields) (t
     | none => simp [size] at ok
     | some pair =>
       obtain ⟨n,rest⟩ := pair
-      rw [InterruptedUpload.sizeAppend _ _ _ _ _ size]
+      rw [Chunks.sizeAppend _ _ _ _ _ size]
       rw [size] at ok
       cases n with
       | zero =>
