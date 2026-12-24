@@ -1,0 +1,36 @@
+namespace checks
+
+priv fn header(mut res: wire.Response, name: str, value: str) {
+    let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    field.name.push_str(name)
+    field.value.push_str(value)
+    res.headers.push(move field)
+}
+
+priv fn handle(req: wire.Request, mut res: wire.Response) {
+    let path = req.path.view_of()
+    if std.bytes.eq(path, b"/length") { header(mut res, "CoNtEnT-LeNgTh", "3") }
+    else if std.bytes.eq(path, b"/coding") { header(mut res, "Transfer-Encoding", "chunked") }
+    else if std.bytes.eq(path, b"/newline") { header(mut res, "X-Test", "a\r\nb") }
+    else if std.bytes.eq(path, b"/reset") { res.status = 205 }
+    else if std.bytes.eq(path, b"/ok") {
+        header(mut res, "X-Test", "yes")
+        res.body.push_bytes(req.body.view_of())
+    } else {
+        res.status = if std.bytes.eq(path, b"/101") { 101 }
+            else if std.bytes.eq(path, b"/204") { 204 }
+            else if std.bytes.eq(path, b"/205") { 205 }
+            else if std.bytes.eq(path, b"/304") { 304 }
+            else { 600 }
+        res.body.push_byte(1)
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        wire.listen(wire.ServerOptions { port, max_requests: 2, max_body_bytes: 3 }, handle)?
+        0
+    }
+}
