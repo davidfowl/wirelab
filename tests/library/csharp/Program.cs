@@ -192,6 +192,17 @@ if (args is ["client"])
     return;
 }
 
+if (args is ["request-deadline"])
+{
+    try { await RequestDeadlineChecks.Check(); }
+    catch (InvalidDataException error)
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args is ["response-deadline"])
 {
     await ResponseDeadlineChecks.Check();
