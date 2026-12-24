@@ -163,3 +163,80 @@ end Pressure.Recovery
 #print axioms Pressure.Recovery.refill
 #print axioms Pressure.Recovery.stuck
 #print axioms Pressure.Recovery.noDoubleRelease
+
+namespace Pressure.Startup
+
+-- Rattle's shared start_workers gate (phase.rs and shutdown.rs). Each
+-- outcome is one attempted child launch. Assume mutex exclusion and runnable
+-- children. Admission means entering the worker callback, not taking a socket.
+-- The model excludes panics, compiler behavior and subsequent shutdown.
+inductive Listener where
+  | ordinary | graceful
+  deriving DecidableEq
+
+def childCount (mode : Listener) (workers : Nat) :=
+  if mode = .ordinary then workers - 1 else workers
+
+inductive Event where
+  | spawn | unlock (ready : Bool) | admit | monitor | join | reportError
+  deriving DecidableEq
+
+open Event
+
+-- Children are indistinguishable. Only after unlock can each read the
+-- published flag and either enter accept or exit so the scope can join it.
+def wake (ready : Bool) (children : Nat) :=
+  List.replicate children (if ready then admit else join)
+
+-- early models setting the flag after a single successful spawn instead of
+-- waiting for the loop to finish. The guard is held throughout the loop.
+-- Record the caller first after successful unlock as a convention. It can
+-- actually race with any worker, but all observe the same published value.
+def launch (mode : Listener) (early ready : Bool) (children : Nat) : List Bool → List Event
+  | true :: rest => spawn :: launch mode early early (children + 1) rest
+  | false :: _ =>
+    let events := wake ready children
+    unlock ready :: (events ++ if events.count join = children then [reportError] else [])
+  | [] => unlock true :: (if mode = .ordinary then admit else monitor) :: wake true children
+
+private theorem launched (mode : Listener) (early : Bool) (n k : Nat) (rest : List Bool) :
+    launch mode early early n (List.replicate k true ++ rest) =
+      List.replicate k spawn ++ launch mode early early (n + k) rest := by
+  induction k generalizing n with
+  | zero => simp
+  | succ k ih =>
+    simp only [List.replicate_succ, List.cons_append, launch, ih]
+    rw [show n + 1 + k = n + (k + 1) by omega]
+
+-- The first failure stops the loop. No admit appears, and the caller sees
+-- the error only after all k previously spawned children have been joined.
+theorem failedLaunch (mode : Listener) (k : Nat) (unused : List Bool) :
+    launch mode false false 0 (List.replicate k true ++ false :: unused) =
+      List.replicate k spawn ++ unlock false :: (List.replicate k join ++ [reportError]) := by
+  simp [launched, launch, wake]
+
+-- Both listeners admit exactly the configured number of workers. Only
+-- graceful startup also enters the monitor, which consumes no worker slot.
+theorem allReady (mode : Listener) (workers : Nat) (positive : 0 < workers) :
+    launch mode false false 0 (List.replicate (childCount mode workers) true) =
+      List.replicate (childCount mode workers) spawn ++ unlock true ::
+        ((if mode = .graceful then [monitor] else []) ++ List.replicate workers admit) := by
+  cases workers with
+  | zero => omega
+  | succ k =>
+    have h := launched mode false 0 (childCount mode (k + 1)) []
+    cases mode <;> simpa [childCount, launch, wake, List.replicate_succ] using h
+
+-- With early readiness, failure after any positive number of successes
+-- admits those children. With no external stop, the accept loops keep
+-- running, so the scope cannot finish joining them or return the error.
+theorem earlyReadyStalls (mode : Listener) (k : Nat) (unused : List Bool) :
+    launch mode true false 0 (true :: (List.replicate k true ++ false :: unused)) =
+      List.replicate (k + 1) spawn ++ unlock true :: List.replicate (k + 1) admit := by
+  rw [launch, launched]
+  simp [launch, wake, List.count_replicate, Nat.add_comm 1 k, List.replicate_succ]
+
+end Pressure.Startup
+#print axioms Pressure.Startup.failedLaunch
+#print axioms Pressure.Startup.allReady
+#print axioms Pressure.Startup.earlyReadyStalls

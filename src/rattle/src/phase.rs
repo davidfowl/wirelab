@@ -144,30 +144,41 @@ pub fn serve(
     retry_delay: Duration,
     handler: impl Fn(TcpStream) -> Option<()> + Sync,
 ) -> io::Result<()> {
-    start_workers(workers, || Ok(std::thread::Builder::new()), || worker(listener, retry_delay, &handler))
+    // The caller owns the last slot. The graceful listener instead uses
+    // its caller to monitor shutdown and launches every slot as a child.
+    let run = || worker(listener, retry_delay, &handler);
+    start_workers(workers - 1, || Ok(std::thread::Builder::new()), |_| run(), run)
 }
 
-fn start_workers(
-    workers: usize,
+pub(super) fn start_workers<T>(
+    children: usize,
     mut builder: impl FnMut() -> io::Result<std::thread::Builder>,
-    run: impl Fn() -> io::Result<()> + Sync,
-) -> io::Result<()> {
-    // A scoped thread cannot be joined while it waits in accept. Publish
-    // readiness only after every spawn succeeds. An early error releases
-    // the guard with false before the scope joins the threads already started.
+    run: impl Fn(usize) + Sync,
+    on_ready: impl FnOnce() -> T,
+) -> io::Result<T> {
+    // Hold the gate while creating the whole pool. On launch failure
+    // the guard must unlock with false *before* we join earlier children.
     let ready = std::sync::Mutex::new(false);
     std::thread::scope(|scope| {
-        {
+        let mut handles = Vec::with_capacity(children);
+        let gate = &ready;
+        let run = &run;
+        let launch = (|| {
             let mut started = ready.lock().unwrap();
-            for _ in 1..workers {
-                builder()?.spawn_scoped(scope, || {
-                    let admitted = *ready.lock().unwrap();
-                    if admitted { run() } else { Ok(()) }
-                })?;
+            for index in 0..children {
+                handles.push(builder()?.spawn_scoped(scope, move || {
+                    let admitted = *gate.lock().unwrap();
+                    if admitted { run(index); }
+                })?);
             }
             *started = true;
-        }
-        run()
+            Ok(())
+        })();
+        let result = launch.map(|()| on_ready());
+        // A scope can observe callback completion before the native
+        // thread finishes teardown. Join each handle before returning.
+        for handle in handles { handle.join().unwrap(); }
+        result
     })
 }
 
@@ -178,17 +189,16 @@ fn worker_startup_is_atomic() {
     let calls = AtomicUsize::new(0);
     let run = || {
         calls.fetch_add(1, Ordering::Relaxed);
-        Ok(())
     };
     let mut attempts = 0;
-    let error = start_workers(3, || {
+    let error = start_workers(2, || {
         attempts += 1;
         if attempts == 2 { return Err(io::Error::other("second worker")); }
         Ok(std::thread::Builder::new())
-    }, run).unwrap_err();
+    }, |_| run(), run).unwrap_err();
     assert_eq!(error.to_string(), "second worker");
     assert_eq!(calls.load(Ordering::Relaxed), 0);
-    start_workers(3, || Ok(std::thread::Builder::new()), run).unwrap();
+    start_workers(2, || Ok(std::thread::Builder::new()), |_| run(), run).unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 3);
 }
 
@@ -196,7 +206,7 @@ fn worker(
     listener: &TcpListener,
     retry_delay: Duration,
     handler: &impl Fn(TcpStream) -> Option<()>,
-) -> io::Result<()> {
+) {
     loop {
         match listener.accept() {
             Ok((socket, _)) => { let _ = handler(socket); }

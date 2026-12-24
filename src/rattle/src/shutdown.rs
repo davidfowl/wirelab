@@ -177,22 +177,23 @@ impl GracefulServer {
 
     fn run(self, buffer: bool, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
         -> io::Result<ShutdownResult> {
-        let server = &self.server;
-        let handler = &handler;
-        std::thread::scope(|scope| {
-            for index in 0..server.protocol.options.workers {
+        // A partially launched pool must never own sockets or invoke an
+        // application. Construct a counted Worker only after publication.
+        let result = super::phase::start_workers(
+            self.server.protocol.options.workers,
+            || Ok(std::thread::Builder::new()),
+            |index| {
                 let worker = Worker { control: &self.control, index };
-                if let Err(e) = std::thread::Builder::new().spawn_scoped(scope, move || worker.run(server, buffer, handler)) {
-                    // The failed spawn drops its worker. Exclude the remaining
-                    // unstarted slots and bound any operations already in flight.
-                    self.control.shared.state.lock().unwrap().workers -= server.protocol.options.workers - index - 1;
-                    self.control.stop()?;
-                    self.monitor();
-                    return Err(e);
-                }
-            }
-            Ok(self.monitor())
-        })
+                worker.run(&self.server, buffer, &handler);
+            },
+            || self.monitor(),
+        );
+        if result.is_err() {
+            // All children have exited. Preserve the original launch error.
+            // Drop clears the unused slots and wakes retained control handles.
+            let _ = self.control.stop();
+        }
+        result
     }
 
     fn monitor(&self) -> ShutdownResult {

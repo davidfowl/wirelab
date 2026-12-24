@@ -30,7 +30,18 @@ python -m tests.library.startup
 
 For each of the six hosts, the test holds a loopback port open while starting the host on that address. The host must exit with status 1 and write nothing to stdout. The test keeps stdin open so an adapter waiting for a command cannot pass by seeing EOF. The C# console hosts report the occupied port on stderr. Callers of the library still receive the socket exception.
 
-The test then releases the port and launches a fresh process on the same address. The ordinary example must serve `Hello World!` and close cleanly. The graceful adapter runs [shutdown.held.finish](../../conformance#graceful-shutdown-adapter), completes an admitted request and restarts in the same process. The restarted application must answer `new`. This checks recovery after a bind conflict. The separate [Rattle startup test](../../src/rattle/src/phase.rs) exercises a later failure during worker creation.
+The test then releases the port and launches a fresh process on the same address. The ordinary example must serve `Hello World!` and close cleanly. The graceful adapter runs [shutdown.held.finish](../../conformance#graceful-shutdown-adapter), completes an admitted request and restarts in the same process. The restarted application must answer `new`. This checks recovery after a bind conflict. The separate [Rattle startup test](rattle_startup.py) exercises failures during worker creation.
+
+On Linux with /proc, prlimit and strace supporting `--kill-on-exit`, run these after building the native handler checks.
+
+```sh
+python -m unittest tests.library.test_rattle_startup
+python -m tests.library.rattle_startup
+```
+
+The [adapter](../../src/rattle/checks/shutdown.rs) calls the ordinary or graceful listener in the host thread. A healthy run measures the virtual address space with eight threads waiting in accept and the size of each additional stack mapping. For each failure position the runner gives a fresh process enough room for the preceding stacks plus half a stack. This limit is local to the test process. Changes to the allocator, stack mapping flags or runtime can require a different calibration.
+
+Each trial requires a successful listen, a denied stack reservation, the exact number of earlier child launches, no accept call, a returned error and eventual retirement of every child before the host exits. The observer rebinds the port while the failed host is alive, then starts an unrestricted server and verifies the status, length, body and EOF. See [what the join guarantees](../../spec/SHUTDOWN.md#when-is-a-listener-ready).
 
 ## Request lines and field ownership
 

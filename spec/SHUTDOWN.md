@@ -18,6 +18,27 @@ sequenceDiagram
     Note over S,A: Count /next calls independently of socket output
 ```
 
+## When is a listener ready?
+
+Suppose a server binds its port, starts one worker and fails to start the second. The kernel can already complete a TCP handshake. A client might still wait forever for an HTTP response if the first worker is blocked in `accept` and its owner waits for it to exit. RFC 9112 does not define worker creation. Our local rule for a fallible worker pool is **start all the workers before any can accept**.
+
+| Observation | Conclusion | Still unknown |
+| --- | --- | --- |
+| The port is listening | The OS can queue connections | Whether the whole pool started |
+| Startup fails and a worker enters `accept` | A partial pool started serving | Whether any handler ran |
+| The library returns a launch error | Its caller regained control | Whether teardown depended on host exit |
+| While the host stays alive, only the caller task remains and another socket can listen on the same port | Workers retired and the listener was released in that trial | Whether the same holds for other failure mechanisms |
+
+In [Rattle](../src/rattle/src/phase.rs) the ordinary caller takes the last worker slot. In [graceful mode](../src/rattle/src/shutdown.rs) it monitors shutdown. Both hold a mutex across launch. Each child reads the flag once and releases the mutex before doing any work. If a launch fails, the caller unlocks with the flag still false **before joining**. Reversing those two operations makes every earlier child wait for the caller while the caller waits for them.
+
+[Lean](../lean/Pressure.lean) specifies the two caller roles for arbitrary positive pool sizes. After any number of successful launches followed by failure, the modeled sequence unlocks false and joins exactly those children before returning the error. A prematurely true flag makes the error unreachable with nonreturning workers and no external stop. The sequence puts the caller first on success for presentation. [TLC](../tla/Startup.tla) explores competing callback orders for both modes and one to eight slots. With weak fairness on the finite startup steps it visited 8,226 distinct states, 31,353 generated, depth 24. Premature entry violates `Ready`, skipping joins violates `Joined` and holding the lock during joins deadlocks. Removing `Joined` lets the premature return pass in 14,714 distinct states. Neither model proves the executable or OS scheduler.
+
+### What does joining a thread actually guarantee?
+
+During a native run we saw three workers launch before a fourth stack reservation failed. Two workers called `exit(0)`. Then the host entered `exit_group(1)` before we observed the third worker's exit. Explicit joins still allowed that ordering. Rattle's [join implementation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/lang/rust/thread.rt#L65-L78) waits for [thread-local cleanup](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/ending.rt#L24-L32). Its [scoped callback](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/scoped.rt#L275-L296) signals completion before returning to the runtime. In our model `Exit` ends the callback. Linux can still be retiring the task.
+
+The [native check](../tests/library/rattle_startup.py) keeps the host alive at the error boundary and waits for the OS task list to shrink to the caller. It also checks each worker's exit call before allowing the process to finish. Denying the second stack replays the shortest TLC deadlock schedule. The [six-host check](../tests/library/startup.py) covers a different failure, an occupied address, in C#, Blood and Rattle. It does not establish a worker launch guarantee for the C# async slots or Blood fork tree.
+
 ## Where the RFC ends
 
 [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2) orders pipelined responses. [Section 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) requires closure after sending a close option and prohibits processing subsequent requests on that connection. [Sections 7.1 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-8) distinguish complete chunked output from a truncated message. A process shutdown signal, request admission point and grace duration are host choices.

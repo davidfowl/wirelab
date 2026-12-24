@@ -98,6 +98,34 @@ fn command() -> String {
     text.trim().to_owned()
 }
 
+// Exercise startup on the calling thread. Keep the host alive on error
+// so the observer can check worker retirement and bind the original port.
+pub fn startup(mode: &str, port: &str) -> io::Result<()> {
+    let address = format!("127.0.0.1:{port}");
+    let result = {
+        let server = Server::bind(&address, ServerOptions::default())?;
+        if mode == "ordinary" {
+            server.serve(|_| Response::text(200, "Hello World!"))
+        } else {
+            assert_eq!(mode, "graceful");
+            let server = server.graceful(Duration::from_secs(5))?;
+            let control = server.shutdown_handle();
+            let outcome = server.serve(|_| {
+                control.stop().unwrap();
+                Response::text(200, "Hello World!")
+            });
+            assert!(control.is_stopping());
+            assert!(!control.wait_cancelled());
+            outcome.map(|_| ())
+        }
+    };
+    if result.is_err() {
+        println!("returned");
+        assert_eq!(command(), "exit");
+    }
+    result
+}
+
 pub fn run(port: &str, milliseconds: u64, body_ms: Option<u64>) -> io::Result<()> {
     let address = format!("127.0.0.1:{port}");
     let grace = Duration::from_millis(milliseconds);

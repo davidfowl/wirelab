@@ -1,5 +1,7 @@
 # What changes when we add a proxy?
 
+For listener lifecycle checks, see [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready) and [per-slot recovery](Recovery.tla). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.
+
 The [close policy model](ClosePolicy.tla) covers a second question. Can enabling compatibility change Upgrade or let a client skip a closing 103? The [experiment](../spec/CONNECT.md#can-a-connect-setting-change-an-upgrade) maps four counterexamples to the same scripted transport used by all three clients. It runs with the portable suite.
 
 The [CONNECT model](Connect.tla) runs in the portable suite below. [Bounds and replays](../spec/CONNECT.md) cover the destination, final LF and closing responses under two policies. Dropping the destination invariant lets the wrong Host pass.

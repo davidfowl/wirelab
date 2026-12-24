@@ -29,6 +29,12 @@ The [public API comparison](../comparison/PARITY.md) distinguishes mandatory beh
 | Operations | Per-phase deadlines and [connection teardown](../spec/TEARDOWN.md) are exercised. Each public listener passed [twenty shutdown and restart schedules](../spec/SHUTDOWN.md), including three simultaneous pending writes with [independent client progress](../spec/SHUTDOWN.md#can-the-second-client-finish-first). | Cover repeated stalls under sustained load, cancellation races, uncooperative handlers and version rollback. Demonstrate metrics and diagnostics that distinguish timeout, overload, application failure and protocol rejection. |
 | Reproducibility | The [build history](#which-revision-did-we-test) spans several revisions and some checks reuse dependencies. | Rebuild on clean machines from pinned sources, identify the exact native artifacts, run the complete evidence suite on those artifacts and explain any difference in outputs. Record independent review and residual risk. |
 
+### What happens if startup fails?
+
+All six hosts rejected an occupied port and served a fresh request after release. [Native Rattle](../spec/SHUTDOWN.md#when-is-a-listener-ready) also passed 15 forced worker launch failures. Each trial verified the port was reusable while the failed host was still alive. Blood and C# have different startup mechanisms. Their bind tests leave failures during task creation open.
+
+One C# `shutdown.read.deadline` run failed while the server and observer shared a single CPU during concurrent builds. The original diagnostic could not identify which event became readable. Twelve isolated repeats of that schedule on the same CPU passed. [The journal](JOURNAL.md#161--did-shutdown-end-the-read-early) records the unresolved observation. The deadline checks remain unchanged.
+
 ### Why a passing concurrency test isn't enough
 
 The three public listeners now default to a [128 MiB shared reservation limit](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for decoded request content. The old per-request limit alone permitted 2 GiB across 128 C# slots. [Eight waves of four uploads](../bench/UPLOADS.md) reserved just 48 MiB per wave, yet final C# RSS reached 261.2 MiB. The [C# follow-up](../bench/csharp/uploads) traced large pool rentals, reduced median final RSS across four process pairs and checked incomplete reads through cancellation and EOF. The release gate still needs process-wide budgets, sustained measurements and evidence of cleanup on each failure path in every implementation.

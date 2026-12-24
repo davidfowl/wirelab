@@ -21,7 +21,7 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "Startup", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "forward.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
@@ -64,6 +64,8 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
             if name == "Pressure":
                 claims = tuple("Pressure.Recovery." + theorem for theorem in
                                ("prefixCounts", "refill", "stuck", "noDoubleRelease"))
+                claims += tuple("Pressure.Startup." + theorem for theorem in
+                                ("failedLaunch", "allReady", "earlyReadyStalls"))
             if name == "VectoredWrite":
                 claims = tuple("VectoredWrite." + theorem for theorem in
                                ("suffix", "drained", "conservation", "exactOutput", "decreases", "headOnly", "emptySlice"))
@@ -513,6 +515,8 @@ def model(work, jar):
     check_model(work, jar, "Recovery", {"early": "Held", "overbook": "Bound",
                                         "serial": "Independent", "leak": "deadlock"})
     check_model(work, jar, "Recovery", {"early": None}, omit="Held")
+    check_model(work, jar, "Startup", {"early": "Ready", "skip": "Joined", "hold": "deadlock"})
+    check_model(work, jar, "Startup", {"skip": None}, omit="Joined")
 
     check_model(work, jar, "Dispatch", {"inline": "deadlock", "zero": "deadlock",
                                         "early": "NoExtraGrant", "double": "NoExtraGrant", "leak": "Returned"})
@@ -739,6 +743,14 @@ def check_model(work, jar, name, faults, omit=None):
                 phase, free = ('"probe"', "1") if fault == "inline" else ('"waiting"', "0")
                 valid = (last.get("phase") == phase and last.get("free") == free
                          and last.get("far") == "TRUE" and last.get("released") == "FALSE")
+            elif name == "Startup":
+                # The native replay denies the second worker stack while
+                # the first child is waiting at the readiness gate.
+                valid = (last["phase"] == '"joining"' and last["locked"] == "TRUE"
+                         and last["launched"] == "1" and last["monitoring"] == "FALSE"
+                         and last["entered"] == last["exited"] == last["joined"] == "{}")
+                if valid:
+                    print("Startup hold maps to second launch failure", last["mode"])
             elif name == "Recovery":
                 from run import recovery_schedules
                 # TLC chooses either writer. Both orders must be replayable with
@@ -762,7 +774,8 @@ def check_model(work, jar, name, faults, omit=None):
         if (result.returncode == 0) != (prop is None) or expected not in result.stdout:
             raise RuntimeError(result.stdout)
         print(name, fault, "without " + omit if omit else "full", expected)
-        print(next(line for line in result.stdout.splitlines() if "distinct states found" in line))
+        # Long runs can print intermediate queue sizes before the final count.
+        print(next(line for line in reversed(result.stdout.splitlines()) if "distinct states found" in line))
 
 
 if __name__ == "__main__":

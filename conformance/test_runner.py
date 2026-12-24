@@ -365,8 +365,11 @@ class ObserverTests(unittest.TestCase):
         with first, a, second, b, status, host:
             shutdown.check_grace([first, second], status, 0)
             b.shutdown(socket.SHUT_WR)
-            with self.assertRaisesRegex(ValueError, "before release"):
-                shutdown.check_grace([first, second], status, 1)
+            with self.assertRaisesRegex(ValueError, "before release.*body deadline.*peer 2.*since origin"):
+                shutdown.check_grace([first, second], status, 1, "body deadline", 0)
+            host.sendall(b"failed")
+            with self.assertRaisesRegex(ValueError, "after idle EOF.*host"):
+                shutdown.check_grace([first], status, 0, "after idle EOF")
 
     def test_shutdown_descriptors(self):
         samples = {"ready": ["runtime", "listener"],

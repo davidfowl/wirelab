@@ -101,11 +101,17 @@ def socket_report(samples):
             for name, values in samples.items()}
 
 
-def check_grace(waiting, status, duration):
+def check_grace(waiting, status, duration, stage="waiting", origin=None):
     # Check all peers together. Serial EOF checks would miss a worker
     # canceled early if another worker waited until the real deadline.
-    if select.select([*waiting, status], [], [], max(0, duration))[0]:
-        raise ValueError("active exchange ended before release or deadline")
+    start = time.monotonic()
+    ready = select.select([*waiting, status], [], [], max(0, duration))[0]
+    if ready:
+        now = time.monotonic()
+        signals = ["host" if item is status else f"peer {waiting.index(item) + 1}" for item in ready]
+        since = "" if origin is None else f", {(now - origin) * 1000:.1f} ms since origin"
+        raise ValueError(f"readable before release or deadline during {stage} ({', '.join(signals)}, "
+                         f"waited {(now - start) * 1000:.1f} ms of {max(0, duration) * 1000:.1f} ms{since})")
 
 
 def send_queues(writers):
@@ -244,7 +250,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         if deadline:
             # Put half a body budget between admission and stop. A timer
             # restarted on either progress or stop will now finish too late.
-            check_grace([active[0][0]], proc.stdout, BODY_MS / 2000)
+            check_grace([active[0][0]], proc.stdout, BODY_MS / 2000, "before progress", sent)
             active[0][0].sendall(READS[phase][1])
         start = time.monotonic()
         signal(proc, "stop")
@@ -258,7 +264,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         for other in idle:
             equal(other.read(1), b"", "idle or partial head EOF")
         waiting = [sock for sock, _, kind in active if kind != "write"]
-        check_grace(waiting, proc.stdout, 0)
+        check_grace(waiting, proc.stdout, 0, "after idle EOF", sent if deadline else start)
 
         if measure and numbered:
             queues["draining"] = send_queues(active)
@@ -275,12 +281,15 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             if measure and phase == "mixed":
                 queues["afterTwoFinished"] = send_queues(active[:1])
         if deadline:
-            check_grace(waiting, proc.stdout, sent + BODY_MS / 1000 - 0.05 - time.monotonic())
+            check_grace(waiting, proc.stdout, sent + BODY_MS / 1000 - 0.05 - time.monotonic(),
+                        "body deadline", sent)
         if expire:
             if phase in READS:
-                check_grace(waiting, proc.stdout, start + grace / 2000 - time.monotonic())
+                check_grace(waiting, proc.stdout, start + grace / 2000 - time.monotonic(),
+                            "before progress in grace", start)
                 active[0][0].sendall(READS[phase][1])
-            check_grace(waiting, proc.stdout, start + grace / 1000 - 0.05 - time.monotonic())
+            check_grace(waiting, proc.stdout, start + grace / 1000 - 0.05 - time.monotonic(),
+                        "grace deadline", start)
         if numbered:
             interruptions(proc, blocked)
         else:

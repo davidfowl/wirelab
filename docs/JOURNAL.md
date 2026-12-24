@@ -1946,3 +1946,17 @@ Rattle had a separate startup problem. A worker could block in accept before ano
 [Every scheduled p99](../bench/occupancy) fell when we paused six readers. That held for both request streams on all four servers, even after moving the driver to a separate CPU. Then we looked at when each GET started. That delay also fell in every comparison. Each stream can only issue its next request once the previous response finishes. Its lag includes both missed wakeups and waiting behind prior requests.
 
 We kept the original schedule and both recordings. Every paused peer had queued output at both samples. Every server handled eight live replacements after each interval and returned to its starting socket count. We still need longer trials, independent load generation and allocation measurements to explain the CPU and RSS changes.
+
+## 160 · Did the worker really exit?
+
+The ordinary Rattle listener waited for all child launches before opening the gate. The graceful listener could already have dispatched work by the time a later worker failed to start. We now use [one gate](../src/rattle/src/phase.rs) and keep the caller's role explicit. In ordinary mode the caller takes the last slot. In graceful mode it monitors shutdown. The [Lean sequence and TLC interleavings](../spec/SHUTDOWN.md#when-is-a-listener-ready) account for that difference.
+
+We made the OS deny one worker stack after an earlier launch succeeded. The first version of our check required every worker to enter its Linux exit call before the process started exiting. Even explicit joins sometimes failed that check. Reading the pinned runtime explained why. The callback and thread-local teardown can finish before the kernel retires the task.
+
+We changed the [host](../src/rattle/checks/shutdown.rs) to wait for permission to exit after the library returned an error. This left time to inspect every thread ID and bind the same address while the host was still alive. All seven ordinary and eight graceful failure positions passed. The measured virtual stack reservation was 8,400,896 bytes per child. That number is not resident memory. The [observer](../tests/library/rattle_startup.py) measures it on each run.
+
+## 161 · Did shutdown end the read early?
+
+During concurrent builds we pinned the server suite to CPU 0. The C# fixed-length upload schedule reported an active exchange ending before release or deadline. Several checks shared that error message. It could have come from the host control pipe or a peer socket. We cannot reconstruct the event from the old log.
+
+We instrumented the [observer](../conformance/shutdown.py) to name the stage and every readable descriptor and report the elapsed wait. We kept the one-second body budget, the original 50 ms allowance and the failure condition. Twelve repetitions of that single schedule on CPU 0 passed. The time from the observer's paused checkpoint to its read result ranged from 994.9 to 1,058.9 ms. The body's timer starts earlier than the checkpoint. We have no evidence to attribute the initial failure to either the listener or the observer.

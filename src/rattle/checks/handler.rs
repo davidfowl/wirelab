@@ -168,6 +168,9 @@ fn main() -> std::io::Result<()> {
     if port == "--eof" {
         return eof::run(&args.next().unwrap(), &args.next().unwrap(), args.next().unwrap().parse().unwrap());
     }
+    if port == "--startup" {
+        return shutdown::startup(&args.next().unwrap(), &args.next().unwrap());
+    }
     if port == "--shutdown" {
         return shutdown::run(&args.next().unwrap(), args.next().unwrap().parse().unwrap(),
             args.next().map(|arg| arg.parse().unwrap()));
