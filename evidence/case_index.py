@@ -254,11 +254,35 @@ def collect():
     require(entries.keys()==versions.keys()==sources['records'].keys()=={'CVE-'+x for x in groups},'case sets differ')
     return dict(archive_sha256=sources['archive_sha256'],records=entries)
 
+def update_summary(index, check):
+    records = index['records']
+    def count(*keys):
+        return sum(all(entry[key] for key in keys) for entry in records.values())
+
+    start, end = '<!-- cve-summary -->', '<!-- /cve-summary -->'
+    path = PROJECT / 'README.md'
+    text = path.read_text()
+    require(text.count(start) == text.count(end) == 1 and text.index(start) < text.index(end),
+            'missing CVE summary markers')
+    summary = (
+        f"The [index](evidence/case-index.json) tracks **{len(records)} CVEs**. "
+        f"{count('lean', 'regression', 'related_control')} link to a Lean property, a regression and a negative control. "
+        f"{count('component_proof')} link to a native Rattle component proof and {count('tla')} to a TLA+ model. "
+        f"These groups overlap. **{count('end_to_end_prevention_proved')} have an end-to-end prevention proof.**"
+    )
+    updated = text.split(start)[0] + start + '\n' + summary + '\n' + end + text.split(end)[1]
+    if check:
+        require(text == updated, 'README CVE counts are stale. Run python evidence/case_index.py')
+    elif updated != text:
+        path.write_text(updated)
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check',action='store_true',help='fail on a stale index without rewriting it')
     args=parser.parse_args()
     index=collect()
+    update_summary(index, args.check)
     dest=ROOT/'case-index.json'
     encoded=json.dumps(index,indent=2,sort_keys=True)+'\n'
     if args.check: require(dest.read_text()==encoded,'case index is stale')

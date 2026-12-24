@@ -2,7 +2,7 @@
 
 Three HTTP/1.1 servers and clients built from scratch over TCP. Each implementation parses the wire format, streams bodies and decides when a connection can carry another request.
 
-[How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [Production comparisons](comparison/boundary) · [Open requirements](docs/COVERAGE.md)
+[How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [Open requirements](docs/COVERAGE.md)
 
 ## Build an application
 
@@ -89,6 +89,14 @@ The missing rule was simple. **An interim response must leave the same request a
 | What can we prove about the code we run? | [Rattle contracts](evidence/NATIVE.md) · [Lean proofs](lean) · [Compiled code](evidence/BLOOD-IR.md) |
 | What happens when a client, proxy and server disagree? | [TLA+ models](tla) · [Wire tests](tests) |
 | What have we learned from existing servers? | [Historical cases](evidence/CASES.md) · [Findings by topic](docs) · [Research journal](docs/JOURNAL.md) |
+
+## Which CVEs do we track?
+
+<!-- cve-summary -->
+The [index](evidence/case-index.json) tracks **24 CVEs**. 22 link to a Lean property, a regression and a negative control. 11 link to a native Rattle component proof and 7 to a TLA+ model. These groups overlap. **0 have an end-to-end prevention proof.**
+<!-- /cve-summary -->
+
+The [case ledger](evidence/CASES.md) links advisories to RFC requirements, our decisions and unresolved questions. The [screening protocol](evidence#screening-protocol) explains how we select candidates. A match in the archive alone says nothing about whether our servers are affected.
 
 ## Status
 
