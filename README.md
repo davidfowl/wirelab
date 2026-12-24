@@ -10,21 +10,52 @@ Three HTTP/1.1 servers and clients built from scratch over TCP. Each implementat
 
 [Follow a request through the code](src) · [Run all three servers](docs/guide.md) · [Browse comparison projects](comparison)
 
-## Run the C# server
+## Run a server
 
-With the [.NET 11 SDK](global.json) installed, run this from the repository root.
+Choose a build below and run it from the repository root. In a second terminal, use the matching port to send a request. Stop the server with Ctrl+C.
+
+### C# · port 18094
+
+Install the [pinned .NET 11 SDK](global.json).
 
 ```sh
 dotnet run --project src/csharp -c Release -- serve
 ```
 
-In another terminal, send a request to the loopback listener.
+### Blood · port 18095
+
+Use [Blood](https://github.com/anomalyco/blood) 0.0.19 with Clang and LLD 19 on Linux.
 
 ```sh
-curl --http1.1 --data-binary 'hello world' http://127.0.0.1:18094/echo
+(cd src/blood && blood build -o wire) && src/blood/wire serve
 ```
 
-The server echoes `hello world`. Press Ctrl+C to stop it. The [build and verification guide](docs/guide.md) covers all three implementations and the research toolchains.
+### Native Rattle · port 18092
+
+Use Bazel 9.3.1 and the [bootstrapped Rattle toolchain](docs/guide.md#toolchains). The [Bazel module](src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks [five component contracts](src/rattle).
+
+```sh
+(cd src/rattle && bazel build :wire) && src/rattle/bazel-bin/wire
+```
+
+### Rust compatibility build · port 18092
+
+Use a Rust compiler with edition 2024 support. This builds the same [Rattle server sources](src/rattle/src) with fallback modules and skips native proof checks. Both builds listen on the same port, so run one at a time.
+
+```sh
+rustc --edition=2024 -O -A dead_code src/rattle/src/main.rs -o src/rattle/compat && src/rattle/compat
+```
+
+### Send a request
+
+Set `PORT` to the port above. Each server echoes `hello world`.
+
+```sh
+PORT=18092
+curl --http1.1 --data-binary 'hello world' "http://127.0.0.1:$PORT/echo"
+```
+
+To exercise all three native implementations together, see the [demo and verification guide](docs/guide.md).
 
 ## Can a proof pass while a client assigns a response to the wrong request?
 
