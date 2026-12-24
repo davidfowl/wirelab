@@ -1,9 +1,11 @@
 import contextlib
 import io
+from pathlib import Path
+import tempfile
 import unittest
 
 from bench.paired.report import report
-from bench.paired.run import LANES, SIZES
+from bench.paired.run import BINARY, LANES, SIZES, targets
 
 
 def samples():
@@ -18,6 +20,43 @@ def samples():
 
 
 class PairedResults(unittest.TestCase):
+    def test_targets(self):
+        self.assertEqual(targets(None, None), (("C#", "C#", BINARY), ("Kestrel", "Kestrel", BINARY)))
+        with tempfile.TemporaryDirectory() as work:
+            before, after = (Path(work)/name/"Paired.dll" for name in ("old", "new"))
+            for binary in (before, after):
+                binary.parent.mkdir()
+                binary.touch()
+            for paths in ((before, None), (None, after), (before, before), (before, after)):
+                with self.assertRaises(ValueError):
+                    targets(*paths)
+            for binary in (before, after):
+                binary.with_name("Http11.dll").touch()
+            for suffix in (".dll", ".runtimeconfig.json", ".deps.json"):
+                before.with_suffix(suffix).touch()
+                after.with_suffix(suffix).touch()
+            for suffix in (".dll", ".runtimeconfig.json", ".deps.json"):
+                with self.subTest(suffix=suffix):
+                    file = after.with_suffix(suffix)
+                    file.write_bytes(b"changed")
+                    with self.assertRaises(ValueError):
+                        targets(before, after)
+                    file.unlink()
+                    with self.assertRaises(ValueError):
+                        targets(before, after)
+                    file.touch()
+            self.assertEqual(targets(before, after), (("before", "C#", before), ("after", "C#", after)))
+
+    def test_revisions(self):
+        rows = [dict(row, server="before" if row["server"] == "C#" else "after") for row in samples()]
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            report(rows)
+        self.assertIn("after minus before", output.getvalue())
+        self.assertIn("| 1 | 3 | +1.00 | 0/2 | 2/2 |", output.getvalue())
+        for bad in ([rows[1], rows[0], *rows[2:]], rows[:2] + list(samples())[2:]):
+            with self.assertRaises(ValueError):
+                report(bad)
+
     def test_units_and_pairs(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             report(samples())

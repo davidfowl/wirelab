@@ -24,7 +24,11 @@ One lane means one client process and one outstanding request. Four lanes use fo
 * **Peak MiB** is the larger of Linux VmHWM and the final resident set size from smaps_rollup. The high-water mark includes startup, warmup and shared pages.
 * **Latency** includes the round trip, client validation, initial connect and final EOF when applicable. The report takes the median of each trial's nearest-rank p50 and p99. **GET/s** includes dispatch to the client processes, the start barrier and collection of the timing samples. This closed-loop workload shares CPU with the servers. It cannot establish saturation capacity or tail latency under an external arrival rate.
 
-## What did we measure?
+## How did the byte reader change the results?
+
+See the [follow-up measurements](reader) for the library-only comparison and a second Kestrel run. The original experiment below records the starting point.
+
+## What did we measure before the change?
 
 Across 16 paired trials the C# server used less process CPU in 14. The small response exposed a consistent cost. **Kestrel allocated about 221 managed bytes per GET and C# allocated over 1,150** in both concurrency settings. All eight 64 KiB pairs went the other way on allocation. The higher C# p99 for one lane at 64 KiB and four lanes at three bytes also deserves investigation. The CPU ranges overlap in three groups.
 
@@ -66,3 +70,21 @@ python -m bench.paired.report /tmp/paired.csv
 ```
 
 The default run uses four pairs per workload. The warmup and measured counts are total connections across lanes. Defaults of 16 and 64 give 1,024 warmup and 4,096 measured requests per process, or 131,072 measured responses across the full matrix. The smoke run checks the harness only. The [report](report.py) rejects missing partners, duplicate trials, incorrect launch order, invalid counters and inconsistent sample sizes.
+
+## Compare two C# revisions
+
+Use the same probe, runtime settings and client checks on both builds. To isolate a library change, copy the probe directory and replace only Http11.dll with the baseline assembly. This example uses the revision that introduced the benchmark.
+
+```sh
+out=$(mktemp -d)
+git archive 0c8c107 global.json src/csharp | tar -x -C "$out"
+dotnet build "$out/src/csharp/Http11" -c Release -o "$out/library"
+dotnet build bench/paired -c Release -o "$out/after"
+cp -R "$out/after" "$out/before"
+cp "$out/library/Http11.dll" "$out/before/"
+sha256sum "$out/before/Http11.dll" "$out/after/Http11.dll"
+python -m bench.paired.run --before "$out/before/Paired.dll" --after "$out/after/Paired.dll" > "$out/revisions.csv"
+python -m bench.paired.report "$out/revisions.csv"
+```
+
+The two paths must be in separate directories. The runner checks that the probe DLL, runtime configuration and dependency manifest match byte for byte. Both use the C# handler and require the original Link and X-Label field lines. Odd trials start with the baseline and even trials start with the revision. The report computes CPU changes as **after minus before** within each pair. A negative change means the revision used less CPU. The allocation count compares total managed bytes over the same number of validated responses.

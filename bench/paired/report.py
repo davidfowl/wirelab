@@ -3,7 +3,7 @@ import argparse
 import csv
 from statistics import median
 
-from bench.paired.run import LANES, PER_CONNECTION, SERVERS, SIZES
+from bench.paired.run import BUILDS, LANES, PER_CONNECTION, SERVERS, SIZES
 
 
 def report(rows):
@@ -22,9 +22,12 @@ def report(rows):
     if len(counts) != 1 or any(n % (PER_CONNECTION*max(LANES)) for n in next(iter(counts))):
         raise ValueError("Inconsistent sample sizes")
     trials = max(trial for _, _, trial in groups)
+    labels = {name for pair in groups.values() for name in pair}
+    servers = BUILDS if labels == set(BUILDS) else SERVERS
+    candidate, baseline = servers[::-1] if servers == BUILDS else servers
     if (trials % 2 or len(groups) != trials * len(LANES) * len(SIZES) or
             any(lanes not in LANES or size not in SIZES or
-                tuple(pair) != (SERVERS if trial % 2 else SERVERS[::-1])
+                tuple(pair) != (servers if trial % 2 else servers[::-1])
                 for (lanes, size, trial), pair in groups.items())):
         raise ValueError("Expected complete alternating pairs for each workload")
     warmup, n = counts.pop()
@@ -35,7 +38,7 @@ def report(rows):
     for lanes in LANES:
         for size in SIZES:
             pairs = [groups[lanes, size, trial] for trial in range(1, trials+1)]
-            for engine in SERVERS:
+            for engine in servers:
                 data = [pair[engine] for pair in pairs]
                 cpu = [row["cpu_ns"]/n/1000 for row in data]
                 alloc = median(row["allocated_bytes"]/n for row in data)
@@ -45,11 +48,12 @@ def report(rows):
                 p99 = median(row["p99_ns"]/1000 for row in data)
                 print(f"| {lanes} | {size:,} | {engine} | {median(cpu):.2f} [{min(cpu):.2f}–{max(cpu):.2f}] "
                       f"| {alloc:,.1f} | {peak:.2f} | {rate:,.0f} | {p50:.1f} | {p99:.1f} |")
-            delta = [(pair["C#"]["cpu_ns"] - pair["Kestrel"]["cpu_ns"])/n/1000 for pair in pairs]
-            fewer = sum(pair["C#"]["allocated_bytes"] < pair["Kestrel"]["allocated_bytes"] for pair in pairs)
+            delta = [(pair[candidate]["cpu_ns"] - pair[baseline]["cpu_ns"])/n/1000 for pair in pairs]
+            fewer = sum(pair[candidate]["allocated_bytes"] < pair[baseline]["allocated_bytes"] for pair in pairs)
             comparisons.append(f"| {lanes} | {size:,} | {median(delta):+.2f} | "
                                f"{sum(d < 0 for d in delta)}/{trials} | {fewer}/{trials} |")
-    print("\n| Lanes | Body B | Median paired C# minus Kestrel CPU µs/GET | C# lower CPU | C# allocated less |")
+    print(f"\n| Lanes | Body B | Median paired {candidate} minus {baseline} CPU µs/GET "
+          f"| {candidate} lower CPU | {candidate} allocated less |")
     print("| ---: | ---: | ---: | ---: | ---: |")
     print(*comparisons, sep="\n")
 

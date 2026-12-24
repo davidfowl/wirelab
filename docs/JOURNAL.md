@@ -1908,3 +1908,11 @@ We wanted to stop allocating a string for every input line. The C# server now fi
 That change gave us a useful experiment. We made the splitter reject a tab in the version suffix in place of a space. Public tests passed. An extra space reached the version reader, which rejected the request anyway. [Lean rejected the compiled operand](../spec/START-LINES.md#how-could-the-wire-tests-miss-a-changed-splitter). Changing the second separator as well would have hidden that distinction, so we used a separate build. Both checks caught that change.
 
 This is a contract we chose for one helper. Blood and Rattle can defer the last space check to their version readers. All three public servers passed the same 237 additional request-line schedules each, including the fate of the next request on the connection. The proof covers the split under the stated runtime assumptions. Network segmentation, buffer lifetime and the other two implementations still require separate evidence.
+
+## 155 · Did we get faster?
+
+Parsing borrowed bytes saved 280 managed bytes on a short GET when every read completed inline. The application still owns its request values. It can keep them after the server returns the read buffer to the pool.
+
+The first socket trials had lower allocation and usually higher CPU. We [repeated them](../bench/paired/reader) with one copy of the benchmark executable, longer batches and no concurrent proof jobs. Allocation fell in all 24 pairs. Small replies used less CPU in 10 of 12 pairs. For large replies the median p99 rose with both one and four outstanding requests.
+
+In a separate run against Kestrel the same library used less CPU in every pair. That result coexists with a small-response allocation cost about three times Kestrel's. The measurements answer different questions. Before changing the writer, we should repeat the large transfer on dedicated machines and separate the cost of suspending a read from the cost of decoding fields.

@@ -17,8 +17,26 @@ from tests.library.consumers import request
 
 BINARY = Path(__file__).parent / "bin/Release/net11.0/Paired.dll"
 SERVERS = ("C#", "Kestrel")
+BUILDS = ("before", "after")
 SIZES = (3, 65536)
 LANES = (1, 4)
+
+
+def targets(before, after):
+    if before is None and after is None:
+        return tuple((engine, engine, BINARY) for engine in SERVERS)
+    if before is None or after is None or before.resolve().parent == after.resolve().parent:
+        raise ValueError("supply both --before and --after with distinct Paired.dll paths")
+    for binary in (before, after):
+        if not binary.is_file() or not binary.with_name("Http11.dll").is_file():
+            raise ValueError(f"expected {binary} and an adjacent Http11.dll")
+    # Changing the host or the GC settings would confound a library comparison.
+    for suffix in (".dll", ".runtimeconfig.json", ".deps.json"):
+        pair = [path.with_suffix(suffix) for path in (before, after)]
+        if not all(path.is_file() for path in pair) or pair[0].read_bytes() != pair[1].read_bytes():
+            raise ValueError(f"copy the same probe to both directories, including {pair[0].name}")
+    # Both revisions must run the C# handler and the stricter C# wire checks.
+    return tuple((label, "C#", binary) for label, binary in zip(BUILDS, (before, after)))
 
 
 def init_worker(barrier):
@@ -45,9 +63,9 @@ def allocated(proc):
     return int.from_bytes(sample, "little")
 
 
-def measure(pool, lanes, engine, size, warmup, rounds):
+def measure(pool, lanes, engine, size, warmup, rounds, binary):
     port = PORTS[engine]
-    command = ["dotnet", str(BINARY), engine, str(port), str(size)]
+    command = ["dotnet", str(binary), engine, str(port), str(size)]
 
     def run(count):
         return pool.starmap(lane, [(engine, count // lanes, size)] * lanes, chunksize=1)
@@ -78,7 +96,13 @@ def main():
     parser.add_argument("--warmup", type=int, default=16, help="warmup connections across all lanes")
     parser.add_argument("--rounds", type=int, default=64, help="measured connections across all lanes")
     parser.add_argument("--trials", type=int, default=4, help="pairs per workload")
+    parser.add_argument("--before", type=Path, help="baseline Paired.dll for a C# revision comparison")
+    parser.add_argument("--after", type=Path, help="revised Paired.dll for a C# revision comparison")
     args = parser.parse_args()
+    try:
+        runs = targets(args.before, args.after)
+    except ValueError as error:
+        parser.error(str(error))
     if not __debug__ or args.trials <= 0 or args.trials % 2:
         parser.error("use a positive even number of trials and run without -O")
     if any(n <= 0 or n % max(LANES) for n in (args.warmup, args.rounds)):
@@ -89,9 +113,9 @@ def main():
         with context.Pool(lanes, init_worker, (context.Barrier(lanes),)) as pool:
             for size in SIZES:
                 for trial in range(1, args.trials + 1):
-                    for engine in (SERVERS if trial % 2 else SERVERS[::-1]):
-                        metrics = measure(pool, lanes, engine, size, args.warmup, args.rounds)
-                        row = dict(lanes=lanes, body_bytes=size, trial=trial, server=engine,
+                    for label, engine, binary in (runs if trial % 2 else runs[::-1]):
+                        metrics = measure(pool, lanes, engine, size, args.warmup, args.rounds, binary)
+                        row = dict(lanes=lanes, body_bytes=size, trial=trial, server=label,
                                    warmup=args.warmup*PER_CONNECTION, **metrics)
                         if writer is None:
                             writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")

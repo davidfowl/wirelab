@@ -8,7 +8,7 @@ Follow the [GitHub release checklist](https://github.com/davidfowl/http11/issues
 
 [Two checks adapted from Http11Probe and HTTP Arena](../comparison/VALIDATION.md) run on the public examples. Independent validation of the release builds remains open. A local adaptation earns no upstream score.
 
-The [paired Kestrel run](../bench/paired) found lower C# process CPU in 14 of 16 comparisons. Small replies still allocated over five times as many managed bytes per request, and p99 latency was higher in two of four workloads. Blood and Rattle have separate [seven-server measurements](../bench/csharp/fields#how-do-the-seven-servers-compare-now).
+In the [matched .NET 11 experiment](../bench/paired/reader), C# used less process CPU than Kestrel in 24 of 24 pairs and allocated about three times as many managed bytes per small reply. Against the previous C# revision, allocations fell in all 24 pairs, but median p99 latency rose for 64 KiB replies at both concurrency levels. These short loopback runs leave sustained performance open. Blood and Rattle have separate [seven-server measurements](../bench/csharp/fields#how-do-the-seven-servers-compare-now).
 
 The [public API comparison](../comparison/PARITY.md) distinguishes mandatory behavior from optional features and deployment choices. The [paired allocation experiment and seven-server run](../bench/csharp/fields) keep the measured gains and regressions together. Neither establishes a security or speed ranking across applications.
 
