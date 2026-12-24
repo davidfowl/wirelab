@@ -1,5 +1,6 @@
 import HandoffDecision
 import HandoffNumbers
+import ConnectPolicy
 
 namespace BloodHandoff
 open HandoffDecision HandoffNumbers
@@ -11,5 +12,18 @@ def gate : Gate := fun tunnel status closing nominated summary framed =>
   if closing then false
   else if tunnel then status >= first && status < limit
   else status == switch && nominated && summary == single && !framed
+
+-- accept_switch, bb_51 to bb_68. A false close flag skips the
+-- exception. The option, intent and unsigned comparisons short-circuit
+-- into slot 28 before the xor and the store of the veto in slot 29.
+def veto (t : Bool) (s : Nat) (c a : Bool) : Bool :=
+  if c then
+    let except := if a then (if t then (if close_first ≤ s then decide (s < close_limit)
+                                        else false) else false) else false
+    !except
+  else false
+
+def accepts : ConnectPolicy.Decision := fun t s c a n k f =>
+  gate t s (veto t s c a) n k f
 
 end BloodHandoff

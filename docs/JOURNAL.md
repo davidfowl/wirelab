@@ -1840,3 +1840,11 @@ We added an explicit destination to the three public clients. [Lean checked the 
 Then nginx accepted CONNECT and all three clients refused the tunnel. Its 200 carried `Connection: close`. The [comparison](../comparison/connect) reads headers directly because the log variable also reported close for two keep-alive replies. We kept strict closure as the default and made the exception explicit. With the positive requirement removed, Rattle verified a client decision that ignored the option. Lean showed why both decisions fit. Restoring the requirement made the distinction testable.
 
 All nine pairings completed HEAD, binary echo and GET through the opted-in tunnel. We still need independent release builds, more intermediaries, sustained pressure and evidence that the real callers supply every modeled input correctly.
+
+## 145 · When a mutation never reached the caller
+
+The CONNECT option raised a question about an ordinary GET. Could opting in to a tunnel also permit a switch on a 101 with `Connection: close`? Our Upgrade tests always left the option off. Our compatibility tests always sent CONNECT. We deliberately widened the exception in C# and Blood. Both builds passed all 3,805 handoff and 50 destination schedules. [One new case](../spec/CONNECT.md#where-can-a-wrong-decision-hide) caught both changes by enabling the option and reading a closing 101 one byte at a time.
+
+In native Rattle, changing the caller passed even the 4,080 new schedules. We had previously credited the CONNECT work with rejecting closing interim responses. The [reader already did that](https://github.com/davidfowl/http11/blob/93e41c6/src/rattle/src/message.rs#L283), including for a 101. We let a closing 101 through that check as well. The same one-byte case now caught Rattle handing the stream to the wrong owner.
+
+[Lean](../lean/ConnectGate.lean) explains why the first edit was invisible given the reader rule. [TLC](../tla/ClosePolicy.tla) found the bad handoff and accepted the altered model when we removed the safety property. The C# selector proof also passed because the change came before the selector. We extended the check to the preceding branch. We still have to establish that the actual readers deliver the classified inputs the proofs assume.

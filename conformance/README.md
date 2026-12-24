@@ -148,10 +148,12 @@ python conformance/suite.py conformance/project.json --require client \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
+    --require-tunnel-for ".NET 11" --require-tunnel-for Blood --require-tunnel-for "Native Rattle" \
+    --require-close-policy-for ".NET 11" --require-close-policy-for Blood --require-close-policy-for "Native Rattle" \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, [switch failures](#fail-a-client-switch), upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, [switch failures](#fail-a-client-switch), upload, download, request reader, handoff, [close policy](#scope-the-close-exception), [tunnel](#choose-a-connect-destination) and deterministic input checks. Of the 951 network schedules, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -454,13 +456,27 @@ For a local adapter, let write, flush and read each report success after cancell
 
 ### Choose a CONNECT destination
 
-Run `python conformance/tunnel.py -- ./client`. The [observer](tunnel.py) appends `--tunnel PORT DESTINATION` or `--tunnel-compat PORT DESTINATION`. These 50 socket cases run separately from the manifest. A client with only a strict mode can reuse the strict cases through `tunnel.observe` and report the compatibility cases as unsupported.
+Run `python conformance/tunnel.py -- ./client`. The [observer](tunnel.py) appends `--tunnel PORT DESTINATION` or `--tunnel-compat PORT DESTINATION`. For these 50 socket cases add `"tunnel": ["./client"]` to the manifest and require `--require-tunnel-for NAME`. The observer supplies the mode flag. A client with only a strict mode can reuse the strict cases through `tunnel.observe` and report the compatibility cases as unsupported.
 
 1. Connect to loopback with default authority `localhost:PORT`. Pipeline HEAD /1 and GET /2. Read both 204 replies.
 2. Use the public CONNECT API with the explicit destination. If local validation fails, send the original batch again, read the two replies and print `invalid` followed by LF. After a refusal, verify the connection is retired and print `refused` followed by LF.
 3. On success, verify the HTTP handle has retired. Print `switched STATUS` and LF. Write stdin to the new stream without sending FIN and copy the incoming bytes through EOF to stdout. Do not parse the apparent HTTP response inside the tunnel.
 
 Only compatibility mode accepts a closing 2xx. Both reject a closing 103. The observer samples a withheld LF for 100 ms. This catches an observed early send or close and cannot exclude every possible race. The [decision model](../tla/Connect.tla) maps five altered decisions to these cases.
+
+### Scope the close exception
+
+This optional profile is for clients with a [known-proxy exception](../spec/CONNECT.md) on CONNECT. An implementation that always honors `close` should leave it untested. Run it independently or set `"closePolicy": ["./client", "--handoff"]` and pass `--require-close-policy-for NAME`.
+
+```sh
+python conformance/close_policy.py -- ./client --handoff
+```
+
+Use the [scripted handoff format](#transfer-a-client-connection). For `compat-connect` and `compat-upgrade` enable the exception on the public connection and call the same methods as `connect` and `upgrade`. Do not prefilter headers in the adapter. A closing response can grant ownership only on a successful CONNECT with the option enabled. An ordinary informational response containing `close` must end this attempt even when the supplied bytes include an otherwise acceptable final reply.
+
+The [observer](close_policy.py) crosses 500 status codes with two intents, two settings and two read widths. Each 101 selects a matching layer. A closing 103 precedes a valid final reply, so skipping it is observable. Another 80 schedules exercise mixed case, repeated fields, lookalike tokens, framing fields and malformed options. The receiver checks ownership, the outbound request, prefix delivery and successful read counts. Lean independently compares 2,000 status decisions before varying read widths. [TLC](../tla/ClosePolicy.tla) maps four altered decisions to these same schedules.
+
+The report lists `closePolicies` and `tunnels` separately. Check `passedClosePolicySchedules` and `passedTunnelSchedules` for 4,080 and 50 per participating client. Neither count is included in the ordinary handoff subtotal.
 
 ### Transfer a client connection
 

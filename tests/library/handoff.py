@@ -2,7 +2,7 @@
 from pathlib import Path
 import subprocess
 
-from conformance import echo_relay, tunnel
+from conformance import close_policy, echo_relay, tunnel
 from tests.direct_checks import DIRECT
 from tests.interop import server
 from tests.streaming.handoff_checks import DATA
@@ -20,6 +20,7 @@ if __name__ == "__main__":
         raise RuntimeError("Rattle handoff adapter differs from the verdict")
     for name, client in CLIENTS.items():
         print(name, tunnel.check(client), "CONNECT destination and close checks")
+        print(name, close_policy.check([*client, "--handoff"]), "close policy schedules")
         echo_relay.check([*client, "--handoff"], counted=name != "Native Rattle")
         print(name, "passed delayed echo and three trace replays")
     public = [

@@ -21,10 +21,10 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -58,7 +58,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
             if name == "HandoffReads":
                 claims = ("HandoffReads.partition", "HandoffReads.ownership", "HandoffReads.refused")
             if name == "ConnectPolicy":
-                claims = ("ConnectPolicy.policy", "ConnectPolicy.owner", "ConnectPolicy.unchanged")
+                claims = ("ConnectPolicy.switchOwner", "ConnectPolicy.policy", "ConnectPolicy.owner", "ConnectPolicy.unchanged")
             if name == "EchoRelay":
                 claims = ("EchoRelay.exact", "EchoRelay.afterSwitch", "EchoRelay.repeatByte")
             if name == "SwitchDeadline":
@@ -262,6 +262,7 @@ theorem candidateProbes (free n : Nat) :
 
 
 def handoff_oracle(work):
+    import close_policy
     from handoff import status_cases
     from server_handoff import decisions
 
@@ -282,6 +283,9 @@ def handoff_oracle(work):
 
     compare("HandoffStatus.lean", (f"{c[0]} {c[4]}" for c in status_cases()),
             "CONNECT and Upgrade status decisions")
+    compare("CloseStatus.lean", (f"{m} {int(a)} {s} {s if ok else 'failed'}"
+                                 for m, a, s, _, ok in close_policy.status_cases()),
+            "closing CONNECT and Upgrade decisions")
     compare("ServerHandoffStatus.lean", (f"{c.name} {c.status}" for c in decisions()),
             "server handoff decisions")
     rows = list(upgrade_fields.cases())
@@ -432,6 +436,9 @@ def model(work, jar):
     check_model(work, jar, "Switch", {"cr": "HeadComplete", "token": "Consent", "advert": "Consent",
                                      "unsolicited": "Consent", "discard": "Exact"})
     check_model(work, jar, "Switch", {"discard": None}, omit="Exact")
+    check_model(work, jar, "ClosePolicy", {"scope": "Safe", "skip": "Safe",
+                                          "framing": "Safe", "never": "Useful"})
+    check_model(work, jar, "ClosePolicy", {"scope": None}, omit="Safe")
     check_model(work, jar, "Connect", {"default": "Destination", "early": "Boundary",
                                       "denied": "Grant", "ignore": "Grant", "strict": "Accept"})
     check_model(work, jar, "Connect", {"default": None}, omit="Destination")
@@ -502,6 +509,20 @@ def check_model(work, jar, name, faults, omit=None):
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
         if prop in ("Deadline", "Announce", "NoFlush"):
             expected = f"Action property {prop} is violated"
+        if name == "ClosePolicy" and prop:
+            from close_policy import schedules
+            last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
+            method = last["intent"].strip('"')
+            command = ("compat-" if last["compat"] == "TRUE" else "") + method
+            case = last["scenario"].strip('"')
+            if case == "closing":
+                case = "200" if method == "connect" else "101"
+            label = f"close.{command}.{case} width=1"
+            row, = [r for r in schedules() if r[0] == label]
+            if ((row[4] == "failed") != (last["result"] == '"owner"')
+                    or (fault == "scope" and label != "close.compat-upgrade.101 width=1")):
+                raise RuntimeError("unexpected close trace " + str(last))
+            print("ClosePolicy", fault, "maps to", label)
         if name == "Connect" and prop:
             from tunnel import cases
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))

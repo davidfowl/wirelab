@@ -69,6 +69,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --chain
   python -u evidence/check-native-grant.py --upgrade
   python -u evidence/check-rattle-upgrade.py
+  python -u evidence/check-rattle-upgrade.py --close-policy
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-native-grant.py --outbound
@@ -134,6 +135,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-source-native.py
   python evidence/check-handoff-gate.py
   python evidence/check-connect.py
+  python evidence/check-close-policy.py
   python evidence/check-blood-handoff.py
   python evidence/check-switch-deadline.py
   python evidence/check-blood-server.py
@@ -165,6 +167,8 @@ if [[ ${1:-native} == native ]]; then
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
+    --require-tunnel-for ".NET 11" --require-tunnel-for Blood --require-tunnel-for "Native Rattle" \
+    --require-close-policy-for ".NET 11" --require-close-policy-for Blood --require-close-policy-for "Native Rattle" \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > ../scratch/http11-coverage.json
   python -u -m tests.library.admission
   python -m bench.csharp.dispatch --check --window-ms 2000

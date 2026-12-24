@@ -1,7 +1,7 @@
 namespace checks
 
 priv fn open_channel(move client: wire.ClientConnection, op: str, target: str, versioned: str) -> wire.HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
-    if op == "connect" || op == "batch-connect" { return wire.ClientConnection.open_tunnel(move client)? }
+    if op == "connect" || op == "batch-connect" || op == "compat-connect" { return wire.ClientConnection.open_tunnel(move client)? }
     wire.ClientConnection.upgrade(move client, target, if op == "bare" { "chat" } else { versioned })?
 }
 
@@ -60,7 +60,9 @@ priv fn handoff_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll
     defer std.sync.Shared.release_mutex<Script>(state)
     provide { WindowNet(false, state) } {
         let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
-        let client = wire.ClientConnection.new(move peer, "origin.test:443", wire.ClientOptions { max_interim: 1 })
+        let compat = fields[0] == "compat-connect" || fields[0] == "compat-upgrade"
+        let options = wire.ClientOptions { max_interim: 1, allow_connect_close: compat }
+        let client = wire.ClientConnection.new(move peer, "origin.test:443", options)
         let report = std.bytes.Bytes.new()
         if after_batch(fields[0]) {
             let count: u64 = 0

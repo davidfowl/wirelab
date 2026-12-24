@@ -71,7 +71,10 @@ sealed class HandoffProbe(byte[] bytes, int width) : TestConnection(bytes, width
 
     async Task Observe(string operation)
     {
-        await using var client = new ClientConnection(this, "origin.test:443", new() { MaxInterim = 1 });
+        bool compat = operation.StartsWith("compat-", StringComparison.Ordinal);
+        if (compat) operation = operation[7..];
+        await using var client = new ClientConnection(this, "origin.test:443",
+            new() { MaxInterim = 1, AllowConnectClose = compat });
         if (operation.StartsWith("batch-", StringComparison.Ordinal))
         {
             var (count, complete) = await Batch(client);

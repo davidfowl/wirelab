@@ -24,6 +24,7 @@ Start with one decision. Write down the expected outcome before running the libr
 
 | Question | Observation to expose | Worked example |
 |---|---|---|
+| Can a broken caller pass every test? | Change the close flag at one layer, then at two. | [Which check actually stopped the switch?](spec/CONNECT.md#where-can-a-wrong-decision-hide) |
 | Which address goes in Host on CONNECT? | Give the proxy and destination different addresses. | [The bug 3,805 schedules missed](spec/CONNECT.md) |
 | Can the server reuse a connection after a handler reads just one byte? | Withhold the rest until the response arrives. | [Drain or close](spec/REQUEST-END.md) |
 | Can identical uploads leave different source bytes? | Record the source cursor on overflow. | [Who consumed the fourth byte?](spec/UPLOAD-SOURCE.md) |

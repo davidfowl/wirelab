@@ -1,5 +1,7 @@
 # What changes when we add a proxy?
 
+The [close policy model](ClosePolicy.tla) covers a second question. Can enabling compatibility change Upgrade or let a client skip a closing 103? The [experiment](../spec/CONNECT.md#can-a-connect-setting-change-an-upgrade) maps four counterexamples to the same scripted transport used by all three clients. It runs with the portable suite.
+
 The [CONNECT model](Connect.tla) runs in the portable suite below. [Bounds and replays](../spec/CONNECT.md) cover the destination, final LF and closing responses under two policies. Dropping the destination invariant lets the wrong Host pass.
 
 For the [paused output and slot recovery model](Pressure.tla), run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the repository root. The [walkthrough](../spec/CONNECTIONS.md#what-if-the-client-stops-reading) maps each counterexample to a wire observation.

@@ -2,6 +2,8 @@
 
 Start with a decision and inspect what its theorem takes as input. A proof about parsed tokens assumes that the reader supplied the right tokens.
 
+The [shared handoff contract](ConnectPolicy.lean) accepts the raw close flag and the option independently. Its suffix theorem applies to [Rattle contracts](ConnectGate.lean), [Blood IR](BloodHandoffAgreement.lean) and [C# CIL](ConnectCloseIL.lean) under the [stated assumptions](../spec/CONNECT.md#what-do-the-checks-establish).
+
 Follow [CONNECT through a proxy](../spec/CONNECT.md) from [policy and suffix ownership](ConnectPolicy.lean) to the [Rattle close contract](ConnectGate.lean) and [C# operand check](ConnectDestination.lean). Run `python evidence/check-handoff-gate.py` and `python evidence/check-connect.py` to supply the generated inputs.
 
 | Topic | Start here | Connection to executable code |

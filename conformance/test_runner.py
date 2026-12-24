@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import framing
 import handoff
+import close_policy
 import pipeline_handoff
 import pipeline_write
 import pipeline_pressure
@@ -26,6 +27,16 @@ from run import CASES, admission_step, equal, finish_pipeline, observe_client_cl
 
 
 class TunnelTests(unittest.TestCase):
+    def test_compatibility_is_scoped(self):
+        rows = {c[0]: c for c in close_policy.schedules()}
+        self.assertEqual(len(rows), 4080)
+        self.assertEqual(rows["close.compat-connect.299 width=1"][4], "299")
+        self.assertEqual(rows["close.compat-upgrade.inside width=1"][4], "101")
+        for case in ("compat-upgrade.101", "compat-connect.103", "compat-connect.invalid", "connect.299"):
+            with self.assertRaisesRegex(ValueError, "expected failed"):
+                handoff.observe(rows[f"close.{case} width=1"], "101 1 - 00")
+
+
     def test_destination_is_independent_of_proxy(self):
         self.assertEqual(tunnel.request("origin.test:443"),
                          b"CONNECT origin.test:443 HTTP/1.1\r\nHost: origin.test:443\r\n\r\n")
@@ -787,6 +798,19 @@ class SuiteTests(unittest.TestCase):
             result = self.report()
         self.assertEqual(result["passedServerHandoffSchedules"], 1522)
         self.assertEqual(result["passedSchedules"] + result["passedHandoffSchedules"], 0)
+
+    def test_tunnel_and_close_policy_are_independent(self):
+        with self.assertRaisesRegex(ValueError, "missing required close policy"):
+            suite.plans(self.config, [], [], close_policies=["demo"])
+        with self.assertRaisesRegex(ValueError, "missing required tunnel"):
+            suite.plans(self.config, [], [], tunnels=["demo"])
+        self.config["candidates"][0].update(adapters=[], tunnel=["probe"], closePolicy=["probe", "--handoff"])
+        with patch("tunnel.check", return_value=50), patch("close_policy.check", side_effect=ValueError("101")):
+            result = self.report()
+        self.assertEqual(result["untestedHandoffs"], 1)
+        self.assertEqual(result["failedClosePolicies"], 1)
+        self.assertEqual(result["closePolicies"]["demo"]["error"], "101")
+        self.assertEqual(result["passedTunnelSchedules"], 50)
 
     def test_handoff_is_independent_and_can_be_required(self):
         with self.assertRaisesRegex(ValueError, "missing required handoff"):

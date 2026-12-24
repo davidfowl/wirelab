@@ -32,6 +32,23 @@ The [declaration walkthrough](../spec/DECLARATIONS.md) links a new byte-level pr
 
 The [evidence guide](../evidence) describes the checks, deliberate mutations and assumptions. The executable HTTP implementations are in [src](../src).
 
+## What reaches the switch decision?
+
+Build the [public probes and .NET inspector](../tests/library#public-server-handoff). Run the checks from the repository root with the native Rattle build available.
+
+```sh
+python evidence/check-handoff-gate.py
+python evidence/check-close-policy.py
+python evidence/check-blood-handoff.py
+python evidence/check-rattle-upgrade.py --close-policy
+```
+
+The [worked example](../spec/CONNECT.md#can-a-connect-setting-change-an-upgrade) follows one closing 101 through the public client. [ConnectPolicy.Matches](../lean/ConnectPolicy.lean) takes the raw close flag and the user setting independently. Its suffix theorem assumes a complete, well-formed head and classified inputs.
+
+- [Native Rattle](../lean/ConnectGate.lean) composes the translated close and handoff contracts when the right arguments are supplied. The first control passes a false close flag for an opted-in 101, leaving both helpers intact. The second additionally lets the closing 101 reach this call through the shared reader. Both runs replay the temporary native build against the same checked dependencies.
+- [Blood](blood_handoff.py) checks the options pointer in the three specialized exchanges and the close branch up to the handoff call. Its [Lean interpretation](../lean/BloodHandoff.lean) uses separate extracted bounds for the caller and helper. The control that changes only the upper bound edits temporary IR text. A separate control changes Blood source and rebuilds a client.
+- [C#](connect_close.py) checks the options loads at the two async calls. [Lean](../lean/ConnectCloseIL.lean) recognizes the close and framing branches immediately before the Upgrade selector. The altered assembly still passes the selector proof. Failure to recognize the earlier block signals that its proof no longer applies. A [wire observation](close_control.py) determines whether that change matters.
+
 ## Upgrade across field lines
 
 [Build the public probes and inspector](../tests/library#public-server-handoff) with the pinned toolchains. Use the native Rattle build for these checks. The changed Rattle caller reuses the checked dependencies of the original Bazel build. Run from the repository root.

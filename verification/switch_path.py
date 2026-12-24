@@ -37,4 +37,16 @@ def extract(assembly,path):
         print('end SwitchBytes',file=f)
     print('AcceptSwitch.MoveNext',start,'call',call,rows[call]['symbol'],'fallthrough',end,'success',success)
 
+
+
+def library_inputs(assembly, path):
+    table = json.loads(subprocess.check_output(["dotnet", INSPECT, "upgrade-table", assembly]))
+    with (path / "UpgradeBytes.lean").open("w") as out:
+        print("namespace UpgradeBytes", file=out)
+        for field in ("code", "token"):
+            print(f"def {field} : List Nat := {list(bytes.fromhex(table[field]))}", file=out)
+        print(f"def cells : List Nat := {table['cells']}\nend UpgradeBytes", file=out)
+    extract(assembly, path / "SwitchBytes.lean")
+
+
 if __name__=='__main__': extract(sys.argv[1],Path(sys.argv[2]))

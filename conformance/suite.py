@@ -18,6 +18,8 @@ import pipeline_write
 import pipeline_pressure
 import switch_failure
 import handoff
+import close_policy
+import tunnel
 import server_handoff
 import run
 import window
@@ -59,6 +61,8 @@ class Probe(NamedTuple):
 # Keep the CLI, manifest validation, adapter dispatch and result totals in
 # sync. Python keyword names predate some of the JSON capability names.
 PROBES = {
+    "close_policies": Probe("closePolicy", "closePolicies", "close policy", close_policy),
+    "tunnels": Probe("tunnel", "tunnels", "tunnel", tunnel),
     "switches": Probe("handoff", "handoffs", "handoff", handoff),
     "server_switches": Probe("serverHandoff", "serverHandoffs", "server handoff", server_handoff),
     "downloads": Probe("download", "downloads", "download", download),

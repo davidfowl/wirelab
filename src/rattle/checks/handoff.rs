@@ -41,7 +41,9 @@ pub fn run() -> io::Result<()> {
         if fields.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
 
         let trace = Trace::default();
-        let options = ClientOptions { max_interim: 1, ..ClientOptions::default() };
+        let allow_connect_close = op.starts_with("compat-");
+        let op = op.strip_prefix("compat-").unwrap_or(op);
+        let options = ClientOptions { max_interim: 1, allow_connect_close, ..ClientOptions::default() };
         let peer = trace.peer(width, hex, false)?;
         let mut client = ClientConnection::new(peer, "origin.test:443", options)?;
         let op = if let Some(kind) = op.strip_prefix("batch-") {

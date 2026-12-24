@@ -21,6 +21,29 @@ theorem policy {gate : Gate} (valid : Refines gate)
   rw [valid]
   cases t <;> cases c <;> cases a <;> simp [veto] <;> omega
 
+-- The effective decision makes the setting explicit. It accepts raw close
+-- as input, before a client can apply the compatibility exception.
+abbrev Decision := Bool → Nat → Bool → Bool → Bool → Nat → Bool → Bool
+
+def Matches (accepts : Decision) : Prop :=
+  ∀ t s c a n k f, accepts t s c a n k f = true ↔
+    if t then 200 ≤ s ∧ s < 300 ∧ (c = false ∨ a = true)
+    else c = false ∧ s = 101 ∧ n = true ∧ k = 1 ∧ f = false
+
+open scoped Classical in
+theorem switchOwner {accepts : Decision} (valid : Matches accepts)
+    (t : Bool) (s : Nat) (c a n : Bool) (lines : List (List Upgrade.Item)) (f : Bool)
+    (fields : List Field) (chunks : List Bytes) (early later : Bytes)
+    (wire : chunks.flatten = fieldBlock fields ++ early) :
+    Relay.transfer (accepts t s c a n (state lines) f) chunks later =
+      (if (if t then 200 ≤ s ∧ s < 300 ∧ (c = false ∨ a = true)
+           else c = false ∧ s = 101 ∧ n = true ∧ Upgrade.values lines.flatten = [true] ∧ f = false)
+       then some (early ++ later) else none) := by
+  unfold Matches at valid
+  simp [Relay.transfer, Relay.pumpFlat, wire, boundary, valid, classified]
+
+#print axioms switchOwner
+
 theorem owner {gate : Gate} (valid : Refines gate)
     (s : Nat) (c a n : Bool) (lines : List (List Upgrade.Item)) (f : Bool)
     (fields : List Field) (chunks : List Bytes) (early later : Bytes)

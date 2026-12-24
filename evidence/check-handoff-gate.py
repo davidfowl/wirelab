@@ -39,16 +39,17 @@ def check(work):
         path = work / "handoff.rt"
         path.write_text(source.replace(positive, "") if control else source)
         term = r"(?:result|status|summary|[0-9]+)"
-        translate_clauses(path, work / "HandoffClauses.lean",
+        module = "WeakHandoffClauses" if control else "HandoffClauses"
+        translate_clauses(path, work / (module + ".lean"),
                           "pub fn handoff(tunnel: bool, status: usize, closing: bool, nominated: bool, summary: usize, framed: bool) -> u8",
                           rf"(?:tunnel|closing|nominated|framed) ≡ (?:true|false)|{term} (?:≡|≤|<) {term}",
                           "def handoffSpec (tunnel : Bool) (status : Nat) (closing nominated : Bool) "
                           "(summary : Nat) (framed : Bool) (result : Nat) : Prop :=")
-        compile_module("HandoffClauses")
+        compile_module(module)
         if control:
             # A successful ambiguity proof distinguishes an incomplete rule
             # from an unrelated compiler or tactic failure.
-            (work / "HandoffWitness.lean").write_text("""import HandoffClauses
+            (work / "HandoffWitness.lean").write_text("""import WeakHandoffClauses
 
 theorem bothAnswers :
     handoffSpec false 101 false true 1 false 0 ∧
@@ -86,7 +87,9 @@ theorem ambiguousClose :
 """)
             compile_module("CloseWitness", "ambiguousClose")
         else:
-            compile_module("ConnectGate", "ConnectGate.exact", "ConnectGate.agreement")
+            compile_module("ConnectGate", "ConnectGate.exact", "ConnectGate.agreement",
+                           "ConnectGate.composed", "ConnectGate.ownerAgreement",
+                           "ConnectGate.masked", "ConnectGate.exposed")
 
     # Server-side controls. Removing the destination rejection permits a
     # wrong Host even if the implementation still checks the CONNECT target.

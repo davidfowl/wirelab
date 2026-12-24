@@ -130,7 +130,7 @@ def observe(case, line):
             raise ValueError(f"unexpected read count {count}, expected {fetched}")
         if payload != (expected.hex() or "-"):
             raise ValueError(f"expected {len(expected)} opaque bytes, got {payload[:80]}")
-        request(method, bytes.fromhex(writes), status != "failed")
+        request(method.removeprefix("compat-"), bytes.fromhex(writes), status != "failed")
     except ValueError as error:
         raise ValueError(f"{label}: {error}") from error
 

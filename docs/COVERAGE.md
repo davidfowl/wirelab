@@ -1,6 +1,6 @@
 # Acceptance matrix
 
-[Explicit CONNECT destinations](../spec/CONNECT.md) cover RFC 9112 §§3.2 and 3.2.3 for a supplied host and port. A [closing 2xx through nginx](../comparison/connect) exercises the interaction of §§6.3 and 9.6. The optional compatibility policy departs from strict closure.
+[Explicit CONNECT destinations](../spec/CONNECT.md) cover RFC 9112 §§3.2 and 3.2.3 for a supplied host and port. A [closing 2xx through nginx](../comparison/connect) exercises the interaction of §§6.3 and 9.6. The optional compatibility policy departs from strict closure. [Closing 101 and 103 controls](../spec/CONNECT.md#can-a-connect-setting-change-an-upgrade) check that it does not change Upgrade eligibility or let an interim response slip through.
 
 [Connection teardown](../spec/TEARDOWN.md) covers RFC 9112 §9.6, bounded discard and worker recovery.
 

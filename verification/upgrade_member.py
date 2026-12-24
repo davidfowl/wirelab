@@ -115,6 +115,22 @@ def check_slot(assembly, client):
         raise ValueError("Expected one shared negotiation slot")
     targets = set(data["roots"]) | {t for r in rows for t in r["targets"]}
     code = bytes.fromhex(data["bytes"])
+    # The CONNECT decision can shift the local numbers. Follow the
+    # actual Field tuple's Item2 store instead of assuming a slot.
+    value_local = 24
+    if client:
+        index, = [i for i, r in enumerate(rows) if r["symbol"] ==
+                  "Wire::System.ValueTuple`2[System.String,System.String] Field(System.String)"]
+        unpack = rows[index+1:index+6]
+        if ([r["name"] for r in unpack] != ["dup", "ldfld", "stloc.s", "ldfld", "stloc.s"]
+                or not unpack[1]["symbol"].endswith("::System.String Item1")
+                or not unpack[3]["symbol"].endswith("::System.String Item2")
+                or any(r["start"] in targets for r in unpack)):
+            raise ValueError("Unexpected Field tuple unpack")
+        value_local = code[unpack[4]["start"] + 1]
+        if any(r is not unpack[4] and r["name"] in ("stloc.s", "ldloca.s")
+               and code[r["start"] + 1] == value_local for r in rows):
+            raise ValueError("Field value local overwritten or address taken")
     observed = []
     connection = "Wire+Negotiation::Void Connection(System.ReadOnlySpan`1[System.Char])"
     upgrade = "Wire+Negotiation::Void Upgrade(System.ReadOnlySpan`1[System.Char], System.String)"
@@ -125,7 +141,7 @@ def check_slot(assembly, client):
         first = rows[i+1]
         if first["name"] == "ldloc.s":
             # The same local supplies the field value to both methods.
-            if code[first["start"] + 1] != (7 if client else 24):
+            if code[first["start"] + 1] != value_local:
                 raise ValueError("Unexpected field value local")
             tail = [("call", span)]
             if rows[i+3]["symbol"] == connection:

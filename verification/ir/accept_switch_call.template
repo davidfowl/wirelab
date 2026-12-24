@@ -31,13 +31,13 @@ bb_58:
   br label %bb_56
 bb_59:
   %r_188 = load i64, ptr %slot_7, align 8
-  %r_189 = icmp uge i64 %r_188, 200
+  %r_189 = icmp uge i64 %r_188, CLOSE_FIRST
   br i1 %r_189, label %bb_61, label %bb_62
 bb_60:
   br label %bb_56
 bb_61:
   %r_191 = load i64, ptr %slot_7, align 8
-  %r_192 = icmp ult i64 %r_191, 300
+  %r_192 = icmp ult i64 %r_191, CLOSE_LIMIT
   br i1 %r_192, label %bb_63, label %bb_64
 bb_62:
   br label %bb_56

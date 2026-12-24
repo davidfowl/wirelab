@@ -8,6 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from conformance import handoff
+from verification.close_control import scope_control
 from verification.blood_handoff import compile_lean, copy_probe, decision
 
 
@@ -20,7 +21,8 @@ def experiment(work, app, control):
     compile_lean(work, "BloodHandoff")
     if not control:
         shutil.copy(ROOT / "lean/BloodHandoffAgreement.lean", work)
-        compile_lean(work, "BloodHandoffAgreement", "refines", "ownerAgreement")
+        compile_lean(work, "BloodHandoffAgreement", "refines", "ownerAgreement",
+                     "closeAgreement", "effective", "effectiveOwner")
         # Preserve the helper, but drop the selection state at the call.
         changed = {p: text.replace("i64 %r_204, i1 %r_205)", "i64 1, i1 %r_205)")
                    for p, text in modules.items()}
@@ -32,6 +34,40 @@ def experiment(work, app, control):
             print("Rejected constant selection in the Blood caller.")
         else:
             raise AssertionError("missed caller mutation")
+        # Model a missed option at one of the exchange call sites.
+        altered = {p: text.replace("ptr %arg_3, i64 %r_14, ptr %arg_4",
+                                  "ptr %arg_3, i64 %r_14, ptr null")
+                   for p, text in modules.items()}
+        try:
+            decision(altered)
+        except ValueError as error:
+            if str(error) != "Unexpected Blood options input":
+                raise
+            print("Rejected loss of ClientOptions in switch_exchange.")
+        else:
+            raise AssertionError("missed options mutation")
+
+        # All three pre-optimization callers now stop the exception at 298.
+        # The compiled handoff_gate body and its existing proof stay intact.
+        altered = {p: text.replace("%r_192 = icmp ult i64 %r_191, 300",
+                                   "%r_192 = icmp ult i64 %r_191, 299")
+                   for p, text in modules.items()}
+        (work / "HandoffNumbers.lean").write_text(decision(altered))
+        compile_lean(work, "HandoffNumbers")
+        compile_lean(work, "BloodHandoff")
+        (work / "CallerOmission.lean").write_text("""import BloodHandoff
+open BloodHandoff HandoffDecision HandoffNumbers
+theorem helperStillCorrect : Refines gate := by
+  intro t s c n k f
+  cases t <;> cases c <;> simp [gate, first, limit, switch, single, and_assoc]
+theorem wrongCaller : ¬ ConnectPolicy.Matches accepts := by
+  intro h
+  have bad := h true 299 true true false 0 false
+  simp [accepts, gate, veto, close_first, close_limit] at bad
+#print axioms helperStillCorrect
+#print axioms wrongCaller
+""")
+        compile_lean(work, "CallerOmission", "helperStillCorrect", "wrongCaller")
         return
 
     (work / "Omission.lean").write_text("""import BloodHandoff
@@ -57,7 +93,7 @@ theorem omitted299 : ¬ Refines gate := by
 
 
 def check(work):
-    for module in ("Handoff", "Relay", "Upgrade", "HandoffDecision", "BloodHandoff"):
+    for module in ("Handoff", "Relay", "Upgrade", "HandoffDecision", "ConnectPolicy", "BloodHandoff"):
         shutil.copy(ROOT / "lean" / (module + ".lean"), work)
         if module != "BloodHandoff":
             compile_lean(work, module)
@@ -65,10 +101,18 @@ def check(work):
     copy_probe(ROOT, work)
     source = work / "src/blood/handoff.blood"
     text = source.read_text()
+    original = "options.allow_connect_close && tunnel && status >= 200 && status < 300"
+    if text.count(original) != 1:
+        raise ValueError("missing CONNECT exception")
+    source.write_text(text.replace(original,
+        "options.allow_connect_close && (status == 101 || (tunnel && status >= 200 && status < 300))"))
+    app = work / "tests/library/blood"
+    subprocess.run(["blood", "build", "-o", "checks"], cwd=app, check=True, timeout=240)
+    scope_control([str(app / "checks")])
+
     if text.count("if tunnel { return status >= 200 && status < 300") != 1:
         raise ValueError("missing CONNECT gate")
     source.write_text(text.replace("if tunnel { return status >= 200 && status < 300", "if tunnel { return status >= 200 && status < 299"))
-    app = work / "tests/library/blood"
     experiment(work, app, True)
 
     # Even querying the original HTTP handle after the consuming call
