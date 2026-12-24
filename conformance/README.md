@@ -2,7 +2,7 @@
 
 Take one rule from the specification, make it observable at the application boundary, and run it against your own implementation. The [wire cases](cases.json) need Python 3.10+ and a loopback TCP adapter. The [Lean contracts](../lean/StreamLength.lean) and [TLA+ model](../tla/Reuse.tla) run separately. None of these steps imports the project's server or client code.
 
-This is a starter suite. It checks ten behaviors across four profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks eleven behaviors across five profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -11,6 +11,7 @@ From the root of the repository or extracted kit, replace the executable after `
 ```sh
 python conformance/test_runner.py
 python conformance/run.py server -- ./my-echo-server
+python conformance/run.py storage -- ./my-echo-server
 python conformance/run.py stream -- ./my-streaming-server
 python conformance/run.py admission -- ./my-buffered-server
 python conformance/run.py client -- ./my-client
@@ -34,6 +35,14 @@ Start listening on `127.0.0.1` at the decimal port appended to your command. The
 | Incomplete POST | For this buffered adapter return 400, zero length and close |
 
 The server profile sends an echo and a successor at every body split. Then it half-closes the input at every incomplete prefix. The client still reads the server's answer. These are **60 schedules**. The exact choice of 400, HEAD length and trailer marker are adapter requirements. RFC 9112 §8 requires treating an incomplete message as incomplete. TCP can combine writes. A separate deterministic segmented reader is needed to force individual read boundaries.
+
+### Storage and reuse
+
+Use the same echo server with a request limit of at least 524,307 bytes. The storage profile sends sizes just below, at and above 8 KiB and 128 KiB, followed by a 524,307-byte body. Each size runs fixed and chunked, once complete and once cut short by a single content byte. That makes **28 schedules**. Successful echoes must preserve a following GET. An incomplete upload must yield 400 and close.
+
+The expected octet at zero-based offset `i` is `(127*i + floor(i/8192)) mod 256`. A repeating 256-byte pattern alone can hide a duplicated block. Here adjacent 8 KiB blocks differ. The first chunk has `floor(size/3) + 1` bytes. Adjust the `sizes` in [cases.json](cases.json) to include your allocation boundaries.
+
+For your implementation, record which blocks are full, the number of valid bytes in the final block and when ownership passes to the application. A wire test cannot tell whether a later request overwrote memory retained by a handler. Keep the first body across a second request and check it after the connection closes. Count outstanding rentals before and after cancellation. See the [C# tests](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/BodyLifetime.cs) for the lifetime check.
 
 ### Streaming server adapter
 
@@ -67,6 +76,7 @@ Exit 0 on success. For either incomplete case exit 1, publish nothing, and do no
 | Case | Source and observable invariant | Reusable evidence and its boundary |
 | --- | --- | --- |
 | server.chunk-trailer-reuse, client.short-trailer | [RFC 9112 §7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) requires a complete trailer section. The suffix belongs to the next message. | [TrailerBody.complete](../lean/TrailerBody.lean) and [InterruptedTrailers.everyCut](../lean/InterruptedTrailers.lean) cover the modeled encoding. [Reuse](../tla/Reuse.tla) distinguishes the zero chunk from the final blank line. |
+| storage.echo-boundary | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) and [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) require the full content. Staging and allocation are local decisions. | [BodyStorage.exact and segmented](../lean/BodyStorage.lean) prove copy order and independence from unused bytes under the full-block assumption. The same file gives an optional growth policy. |
 | server.fixed-binary-reuse, client.short-fixed, stream.fixed | [§6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) and [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) require the exact declared size. | [StreamLength.exact](../lean/StreamLength.lean) applies to completed fixed-length writes. The receive side needs its own evidence. |
 | stream.chunked, stream.abort | [§7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) gives zero a special role. An aborted producer cannot signal success. | [Writes.streamRoundTrip and interruption](../lean/Writes.lean) model segmented output. TCP completion and application cancellation are assumptions. |
 | client.hints-head-chunks | [§9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) associates responses with requests. A 103 leaves HEAD outstanding. | [Outstanding.ordered](../lean/Outstanding.lean) assumes the caller classifies events correctly. |

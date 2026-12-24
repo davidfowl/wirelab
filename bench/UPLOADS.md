@@ -10,6 +10,8 @@
 
 [Raw samples](uploads.csv) from one shared Linux machine, four CPUs of quota and a 16 GiB memory limit. Each server ran in one process for eight successive waves. All socket counts returned to their own baseline after each wave. Blood's end RSS was stable from wave four onward in this sample. C# finished the last wave at its highest observed RSS. The measurements cannot distinguish reachable data, garbage awaiting collection, the managed array pool, allocator caching or fragmentation. See [request storage in C#](../src/csharp/BodyBuffer.cs) for a concrete reason decoded bytes and memory can differ during an exchange.
 
+[Follow the C# investigation](csharp/uploads) to see the weak-reference and array-pool measurements, the change to request storage and four paired runs against this version.
+
 ## Replay
 
 Build the [three public examples](../tests/library#application-boundary-tests), then run from the repository root on Linux with loopback and access to the child processes' /proc entries.

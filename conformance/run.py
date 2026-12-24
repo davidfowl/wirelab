@@ -43,7 +43,7 @@ def fields(reader):
     raise ValueError("too many fields for this profile")
 
 
-def reply(reader, expected):
+def reply(reader, expected, data=None):
     status = line(reader)
     prefix = b"HTTP/1.1 %d " % expected["status"]
     equal(status[:len(prefix)], prefix, "status")
@@ -64,8 +64,12 @@ def reply(reader, expected):
             values = [v.lower() for v in values]
             value = value.lower()
         equal(values, [wire(value)], name)
-    data = wire(expected["data"])
-    equal(reader.read(len(data)), data, "wire data")
+    if data is None:
+        data = wire(expected["data"])
+    actual = reader.read(len(data))
+    if actual != data:
+        mismatch = next((i for i, (a, b) in enumerate(zip(actual, data)) if a != b), len(actual))
+        raise ValueError(f"wire data differs at offset {mismatch}, received {len(actual)} of {len(data)} bytes")
 
 
 @contextmanager
@@ -125,6 +129,42 @@ def server(case, address):
             yield label
 
 
+def storage(case, address):
+    # Distinguish adjacent 8 KiB blocks, including their first and last bytes.
+    for n in case["sizes"]:
+        if not 2 <= n <= 16 * 1024 * 1024:
+            raise ValueError(f"invalid storage test size {n}")
+        data = bytes((127 * i + i // 8192) % 256 for i in range(n))
+        head = wire(case["head"])
+        for chunked in (False, True):
+            # Keep chunk boundaries independent of buffer sizes.
+            split = n // 3 + 1
+            if chunked:
+                start = head + b"Transfer-Encoding: chunked\r\n\r\n"
+                start += b"%x\r\n" % split + data[:split] + b"\r\n%x\r\n" % (n - split)
+                start += data[split:-1]
+                end = data[-1:] + b"\r\n0\r\n\r\n"
+            else:
+                start = head + b"Content-Length: %d\r\n\r\n" % n + data[:-1]
+                end = data[-1:]
+            for incomplete in (False, True):
+                label = f"size={n} chunked={chunked} incomplete={incomplete}"
+                try:
+                    with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+                        peer.sendall(start)
+                        if incomplete:
+                            peer.shutdown(socket.SHUT_WR)
+                            reply(reader, case["eofBeforeEnd"])
+                        else:
+                            peer.sendall(end + wire(case["next"]))
+                            reply(reader, {"status": 200, "length": n}, data)
+                            reply(reader, case["successor"])
+                        equal(reader.read(1), b"", "EOF")
+                except Exception as exc:
+                    raise ValueError(f"{label}: {exc}") from exc
+                yield label
+
+
 def admission(case, address):
     # The next step starts only after the previous status has been observed.
     # A 100 leaves that connection live, a final response must end in EOF.
@@ -182,7 +222,7 @@ def main():
     parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
     parser.add_argument("--case", help="run one exact case ID")
     parser.add_argument("--vectors", type=Path, default=CASES)
-    parser.add_argument("profile", choices=("server", "stream", "admission", "client"))
+    parser.add_argument("profile", choices=("server", "storage", "stream", "admission", "client"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     spec = json.loads(args.vectors.read_text())
@@ -201,10 +241,9 @@ def main():
             try:
                 if is_client:
                     runs = list(client(case, target, args.command))
-                elif args.profile == "admission":
-                    runs = list(admission(case, target))
                 else:
-                    runs = list(server(case, target))
+                    run = {"storage": storage, "admission": admission}.get(args.profile, server)
+                    runs = list(run(case, target))
                 if not runs:
                     raise ValueError("empty schedule")
             except Exception as exc:

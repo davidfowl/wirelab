@@ -2,6 +2,16 @@
   "version": 1,
   "cases": [
     {
+      "id": "storage.echo-boundary",
+      "rfc": ["9112#6.3", "9112#7.1", "9112#8", "9112#9.3"],
+      "rule": "Echo octet i = (127*i + floor(i/8192)) mod 256 for both fixed and two-chunk requests. Withhold the last octet on EOF. Otherwise preserve the successor.",
+      "sizes": [8191, 8192, 8193, 131071, 131072, 131073, 524307],
+      "head": "POST /echo HTTP/1.1\r\nHost: example.org\r\n",
+      "next": "GET / HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "successor": {"status": 200, "length": 12, "data": "Hello World!"},
+      "eofBeforeEnd": {"status": 400, "length": 0, "data": ""}
+    },
+    {
       "id": "server.chunk-trailer-reuse",
       "rfc": ["9112#7.1", "9112#9.3", "9110#6.5.1"],
       "rule": "Finish the trailer section and preserve the next request. The echo adapter signals the trailer separately.",

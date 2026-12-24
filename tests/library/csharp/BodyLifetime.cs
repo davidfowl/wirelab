@@ -41,14 +41,15 @@ sealed class BodyLifetime(byte[] input, byte[] first, byte[] second) : TestConne
 
     public static void Check()
     {
-        const int rounds = 128;
-        foreach (int size in new[] { 3, 65536 })
+        // Both sides of the initial allocation, a full block, a partial
+        // tail after several blocks and the fixed-length promotion point.
+        foreach (int size in new[] { 3, 8191, 8192, 8193, 65536, 131071, 131072, 131073, 524307 })
         foreach (bool chunked in new[] { false, true })
         {
             byte[] a = new byte[size], b = new byte[size];
             for (int i = 0; i < size; i++)
             {
-                a[i] = (byte)(i * 127);
+                a[i] = (byte)(i * 127 + (i >> 13));
                 b[i] = (byte)~a[i];
             }
             var wire = new ArrayBufferWriter<byte>();
@@ -70,7 +71,8 @@ sealed class BodyLifetime(byte[] input, byte[] first, byte[] second) : TestConne
                 }
             }
             using var probe = new BodyLifetime(wire.WrittenSpan.ToArray(), a, b);
-            probe.Run(16);
+            int rounds = size is 3 or 65536 ? 128 : 4;
+            probe.Run(Math.Min(16, rounds));
             long before = GC.GetAllocatedBytesForCurrentThread();
             probe.Run(rounds);
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;

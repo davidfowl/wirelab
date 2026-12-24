@@ -40,6 +40,14 @@ class ObserverTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 equal(reader.read(1), b"", "EOF")
 
+    def test_wrong_block_same_length(self):
+        expected = {"status": 200, "length": 16384}
+        head = b"HTTP/1.1 200 OK\r\nContent-Length: 16384\r\n\r\n"
+        data = b"A" * 8192 + b"B" * 8192
+        reply(io.BytesIO(head + data), expected, data)
+        with self.assertRaisesRegex(ValueError, "offset 8192"):
+            reply(io.BytesIO(head + b"A" * 16384), expected, data)
+
     def test_split_oracle(self):
         case = self.cases["server.chunk-trailer-reuse"]
         self.assertEqual(wire(case["body"]), b"3\r\na\r\n\r\n0\r\nX-Note:end\r\n\r\n")

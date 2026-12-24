@@ -46,8 +46,10 @@ def wave(address, pid):
     return paused
 
 
-def measure(name, trials):
+def measure(name, trials, example=None):
     command, port = EXAMPLES[name]
+    if example is not None:
+        command = ["dotnet", str(example)]
     if name == "rattle":
         binary = Path(command[0])
         assert binary.read_bytes() == binary.with_suffix(".verdict").read_bytes()
@@ -73,16 +75,31 @@ def measure(name, trials):
                        hwm_kib=memory(pid, "status", "VmHWM"), idle_sockets=idle, end_sockets=sockets(pid))
 
 
+def compare(baseline, pairs, trials):
+    builds = [("before", baseline), ("after", None)]
+    for pair in range(1, pairs + 1):
+        for build, example in builds:
+            for row in measure("csharp", trials, example):
+                yield dict(pair=pair, build=build, **row)
+        builds.reverse()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trials", type=int, default=4)
+    parser.add_argument("--compare-csharp", type=Path, metavar="BASELINE_EXAMPLE_DLL",
+                        help="alternate fresh processes of the baseline and current .NET examples")
+    parser.add_argument("--pairs", type=int, default=4)
     args = parser.parse_args()
-    if not __debug__ or args.trials < 1:
+    if not __debug__ or min(args.trials, args.pairs) < 1:
         parser.error("use positive trials and run without -O")
+    if args.compare_csharp:
+        rows = compare(args.compare_csharp, args.pairs, args.trials)
+    else:
+        rows = (row for name in EXAMPLES for row in measure(name, args.trials))
     writer = None
-    for name in EXAMPLES:
-        for row in measure(name, args.trials):
-            if writer is None:
-                writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
-                writer.writeheader()
-            writer.writerow(row)
+    for row in rows:
+        if writer is None:
+            writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
+            writer.writeheader()
+        writer.writerow(row)

@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.IO;
 using Http11;
 
@@ -7,44 +8,101 @@ using Http11;
 // promised. Pump checks the configured per-request limit before each append.
 internal sealed class BodyBuffer : IDisposable
 {
-    byte[] storage = [];
-    int count;
+    // Cap rental size independently of the body limit (bench/UPLOADS.md).
+    // Only the tail can be partial. Every preceding block is full.
+    const int MaxBlockBytes = 128 * 1024;
+    List<byte[]>? full;
+    byte[] tail = [];
+    int used, count;
     bool pooled;
 
     public long Length => count;
-    public ReadOnlyMemory<byte> Written => storage.AsMemory(0, count);
 
-    // A handler can retain its body beyond dispatch or even cancellation.
-    // Only privately owned arrays may escape the connection.
-    public ReadOnlyMemory<byte> Retain() => pooled ? Written.ToArray() : Written;
+    public ReadOnlyMemory<byte> Written
+    {
+        get
+        {
+            if (full != null) Materialize(count);
+            return tail.AsMemory(0, count);
+        }
+    }
+
+    // A handler can retain its body beyond dispatch or cancellation.
+    // Return every staging block before handing out a private array.
+    public ReadOnlyMemory<byte> Retain()
+    {
+        if (pooled) Materialize(count);
+        return tail.AsMemory(0, count);
+    }
 
     public void Append(ReadOnlySpan<byte> bytes, int fixedLength = 0)
     {
         if (bytes.Length > Limits.BodyBytes - count) throw new InvalidDataException();
-        int needed = count + bytes.Length;
-        if (needed > storage.Length)
+        while (!bytes.IsEmpty)
         {
-            // For a known length allocate once, but never reserve a huge body
-            // on the strength of a header and one byte. Larger bodies grow
-            // with actual input. Chunked bodies have no trusted final size.
-            int capacity = Math.Max(needed, Math.Max(Limits.ReadBufferBytes, storage.Length * 2));
-            bool own = fixedLength >= needed && fixedLength <= capacity;
-            byte[] next = own ? GC.AllocateUninitializedArray<byte>(fixedLength)
-                              : ArrayPool<byte>.Shared.Rent(capacity);
-            storage.AsSpan(0, count).CopyTo(next);
-            if (pooled) ArrayPool<byte>.Shared.Return(storage, clearArray: true);
-            storage = next;
-            pooled = !own;
+            if (used == tail.Length) Grow(fixedLength);
+            int take = Math.Min(bytes.Length, tail.Length - used);
+            bytes[..take].CopyTo(tail.AsSpan(used));
+            used += take;
+            count += take;
+            bytes = bytes[take..];
         }
-        bytes.CopyTo(storage.AsSpan(count));
-        count = needed;
+    }
+
+    // For a large fixed upload at least half must already be staged.
+    // This decision runs at block boundaries. See lean/BodyStorage.lean.
+    static bool CanMaterialize(int received, int declared) =>
+        declared > received && (declared <= Limits.ReadBufferBytes || declared <= 2 * received);
+
+    void Grow(int fixedLength)
+    {
+        if (count != 0 && !pooled) throw new InvalidOperationException("Body already materialized");
+        if (CanMaterialize(count, fixedLength))
+        {
+            Materialize(fixedLength);
+            return;
+        }
+        int size = Math.Clamp(count, Limits.ReadBufferBytes, MaxBlockBytes);
+        var next = ArrayPool<byte>.Shared.Rent(size);
+        if (count != 0) (full ??= []).Add(tail);
+        tail = next;
+        used = 0;
+        pooled = true;
+    }
+
+    void Materialize(int capacity)
+    {
+        var result = GC.AllocateUninitializedArray<byte>(capacity);
+        var remaining = result.AsSpan(0, count);
+        if (full != null)
+        {
+            foreach (var block in full)
+            {
+                block.CopyTo(remaining);
+                remaining = remaining[block.Length..];
+            }
+        }
+        tail.AsSpan(0, used).CopyTo(remaining);
+        ReleaseBlocks();
+        tail = result;
+        used = count;
+    }
+
+    void ReleaseBlocks()
+    {
+        if (full != null)
+        {
+            foreach (var block in full) ArrayPool<byte>.Shared.Return(block, clearArray: true);
+            full = null;
+        }
+        if (pooled) ArrayPool<byte>.Shared.Return(tail, clearArray: true);
+        pooled = false;
     }
 
     public void Dispose()
     {
-        if (pooled) ArrayPool<byte>.Shared.Return(storage, clearArray: true);
-        storage = [];
-        count = 0;
-        pooled = false;
+        ReleaseBlocks();
+        tail = [];
+        count = used = 0;
     }
 }

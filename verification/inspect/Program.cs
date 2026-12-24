@@ -36,16 +36,18 @@ if (args is ["capacity", var responseLibrary]) {
     return;
 }
 
-if (args is ["stream-length", var streamLibrary])
+if (args is ["stream-length" or "body-storage", var streamLibrary])
 {
-    var type = Assembly.LoadFile(Path.GetFullPath(streamLibrary)).GetType("Http11.HttpResponseBody", true)!;
-    var debit = type.GetMethod("Debit", BindingFlags.Static | BindingFlags.NonPublic)!;
-    var debitBody = debit.GetMethodBody()!;
-    if (debit.IsGenericMethod || debitBody.ExceptionHandlingClauses.Count != 0 || debitBody.LocalVariables.Count != 0 ||
-        !debit.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int)}) ||
-        debit.ReturnType != typeof(int))
-        throw new InvalidDataException("Unexpected response debit method");
-    Console.WriteLine(Convert.ToHexString(debitBody.GetILAsByteArray()!));
+    bool storage = args[0] == "body-storage";
+    var type = Assembly.LoadFile(Path.GetFullPath(streamLibrary))
+        .GetType(storage ? "BodyBuffer" : "Http11.HttpResponseBody", true)!;
+    var decision = type.GetMethod(storage ? "CanMaterialize" : "Debit", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var decisionBody = decision.GetMethodBody()!;
+    if (decision.IsGenericMethod || decisionBody.ExceptionHandlingClauses.Count != 0 || decisionBody.LocalVariables.Count != 0 ||
+        !decision.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int)}) ||
+        decision.ReturnType != (storage ? typeof(bool) : typeof(int)))
+        throw new InvalidDataException("Unexpected buffer decision method");
+    Console.WriteLine(Convert.ToHexString(decisionBody.GetILAsByteArray()!));
     return;
 }
 

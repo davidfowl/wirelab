@@ -8,6 +8,8 @@ The [first comparison](../LIBRARY.md) showed a large gap between C# and the othe
 
 **A 4 KiB field was the clearest result.** Managed allocation fell from 45,347 to 19,419 bytes per request. On loopback, median CPU time per request fell by 30% and median peak resident memory fell by 15.87 MiB. The smaller GET also allocated less, but its socket trials showed no consistent speed improvement.
 
+[The upload study](uploads) follows large request bodies through the byte pool and handler, including cancellation and incomplete input.
+
 ## What changed?
 
 The [original reader](https://github.com/davidfowl/http11/blob/0f737dd/src/csharp/Wire.cs) allocated a string builder and checked the input buffer through an asynchronous call on every byte. The [new reader](../../src/csharp/Wire.cs) searches for the first delimiter or forbidden octet using a set derived from the verified classification table. For a complete valid line it decodes one span directly. For a miss it keeps the cursor in place and runs the byte loop. The [field parser](../../src/csharp/Server.cs) trims only spaces and tabs from a span before creating the value string.

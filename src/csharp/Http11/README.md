@@ -6,6 +6,8 @@ Reference [Http11.csproj](Http11.csproj) as in the [example](../../../examples/c
 
 `MaxBufferedBodyBytes` limits [shared request reservations](../../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) on a listener. It defaults to 128 MiB. Each chunked upload reserves `MaxBodyBytes` (16 MiB by default) through completion of the response. Fixed requests reserve the declared length. A listener without sufficient capacity returns 503 and closes before granting Continue. Hosts using separate `ServeConnectionAsync` calls manage their own shared budget.
 
+A handler can retain `HttpRequest.Body`. [BodyBuffer](../BodyBuffer.cs) stages incoming bytes in blocks and copies them into a private array before exposing them. Small fixed uploads can start directly in that array. Reuse of the connection never returns handler memory to the pool. Keeping bodies beyond the handler consumes application memory outside the listener budget. See [measurements and cleanup checks](../../../bench/csharp/uploads).
+
 The [stateful example](../../../comparison/boundary/csharp/Program.cs) keeps request data in a concurrent dictionary. Requests on one connection dispatch serially, while separate workers may access the dictionary concurrently. The handler copies the body before retaining it.
 
 Timeouts are independent. The header budget covers the request line and all fields. The body budget includes chunk metadata and trailers. The handler and response writer each get a separate deadline. `DrainTimeout` bounds teardown and `AcceptRetryDelay` sets the pause after a failed accept. `HandoffTimeout` applies to a host that supports protocol switching. The buffered public adapter never switches protocols.

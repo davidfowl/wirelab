@@ -1476,3 +1476,11 @@ The missing rule was **free bytes plus all live charges must equal capacity**. W
 The [portable admission profile](../conformance#buffered-admission-adapter) also exposed a gap in all three previous listeners. While a two-byte upload was pending, each granted a chunked upload that could need three more. They enforced a limit per request. We added a configurable shared limit and moved the decision before Continue. All three now pass both schedules. A [C# regression](../tests/library/admission.py) pauses a response after one byte so a competing upload can test whether the reservation survived the first asynchronous write.
 
 Finally, we [ran the same four uploads](../bench/UPLOADS.md) eight times in each server. Socket counts recovered in every wave. The C# process finished with over five times the content reservation in resident memory. We have a proof about accounting and a new measurement problem.
+
+## 106 · What is keeping the memory alive?
+
+We kept a weak reference to every array passed to the C# echo handler. After eight waves and a full collection, zero of the 32 arrays remained alive. The managed heap still held 72.2 MiB. In the same process the byte pool had allocated 71.7 MiB of large buffers with no observed drops or trims. A returned rental can still occupy memory.
+
+[The reader](../src/csharp/BodyBuffer.cs) now keeps full blocks and a partial tail. It requests at most 128 KiB at a time from the pool. The smaller 64 KiB experiment dropped and replaced buffers repeatedly. In [four paired runs](../bench/csharp/uploads) median final RSS fell from 275.6 MiB to 148.6 MiB. The handler still receives one contiguous private body.
+
+We needed different controls for different claims. [Lean](../lean/BodyStorageIL.lean) caught a change that allowed a large private allocation too early. The [wire test](../conformance#storage-and-reuse) checks exact content and the next message at sizes around storage boundaries. Neither tells us whether a cancelled request returns its blocks. Deleting cleanup in a temporary build produced a correct 400 response but left the [probe](../bench/upload_storage.py) counting 327,680 rented bytes and zero returns.

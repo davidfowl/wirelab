@@ -3,6 +3,12 @@ using System.Diagnostics;
 using System.Text;
 using Http11;
 
+if (args is ["--uploads", var port])
+{
+    await PoolProbe.Run(int.Parse(port));
+    return;
+}
+
 if (args is ["--bodies"])
 {
     BodyProbe.Run();

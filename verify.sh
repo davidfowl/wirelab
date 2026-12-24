@@ -107,6 +107,9 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   python evidence/check-stream-length.py
+  python evidence/check-body-storage.py
+  dotnet build bench/csharp -c Release
+  python -m bench.upload_storage bench/csharp/bin/Release/net11.0/AllocationProbe.dll --aborts
   python conformance/test_runner.py
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"
   python conformance/run.py admission -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll
@@ -114,8 +117,11 @@ if [[ ${1:-native} == native ]]; then
   python conformance/run.py admission -- src/rattle/bazel-bin/handler_checks
   python conformance/run.py stream -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll
   python conformance/run.py server -- dotnet examples/csharp/bin/Release/net11.0/Example.dll
+  python conformance/run.py storage -- dotnet examples/csharp/bin/Release/net11.0/Example.dll
   python conformance/run.py server -- examples/blood/hello
+  python conformance/run.py storage -- examples/blood/hello
   python conformance/run.py server -- src/rattle/bazel-bin/hello
+  python conformance/run.py storage -- src/rattle/bazel-bin/hello
   python conformance/run.py client -- dotnet src/csharp/bin/Release/net11.0/Direct.dll
   python conformance/run.py client -- src/blood/wire
   python conformance/run.py client -- "$RATTLE_EXE"

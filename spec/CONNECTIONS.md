@@ -77,6 +77,12 @@ sequenceDiagram
 
 Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A timed-out handler can retain its input. See the [four-upload measurements](../bench/UPLOADS.md).
 
+### When can a reader allocate the declared size?
+
+Even a listener with perfect accounting could allocate 16 MiB after one byte arrived. In the C# buffered reader, an initial allocation up to 8 KiB can use the declared size immediately. Above that threshold, a growth decision may allocate the private array only when the missing bytes fit within the number already staged. A chunked upload has no declared final length. It keeps blocks until decoding completes.
+
+[BodyStorage](../lean/BodyStorage.lean) makes the initial allowance a parameter. The [compiled check](../lean/BodyStorageIL.lean) verifies the C# decision at 8 KiB. A separate obligation covers copying the full blocks and only the valid part of the last one. The [portable echo checks](../conformance#storage-and-reuse) exercise that boundary on all three implementations. The [C# measurements](../bench/csharp/uploads) cover array lifetime and the cost of block sizing. Blood and Rattle have their own allocation strategies.
+
 ## How do we know the rule matters?
 
 [Isolation.tla](../tla/Isolation.tla) starts with one queued request and zero or more idle clients. TLC explores capacities one through three. Weak fairness applies to acceptance, dispatch and writing. There is deliberately no fairness requirement on releasing idle clients. Requiring every idle client to leave eventually would hide the bug again.
