@@ -3,7 +3,7 @@ import itertools
 import unittest
 from unittest import mock
 
-from scripts.claim import LEASE, blockers, replay, take
+from scripts.claim import LEASE, RULE, blockers, replay, take, trail
 
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
 HOUR = timedelta(hours=1)
@@ -96,6 +96,13 @@ class ClaimTest(unittest.TestCase):
             comments.clear()
             rival = False
             take(1, "ours", "")
+
+    def test_trail_keeps_notes_without_the_footer(self):
+        rows = log((0 * HOUR, "claim: take a"), (0 * HOUR, "Unrelated"), (HOUR, "claim: release a"))
+        rows[2]["body"] = "claim: release a\n\nDone: x\nNext: y" + RULE + "Signed by a tool"
+        rows[0]["body"] = "claim: take a" + RULE + "Signed by a tool"
+        self.assertEqual([("take", "a", ""), ("release", "a", "Done: x\nNext: y")],
+                         [row[1:] for row in trail(rows)])
 
     def test_blockers(self):
         self.assertEqual([4, 5], blockers("Text #9\nBlocked by: #4, #5\nTouches: x"))

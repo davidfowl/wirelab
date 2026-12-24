@@ -1,21 +1,46 @@
 # Working on this repository
 
-Several agents can work here at once. Each one claims an issue before it changes anything, works on its own branch and merges into `main` when its checks pass.
+These rules apply to every person and every agent, whatever tool they use. Several can work here at once, even under one GitHub account. Each one claims an issue before it changes anything, works on its own branch and merges into `main` when its checks pass.
 
 ## Claim one issue
 
 ```sh
 python scripts/claim.py status            # what is free, held or blocked
 python scripts/claim.py take 12           # exits nonzero if someone else has it
+python scripts/claim.py show 12           # who worked on it and what they left
 python scripts/claim.py renew 12          # at least every 6 hours
 python scripts/claim.py release 12 --note "Merged in abc1234. Load test remains."
 ```
 
-Your branch name identifies you, so never share a branch. If `take` fails, pick another issue. Hold one issue at a time unless a long build has left you waiting.
+Your branch name identifies you, so never share a branch. Set `CLAIM_SIGNATURE` if your tool has to sign what it posts. The script needs Python and an authenticated `gh`. If `take` fails, pick another issue. Hold one issue at a time unless a long build has left you waiting.
 
-A claim is a comment on the issue. GitHub puts comments in one order, and the first `take` on a free issue wins. A claim lasts six hours from the last `take` or `renew`, then anyone can take the issue. If you have been idle, run `renew` before you continue. If it fails, stop: another agent has the work. Look for the previous holder's branch before you start on an expired issue.
+A claim is a comment on the issue. GitHub puts comments in one order, and the first `take` on a free issue wins. A claim lasts six hours from the last `take` or `renew`, then anyone can take the issue. If you have been idle, run `renew` before you continue. If it fails, stop: another agent has the work.
 
 Never edit or delete a claim comment. An edited one makes the script stop and ask for the owner.
+
+## Leave notes another agent can follow
+
+The next agent has your issue and your branch. It cannot see your conversation or your machine. Add a note whenever you renew, finish a step or stop.
+
+```sh
+python scripts/claim.py renew 12 --note "Done: Blood counters, 54 schedules pass (abc1234).
+Next: rerun the proofs, then update src/blood/README.md.
+Watch out: evidence/check-stream-length.py pins the generated callers."
+```
+
+Push the commit before you name it. Say what you ran and what happened, including failures and checks you skipped. `release` requires a note.
+
+To pick up unfinished work:
+
+1. `take` the issue, then read `show`.
+2. Fetch the previous holder's branch and merge it into yours. Do not push to theirs.
+3. Rerun the checks the note relies on before you build on them.
+
+| Where | What belongs there |
+|---|---|
+| Claimable issue | Progress, handoffs and what is left |
+| Parent issue | One line per finished piece, linked to its evidence |
+| Repository docs | What we learned and what the evidence shows |
 
 ## Find or create work
 
