@@ -13,7 +13,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Handoff", "Relay", "HandoffReads", "Upgrade", "HandoffDecision", "ServerHandoff",
-           "Sections", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
+           "Sections", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "UpgradeMember", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ReadEnd", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
@@ -40,7 +40,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "HandoffReads", "UpgradeFields", "UpgradeControl"):
+        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
             claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
@@ -48,6 +48,10 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                 claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
             if name == "UpgradeControl":
                 claims = ("UpgradeControl.fresh", "UpgradeControl.split", "UpgradeControl.rejected")
+            if name == "UpgradeMember":
+                claims = ("UpgradeMember.partition", "UpgradeMember.suffix", "UpgradeMember.grammar",
+                          "UpgradeMember.matchesHit", "UpgradeMember.exact", "UpgradeMember.delivery",
+                          "UpgradeMember.firstOnly", "UpgradeMember.lastLoses")
             if name == "UpgradeFields":
                 claims = ("UpgradeFields.join", "UpgradeFields.accumulate", "UpgradeFields.repeated",
                           "UpgradeFields.exact", "UpgradeFields.compose", "UpgradeFields.combine", "UpgradeFields.roles")

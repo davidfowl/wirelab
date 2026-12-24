@@ -120,13 +120,14 @@ def schedules():
 
 def field_cases():
     for row in upgrade_fields.cases():
-        head = GET + HOST + NOMINATE + row.wire() + b"\r\n"
-        ok = row.server == 101
-        data = head + (PAYLOAD if ok else b"")
-        for width in (1, len(data)):
-            count = len(head) if width == 1 else len(data)
-            yield Case(f"fields.{row.name} width={width}", "accept", width, data, row.server,
-                       int(row.server != 400), count if ok else -1, PAYLOAD if ok else b"")
+        for name, fields in row.placements(NOMINATE):
+            head = GET + HOST + fields + b"\r\n"
+            ok = row.server == 101
+            data = head + (PAYLOAD if ok else b"")
+            for width in (1, len(data)):
+                count = len(head) if width == 1 else len(data)
+                yield Case(f"fields.{name} width={width}", "accept", width, data, row.server,
+                           int(row.server != 400), count if ok else -1, PAYLOAD if ok else b"")
 
 
 def observe(case, line):

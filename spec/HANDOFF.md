@@ -299,11 +299,43 @@ Yes. In a temporary [Rattle caller](../evidence/check-rattle-upgrade.py), we mov
 | Allow a seventeenth member, accept a duplicate selection, or forget a match after a nonmatch | Each of the three separate changes failed a Rattle postcondition. |
 | Reset the count at field entry in C#, Blood or Rattle | Each changed build passed the original 3,363 schedules. [Both public observers](../verification/upgrade_quota.py) caught the split list of 17. Both forms of 16 and the single line of 17 still behaved correctly. |
 
-[NativeUpgrade](../lean/NativeUpgrade.lean) relates a count of used slots to the portable reader's remaining allowance. For Rattle it uses the [translated postconditions](../verification/native_upgrade.py) and assumes the caller carries the count. For Blood the same extractor checks pre-optimization LLVM fragments for the entry store, counter, lookup and summary update. Lean checks the reachable arithmetic and array bounds and evaluates the changed Blood model on the joined and split inputs. The agreement proofs cover arbitrarily many fields **given the reference classifier and iteration order**. Neither proves the complete compiled loop, compiler or runtime.
+[NativeUpgrade](../lean/NativeUpgrade.lean) relates a count of used slots to the portable reader's remaining allowance. For Rattle it uses the [translated postconditions](../verification/native_upgrade.py) and assumes the caller carries the count. For Blood the same extractor checks pre-optimization LLVM fragments for the entry store, counter, lookup and summary update. Lean checks the reachable arithmetic and array bounds and evaluates the changed Blood model on the joined and split inputs. The agreement proofs cover arbitrarily many fields **given the reference classifier and iteration order**. Neither proves the complete compiled loop, compiler or runtime. The [.NET field reader](#does-the-order-of-connection-and-upgrade-matter) now has a separate check for classification.
 
 [Reproduce all three comparisons](../verification#upgrade-across-field-lines). For a separate example of which answers an independent HTTP test permits, see [Http11Probe and HTTP Arena](../comparison/VALIDATION.md).
 
 For a new implementation, start with the [portable reader contract](../conformance#check-the-same-upgrade-fields-in-both-roles). To reproduce the .NET comparison, [build the inspector and test programs](../tests/library#public-server-handoff) and run `python evidence/check-server-handoff.py`.
+
+## Does the order of Connection and Upgrade matter?
+
+Take this response to a client that offered `chat/Ab`.
+
+```http
+HTTP/1.1 101 Switching Protocols
+Connection: Upgrade
+Upgrade: ChAt/Ab
+
+```
+
+Now move `Connection` below `Upgrade`. [RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) says order among **different field names** is insignificant. Preserve order among lines of the **same name**. In this profile both responses must transfer ownership and preserve exactly the same bytes after the head.
+
+| Field order | Correct reader | Temporary reader that clears Upgrade state on Connection |
+|---|---|---|
+| Connection, Upgrade | Record nomination, then match | Reset an empty accumulator, then match |
+| Upgrade, Connection | Match, then record nomination | Match, then erase the match |
+
+[Lean](../lean/UpgradeMember.lean) proves why adding more protocol strings in the first order cannot expose this reset. For any reader and any list of lines, the reset starts with precisely the state already in memory. Put Connection last and a single matching member distinguishes the readers. For arbitrary placements, the `delivery` theorem requires a separate obligation. Every successful Connection update must preserve both the summary and the allowance. This theorem assumes valid nominations and correct identification of the fields.
+
+We made that change inside the [Connection reader](../src/csharp/Negotiation.cs) of a temporary .NET build. **All 2,509 earlier client schedules passed.** The previous server suite already caught it at `mixed empty`. The new `fields.list.m.0.at1 width=1` check caught it on both sides. The changed client refused the 101. The changed server never called the protocol owner.
+
+The [shared generator](../conformance/upgrade_fields.py) now places Connection in every gap around 334 lists. Two read widths across 982 layouts give 1,964 checks per role. A new server or client can run these through the [portable kit](../conformance#check-the-same-upgrade-fields-in-both-roles).
+
+### What has to match?
+
+[Section 7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) recommends case-insensitive name comparison. We follow that SHOULD and require the version to match exactly. The [reference grammar](../lean/UpgradeFields.lean) splits on every slash. [C#](../src/csharp/Negotiation.cs) finds the first and checks every other character. The second slash in `chat/Ab/c` cannot survive token validation. [Lean proves](../lean/UpgradeMember.lean) agreement for arbitrary members and shows that comparing slash offsets first preserves the result.
+
+In a temporary .NET build we changed the versioned name comparison from `OrdinalIgnoreCase` to `Ordinal`. One byte changed from `1b` to `1a` in the method. The unversioned comparison, quota, lookup and eligibility gate stayed the same. [Lean](../lean/UpgradeMemberIL.lean) computes a match for `ChAt/Ab` in the original model and a miss in the changed model. Both public observers check the same example.
+
+[Reproduce the comparison](../verification#classifying-an-upgrade-member-in-net-11). The check recognizes the .NET field method and extracts the comparison modes and token punctuation. It checks that both async methods use a shared accumulator and inspects the separate Connection method's field accesses. The agreement proof begins with ordered field values and a configured, valid protocol. It trusts metadata extraction, the mapping from CIL to the model, span and ASCII comparison semantics, and correct delivery across awaits. It does not verify the runtime or the complete control flow. The corresponding Blood and Rattle classifier proofs remain open.
 
 ## Which owner gets the suffix?
 
@@ -353,7 +385,7 @@ We replaced that slice with an empty array in a [temporary client build](../evid
 | [UpgradeIL](../lean/UpgradeIL.lean) and [SwitchIL](../lean/SwitchIL.lean) | The [checker](../evidence/check-upgrade.py) extracts the table and 101 branch from the consumer's Http11.dll and separately checks the direct fixture. | Classified inputs, reflected metadata and restricted CIL semantics. This decision does not cover CONNECT or the stream wrapper. |
 | [Release CIL copy check](../verification/client_reuse.py) | The success path passes a copy of `input[pos..end]` and the transport to the new stream. Replacing the slice with an empty array fails this check. | This is a structural instruction check. Cursor correctness, runtime semantics and the constructor implementation remain assumptions. |
 | [HandoffReads.ownership](../lean/HandoffReads.lean) | For arbitrary HTTP read boundaries and application read sizes, bytes delivered so far, bytes still buffered and later bytes reconstruct the original payload in order. | The handoff was authorized and supplied the correct unread bytes. |
-| [Public client checks](../tests/library#public-client-handoff) | All three public client adapters each exercised 2,509 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers and three public servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
+| [Public client checks](../tests/library#public-client-handoff) | All three public client adapters each exercised 3,805 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers and three public servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
 
 ## Can refusing every Upgrade pass verification?
 

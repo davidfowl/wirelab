@@ -1698,3 +1698,13 @@ We moved the Upgrade counter into the field loop in temporary Blood and Rattle b
 Rattle rejected four changes inside the [two functions](../src/rattle/upgrade/src/lib.rt) with full contracts. It accepted the changed caller using the same checked functions. That caller gave a perfectly valid zero to a function whose job was to add one. [Lean](../lean/NativeUpgrade.lean) now makes carrying the previous count explicit when applying these contracts to an arbitrary sequence of fields. The Blood check also reads the entry store from emitted IR. The next missing link is how the real loops find, classify and pass each member.
 
 [Two existing validation examples](../comparison/VALIDATION.md) helped separate application answers from protocol requirements. The example apps answered an unsupported Upgrade with 200. Our handoff fixtures decline an unsupported offer with 403. Both decisions keep HTTP in control. Encoding either status as the universal rule would exclude the other correct behavior.
+
+## 131 · A field order the client never saw
+
+We changed the .NET Connection reader to clear the Upgrade summary and empty-member count. The [compiled Upgrade reader](../verification/upgrade_member.cil) still matched its pattern. All 2,509 prior client handoff schedules passed. The old server suite already rejected this change at `mixed empty`. The difference was in the order of two headers.
+
+[Lean](../lean/UpgradeMember.lean) explains why the 334 shared lists could never catch it in their previous layout. Connection arrived first, so the reset simply restored the initial state. The [new test](../spec/HANDOFF.md#does-the-order-of-connection-and-upgrade-matter) puts Connection into every gap among Upgrade lines. In `fields.list.m.0.at1`, a single valid offer arrives first. Both changed peers lose the match. The .NET field access check also detects the unexpected stores.
+
+A second temporary build compared the name of a versioned protocol case-sensitively. The original counter, lookup and server eligibility checks could not distinguish it. Lean evaluated the two extracted modes on `ChAt/Ab`. Both observers rejected the changed build. To isolate the reason on the server, we stopped at the end of the head. With an HTTP-looking suffix, a refused switch could dispatch another request and fail the handler count first.
+
+The unchanged C#, Blood and native Rattle libraries each passed 3,805 client and 3,486 server schedules. This round extends the tests in all three languages and the classifier evidence in C#. The proof still assumes delivery of the right fields across awaits. Blood and Rattle still need their own links from the byte classifier to the shared grammar.

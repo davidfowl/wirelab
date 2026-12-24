@@ -24,22 +24,38 @@ class UpgradeFieldTests(unittest.TestCase):
         self.assertEqual(len({r.name for r in rows}), len(rows))
         clients = list(handoff.field_cases())
         servers = list(server_handoff.field_cases())
-        self.assertEqual(len(clients), 2 * len(rows))
+        self.assertEqual(len(clients), 1964)
         self.assertEqual(len(servers), len(clients))
-        for i, row in enumerate(rows):
-            wire = b"".join(b"Upgrade:" + value + b"\r\n" for value in row.values) + b"\r\n"
-            for j in (2*i, 2*i+1):
-                name, _, width, data, status, count, _ = clients[j]
-                server = servers[j]
-                self.assertEqual(data, handoff.SWITCH + handoff.OPTION + wire + handoff.OPAQUE)
-                request = server_handoff.GET + server_handoff.HOST + server_handoff.NOMINATE + wire
-                self.assertEqual(server.data, request + (server_handoff.PAYLOAD if row.server == 101 else b""))
-                self.assertEqual((width, server.width), (1, 1) if j % 2 == 0 else (len(data), len(server.data)))
-                self.assertEqual((name, server.name), (f"fields.{row.name} width={width}",
-                                                       f"fields.{row.name} width={server.width}"))
-                self.assertEqual((status, server.status), (row.client, row.server))
-                self.assertEqual(count is not None, status == "101")
-                self.assertEqual(server.transfer >= 0, server.status == 101)
+        self.assertEqual(len({r[0] for r in clients}), len(clients))
+        self.assertEqual(len({r.name for r in servers}), len(servers))
+        i = 0
+        for row in rows:
+            for position in range(len(row.values) + 1):
+                label = row.name if not position else f"{row.name}.at{position}"
+                for narrow in (True, False):
+                    name, _, width, data, status, count, _ = clients[i]
+                    server = servers[i]
+                    i += 1
+                    def verify_head(head, nomination):
+                        lines = head.split(b"\r\n")
+                        self.assertEqual(lines.pop(position), nomination.rstrip(b"\r\n"))
+                        self.assertEqual(lines, [b"Upgrade:" + v for v in row.values])
+                    prefix = server_handoff.GET + server_handoff.HOST
+                    self.assertTrue(data.startswith(handoff.SWITCH))
+                    self.assertTrue(server.data.startswith(prefix))
+                    response, tail = data[len(handoff.SWITCH):].split(b"\r\n\r\n", 1)
+                    request, payload = server.data[len(prefix):].split(b"\r\n\r\n", 1)
+                    verify_head(response, handoff.OPTION)
+                    verify_head(request, server_handoff.NOMINATE)
+                    self.assertEqual(tail, handoff.OPAQUE)
+                    self.assertEqual(payload, server_handoff.PAYLOAD if row.server == 101 else b"")
+                    self.assertEqual((width, server.width), (1, 1) if narrow else (len(data), len(server.data)))
+                    self.assertEqual((name, server.name), (f"fields.{label} width={width}",
+                                                            f"fields.{label} width={server.width}"))
+                    self.assertEqual((status, server.status), (row.client, row.server))
+                    self.assertEqual(count is not None, status == "101")
+                    self.assertEqual(server.transfer >= 0, server.status == 101)
+        self.assertEqual(i, len(clients))
 
     def test_charge_and_role_boundaries(self):
         rows = {r.name: r for r in upgrade_fields.cases()}

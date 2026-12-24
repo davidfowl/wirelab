@@ -45,13 +45,14 @@ def schedules():
 
 def field_cases():
     for row in upgrade_fields.cases():
-        head = SWITCH + OPTION + row.wire() + b"\r\n"
-        data = head + OPAQUE
-        for width in (1, len(data)):
-            count = len(head) if width == 1 else len(data)
-            ok = row.client == "101"
-            yield (f"fields.{row.name} width={width}", "upgrade", width, data, row.client,
-                   count if ok else None, OPAQUE if ok else b"")
+        for name, fields in row.placements(OPTION):
+            head = SWITCH + fields + b"\r\n"
+            data = head + OPAQUE
+            for width in (1, len(data)):
+                count = len(head) if width == 1 else len(data)
+                ok = row.client == "101"
+                yield (f"fields.{name} width={width}", "upgrade", width, data, row.client,
+                       count if ok else None, OPAQUE if ok else b"")
 
 
 def boundary_cases():

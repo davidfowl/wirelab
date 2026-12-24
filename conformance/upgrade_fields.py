@@ -10,8 +10,13 @@ class Fields:
     server: int
     client: str
 
-    def wire(self):
-        return b"".join(b"Upgrade:" + value + b"\r\n" for value in self.values)
+    def placements(self, nomination):
+        # RFC 9110 §5.3. Preserve order among Upgrade lines. A valid
+        # Connection field can precede, interrupt or follow that list.
+        lines = [b"Upgrade:" + value + b"\r\n" for value in self.values]
+        for i in range(len(lines) + 1):
+            name = self.name if not i else f"{self.name}.at{i}"
+            yield name, b"".join(lines[:i] + [nomination] + lines[i:])
 
 
 def cases():

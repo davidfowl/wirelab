@@ -193,7 +193,7 @@ if (args is ["allow",var path]) {
     return;
 }
 
-bool upgradeFields = args is ["upgrade-fields", _];
+bool upgradeFields = args is ["upgrade-fields" or "upgrade-token" or "upgrade-connection", _];
 bool fixtureHeader=args is ["fixture-header",_];
 bool buffered=args is ["buffered-body",_];
 bool declaration=args is ["declaration" or "declaration-caller",_];
@@ -213,6 +213,18 @@ if (upgradeFields) {
         !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(ReadOnlySpan<char>), typeof(string)}) ||
         !BitConverter.IsLittleEndian)
         throw new InvalidDataException("Unexpected Upgrade reader");
+    if (args[0] == "upgrade-connection") {
+        method = negotiation.GetMethod("Connection", BindingFlags.Instance | BindingFlags.Public)!;
+        if (method.IsGenericMethod || method.ReturnType != typeof(void) ||
+            !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ReadOnlySpan<char>) }))
+            throw new InvalidDataException("Unexpected Connection reader");
+    }
+    if (args[0] == "upgrade-token") {
+        method = wire.GetMethod("Token", BindingFlags.NonPublic | BindingFlags.Static)!;
+        if (method.IsGenericMethod || method.ReturnType != typeof(bool) ||
+            !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(char) }))
+            throw new InvalidDataException("Unexpected Upgrade token classifier");
+    }
 } else if (fixtureHeader) {
     var endpoint = asm.GetType("FixtureApplication", true)!;
     method = endpoint.GetMethod("ObserveHeader", BindingFlags.Public | BindingFlags.Instance)!;
@@ -296,6 +308,12 @@ for(int pc=0;pc<bytes.Length;) {
     }
     rows.Add(new {start,end,name=op.Name,flow=op.FlowControl.ToString(),targets,symbol});
     pc=end;
+}
+if (upgradeFields && args[0] != "upgrade-fields") {
+    if (args[0] == "upgrade-token" && (body.ExceptionHandlingClauses.Count != 0 || body.LocalVariables.Count != 0))
+        throw new InvalidDataException("Unexpected token classifier body");
+    Console.WriteLine(JsonSerializer.Serialize(new { bytes = Convert.ToHexString(bytes), rows }));
+    return;
 }
 if (upgradeFields) {
     var counter = method.DeclaringType!.GetField("emptyProtocols", BindingFlags.Instance | BindingFlags.NonPublic)!;

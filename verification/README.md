@@ -38,3 +38,9 @@ python evidence/check-server-handoff.py
 ```
 
 The first command checks Rattle’s full and weakened contracts. The second translates the clauses, extracts Blood IR, checks [Lean agreement](../lean/NativeUpgrade.lean) and replays the changed Blood probe. The last two rebuild temporary Rattle and .NET callers. [The shared observer](upgrade_quota.py) requires the original and changed programs to agree on 16 empty members and on 17 in one line, then disagree on 17 across two lines in both roles. [The walkthrough](../spec/HANDOFF.md#can-a-proved-helper-get-the-wrong-count) explains the classifier and caller assumptions.
+
+## Classifying an Upgrade member in .NET 11
+
+Rebuild the [inspector](inspect) with `dotnet build verification/inspect -c Release` before running `python evidence/check-server-handoff.py`. The [extractor](upgrade_member.py) matches the [.NET Release method](upgrade_member.cil) by instruction offset, locals, branch targets, operands and resolved symbols. It accepts two possible opcodes at each name comparison. The [Lean interpretation](../lean/UpgradeMemberIL.lean) uses those opcodes, the punctuation literal from `Token`, the earlier counter decoder and the lookup interpreter. Unexpected code shapes stop the check. Review a compiler change against the model before revising the pattern.
+
+The same experiment inspects the locations of the shared negotiation state in the client and server and the fields accessed by `Connection`. It builds two temporary changes, a case-sensitive name comparison and a reset inside `Connection`. See the [field order experiment](../spec/HANDOFF.md#does-the-order-of-connection-and-upgrade-matter) for the different observations. The instruction pattern, reflection and the meaning assigned to span operations are trusted. Static access checks alone cannot establish which path an asynchronous method takes.

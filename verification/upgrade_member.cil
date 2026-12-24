@@ -1,0 +1,160 @@
+local 0 System.MemoryExtensions+SpanSplitEnumerator`1[[System.Char, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]
+local 1 System.MemoryExtensions+SpanSplitEnumerator`1[[System.Char, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]
+local 2 System.Range
+local 3 System.ReadOnlySpan`1[[System.Char, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]
+local 4 System.Int32
+local 5 System.Boolean
+local 6 System.Range
+local 7 System.Int32
+local 8 System.Int32
+local 9 System.Int32
+local 10 System.Index
+local 11 System.Int32
+0 ldarg.1
+1 ldc.i4.s 44
+3 call System.MemoryExtensions::SpanSplitEnumerator`1 Split[Char](System.ReadOnlySpan`1[System.Char], Char)
+8 stloc.1
+9 ldloca.s 1
+11 call System.MemoryExtensions+SpanSplitEnumerator`1[System.Char]::SpanSplitEnumerator`1 GetEnumerator()
+16 stloc.0
+17 br -> 351
+22 ldloca.s 0
+24 call System.MemoryExtensions+SpanSplitEnumerator`1[System.Char]::System.Range get_Current()
+29 stloc.2
+30 ldarga.s 1
+32 ldloc.2
+33 stloc.s 6
+35 dup
+36 call System.ReadOnlySpan`1[System.Char]::Int32 get_Length()
+41 stloc.s 7
+43 ldloca.s 6
+45 call System.Range::System.Index get_Start()
+50 stloc.s 10
+52 ldloca.s 10
+54 ldloc.s 7
+56 call System.Index::Int32 GetOffset(Int32)
+61 stloc.s 8
+63 ldloca.s 6
+65 call System.Range::System.Index get_End()
+70 stloc.s 10
+72 ldloca.s 10
+74 ldloc.s 7
+76 call System.Index::Int32 GetOffset(Int32)
+81 ldloc.s 8
+83 sub
+84 stloc.s 9
+86 ldloc.s 8
+88 ldloc.s 9
+90 call System.ReadOnlySpan`1[System.Char]::System.ReadOnlySpan`1[System.Char] Slice(Int32, Int32)
+95 ldstr ' \t'
+100 call System.MemoryExtensions::System.ReadOnlySpan`1[System.Char] AsSpan(System.String)
+105 call System.MemoryExtensions::System.ReadOnlySpan`1[System.Char] Trim(System.ReadOnlySpan`1[System.Char], System.ReadOnlySpan`1[System.Char])
+110 stloc.3
+111 ldloca.s 3
+113 call System.ReadOnlySpan`1[System.Char]::Boolean get_IsEmpty()
+118 brfalse.s -> 153
+120 ldarg.0
+121 ldarg.0
+122 ldfld Wire+Negotiation::Int32 emptyProtocols
+127 ldc.i4.1
+128 add
+129 stloc.s 9
+131 ldloc.s 9
+133 stfld Wire+Negotiation::Int32 emptyProtocols
+138 ldloc.s 9
+140 ldc.i4.s 16
+142 ble -> 351
+147 newobj System.IO.InvalidDataException::Void .ctor()
+152 throw
+153 ldloc.3
+154 ldc.i4.s 47
+156 call System.MemoryExtensions::Int32 IndexOf[Char](System.ReadOnlySpan`1[System.Char], Char)
+161 stloc.s 4
+163 ldloc.s 4
+165 brfalse.s -> 180
+167 ldloc.s 4
+169 ldloca.s 3
+171 call System.ReadOnlySpan`1[System.Char]::Int32 get_Length()
+176 ldc.i4.1
+177 sub
+178 bne.un.s -> 186
+180 newobj System.IO.InvalidDataException::Void .ctor()
+185 throw
+186 ldc.i4.0
+187 stloc.s 11
+189 br.s -> 226
+191 ldloc.s 11
+193 ldloc.s 4
+195 beq.s -> 220
+197 ldloca.s 3
+199 ldloc.s 11
+201 call System.ReadOnlySpan`1[System.Char]::Char& get_Item(Int32)
+206 ldind.u2
+207 call Wire::Boolean Token(Char)
+212 brtrue.s -> 220
+214 newobj System.IO.InvalidDataException::Void .ctor()
+219 throw
+220 ldloc.s 11
+222 ldc.i4.1
+223 add
+224 stloc.s 11
+226 ldloc.s 11
+228 ldloca.s 3
+230 call System.ReadOnlySpan`1[System.Char]::Int32 get_Length()
+235 blt.s -> 191
+237 ldarg.2
+238 brfalse.s -> 326
+240 ldloc.s 4
+242 ldarg.2
+243 ldc.i4.s 47
+245 callvirt System.String::Int32 IndexOf(Char)
+250 bne.un.s -> 326
+252 ldloc.s 4
+254 ldc.i4.0
+255 blt.s -> 311
+257 ldloca.s 3
+259 ldc.i4.0
+260 ldloc.s 4
+262 call System.ReadOnlySpan`1[System.Char]::System.ReadOnlySpan`1[System.Char] Slice(Int32, Int32)
+267 ldarg.2
+268 ldc.i4.0
+269 ldloc.s 4
+271 call System.MemoryExtensions::System.ReadOnlySpan`1[System.Char] AsSpan(System.String, Int32, Int32)
+276 versioned-name-comparison
+277 call System.MemoryExtensions::Boolean Equals(System.ReadOnlySpan`1[System.Char], System.ReadOnlySpan`1[System.Char], System.StringComparison)
+282 brfalse.s -> 308
+284 ldloca.s 3
+286 ldloc.s 4
+288 call System.ReadOnlySpan`1[System.Char]::System.ReadOnlySpan`1[System.Char] Slice(Int32)
+293 ldarg.2
+294 ldloc.s 4
+296 call System.MemoryExtensions::System.ReadOnlySpan`1[System.Char] AsSpan(System.String, Int32)
+301 call System.MemoryExtensions::Boolean SequenceEqual[Char](System.ReadOnlySpan`1[System.Char], System.ReadOnlySpan`1[System.Char])
+306 br.s -> 327
+308 ldc.i4.0
+309 br.s -> 327
+311 ldloc.3
+312 ldarg.2
+313 call System.MemoryExtensions::System.ReadOnlySpan`1[System.Char] AsSpan(System.String)
+318 bare-name-comparison
+319 call System.MemoryExtensions::Boolean Equals(System.ReadOnlySpan`1[System.Char], System.ReadOnlySpan`1[System.Char], System.StringComparison)
+324 br.s -> 327
+326 ldc.i4.0
+327 stloc.s 5
+329 ldarg.0
+330 ldarg.0
+331 ldfld Wire+Negotiation::Int32 protocols
+336 ldloc.s 5
+338 ldc.i4.0
+339 cgt.un
+341 call UpgradeTable::Int32 Step(Int32, Int32)
+346 stfld Wire+Negotiation::Int32 protocols
+351 ldloca.s 0
+353 call System.MemoryExtensions+SpanSplitEnumerator`1[System.Char]::Boolean MoveNext()
+358 brtrue -> 22
+363 leave.s -> 379
+365 ldloca.s 0
+367 constrained. System.MemoryExtensions+SpanSplitEnumerator`1[[System.Char, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]
+373 callvirt System.IDisposable::Void Dispose()
+378 endfinally
+379 ret
