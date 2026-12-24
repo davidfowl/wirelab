@@ -31,11 +31,17 @@ def extract(modules):
     parsers = {name for text in modules.values() for name in re.findall(pattern, text, re.M)}
     if len(parsers) != 2:
         raise ValueError(f"Expected two parse_field specializations, got {parsers}")
-    for helper in [*sorted(parsers), "reply_field"]:
-        count = 1 if helper == "reply_field" else 2
+    for helper in [*sorted(parsers), "collect_field"]:
+        count = 1 if helper == "collect_field" else 2
         _, callers = definitions(modules, helper)
         if any(m[0].count(call) != count for m in callers):
             raise ValueError(f"Expected {count} field_name_byte calls in {helper}")
+    collector, _ = definitions(modules, "collect_field")
+    capture = "call fastcc i8 @blood$wire_wire.collect_field$" + collector + "("
+    for parser in ("reply_field", "switch_field"):
+        _, callers = definitions(modules, parser)
+        if any(m[0].count(capture) != 1 for m in callers):
+            raise ValueError(f"Missing shared field capture in {parser}")
     return "".join(f"def FieldNameBytes.{key.lower()} : Nat := {value}\n"
                    for key, value in constants.items())
 

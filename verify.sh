@@ -102,13 +102,13 @@ if [[ ${1:-native} == native ]]; then
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
   python -u -m tests.library.clients
+  (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.handoff
   dotnet build comparison/boundary/csharp -c Release
   (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
   python -u comparison/boundary/run.py --libraries-only --histories --offers --replay-clients
   python -u tla/check-reset.py --replay
   python -u tla/check-trailer-relay.py --replay
-  (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
@@ -117,6 +117,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-shutdown-action.py
   python evidence/check-client-boundary.py
   python evidence/check-handoff-gate.py
+  python evidence/check-blood-handoff.py
   python evidence/check-upload-decision.py
   python evidence/check-stream-length.py
   python evidence/check-body-storage.py
@@ -128,7 +129,7 @@ if [[ ${1:-native} == native ]]; then
   python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
-    --require-handoff-for ".NET 11" --require-handoff-for "Native Rattle" > ../scratch/http11-coverage.json
+    --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" > ../scratch/http11-coverage.json
   python -u -m tests.library.admission
   python -m bench.csharp.dispatch --check --window-ms 2000
   python -u -m tests.library.handlers

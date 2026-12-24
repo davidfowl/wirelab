@@ -16,12 +16,7 @@ priv fn number(d: [u8]) -> Option<u64> {
     .Some(n)
 }
 
-// Compare normalized decimal strings before any bounded numeric conversion.
-// HEAD and 304 can describe a representation much larger than our body cap.
-priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> bool {
-    let i: u64 = 0
-    while i < d.len && token(d[i]) { i += 1 }
-    if i == 0 || i == d.len || d[i] != 58 { return false }
+priv fn collect_field(d: [u8], i: u64, mut msg: Incoming) {
     let name = d[0..i]
     // RFC 9110 §§5.2–5.5. Store each occurrence separately. Only the
     // first colon is structural, and only outer SP and HTAB are removed.
@@ -35,6 +30,16 @@ priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> 
         f.value.push_bytes(d[lo..hi])
         msg.reply_headers.push(move f)
     }
+}
+
+// Compare normalized decimal strings before any bounded numeric conversion.
+// HEAD and 304 can describe a representation much larger than our body cap.
+priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> bool {
+    let i: u64 = 0
+    while i < d.len && token(d[i]) { i += 1 }
+    if i == 0 || i == d.len || d[i] != 58 { return false }
+    let name = d[0..i]
+    collect_field(d, i, mut msg)
     if same(name, "content-type") {
         let lo = i+1
         while lo < d.len && whitespace(d[lo]) { lo += 1 }

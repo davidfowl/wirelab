@@ -26,6 +26,19 @@ class HandoffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected bytes"):
             handoff.observe(refused, f"failed 25 - {(sent + handoff.WRITE).hex()}")
 
+    def test_status_classes_and_interim_completion(self):
+        rows = {case[0]: case for case in handoff.status_cases()}
+        self.assertEqual(len(rows), 1000)
+        for code, tunnel, upgrade in [
+            (100, "200", "101"), (101, "failed", "101"), (199, "200", "101"),
+            (200, "200", "failed"), (299, "299", "failed"), (300, "failed", "failed"),
+            (599, "failed", "failed"),
+        ]:
+            self.assertEqual(rows[f"status.connect.{code}"][4], tunnel)
+            self.assertEqual(rows[f"status.upgrade.{code}"][4], upgrade)
+        with self.assertRaisesRegex(ValueError, "expected 299"):
+            handoff.observe(rows["status.connect.299"], "failed 0 - -")
+
     def test_read_ahead_stays_with_the_new_owner(self):
         case = next(c for c in handoff.schedules() if c[0] == "tunnel width=2")
         self.assertEqual(case[5], 20)
@@ -461,9 +474,9 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(report["failedHandoffs"], 1)
         self.assertEqual(report["untestedReadModes"], 2)
         self.assertEqual(report["handoffs"]["demo"]["error"], "dropped byte")
-        with patch("handoff.check", return_value=841):
+        with patch("handoff.check", return_value=1841):
             report = self.report()
-        self.assertEqual(report["passedHandoffSchedules"], 841)
+        self.assertEqual(report["passedHandoffSchedules"], 1841)
         self.assertEqual(report["passedSchedules"] + report["passedReadSchedules"], 0)
 
     def test_untested_is_distinct_from_passed(self):

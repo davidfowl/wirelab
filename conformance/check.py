@@ -23,7 +23,7 @@ def export(path):
     files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "handoff.py", "HandoffAdapter.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -204,6 +204,22 @@ theorem candidateProbes (free n : Nat) :
 #print axioms candidateSegmentation
 """)
     compile_module("Check")
+
+
+def handoff_oracle(work):
+    from handoff import status_cases
+    shutil.copyfile(HERE / "HandoffStatus.lean", work / "HandoffStatus.lean")
+    run = subprocess.run(["lean", "--run", "HandoffStatus.lean"], cwd=work,
+                         env=dict(os.environ, LEAN_PATH=str(work)), text=True, timeout=120,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if run.returncode:
+        raise RuntimeError(run.stdout)
+    answers = run.stdout.splitlines()
+    for case, actual in zip(status_cases(), answers, strict=True):
+        expected = f"{case[0]} {case[4]}"
+        if actual != expected:
+            raise RuntimeError(f"observer {expected}, Lean {actual}")
+    print(f"Lean and observer agreed on {len(answers)} CONNECT and Upgrade status decisions.")
 
 
 def eof_oracle(work):
@@ -488,6 +504,7 @@ if __name__ == "__main__":
                    args.shutdown_action or HERE / "ShutdownAction.lean",
                    args.handoff_adapter or HERE / "HandoffAdapter.lean")
         if args.lean:
+            handoff_oracle(work)
             eof_oracle(work)
             client_control(work)
         if args.tlc:

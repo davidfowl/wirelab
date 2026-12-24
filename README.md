@@ -1,6 +1,6 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. All three can stream responses through [C# async writes](src/csharp/Http11#streaming-a-response), [Blood callbacks](src/blood#streaming-a-response) and [Rattle producers](src/rattle#streaming-a-response). All three expose [client connections](examples/client) for sequential buffered exchanges and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The [C#](examples/client#taking-ownership-of-a-stream) and [Rattle](examples/client#taking-ownership-in-rattle) clients can hand a connection to another protocol after CONNECT or Upgrade. Protocol fixtures exercise pipelining and server handoff.
+Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. All three can stream responses through [C# async writes](src/csharp/Http11#streaming-a-response), [Blood callbacks](src/blood#streaming-a-response) and [Rattle producers](src/rattle#streaming-a-response). All three expose [client connections](examples/client) for sequential buffered exchanges and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). After CONNECT or Upgrade, [C#](examples/client#taking-ownership-of-a-stream), [Blood](examples/client#taking-ownership-in-blood) and [Rattle](examples/client#taking-ownership-in-rattle) transfer the stream and unread bytes to the application. Protocol fixtures exercise pipelining and server handoff.
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
@@ -16,13 +16,15 @@ python conformance/check.py --export http11-kit.zip
 
 The [shutdown example](spec/SHUTDOWN.md) shows why a new server should expose application events alongside the bytes it sends. A queued request ran after stop even though the response and EOF looked correct. Follow the example from the host counter to a Lean theorem, a native Rattle contract and a bounded multi-actor model.
 
+The [CONNECT experiment](spec/HANDOFF.md#what-did-841-handoff-tests-miss) shows how 841 passing tests missed one status code, how Lean caught it and how to rerun the expanded checks on your client.
+
 For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report separates network tests from [controlled reads](conformance#control-the-last-read) and lists untested profiles. The [19-byte example](spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) shows why the distinction matters. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
 
 ```sh
 python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
-    --require-handoff-for ".NET 11" --require-handoff-for "Native Rattle" > coverage.json
+    --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" > coverage.json
 ```
 
 ## Build an application

@@ -11,7 +11,33 @@ OPAQUE = b"\x00\xffHTTP/1.1 204 No Content\r\n\r\n\x80"
 WRITE = b"\x00\xff"
 
 
+def status_cases():
+    # RFC 9110 §§9.3.6, 15.2 and 15.2.2. Even an unassigned 2xx
+    # establishes a tunnel. A 101 ends interim processing for both intents.
+    for code in range(100, 600):
+        for method in ("connect", "upgrade"):
+            tunnel = method == "connect"
+            head = f"HTTP/1.1 {code} Status\r\n".encode()
+            if code == 101 or (code >= 200 and not tunnel):
+                head += OPTION + SELECT
+            head += b"\r\n"
+            if code < 200 and code != 101:
+                head += (OK if tunnel else SWITCH + OPTION + SELECT) + b"\r\n"
+                final = 200 if tunnel else 101
+            else:
+                final = code
+            granted = 200 <= final <= 299 if tunnel else final == 101
+            data = head + OPAQUE
+            yield (f"status.{method}.{code}", method, len(data), data, str(final) if granted else "failed",
+                   len(data) if granted else None, OPAQUE if granted else b"")
+
+
 def schedules():
+    yield from boundary_cases()
+    yield from status_cases()
+
+
+def boundary_cases():
     # Each successful vector ends at the LF after the last field. Do not ask
     # the implementation under test to tell us where that point should be.
     for name, method, status, head in (

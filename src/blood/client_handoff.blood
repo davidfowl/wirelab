@@ -1,0 +1,119 @@
+namespace wire
+
+// Only a local validation failure returns the original HTTP connection.
+// Once a write starts, any exit consumes it, including transport failure.
+pub enum HandoffResult {
+    Invalid(ClientConnection),
+    Refused,
+    Switched(ClientHandoff),
+}
+
+pub struct ClientHandoff {
+    pub status: u16,
+    pub headers: Vec<Field>,
+    priv peer: std.os.Fd,
+    priv prefix: std.sync.Mutex<std.bytes.Bytes>,
+    priv timeout_ms: u64,
+}
+
+pub fn ClientConnection.open_tunnel(move client: ClientConnection) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    start_switch(move client, true, "", "")?
+}
+
+pub fn ClientConnection.upgrade(move client: ClientConnection, target: str, protocol: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    start_switch(move client, false, target, protocol)?
+}
+
+priv fn single_offer(d: [u8]) -> bool {
+    let i: u64 = 0
+    while i < d.len && token(d[i]) { i += 1 }
+    if i == 0 { return false }
+    if i == d.len { return true }
+    if d[i] != 47 || i+1 == d.len { return false }
+    send_token(d[i+1..d.len])
+}
+
+priv fn switch_request(mut tx: std.bytes.Bytes, authority: [u8], tunnel: bool, target: str, protocol: str) -> bool {
+    // RFC 9112 §§3.2.1 and 3.2.3. CONNECT requires a port. The
+    // configured authority is the destination, not the proxy's address.
+    if authority.len+6 > MAX_LINE_BYTES || !valid_host(authority, tunnel) { return false }
+    if tunnel {
+        tx.push_str("CONNECT ")
+        tx.push_bytes(authority)
+    } else {
+        let path: [u8] = target
+        if path.len == 0 || path.len > MAX_LINE_BYTES || path[0] != 47 || !component(path, true) { return false }
+        if protocol.len+9 > MAX_LINE_BYTES || !single_offer(protocol) { return false }
+        tx.push_str("GET ")
+        tx.push_str(target)
+    }
+    tx.push_str(" HTTP/1.1")
+    if tx.len() > MAX_LINE_BYTES { return false }
+    tx.push_str("\r\nHost: ")
+    tx.push_bytes(authority)
+    if !tunnel {
+        tx.push_str("\r\nConnection: Upgrade\r\nUpgrade: ")
+        tx.push_str(protocol)
+    }
+    tx.push_str("\r\n\r\n")
+    tx.len() <= MAX_SECTION_BYTES
+}
+
+priv fn switch_exchange(peer: std.os.Fd, tx: std.bytes.Bytes, mut rx: std.bytes.Bytes, offer: str, options: ClientOptions) -> Option<SwitchHead> needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let until = deadline(options.exchange_timeout_ms)
+    std.sys.Net.set_nonblocking(peer, true)?
+    transmit(peer, tx, until)?
+    accept_switch(peer, mut rx, offer, until, options.max_interim)?
+}
+
+priv fn start_switch(move client: ClientConnection, tunnel: bool, target: str, protocol: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let tx = std.bytes.Bytes.new()
+    let ms = client.options.exchange_timeout_ms
+    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || !switch_request(mut tx, client.authority.view_of(), tunnel, target, protocol) {
+        return .Invalid(move client)
+    }
+    let ClientConnection { peer, options, .. } = move client
+    let rx = std.bytes.Bytes.new()
+    match (try switch_exchange(peer, tx, mut rx, protocol, options)) {
+        .Err(e) => { std.sys.Net.close(move peer) ?? (); fail e },
+        .Ok(.None) => { std.sys.Net.close(move peer)?; return .Refused },
+        .Ok(.Some(head)) => {
+            let SwitchHead { status, headers } = move head
+            return .Switched(ClientHandoff {
+                status: status.to_u16(), headers: move headers, peer: move peer,
+                prefix: std.sync.Mutex.new<std.bytes.Bytes>(move rx), timeout_ms: ms,
+            })
+        },
+    }
+}
+
+// Drain the unread suffix before any further recv. An empty destination
+// neither advances the prefix nor probes for EOF (spec/HANDOFF.md).
+pub fn ClientHandoff.read(channel: view ClientHandoff, mut into: std.bytes.Bytes, limit: u64) -> u64 needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    if limit == 0 { return 0 }
+    let n = channel.prefix.with { rx =>
+        let count = if rx.len() < limit { rx.len() } else { limit }
+        if count != 0 {
+            into.push_bytes(rx.view_range(0, count))
+            rx.consume(count)
+        }
+        count
+    }
+    if n != 0 { return n }
+    let cap = if limit < IO_BLOCK_BYTES { limit } else { IO_BLOCK_BYTES }
+    receive_bounded(channel.peer, mut into, deadline(channel.timeout_ms), .None, cap)?
+}
+
+pub fn ClientHandoff.write(channel: view ClientHandoff, data: [u8]) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let _ = transmit_prefix(channel.peer, data, b"", deadline(channel.timeout_ms))?
+}
+
+pub fn ClientHandoff.shutdown_write(channel: view ClientHandoff) needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.shutdown_write(channel.peer)?
+}
+
+pub fn ClientHandoff.close(move channel: ClientHandoff) needs { std.sys.Net } fails { std.sys.IoError } {
+    let ClientHandoff { peer, prefix, .. } = move channel
+    let _ = std.sync.Mutex.into_inner(move prefix)
+    std.sys.Net.close(move peer)?
+}

@@ -1,5 +1,7 @@
 # Crossing the HTTP/1.1 boundary
 
+The [public clients](../examples/client) can give the application a stream after CONNECT or a successful single-layer Upgrade. The [status 299 experiment](#what-did-841-handoff-tests-miss) shows how to test that decision in a new implementation. The public server APIs still need an equivalent ownership transfer.
+
 The direct client and server support a local echo protocol named
 `fixture/1` and a CONNECT endpoint that terminates at the listener itself.
 The allowed CONNECT authority is exactly localhost with the port of the
@@ -33,14 +35,34 @@ It does not implement WebSocket or any second HTTP version.
 4. A local client pumps stdin and stdout concurrently, half-closing its
    write side on local EOF. The listener echoes until EOF or timeout.
    The five-second fixture limit is a test choice. Local blocking standard
-   IO can outlive the socket deadline. The dialect client uses per-operation
+   IO can outlive the socket deadline. The Rattle client uses per-operation
    timeouts. This is not a general tunnel cancellation contract.
 
 | Path | Code |
 |---|---|
 | C# | [Server](../src/csharp/Server.cs) and [handoff](../src/csharp/Handoff.cs) share the same buffered cursor. |
 | Blood | [Server](../src/blood/server.blood) passes the receive buffer to [handoff](../src/blood/handoff.blood). The client joins the sender on the receive error path too. |
-| Rattle dialect | [Handoff](../src/rattle/src/handoff.rs) retains the same BufReader. The [response parser](../src/rattle/src/message.rs) ignores framing field semantics on successful CONNECT. Native verification remains open. |
+| Native Rattle | [Handoff](../src/rattle/src/handoff.rs) retains the same BufReader. The [response parser](../src/rattle/src/message.rs) ignores framing field semantics on successful CONNECT. The [native decision](#can-refusing-every-upgrade-pass-verification) is verified separately from the live parser and transport. |
+
+### How each public client transfers the same bytes
+
+A reader fetches the last two HTTP bytes and the first two protocol bytes in one operation. The peer sends another byte later.
+
+```mermaid
+flowchart TD
+    A["HTTP buffer contains CR LF 00 FF"] --> B{"Does the response authorize a switch?"}
+    B -->|No| C["Retire HTTP and return no stream"]
+    B -->|Yes| D["C# copies 00 FF before returning the pool buffer"]
+    B -->|Yes| E["Blood moves the descriptor and unread Bytes"]
+    B -->|Yes| F["Rattle moves the buffered reader"]
+    D --> G["First application read of 1 byte returns 00"]
+    E --> G
+    F --> G
+    G --> H["FF is still pending when 80 arrives"]
+    H --> I["Remaining bytes arrive in order FF 80"]
+```
+
+With [Blood](../src/blood/client_handoff.blood), the original variable is consumed even when local validation fails. That exit returns the original connection in `.Invalid`. With [C#](../src/csharp/ClientHandoff.cs) and [Rattle](../src/rattle/src/client_handoff.rs), the caller keeps an HTTP object that rejects new requests once a write has started. The [portable checks](../conformance#transfer-a-client-connection) observe the same outcome through each language's API.
 
 ## Why transfer the buffer?
 
@@ -194,7 +216,7 @@ We replaced that slice with an empty array in a [temporary client build](../evid
 | [UpgradeIL](../lean/UpgradeIL.lean) and [SwitchIL](../lean/SwitchIL.lean) | The [checker](../evidence/check-upgrade.py) extracts the table and 101 branch from the consumer's Http11.dll and separately checks the direct fixture. | Classified inputs, reflected metadata and restricted CIL semantics. This decision does not cover CONNECT or the stream wrapper. |
 | [Release CIL copy check](../verification/client_reuse.py) | The success path passes a copy of `input[pos..end]` and the transport to the new stream. Replacing the slice with an empty array fails this check. | This is a structural instruction check. Cursor correctness, runtime semantics and the constructor implementation remain assumptions. |
 | [HandoffReads.ownership](../lean/HandoffReads.lean) | For arbitrary HTTP read boundaries and application read sizes, bytes delivered so far, bytes still buffered and later bytes reconstruct the original payload in order. | The handoff was authorized and supplied the correct unread bytes. |
-| [Public client checks](../tests/library#public-client-handoff) | The C# and Rattle adapters each exercised 841 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
+| [Public client checks](../tests/library#public-client-handoff) | All three public client adapters each exercised 1,841 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
 
 ## Can refusing every Upgrade pass verification?
 
@@ -219,6 +241,49 @@ The [native helper](../src/rattle/outbound/src/lib.rt) also covers CONNECT. Chan
 Run `python evidence/check-handoff-gate.py` with Lean available. The [checker](../evidence/check-handoff-gate.py) translates the actual postconditions, rejecting unrecognized syntax. It compares the complete contract with the [portable rule](../lean/HandoffDecision.lean) and constructs the ambiguous case in a temporary copy. The [native controls](../evidence/check-native-grant.py) separately change the implementation and rerun the Rattle prover. For another client, [supply its own decision](../conformance#transfer-a-client-connection) and show how the code implements that decision.
 
 **Where the proof ends.** Lean relates the selection state to arbitrary lists of classified protocol items. Given a valid field block and a function satisfying the rule, the model transfers exactly the buffered suffix followed by subsequent bytes, or transfers nothing on refusal. The parser must classify the actual fields correctly. The translator, native toolchain and live transport remain trusted. The [Rattle channel](../src/rattle/src/client_handoff.rs) moves the original buffered reader and exposes only a write handle for concurrent sending. This keeps the application from skipping ahead through a cloned socket. The [TCP and scripted checks](../tests/library#public-client-handoff) exercise that implementation.
+
+## What did 841 handoff tests miss?
+
+We changed one comparison in a temporary Blood build.
+
+```diff
+-    if tunnel { return status >= 200 && status < 300 }
++    if tunnel { return status >= 200 && status < 299 }
+```
+
+All 841 boundary and refusal cases passed. They exercised hundreds of ways to split successful CONNECT responses but used just two success codes, 200 and 201. Moving a read boundary could never expose the missing status.
+
+Consider these bytes, with the line endings shown explicitly.
+
+```text
+HTTP/1.1 299 Status\r\n
+\r\n
+00 ff …  (binary data)
+```
+
+[RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) says **any** successful 2xx CONNECT response establishes a tunnel. An unassigned status still belongs to its class. The client must expose `00 ff` to the next reader. The altered implementation closed the connection. No ambiguity in the RFC was involved.
+
+| Evidence | Result |
+|---|---|
+| [Original boundary cases](../conformance/handoff.py) | Missed the change. The 200 and 201 byte boundaries were still correct. |
+| [Blood IR check](../verification/blood_handoff.py) | Matched the same branches and extracted an exclusive upper bound of 299. Structural agreement alone permits the changed number. |
+| [Lean agreement](../lean/BloodHandoffAgreement.lean) | The original rule agrees for all classified inputs. For the changed build, `omitted299` proves that agreement is false using a concrete 299. |
+| [Expanded observer](../conformance#transfer-a-client-connection) | Reports `status.connect.299: expected 299, got failed`. Each of the three unmodified clients passes all 1,841 schedules. |
+
+### Reproduce the experiment
+
+With Blood and Lean on the path, run the following from the repository root.
+
+```sh
+python evidence/check-blood-handoff.py
+python conformance/check.py --lean
+```
+
+The [first command](../evidence/check-blood-handoff.py) checks the [complete helper template](../verification/ir/handoff_gate.template) in the public probe's pre-optimization IR. It also checks the [immediate argument loads and result branch](../verification/ir/accept_switch_call.template) for the scripted and host transports. It rejects a caller that always passes selection state 1. The checker rebuilds the changed client in a temporary directory and runs both groups of tests. A separate compile check tries to query the consumed HTTP client after handoff. Blood rejects it with `use_after_move`.
+
+The [second command](../conformance/check.py) works in the standalone kit. [Lean](../conformance/HandoffStatus.lean) and Python independently compute the expected result for every status from 100 to 599 under both request intents. A 101 is decisive. After any other 1xx the observer sends one more head, so treating a hint as a refusal will fail. A 299 advertised alongside a matching Upgrade is still an ordinary response to GET.
+
+**What remains trusted.** The IR check depends on the pinned field layout and the [interpretation of the instruction template](../lean/BloodHandoff.lean). Lean assumes correct input classification and models byte ownership. The checks leave the optimizer, host I/O, actual cursor and concurrent channel lifetime outside the proof. The test matrix covers every status under two specific field patterns. It does not cover every combination of fields, timing and status.
 
 ## Replaying two hops
 

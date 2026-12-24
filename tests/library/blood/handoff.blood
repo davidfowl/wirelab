@@ -1,0 +1,117 @@
+namespace checks
+
+priv fn open_channel(move client: wire.ClientConnection, op: str, target: str, versioned: str) -> wire.HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    if op == "connect" { return wire.ClientConnection.open_tunnel(move client)? }
+    wire.ClientConnection.upgrade(move client, target, if op == "bare" { "chat" } else { versioned })?
+}
+
+priv fn check_preflight() needs { std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: [], width: 1 })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    provide { WindowNet(false, state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        let client = wire.ClientConnection.new(move peer, "origin.test", wire.ClientOptions {})
+        let attempt = wire.ClientConnection.open_tunnel(move client)?
+        match move attempt {
+            .Invalid(original) => {
+                let second = wire.ClientConnection.upgrade(move original, "/", "chat/")?
+                match move second {
+                    .Invalid(restored) => {
+                        let ready = wire.ClientConnection.can_send(restored)
+                        wire.ClientConnection.close(move restored)?
+                        if !ready || sent_bytes(state) != 0 { fail unused() }
+                    },
+                    .Switched(owner) => { wire.ClientHandoff.close(move owner)?; fail unused() },
+                    .Refused => fail unused(),
+                }
+            },
+            .Switched(owner) => { wire.ClientHandoff.close(move owner)?; fail unused() },
+            .Refused => fail unused(),
+        }
+    }
+}
+
+priv fn position(state: std.sync.Shared<std.sync.Mutex<Script>>) -> u64 {
+    std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 { s.fetched })
+}
+
+priv fn handoff_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let fields = row.split(" ")
+    if fields.len() != 3 { fail unused() }
+    let width = std.num.parse_u64(fields[1]) ?? 0
+    let data = std.text.from_hex(fields[2]) ?? []
+    if width == 0 || (data.len() == 0 && fields[2] != "-") { fail unused() }
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    provide { WindowNet(false, state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        let client = wire.ClientConnection.new(move peer, "origin.test:443", wire.ClientOptions { max_interim: 1 })
+        let attempt = open_channel(move client, fields[0], "/chat", "chat/Ab")?
+        let fetched = position(state)
+        let received = std.bytes.Bytes.new()
+        let status = match move attempt {
+            .Invalid(original) => { wire.ClientConnection.close(move original)?; fail unused() },
+            .Refused => "failed",
+            .Switched(owner) => {
+                defer { wire.ClientHandoff.close(move owner) ?? () }
+                for i in 0..owner.headers.len() {
+                    if std.bytes.eq(owner.headers[i].name.view_of(), b"x-interim") { fail unused() }
+                }
+                let out: [u8; 2] = [0, 255]
+                wire.ClientHandoff.write(owner, out)?
+                if wire.ClientHandoff.read(owner, mut received, 0)? != 0 { fail unused() }
+                if position(state) != fetched { fail unused() }
+                loop {
+                    let n = wire.ClientHandoff.read(owner, mut received, 3)?
+                    if n == 0 { break }
+                    if n > 3 { fail unused() }
+                }
+                "${owner.status}"
+            },
+        }
+        let writes = std.sync.Shared.with_mutex<Script, str>(state, |mut s: Script| -> str {
+            if !s.closed { return "unclosed" }
+            std.enc.hex_str(s.writes.view_of())
+        })
+        let body = if received.len() == 0 { "-" } else { std.enc.hex_str(received.view_of()) }
+        std.sys.Stdio.write_out("$status $fetched $body $writes\n")?
+    }
+}
+
+priv fn send_channel(owner: view wire.ClientHandoff) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let data = std.bytes.Bytes.new()
+    loop {
+        data.clear()
+        if std.sys.Stdio.read_in_max(mut data, 8192)? == 0 { break }
+        wire.ClientHandoff.write(owner, data.view_of())?
+    }
+    wire.ClientHandoff.shutdown_write(owner)?
+}
+
+priv fn read_channel(owner: view wire.ClientHandoff) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let data = std.bytes.Bytes.new()
+    loop {
+        data.clear()
+        if wire.ClientHandoff.read(owner, mut data, 8192)? == 0 { return }
+        std.sys.Stdio.write_out(data.view_of())?
+    }
+}
+
+priv fn handoff_echo(op: str, port: u16) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "localhost:$port", wire.ClientOptions {})
+    let attempt = open_channel(move client, op, "/handoff", "fixture/1")?
+    match move attempt {
+        .Invalid(original) => { wire.ClientConnection.close(move original)?; fail unused() },
+        .Refused => fail unused(),
+        .Switched(owner) => {
+            defer { wire.ClientHandoff.close(move owner) ?? () }
+            scope {
+                let sender = fork { try send_channel(owner) }
+                let read = try read_channel(owner)
+                if std.tasks.Task.join_ok(move sender) is .Err(e) { fail e }
+                if read is .Err(e) { fail e }
+            }
+        },
+    }
+}

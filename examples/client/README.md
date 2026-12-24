@@ -58,6 +58,29 @@ std.sys.Stdio.write_out(res.body.view_of())?
 
 [send](../../src/blood/connection.blood) propagates I/O failures and returns `.None` on rejection. A failed exchange leaves the connection unusable. Use a Tasks provider such as `std.tasks.PoolTasks` for concurrent sends. The shared body reader currently requires the Stdio capability even when the response goes only to memory.
 
+### Taking ownership in Blood
+
+For CONNECT, open a stream to your proxy. Set the destination authority, including the port, on the new client. The example closes an invalid local request immediately. You can also correct the request and retry with `original`.
+
+```blood
+let client = wire.ClientConnection.new(move peer, "origin.test:443", wire.ClientOptions {})
+let result = wire.ClientConnection.open_tunnel(move client)?
+match move result {
+    .Invalid(original) => { wire.ClientConnection.close(move original)?; return 1 },
+    .Refused => return 1,
+    .Switched(channel) => {
+        defer { wire.ClientHandoff.close(move channel) ?? () }
+        let received = std.bytes.Bytes.new()
+        let count = wire.ClientHandoff.read(channel, mut received, 1024)?
+        std.sys.Stdio.write_out(received.view_range(0, count))?
+    },
+}
+```
+
+This read assumes a peer that speaks first. For a bodyless GET to an origin, use `wire.ClientConnection.upgrade(move client, "/chat", "chat/Ab")?` instead. The offer is one protocol with an optional case-sensitive version. The call consumes the HTTP handle. A transport error closes the descriptor and propagates the error. Refusal closes it and discards the body. On success the [channel](../../src/blood/client_handoff.blood) exposes the status and final headers and drains any read-ahead first.
+
+`read` appends up to the requested limit. A zero limit leaves the channel untouched. `write` sends a byte slice, and `shutdown_write` half-closes the transport. Use one reader and one writer. Each operation gets a fresh `exchange_timeout_ms` budget. See the [concurrent echo](../../tests/library/blood/handoff.blood) for a scoped writer and the [status 299 experiment](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) for the proof boundary.
+
 ## Native Rattle
 
 ```rust
@@ -127,7 +150,7 @@ The library starts reading while a body write is pending. A 103 or an early 200 
 - Blood needs the Tasks effect and a task provider. Its first vectored send can include content. A scoped writer resumes at the first unsent byte.
 - Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
 
-The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers and pipelining remain outside these public clients. Blood still uses [protocol fixtures](../../src#protocol-fixtures) for CONNECT and Upgrade. The public connection performs no DNS selection, TLS negotiation or pooling.
+The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers and pipelining remain outside these public clients. Server-side handoff still uses [protocol fixtures](../../src#protocol-fixtures). The public connection performs no DNS selection, TLS negotiation or pooling.
 
 ## Repeat the checks
 

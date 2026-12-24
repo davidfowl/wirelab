@@ -13,6 +13,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 | Waiting for 100 Continue | [ContinueWait](ContinueWait.lean) · [portable adapter](../conformance/ContinueAdapter.lean) | [ContinueDecision](ContinueDecision.lean) · [artifact checks](../evidence/check-upload-decision.py) |
 | Orderly EOF and read errors | [ReadEnd](ReadEnd.lean) | [Paired read results](../spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) |
 | Client reuse after the last byte | [ClientBoundary](ClientBoundary.lean) · [ClientWindow](ClientWindow.lean) | [ClientReuseGate](ClientReuseGate.lean) · [controlled reads](../spec/CLIENT-EOF.md#when-798-passing-tests-miss-one-byte) |
+| Blood switch decision | [IR interpretation](BloodHandoff.lean) · [Agreement](BloodHandoffAgreement.lean) | [Extract and mutate](../evidence/check-blood-handoff.py) · [status 299](../spec/HANDOFF.md#what-did-841-handoff-tests-miss) |
 | Authorize a handoff | [HandoffDecision](HandoffDecision.lean) · [HandoffGate](HandoffGate.lean) | [Portable adapter](../conformance/HandoffAdapter.lean) · [Rattle contract comparison](../evidence/check-handoff-gate.py) |
 | Handoff to a new reader | [Handoff](Handoff.lean) · [HandoffReads](HandoffReads.lean) | [Upgrade branch](SwitchBoundary.lean) · [two-byte loss control](../spec/HANDOFF.md#what-if-the-first-byte-has-already-arrived) |
 | Final response ownership | [Outstanding](Outstanding.lean) | [103 counterexample](../evidence/OUTSTANDING.md) |

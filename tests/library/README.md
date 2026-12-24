@@ -62,12 +62,14 @@ Build the [three direct servers](../../src) and the public client probes. From t
 dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
 python conformance/handoff.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --handoff
+(cd tests/library/blood && blood build -o checks)
+python conformance/handoff.py -- tests/library/blood/checks --handoff
 (cd src/rattle && bazel build :handler_checks)
 python conformance/handoff.py -- src/rattle/bazel-bin/handler_checks --handoff
 RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.library.handoff
 ```
 
-[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [native probe](../../src/rattle/checks/handoff.rs) checks local validation, connection retirement, transport lifetime, empty reads and restoration of the read timeout. The [portable observer](../../conformance#transfer-a-client-connection) controls read widths for both. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public server adapters still have no switch operation.
+[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [native probe](../../src/rattle/checks/handoff.rs) checks local validation, connection retirement, transport lifetime, empty reads and restoration of the read timeout. The [Blood probe](blood/handoff.blood) records descriptor closure, outbound data and short reads through its network layer. The [portable observer](../../conformance#transfer-a-client-connection) runs 841 boundary and refusal cases and 1,000 status decisions for each client. Run `python evidence/check-blood-handoff.py` to reproduce the [299 omission](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) and the compiler rejection of a moved handle. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public server adapters still have no switch operation.
 
 ## EOF and client reuse
 

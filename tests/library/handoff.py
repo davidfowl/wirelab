@@ -9,6 +9,7 @@ from tests.streaming.handoff_checks import DATA
 RATTLE = Path("src/rattle/bazel-bin/handler_checks")
 CLIENTS = {
     ".NET 11": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll"],
+    "Blood": ["tests/library/blood/checks"],
     "Native Rattle": [str(RATTLE)],
 }
 
