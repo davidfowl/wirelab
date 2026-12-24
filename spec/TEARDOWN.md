@@ -198,3 +198,43 @@ python evidence/check-response-deadline.py
 tests/library/blood/checks --response-writes
 src/rattle/bazel-bin/handler_checks --server-write-budget
 ```
+
+## What if a cancelled read returns bytes?
+
+A handler is waiting for the last byte of a trailer section. The host cancels the connection. The next read returns that byte and a complete second request. The socket can close without sending a response in either of these cases.
+
+* The handler observes cancellation and cannot read the trailers.
+* The handler receives the trailers, acts on them and only encounters cancellation on its next write.
+
+An observer at the socket cannot tell which occurred. [Issue #19](https://github.com/davidfowl/http11/issues/19) reproduced the second behavior in C# with a controlled stream.
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant S as Server
+    participant T as Transport
+    participant A as Handler
+    S->>T: Read into server-owned storage
+    H->>S: Cancel the connection
+    T-->>S: Return bytes normally and release storage
+    S->>S: Sample the request token
+    alt Cancellation is visible
+        S-->>A: Fail an outstanding pull without publishing its result
+        Note over S,A: No buffered dispatch or successor
+    else Still live
+        S-->>A: Deliver the validated result
+    end
+```
+
+[RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) defines message completeness. [Section 9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) requires consuming the request or closing before reuse. **Cancellation visibility is local policy.** A complete wire message alone does not authorize delivery.
+
+For a successful input operation the server waits until the transport releases the read buffer, then samples cancellation before publishing the result. A cancellation observed at that sample wins. The server keeps earlier results intact, publishes no new bytes or trailers from that operation, starts no buffered handler and never reuses the connection. A later signal cannot retract a result already authorized by the sample. An admitted exchange under [graceful shutdown](SHUTDOWN.md) may still finish. Only actual cancellation triggers this rule.
+
+| Observation in C# | Where the server samples |
+|---|---|
+| Buffered request | After the body pump returns, before replacing its deadline and dispatching |
+| Handler reading or draining | After decoded input becomes available, before copying, advancing or returning end-of-body |
+
+[ReadCompletion.lean](../lean/ReadCompletion.lean) interprets the two small instruction sequences extracted from the Release library. Its independent rule keeps the prefix of sampled results preceding the first cancellation. For arbitrary finite sequences under one sticky signal, the modeled checks produce exactly that prefix. Removing either check still permits every live read. The cancelled cases distinguish that weaker rule.
+
+[Reproduce the checks](../tests/library/README.md#request-cancellation-at-completion). The inspector identifies the normal await continuation and resolves metadata. Lean assumes those inputs and the documented token behavior. This leaves the surrounding control flow, exceptional returns, buffer ownership, runtime and ordering of real callbacks outside the proof. An expired wall clock whose timer has yet to signal is a separate case. These results cover C# only.

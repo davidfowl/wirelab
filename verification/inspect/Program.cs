@@ -231,7 +231,7 @@ bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool separators = args is ["RequestSeparators" or "ParseRequestLine", _];
-bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
+bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "ReadRequestAsync" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
 var asm=Assembly.LoadFile(Path.GetFullPath(separators || forward || upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;

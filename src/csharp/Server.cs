@@ -232,6 +232,9 @@ sealed partial class Wire
         {
             token.ThrowIfCancellationRequested();
             int count = await PayloadAvailable();
+            // A successful refill can race cancellation (#19). Sample before
+            // copying into caller memory or exposing the trailer boundary.
+            token.ThrowIfCancellationRequested();
             if (count == 0) return 0;
             if (!discard)
             {
@@ -505,6 +508,10 @@ sealed partial class Wire
                     // and EOF after response commitment must stay silent.
                     throw new InvalidDataException("Incomplete request body", ex);
                 }
+                // The transport owns the buffer until Pump finishes. Local
+                // policy (#19) checks cancellation before handler dispatch,
+                // while the original body deadline still owns the exchange.
+                token.ThrowIfCancellationRequested();
                 if (handling != BodyHandling.Pull) timeout.CancelAfter(options.WriteTimeout);
                 committed = true;
                 if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;

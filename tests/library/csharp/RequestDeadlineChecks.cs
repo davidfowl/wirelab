@@ -1,0 +1,161 @@
+#nullable enable
+using Http11;
+using System.Text;
+
+static class RequestDeadlineChecks
+{
+    const string Head = "POST /first HTTP/1.1\r\nHost: test\r\n";
+    const string Chunked = Head + "Transfer-Encoding: chunked\r\n\r\n3\r\n";
+    const string Last = "\r\n0\r\nX-End: yes\r\n\r\n";
+    const string Next = "GET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
+
+    // The second read owns its destination until released. Return normal bytes
+    // even after cancellation, including a complete pipelined successor.
+    sealed class Peer(string prefix, string suffix) : TestConnection(Encoding.ASCII.GetBytes(prefix))
+    {
+        public readonly TaskCompletionSource Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<Task> Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Reads, Writes;
+        public bool CancelledAtCompletion, RetiredBeforeReturn;
+        public string Output => Encoding.ASCII.GetString(output.WrittenSpan);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> bytes, CancellationToken token = default)
+        {
+            if (++Reads == 1) return Read(bytes.Span);
+            if (Reads != 2) throw new InvalidDataException("Unexpected transport read");
+            Pending.SetResult();
+            var server = await Release.Task;
+            int count = Encoding.ASCII.GetBytes(suffix + Next, bytes.Span);
+            // Observe ownership at the end of the pending read, including
+            // work scheduled asynchronously by the cancellation callback.
+            RetiredBeforeReturn = server.IsCompleted;
+            CancelledAtCompletion = token.IsCancellationRequested;
+            return count;
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken token = default)
+        {
+            Writes++;
+            return base.WriteAsync(data, CancellationToken.None);
+        }
+    }
+
+    static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+
+    static async Task Run(string cut, bool pull, bool cancel)
+    {
+        using var peer = cut switch
+        {
+            "fixed" => new Peer(Head + "Content-Length: 3\r\n\r\n", "abc"),
+            "chunk" => new Peer(Chunked, "abc" + Last),
+            "trailers" => new Peer(Chunked + "abc" + Last[..^1], Last[^1..]),
+            _ => throw new ArgumentException(nameof(cut))
+        };
+        using var stop = new CancellationTokenSource();
+        var calls = new List<string>();
+        Task<HttpResponse>? application = null;
+        byte[] destination = "????"u8.ToArray();
+
+        void CheckTrailers(IReadOnlyList<HttpField> fields) =>
+            Require(cut == "fixed" ? fields.Count == 0 : fields is [{ Name: "x-end", Value: "yes" }],
+                "Wrong trailers");
+
+        ValueTask<HttpResponse> Buffered(HttpRequest request, CancellationToken token)
+        {
+            calls.Add(request.Target);
+            if (request.Target == "/next") return ValueTask.FromResult(new HttpResponse(204));
+            Require(request.Body.Span.SequenceEqual("abc"u8), "Wrong buffered body");
+            CheckTrailers(request.Trailers);
+            return ValueTask.FromResult(new HttpResponse(200));
+        }
+
+        ValueTask<HttpResponse> Pull(HttpRequest request, HttpRequestBody body, CancellationToken token)
+        {
+            calls.Add(request.Target);
+            if (request.Target == "/next") return ValueTask.FromResult(new HttpResponse(204));
+            application = Consume(body, token);
+            return new(application);
+        }
+
+        async Task<HttpResponse> Consume(HttpRequestBody body, CancellationToken token)
+        {
+            try
+            {
+                Require(await body.ReadAsync(destination) == 3, "Wrong byte count");
+                Require(destination.AsSpan().SequenceEqual("abc?"u8), "Wrong streamed body");
+                Require(!cancel || cut == "trailers", "Published late body bytes");
+                if (cut != "fixed") await body.DrainAsync();
+                Require(!cancel, "Published late trailer completion");
+                Require(body.IsComplete && await body.ReadAsync(destination) == 0, "Missing verified end");
+                CheckTrailers(body.Trailers);
+            }
+            catch (OperationCanceledException) when (cancel && token.IsCancellationRequested)
+            {
+                Require(!body.IsComplete, "Cancelled read published the message end");
+                try { _ = body.Trailers; throw new InvalidDataException("Published late trailers"); }
+                catch (InvalidOperationException) { }
+                try { await body.DrainAsync(); throw new Exception("Retry succeeded"); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+            }
+            // A handler that catches cancellation cannot authorize success.
+            return new HttpResponse(200);
+        }
+
+        var metrics = new ServerMetrics();
+        var options = new ServerOptions { Metrics = metrics };
+        var server = pull ? HttpServer.ServeConnectionAsync(peer, options, Pull, stop.Token)
+                          : HttpServer.ServeConnectionAsync(peer, options, Buffered, stop.Token);
+        await Task.WhenAny(peer.Pending.Task, server);
+        Require(peer.Pending.Task.IsCompleted && !server.IsCompleted, "Missing pending read");
+        var expected = (byte[])destination.Clone();
+        if (cancel) stop.Cancel();
+        peer.Release.SetResult(server);
+        try { await server; Require(!cancel, "Connection ignored cancellation"); }
+        catch (OperationCanceledException) when (cancel) { }
+        // The connection can retire before a cancelled handler finishes.
+        if (application != null) await application;
+        Require(!peer.RetiredBeforeReturn, "Connection retired with a read outstanding");
+        Require(peer.Reads == 2, "Additional transport read");
+        Require(peer.CancelledAtCompletion == cancel, "Wrong transport cancellation state");
+        if (cancel)
+        {
+            Require(destination.AsSpan().SequenceEqual(expected), "Changed destination after cancellation");
+            Require(pull ? calls is ["/first"] : calls.Count == 0, "Unexpected handler dispatch");
+            Require(peer.Writes == 0, "Wrote a response after cancellation");
+        }
+        else
+        {
+            Require(calls is ["/first", "/next"], "Wrong application order");
+            var replies = peer.Output.Split("HTTP/1.1 ");
+            Require(replies.Length == 3 && replies[0] == "" &&
+                replies[1].StartsWith("200 OK\r\nDate: ") && replies[1].EndsWith("\r\nContent-Length: 0\r\n\r\n") &&
+                replies[2].StartsWith("204 ") && replies[2].EndsWith("\r\nConnection: close\r\n\r\n"),
+                "Wrong response or successor");
+        }
+        foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+        {
+            int wanted = cancel ? (outcome == ExchangeOutcome.Cancelled ? 1 : 0)
+                                : (outcome == ExchangeOutcome.Completed ? 2 : 0);
+            Require(metrics[outcome] == wanted, $"Expected {wanted} {outcome}, got {metrics[outcome]}");
+        }
+    }
+
+    public static async Task Check()
+    {
+        var failures = new List<string>();
+        int count = 0;
+        foreach (var cut in new[] { "fixed", "chunk", "trailers" })
+        foreach (bool pull in new[] { false, true })
+        foreach (bool cancel in new[] { false, true })
+        {
+            try { await Run(cut, pull, cancel).WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (Exception e) { failures.Add($"{cut} pull={pull} cancel={cancel} {e.Message}"); }
+            count++;
+        }
+        if (failures.Count != 0) throw new InvalidDataException(string.Join(Environment.NewLine, failures));
+        Console.WriteLine($"{count} request read completion and cancellation schedules passed");
+    }
+}

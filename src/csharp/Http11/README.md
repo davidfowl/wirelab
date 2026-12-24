@@ -63,6 +63,8 @@ Pass a nonempty destination. Read sequentially until zero, or call `await body.D
 
 The streaming handler and its reads share the shorter of BodyTimeout and HandlerTimeout, starting before any 100 Continue. A cancellation token cannot preempt synchronous application work. The server enforces MaxBodyBytes and its framing limits. It does not reserve MaxBufferedBodyBytes for this path. The application must bound any retained data and handle incomplete input before publishing side effects.
 
+If the host cancels while a request-body read is pending, the server waits for the transport to release its buffer. It [checks cancellation again](../../../spec/TEARDOWN.md#what-if-a-cancelled-read-returns-bytes) before dispatching a buffered request or returning newly read bytes or trailers. A cancelled pull cannot be retried. Previously delivered bytes remain visible. A transport that never returns can delay shutdown.
+
 [Why an early return closes](../../../spec/REQUEST-END.md) · [Compare allocation and CPU](../../../bench/csharp#reading-a-request-body)
 
 ## Stopping a listener
