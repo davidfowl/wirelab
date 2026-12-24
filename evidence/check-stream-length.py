@@ -69,14 +69,22 @@ with TemporaryDirectory() as directory:
         symbol, copies = definitions(modules, "stream_fits")
         op, = re.findall(r"icmp (ule|ult) i64 %r_0, %r_1", copies[0][0])
         for body in copies:
-            compare("stream_fits", body, {"OP": op})
+            text = body[0]
+            # A shard's inline copy can omit the primary's progress attributes.
+            # Restore only those, then compare the whole body as usual.
+            if body[1] == "available_externally" and " willreturn mustprogress #0 {" not in text:
+                text = text.replace(" #0 {", " willreturn mustprogress #0 {", 1)
+            compare("stream_fits", (text, body[1], body[2]), {"OP": op})
         callers = {name for text in modules.values() for name in re.findall(
             r"^define [^\n]*@blood\$wire_wire\.(write_segment_[a-f0-9]+)\$", text, re.M)}
-        caller, = callers
-        _, bodies = definitions(modules, caller)
+        # Uploads and each handler type compile their own copy of the caller.
+        if not callers:
+            raise ValueError("missing write_segment")
         call = f"call fastcc i1 @blood$wire_wire.stream_fits${symbol}("
-        if any(body[0].count(call) != 1 for body in bodies):
-            raise ValueError("missing or ambiguous stream_fits call")
+        for caller in callers:
+            _, bodies = definitions(modules, caller)
+            if any(body[0].count(call) != 1 for body in bodies):
+                raise ValueError("missing or ambiguous stream_fits call in " + caller)
         with data.open("a") as out:
             print("def StreamFitsBytes.inclusive : Bool :=", "true" if op == "ule" else "false", file=out)
         lean(work, "StreamFitsBytes")

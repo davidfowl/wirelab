@@ -64,13 +64,13 @@ with tempfile.TemporaryDirectory() as tmp:
     writer = work / "src/csharp/HttpResponseBody.cs"
     text = writer.read_text()
     lock = "    readonly Lock gate = new();"
-    send = "                    await destination.WriteAsync(buffer.Written, token);"
+    send = "                    await deadline.WriteAsync(destination, buffer.Written);"
     if text.count(lock) != 1 or text.count(send) != 2:
         raise ValueError("unexpected response writer")
     text = text.replace(lock, lock + "\n    static readonly SemaphoreSlim shared = new(1);")
-    writer.write_text(text.replace(send, """                    await destination.WriteAsync(buffer.Written[..1], token);
-                    await shared.WaitAsync(token);
-                    try { await destination.WriteAsync(buffer.Written[1..], token); }
+    writer.write_text(text.replace(send, """                    await deadline.WriteAsync(destination, buffer.Written[..1]);
+                    await shared.WaitAsync(deadline.Token);
+                    try { await deadline.WriteAsync(destination, buffer.Written[1..]); }
                     finally { shared.Release(); }""", 1))
     command = build(work)
     schedule(command, "write", False)
