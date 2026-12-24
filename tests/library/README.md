@@ -54,6 +54,10 @@ Run `python -m tests.library.teardown` to check [closure with late bytes](../../
 
 Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](../../bench/RECOVERY.md), an unread echo and interrupted uploads.
 
+## EOF and client reuse
+
+Build the three handler targets below. The same test programs expose [C#](csharp/EofProbe.cs), [Blood](blood/eof.blood) and [native Rattle](../../src/rattle/checks/eof.rs) client probes. Each calls the public send method twice on one connection, even after failure. See [what the adapter reports](../../conformance#eof-and-a-second-send) and [how to replay one missing byte](../../spec/CLIENT-EOF.md#reproduce).
+
 ## Handler errors and configured limits
 
 The [handler tests](handlers.py) use test applications in [C#](csharp/Program.cs), [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs). Each listener accepts two requests per connection with a three-byte body limit and a four-byte shared reservation limit.

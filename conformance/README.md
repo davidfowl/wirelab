@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 59 behaviors across ten profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 65 behaviors across eleven profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -20,6 +20,7 @@ python conformance/run.py pressure -- ./my-store
 python conformance/run.py shutdown -- ./my-lifecycle-adapter
 python conformance/run.py client -- ./my-client
 python conformance/run.py --port 0 client-api -- ./my-client '{port}'
+python conformance/run.py --port 0 eof -- ./my-eof-adapter '{port}'
 python conformance/run.py --port 0 duplex -- ./my-client '{port}'
 python conformance/run.py --port 0 expect -- ./my-client '{port}'
 ```
@@ -120,7 +121,7 @@ python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 153 schedules, including eleven for streaming output, four for admission, two for output pressure and fourteen for shutdown. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 951 schedules. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -215,6 +216,34 @@ Run `client-api` against the same executable for **six additional schedules**. D
 
 In `sections` mode, precede the normal stdout record with the final header section, then the trailer section. For each, write every field in order as lowercase name, colon, value stripped of leading and trailing SP and HTAB, then CR LF. Finish **each** section with an empty CR LF line. Keep repeated names separate. The 103 field must disappear, both final X-Note fields must survive and the trailing X-Note must stay in the second section. [cases.json](cases.json) gives the complete octet strings.
 
+### EOF and a second send
+
+Use this profile with a buffered HTTP/1.1 connection. It tests the distinction between a complete result, permission to reuse the connection, and bytes actually sent on a second call.
+
+```sh
+python conformance/run.py --port 0 eof -- ./my-eof-adapter '{port}'
+python conformance/run.py --port 0 --case eof.fixed --cut 41 eof -- ./my-eof-adapter '{port}'
+```
+
+The second command cuts a four-byte body after three bytes. Change 41 to 42 for the complete body and a real successor. The runner appends `METHOD COUNT` to the command. It starts one process per vector. Repeat these steps COUNT times, then exit 0 even when an individual HTTP operation failed as expected.
+
+1. Connect a fresh public client to `127.0.0.1:PORT`. Send the supplied method to `/1` with that authority and no request body.
+2. Report the result and the public connection's current ability to send. On success write ASCII `STATUS LENGTH STATE` followed by LF and exactly LENGTH raw decoded bytes, without a trailing newline. STATE is `ready` or `closed`. For an incomplete response write `failed STATE` followed by LF.
+3. **Always try GET /2 on the same object**, including after failure. Report success in the same format or write `refused STATE` followed by LF for a local refusal. An attempted transport exchange that fails must report `failed STATE`. Do not reconnect, retry or infer readiness from status. Close the object before the next trial.
+
+For each vector the origin sends every prefix, including zero bytes and the entire response, first in one write and again in one-byte writes. TCP can coalesce those writes. The 399 offsets produce 798 independent connections. The runner checks the first request, response records, absence or presence of the successor, and the final transport close. It withholds FIN for a complete self-delimited response, including one advertising close. A legal second GET receives a closing 204.
+
+| Case | What the client must observe |
+|---|---|
+| `eof.fixed` | Only the entire body allows publication and another send. |
+| `eof.fixed-close` | The complete body is deliverable. The next call must fail locally. |
+| `eof.hints-trailer` | Keep the request outstanding through 103, the last payload byte, zero chunk and all trailers. Only the final LF finishes it. |
+| `eof.head` | The final empty line completes HEAD even with a nonzero Content-Length. |
+| `eof.reset` | A 205 with chunked framing still needs a complete terminator. |
+| `eof.until-close` | Every orderly FIN after a complete head supplies a valid body boundary, even for the empty body. No reuse. |
+
+The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurate head boundary and encoded length, and an orderly end of input where required. `python conformance/check.py --lean` compares the modeled length and reuse decision to the observer for every offset. This leaves validation of those supplied boundaries and decoding to the implementation. The [worked implementation and mutation](https://github.com/davidfowl/http11/blob/main/spec/CLIENT-EOF.md) show what escapes if the adapter stops after the first error.
+
 ### Uploads with simultaneous responses
 
 The `duplex` profile calls the same adapter with `duplex POST`. Send one ordinary POST to /1 with Host, Content-Length and 8 MiB of content. Octet `i` is `i mod 251`, counting from zero. Omit Expect, Connection and Transfer-Encoding. Use the library's ordinary send API. After its normal stdout response record, append `ready\n` or `closed\n` based on the library's permission to send again. A failed exchange must exit 1 with empty stdout.
@@ -261,6 +290,7 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 | stream.tail, stream.no-offer | [RFC 9110 §10.1.4](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.4) describes trailer willingness. | The profile requires a TE nomination and an offer before sending optional metadata. |
 | stream.chunked, stream.empty, stream.abort | [§7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) gives zero a special role. An aborted producer cannot signal success. | [Writes.streamRoundTrip and interruption](../lean/Writes.lean) model segmented output. TCP completion and application cancellation are assumptions. |
 | client.hints-head-chunks | [§9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) associates responses with requests. A 103 leaves HEAD outstanding. | [Outstanding.ordered](../lean/Outstanding.lean) assumes the caller classifies events correctly. |
+| eof.* | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) orders framing decisions. [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) distinguishes short content from a complete close-delimited reply. | [ClientBoundary](../lean/ClientBoundary.lean) separates delivery and reuse. [ClientEOF](../tla/ClientEOF.tla) distinguishes transport FIN from consumption and reported readiness from the next send. |
 | client.reset-reuse, client-api.nonempty-reset | [RFC 9110 §15.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-15.3.6) prohibits content on 205. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) still determines the end of the response. | These cases distinguish empty framing from forbidden content. The event model assumes this classification. |
 | client-api.sections | [RFC 9110 §§5.3 and 6.5.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1) govern field order and trailer handling. | Separate sections are a local API choice. The observer checks the recorded order, including duplicates. |
 | client.close-delimited, client-api.close | [RFC 9112 §§9.3 and 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) govern persistence and closure. A delivered reply can still end the connection. | [ClientReuse.exactly](../lean/ClientReuse.lean) characterizes reuse after one outstanding request. |
@@ -343,6 +373,8 @@ For output pressure, replace the grant condition in [PressureAdapter.lean](Press
 [Pressure.cfg](../tla/Pressure.cfg) leaves two slots after accounting for the other live clients. With four units left to send, one unit of window and weak fairness for work as a whole, [TLC](../tla/Pressure.tla) visits 28 states. A serialized dispatcher and a slot leaked on abort each deadlock. Early publication breaks response order. Overbooking breaks capacity. Omitting capacity lets the overbooking model pass in 58 states. Replay with `pressure.progress` and a slot count. The model abstracts completion as draining the ordered output. The observer does not require C's bytes to wait for A's application to read the last byte.
 
 [Writers.cfg](../tla/Writers.cfg) starts with three pending writes and two ticks of grace. Weak fairness applies to work as a whole. The baseline reaches 206 states. Five changes serialize writers, credit the wrong reader, cancel other writers on completion, extend grace or report stop early. Removing `Independent` allows the serialized implementation to pass in 130 states. The model treats finishing as one step. It does not model TCP buffering or guarantee that a client can read a given number of bytes in one second.
+
+[ClientEOF.cfg](../tla/ClientEOF.cfg) starts after a complete final head. An origin intends two bytes and sends zero, one or both. A FIN can arrive before queued data is consumed. The client decides what to publish, reports readiness and attempts the next request. TLC checks 60 distinct states with weak fairness for work as a whole. Six changes skip unread bytes, accept a short reply, wait for a withheld FIN, send after failure, retire every connection or misreport readiness. Removing `Reported` lets the last change pass even though application code receives the wrong answer.
 
 ## 4. Add a rule without changing the candidate
 

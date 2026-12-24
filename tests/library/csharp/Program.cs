@@ -1,5 +1,11 @@
 using Http11;
 
+if (args is ["--eof", var endpoint, var method, var count])
+{
+    await EofProbe.Run(int.Parse(endpoint), method, int.Parse(count));
+    return;
+}
+
 if (args is ["--shutdown", var bind, var milliseconds])
 {
     await ShutdownProbe.Run(int.Parse(bind), int.Parse(milliseconds));

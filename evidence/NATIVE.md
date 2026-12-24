@@ -18,6 +18,7 @@ classifying the fields.
 | [reset.publish](../src/rattle/reset/src/lib.rt) | [Decoded 205 content and exact suffix](RESET.md) | [Accept one byte or reject all empty responses](native-reset.log) |
 | [clock.remaining](../src/rattle/clock/src/lib.rt) | [Time across any sequence of gaps](../lean/ClockBridge.lean), [proof output](clock-bridge.log) | [Renew the entire budget or admit equality](native-clock.log) |
 | [declaration.append](../src/rattle/declaration/src/lib.rt) | [Exact byte append and repeated name recovery](../lean/DeclarationAppend.lean) | Write a semicolon, invert the empty check or omit the name |
+| [outbound.client_reuse](../src/rattle/outbound/src/lib.rt) | [Delivery and reuse](../lean/ClientBoundary.lean) · [translated clauses](../lean/ClientReuseGate.lean) | [Ignore close, accept read-ahead, retire every connection](../spec/CLIENT-EOF.md#which-evidence-supports-each-claim) |
 | [outbound.shutdown_action](../src/rattle/outbound/src/lib.rt) | [Preserve exactly live exchanges](../lean/ShutdownDecision.lean) assuming accurate slot and clock inputs | [Immediate abort, ignored expiry and an omitted obligation](../spec/SHUTDOWN.md#what-did-the-native-proof-miss) |
 | [outbound.trailers](../src/rattle/outbound/src/lib.rt) | [Negotiation](../lean/TrailerGate.lean) · [declaration and both budgets](../lean/TrailerEnvelope.lean) | [Ignore Connection or allow a length-only plan](../spec/RESPONSE-TRAILERS.md#what-did-we-prove-about-sending) |
 | [outbound.field_fits](../src/rattle/outbound/src/lib.rt) | [Serialized line width](../lean/ResponseField.lean) · [ordered fields](../lean/ResponseHead.lean) | [Omit the space or reject a full line](../spec/RESPONSE-FIELDS.md#try-to-break-the-claim) |
@@ -82,6 +83,7 @@ python evidence/check-native-grant.py --reset
 python evidence/check-native-grant.py --clock
 python evidence/check-native-grant.py --outbound
 python evidence/check-shutdown-action.py
+python evidence/check-client-boundary.py
 python evidence/check-native-grant.py --declaration
 python evidence/check-outbound.py
 python evidence/check-clock-bridge.py

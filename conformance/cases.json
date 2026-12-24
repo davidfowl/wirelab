@@ -358,6 +358,72 @@
       "expect": [{"status": 200, "coding": "chunked", "fields": {"Trailer": "X-End"}, "data": "1\r\na\r\n"}]
     },
     {
+      "id": "eof.fixed",
+      "rfc": ["9112#6.3", "9112#8", "9112#9.3"],
+      "rule": "Every shorter prefix fails. Only the exact fixed body permits the next GET.",
+      "method": "GET",
+      "boundary": "persistent",
+      "status": 200,
+      "head": "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n",
+      "encoded": "a\u0000\u00ffb",
+      "decoded": "a\u0000\u00ffb"
+    },
+    {
+      "id": "eof.fixed-close",
+      "rfc": ["9112#6.3", "9112#8", "9112#9.3", "9112#9.6"],
+      "rule": "Publish a complete closing reply without waiting for EOF. Refuse another send.",
+      "method": "GET",
+      "boundary": "closing",
+      "status": 200,
+      "head": "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n",
+      "encoded": "a\u0000\u00ffb",
+      "decoded": "a\u0000\u00ffb"
+    },
+    {
+      "id": "eof.hints-trailer",
+      "rfc": ["9112#6.3", "9112#8", "9112#9.3", "9112#7.1", "9112#9.2"],
+      "rule": "A complete 103, all content and even a zero chunk still leave an outstanding response until the trailer terminator.",
+      "method": "GET",
+      "boundary": "persistent",
+      "status": 200,
+      "head": "HTTP/1.1 103 Early Hints\r\nX-Note: hint\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+      "encoded": "1;a=b\r\na\r\n3\r\n\u0000\u00ffb\r\n0\r\nX-End: yes\r\n\r\n",
+      "decoded": "a\u0000\u00ffb"
+    },
+    {
+      "id": "eof.head",
+      "rfc": ["9112#6.3", "9112#8", "9112#9.3", "9110#9.3.2"],
+      "rule": "A HEAD reply ends at the final head. Do not wait for its advertised length.",
+      "method": "HEAD",
+      "boundary": "persistent",
+      "status": 200,
+      "head": "HTTP/1.1 103 Early Hints\r\nX-Note: hint\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n",
+      "encoded": "",
+      "decoded": ""
+    },
+    {
+      "id": "eof.reset",
+      "rfc": ["9112#6.3", "9112#8", "9112#9.3", "9110#15.3.6", "9112#7.1"],
+      "rule": "A 205 carries no content but still needs the end of its chunked framing.",
+      "method": "GET",
+      "boundary": "persistent",
+      "status": 205,
+      "head": "HTTP/1.1 205 Reset Content\r\nTransfer-Encoding: chunked\r\n\r\n",
+      "encoded": "0\r\n\r\n",
+      "decoded": ""
+    },
+    {
+      "id": "eof.until-close",
+      "rfc": ["9112#6.3", "9112#8", "9112#9.3"],
+      "rule": "Once the head is complete, each orderly EOF ends the received body. The sender's intended length is unknowable.",
+      "method": "GET",
+      "boundary": "eof",
+      "status": 200,
+      "head": "HTTP/1.1 200 OK\r\n\r\n",
+      "encoded": "a\u0000\u00ffb",
+      "decoded": "a\u0000\u00ffb"
+    },
+    {
       "id": "client.hints-head-chunks",
       "rfc": ["9112#6.3", "9112#7.1", "9112#9.2"],
       "rule": "Keep HEAD outstanding across 103. Ignore the advertised length on HEAD and consume the GET trailer before the next reply.",

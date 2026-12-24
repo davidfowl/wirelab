@@ -143,6 +143,11 @@ impl wire.Handler for App {
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
+        if args.len() == 4 && args[0] == "--eof" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            eof_probe(port, args[2], std.num.parse_u64(args[3]) ?? 0)?
+            return 0
+        }
         if args.len() == 3 && args[0] == "--shutdown" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
             return shutdown_probe(port, std.num.parse_u64(args[2]) ?? 0)

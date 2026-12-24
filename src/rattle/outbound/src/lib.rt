@@ -137,3 +137,14 @@ pub fn shutdown_action(active: bool, expired: bool) -> u8
 {
     if expired { 2 } else if active { 1 } else { 0 }
 }
+
+// RFC 9112 §§9.2 and 9.6. Only called after a complete response. With
+// no pipelined successor, buffered octets belong to no outstanding request.
+#[total]
+pub fn client_reuse(closing: bool, buffered: usize) -> u8
+    ensures { closing ≡ true → result ≡ 0 }
+    ensures { 0 < buffered → result ≡ 0 }
+    ensures { closing ≡ false → buffered ≡ 0 → result ≡ 1 }
+{
+    if closing || buffered > 0 { 0 } else { 1 }
+}

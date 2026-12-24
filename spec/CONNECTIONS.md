@@ -246,6 +246,8 @@ The event boundary is an assumption. With GET and an empty chunked 205, the read
 
 ## What if the upload is still running?
 
+To test the boundary at every response byte, follow [EOF and the second send](CLIENT-EOF.md). It includes the case where a streaming reader has seen all content but still needs the trailer terminator.
+
 The table above assumes a finished request. HTTP/1.1 also permits both directions to make progress at once. Once the request head is written, an error may arrive before the sender finishes. The following two waits would deadlock if the client waited for the error body before stopping the upload.
 
 ```mermaid

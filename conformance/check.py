@@ -13,14 +13,14 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
-           "InterruptedTrailers", "Outstanding", "ClientReuse", "Duplex", "UploadPolicy",
+           "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "framing.py", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
@@ -39,12 +39,15 @@ def proofs(work, adapter, client, upload, gate, pressure, shutdown, action):
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ShutdownDecision"):
+        if name in ("Check", "ShutdownDecision", "ClientBoundary"):
             claims = ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
             if name == "ShutdownDecision":
                 claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
+            if name == "ClientBoundary":
+                claims = ("ClientBoundary.segmented", "ClientBoundary.delivery", "ClientBoundary.reuse",
+                          "ClientBoundary.ambiguous")
             for claim in claims:
                 match = re.search(rf"'{re.escape(claim)}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
                 if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
@@ -168,6 +171,55 @@ theorem candidateProbes (free n : Nat) :
     compile_module("Check")
 
 
+def eof_oracle(work):
+    # Transfer only numeric lengths and a closed vocabulary into Lean.
+    # Independently compare all scheduling decisions, including reuse.
+    from run import CASES, eof_observation, wire
+    rows = []
+    observations = []
+    for case in json.loads(CASES.read_text())["cases"]:
+        if not case["id"].startswith("eof."):
+            continue
+        mode = case["boundary"]
+        if mode not in ("eof", "closing", "persistent"):
+            raise ValueError(mode)
+        head, framed, decoded = (len(wire(case[k])) for k in ("head", "encoded", "decoded"))
+        rows.append(f"(.{mode}, {head}, {framed}, {decoded})")
+        for cut in range(head + framed + 1):
+            fin, reuse, output = eof_observation(case, cut)
+            if not reuse and output.startswith(b"failed "):
+                state = "fail"
+            else:
+                first = output.split(b"\\n", 1)[0].split()
+                state = ("reuse " if reuse else "retire ") + first[1].decode("ascii")
+            observations.append((case["id"], cut, ("fin " if fin else "open ") + state))
+    if not rows:
+        raise ValueError("missing EOF observations")
+    source = """import ClientBoundary
+open ClientBoundary
+def inputs : List (Mode × Nat × Nat × Nat) := [""" + ", ".join(rows) + """]
+def main : IO Unit := do
+  for (mode, head, framed, decoded) in inputs do
+    for cut in [0:head + framed + 1] do
+      let size := if mode = .eof then cut - head else decoded
+      let transport := if mode = .eof || cut < head + framed then "fin" else "open"
+      match classify mode head framed 0 (List.replicate cut 1) with
+      | .fault => IO.println s!"{transport} fail"
+      | .final => IO.println s!"{transport} reuse {size}"
+      | .peerClose => IO.println s!"{transport} retire {size}"
+      | .info => throw (IO.userError "no terminal decision")
+"""
+    (work / "Cuts.lean").write_text(source)
+    run = subprocess.run(["lean", "--run", "Cuts.lean"], cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
+                         text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    if run.returncode:
+        raise RuntimeError(run.stdout)
+    for (name, cut, expected), actual in zip(observations, run.stdout.splitlines(), strict=True):
+        if actual != expected:
+            raise RuntimeError(f"{name} cut {cut}: observer {expected}, Lean {actual}")
+    print(f"Lean and observer agreed on {len(observations)} response cuts, lengths and reuse decisions.")
+
+
 def client_control(work):
     # Mutate only the bundled example. Reject a parse error or unrelated
     # failure as evidence. Lean must refute the one-event witness.
@@ -189,6 +241,9 @@ def model(work, jar):
     if hashlib.sha256(jar.read_bytes()).hexdigest() != TLC:
         raise ValueError("unexpected TLC jar")
     check_model(work, jar, "Reuse", {"zero": "Complete", "data": "Boundary", "close": "Persistence"})
+    check_model(work, jar, "ClientEOF", {"skip": "Drained", "short": "Published", "wait": "deadlock",
+                "late": "OnWire", "retire": "Reported", "report": "Reported"})
+    check_model(work, jar, "ClientEOF", {"report": None}, omit="Reported")
     check_model(work, jar, "Admission", {"race": "Bound", "early": "Accounting", "leak": "Accounting"})
 
     check_model(work, jar, "Duplex", {"serial": "deadlock", "late": "deadlock",
@@ -246,7 +301,10 @@ def check_model(work, jar, name, faults, omit=None):
         if prop == "deadlock":
             expected = "Deadlock reached"
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
-            if name == "Dispatch":
+            if name == "ClientEOF":
+                valid = (last.get("mode") == '"closing"' and last.get("read") == "2"
+                         and last.get("fin") == "FALSE" and last.get("result") == '"pending"')
+            elif name == "Dispatch":
                 phase, free = ('"probe"', "1") if fault == "inline" else ('"waiting"', "0")
                 valid = (last.get("phase") == phase and last.get("free") == free
                          and last.get("far") == "TRUE" and last.get("released") == "FALSE")
@@ -291,6 +349,7 @@ if __name__ == "__main__":
                    args.shutdown_adapter or HERE / "ShutdownAdapter.lean",
                    args.shutdown_action or HERE / "ShutdownAction.lean")
         if args.lean:
+            eof_oracle(work)
             client_control(work)
         if args.tlc:
             model(work, args.tlc.resolve())

@@ -1,0 +1,31 @@
+namespace checks
+
+// One buffered result per call. The local closed-connection path returns
+// None without writing. The peer independently checks for a stray request.
+priv fn attempt(mut client: wire.ClientConnection, method: str, target: str) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let ready = wire.ClientConnection.can_send(client)
+    let req = wire.ClientRequest { method: method.clone(), target: target.clone() }
+    let result = try wire.ClientConnection.send(mut client, req)
+    let state = if wire.ClientConnection.can_send(client) { "ready" } else { "closed" }
+    match move result {
+        .Ok(.Some(res)) => {
+            std.sys.Stdio.write_out("${res.status} ${res.body.len()} $state\n")?
+            std.sys.Stdio.write_out(res.body.view_of())?
+        },
+        .Ok(.None) => {
+            let action = if ready { "failed" } else { "refused" }
+            std.sys.Stdio.write_out("$action $state\n")?
+        },
+        .Err(_) => std.sys.Stdio.write_out("failed $state\n")?,
+    }
+}
+
+priv fn eof_probe(port: u16, method: str, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    for _ in 0..count {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions {})
+        defer { wire.ClientConnection.close(move client) ?? () }
+        attempt(mut client, method, "/1")?
+        attempt(mut client, "GET", "/2")?
+    }
+}

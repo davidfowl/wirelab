@@ -8,11 +8,12 @@ import select
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 HOST = "127.0.0.1"
 TIMEOUT = 8
-CLIENTS = ("client", "client-api", "duplex", "expect")
+CLIENTS = ("client", "client-api", "duplex", "expect", "eof")
 PROFILES = ("server", "storage", "stream", "admission", "pressure", "shutdown", *CLIENTS)
 CASES = Path(__file__).with_name("cases.json")
 
@@ -397,6 +398,73 @@ def client(case, listener, command):
         yield label
 
 
+def eof_observation(case, cut):
+    # The vector supplies the head boundary and decoded body independently
+    # of the implementation. Include the empty prefix and the full message.
+    head, encoded = wire(case["head"]), wire(case["encoded"])
+    end = len(head) + len(encoded)
+    mode = case["boundary"]
+    if mode not in ("persistent", "closing", "eof") or not 0 <= cut <= end:
+        raise ValueError("invalid response boundary")
+    if not head.endswith(b"\r\n\r\n"):
+        raise ValueError("missing final head delimiter")
+    body = wire(case["decoded"])
+    if mode == "eof":
+        equal(encoded, body, "close-delimited content")
+        body = body[:max(0, cut - len(head))]
+    complete = cut >= len(head) if mode == "eof" else cut == end
+    reuse = complete and mode == "persistent"
+    ready = "ready" if reuse else "closed"
+    first = (wire(f"{case['status']} {len(body)} {ready}\n") + body
+             if complete else b"failed closed\n")
+    second = b"204 0 closed\n" if reuse else b"refused closed\n"
+    return (cut < end or mode == "eof"), reuse, first + second
+
+
+def eof(case, listener, command):
+    port = listener.getsockname()[1]
+    command = [str(port) if arg == "{port}" else arg for arg in command]
+    data = wire(case["head"]) + wire(case["encoded"])
+    method = case["method"]
+    cuts = range(len(data) + 1)
+    if "cut" in case:
+        if type(case["cut"]) is not int or case["cut"] not in cuts:
+            raise ValueError(f"cut must be in 0..{len(data)}")
+        cuts = [case["cut"]]
+    count = 2 * len(cuts)
+    expected = []
+    # Batched clients need a fresh connection per cut. Spool stdout to
+    # avoid blocking an adapter on a full pipe during a long vector.
+    with tempfile.TemporaryFile() as output, child(command + [method, str(count)], port, stdout=output) as proc:
+        for style in ("whole", "bytewise"):
+            for cut in cuts:
+                label = f"{style} cut {cut}/{len(data)}"
+                fin, reuse, result = eof_observation(case, cut)
+                expected.append((label, result))
+                try:
+                    with listener.accept()[0] as peer, peer.makefile("rb") as reader:
+                        peer.settimeout(TIMEOUT)
+                        peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        observe_request(reader, port, 1, method, None)
+                        step = 1 if style == "bytewise" else max(1, cut)
+                        for start in range(0, cut, step):
+                            peer.sendall(data[start:start+step])
+                        if fin:
+                            peer.shutdown(socket.SHUT_WR)
+                        if reuse:
+                            observe_request(reader, port, 2, "GET", None)
+                            peer.sendall(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                        equal(reader.read(1), b"", "unexpected request after final input")
+                except (ValueError, OSError) as exc:
+                    raise ValueError(f"{label}: {exc}") from exc
+        equal(proc.wait(timeout=TIMEOUT), 0, "adapter exit")
+        output.seek(0)
+        for label, result in expected:
+            equal(output.read(len(result)), result, label + " publication and reuse")
+            yield label
+        equal(output.read(1), b"", "extra client result")
+
+
 def upload_bytes(reader, limit, offset=0, *, paced=False):
     # A prime period makes most shifted or repeated transport blocks visible.
     period = bytes(range(251))
@@ -514,7 +582,7 @@ def observe(profile, cases, command, port):
         for case in cases:
             try:
                 if is_client:
-                    reader = {"duplex": duplex, "expect": expect}.get(profile, client)
+                    reader = {"duplex": duplex, "expect": expect, "eof": eof}.get(profile, client)
                     runs = list(reader(case, target, command))
                 else:
                     run = {"storage": storage, "admission": admission, "pressure": pressure}.get(profile, server)
@@ -532,6 +600,7 @@ def main():
     parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
     parser.add_argument("--slots", type=int, help="check a fixed connection limit on the pressure profile")
     parser.add_argument("--case", help="run one exact case ID")
+    parser.add_argument("--cut", type=int, help="replay one byte offset with --case on the eof profile")
     parser.add_argument("--vectors", type=Path, default=CASES)
     parser.add_argument("profile", choices=PROFILES)
     parser.add_argument("command", nargs=argparse.REMAINDER)
@@ -542,6 +611,10 @@ def main():
              and (not args.case or c["id"] == args.case)]
     if not args.command or not cases or len({c["id"] for c in cases}) != len(cases):
         parser.error("provide an adapter command and select at least one unique case")
+    if args.cut is not None:
+        if not args.case or args.profile != "eof":
+            parser.error("--cut requires --case with the eof profile")
+        cases = [dict(cases[0], cut=args.cut)]
     if args.slots is not None:
         if args.profile != "pressure" or not 2 <= args.slots <= 256:
             parser.error("--slots requires pressure and a limit from 2 to 256")

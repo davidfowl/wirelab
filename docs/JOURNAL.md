@@ -1594,3 +1594,15 @@ We pinned that first state to [a portable regression](../conformance#can-a-timeo
 The adapter also needed a change. A single pending-task field loses earlier writes. We now track each write through its terminal event. In C# the host joins the report task too, since cancellation can end the listener's wait before the producer continuation publishes its result.
 
 There are three claims here. [Lean](../lean/Shutdown.lean) covers permission across arbitrary histories with the same clock events. TLC checks whether an action is enabled in a bounded model. Loopback asks for actual delivery before a real deadline. Each needs its own evidence.
+
+## 120 · The second send was never tried
+
+The client example returned an error and published nothing after receiving two of three promised bytes. The original observer saw no successor. Was the connection safe? The example had already exited, so the observer could not tell whether the library would have accepted another call.
+
+We [changed the .NET client in a temporary directory](../evidence/check-client-boundary.py) to restore readiness after a failed transport exchange. The original short-body check passed. Feeding the same bytes to an adapter that always attempts another send exposed a GET on the wire. The new [EOF adapter](../conformance#eof-and-a-second-send) captures the API's readiness answer and the actual second call independently. In [TLA+](../tla/ClientEOF.tla), checking only the wire would let an incorrect readiness answer pass.
+
+We needed a positive check as well. Rattle accepted a function that retired every connection when we deleted the requirement to reuse a clean persistent response. [Lean](../lean/ClientReuseGate.lean) rejected those clauses. The new native decision is called only after successful framing. Showing that every real failure path prevents reaching it still needs caller evidence.
+
+The [streaming comparison](../comparison/eof) added another distinction. Both Go and h11 made the entire payload available at 19 offsets where the message eventually failed. For a response delimited by connection close, however, a clean EOF immediately after the head was already enough to deliver an empty body. The [walkthrough](../spec/CLIENT-EOF.md) follows both cases. Recording payload length alone loses the framing decision.
+
+Six response examples produced 798 schedules per public API. The large increase in the test count comes from moving one boundary, one byte at a time. It does not mean that 798 new protocol rules were discovered.

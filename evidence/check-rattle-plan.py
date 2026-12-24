@@ -110,7 +110,7 @@ def audit(graph,project):
         published = stage('//:' + name, 'Publish')
         require(source in inputs(example), 'Missing application ' + name)
         if name == 'handler_checks':
-            require('checks/shutdown.rs' in inputs(example), 'Missing shutdown adapter')
+            require({'checks/shutdown.rs', 'checks/eof.rs'} <= inputs(example), 'Missing library adapters')
         for step in (library, example, linked):
             require(not {'--axiom','--unproved','--trial'}.intersection(step['arguments']), 'Unexpected option ' + name)
         for producer, suffix, consumer in [

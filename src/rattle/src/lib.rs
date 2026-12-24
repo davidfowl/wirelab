@@ -35,6 +35,10 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn client_reuse(closing: bool, buffered: usize) -> u8 {
+        (!closing && buffered == 0) as u8
+    }
+
     pub fn shutdown_action(active: bool, expired: bool) -> u8 {
         if expired { 2 } else { active as u8 }
     }

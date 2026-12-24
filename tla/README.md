@@ -422,3 +422,11 @@ The [configuration](Writers.cfg) allows two ticks. Weak fairness applies to work
 | Report stop after the first cancellation | Accounted |
 
 Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. A second check omits `Independent` and accepts the serialized scheduler in 130 states. The checker compares the first failed state of the full model with the [mixed reader order](../conformance/cases.json). Reader 2 resumes, with no clock tick, completion or cancellation yet. The [socket regression](../spec/SHUTDOWN.md#can-the-second-client-finish-first) requires reader 2 to finish without reader 1. The model abstracts the bytes, network queues, application callbacks and time needed to perform one write.
+
+## Did the client consume every byte before deciding?
+
+[ClientEOF](ClientEOF.tla) starts after a valid final head. An origin intends two bytes. It chooses a cut of zero, one or two and one of three modes, persistent length, closing length or close-delimited. For a complete length-framed response the origin withholds FIN. Otherwise the FIN can be queued behind unread data. The client may consume one or more available bytes at a time. Publication, reported readiness and an actual attempt to send again are separate observations.
+
+[The baseline](ClientEOF.cfg) has 60 distinct states. Weak fairness applies to work as a whole, with finite input and no transport reset. TLC checks deadlock and eventual second-call resolution. Skipping queued bytes, publishing a short reply, sending on a failed stream, retiring a reusable connection and falsely advertising readiness violate their respective invariants. Waiting for a withheld FIN deadlocks on a complete closing reply. Without `Reported`, falsely advertising readiness passes in 60 states even when the next call correctly refuses the send.
+
+Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The [loopback counterpart](../spec/CLIENT-EOF.md) also cuts heads, interim replies, chunks and trailers. The model does not parse those bytes or simulate a connection pool.

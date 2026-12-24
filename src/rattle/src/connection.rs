@@ -108,7 +108,9 @@ impl ClientConnection {
         let (response, close) = exchange(&mut reader, request, &options)?;
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
-        if !close && reader.buffer().is_empty() { self.reader = Some(reader); }
+        if outbound::client_reuse(close, reader.buffer().len()) == 1 {
+            self.reader = Some(reader);
+        }
         Ok(response)
     }
 }

@@ -100,7 +100,22 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted immediate abort under the weakened stop contract', digest(out))
+        clause = '    ensures { closing ≡ false → buffered ≡ 0 → result ≡ 1 }\n'
+        body = 'if closing || buffered > 0 { 0 } else { 1 }'
+        if source.count(clause) != 1 or source.count(body) != 1:
+            raise ValueError("missing positive reuse obligation")
+        weak.write_text(source.replace(clause, '').replace(body, '0'))
+        out = work / 'retire_all.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted always retiring under the weakened client contract', digest(out))
         controls=[
+            ('ignore_close','closing || buffered > 0','buffered > 0',
+             ['closing ≡ true → result ≡ 0']),
+            ('one_extra','closing || buffered > 0','closing || buffered > 1',
+             ['0 < buffered → result ≡ 0']),
+            ('never_reuse',body,'0',
+             ['closing ≡ false → buffered ≡ 0 → result ≡ 1']),
             ('abort_active',keep,'else if active { 2 }',
              ['expired ≡ false → active ≡ true → result ≡ 1']),
             ('ignore_expiry','if expired { 2 }','if expired { 1 }',

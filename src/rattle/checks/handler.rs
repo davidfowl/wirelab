@@ -1,3 +1,4 @@
+mod eof;
 mod shutdown;
 use http11::{Request, Response, Server, ServerOptions};
 use std::sync::{Arc, Condvar, Mutex};
@@ -127,6 +128,9 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let port = args.next().unwrap();
+    if port == "--eof" {
+        return eof::run(&args.next().unwrap(), &args.next().unwrap(), args.next().unwrap().parse().unwrap());
+    }
     if port == "--shutdown" {
         return shutdown::run(&args.next().unwrap(), args.next().unwrap().parse().unwrap());
     }

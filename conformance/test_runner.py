@@ -17,6 +17,40 @@ class ObserverTests(unittest.TestCase):
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
 
+    def test_eof_framed(self):
+        for case in self.cases.values():
+            if not case["id"].startswith("eof.") or case["boundary"] == "eof":
+                continue
+            end = len(case["head"] + case["encoded"])
+            for cut in range(end):
+                self.assertEqual(suite.run.eof_observation(case, cut),
+                                 (True, False, b"failed closed\nrefused closed\n"))
+            fin, reuse, output = suite.run.eof_observation(case, end)
+            self.assertFalse(fin)
+            self.assertEqual(reuse, case["boundary"] == "persistent")
+            self.assertTrue(output.endswith(b"204 0 closed\n" if reuse else b"refused closed\n"))
+
+    def test_eof_body_and_state(self):
+        case = self.cases["eof.fixed"]
+        self.assertEqual(suite.run.eof_observation(case, 42),
+                         (False, True, b"200 4 ready\na\x00\xffb204 0 closed\n"))
+        case = self.cases["eof.until-close"]
+        for cut in range(19, 24):
+            data = b"a\x00\xffb"[:cut-19]
+            self.assertEqual(suite.run.eof_observation(case, cut),
+                             (True, False, b"200 %d closed\n" % len(data) + data + b"refused closed\n"))
+        self.assertEqual(suite.run.eof_observation(case, 18),
+                         (True, False, b"failed closed\nrefused closed\n"))
+
+    def test_invalid_eof_vector(self):
+        case = self.cases["eof.until-close"]
+        for bad in (dict(case, boundary="auto"), dict(case, decoded="x"), dict(case, head="")):
+            with self.assertRaises(ValueError):
+                suite.run.eof_observation(bad, 0)
+        for cut in (-1, 24):
+            with self.assertRaises(ValueError):
+                suite.run.eof_observation(case, cut)
+
     def test_shutdown_control(self):
         cases = [c for c in self.cases.values() if c["id"].startswith("shutdown.")]
         self.assertEqual(len(cases), 14)
