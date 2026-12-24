@@ -1616,3 +1616,15 @@ We then let a [test stream](../tests/library/csharp/WindowProbe.cs) offer 43 byt
 That changed what we ask the next implementation to bring. Along with the event model and the post-framing decision, show **how the reader knows the unread count**. [Lean](../lean/ClientWindow.lean) now proves the accounting invariant for one buffer design. [The adapter](../conformance#control-the-last-read) tests it with exact read widths. The [artifact checks](../verification/client_reuse.py) catch a discarded argument in .NET CIL and Blood IR. We still owe a proof that the actual readers preserve the invariant on every path.
 
 This is a deliberate implementation change in a temporary build. The new check adds no historical CVE coverage. [Walk through byte 43](../spec/CLIENT-EOF.md#when-798-passing-tests-miss-one-byte).
+
+## 122 · A zero-byte read and a failed read
+
+We gave all three clients the same [scripted transport](../conformance#control-the-last-read). Blood already accepted an implementation of its network effect. Rattle required a generic [client transport](../src/rattle#client-transports), including the operations needed to stop an upload without giving up the response. TCP remains the default. We exercised that path separately with ordinary exchanges, Expect and simultaneous uploads.
+
+Then we changed one line in a disposable .NET build. If a read failed during a close-delimited response, we returned zero. The connection retired in both cases. It passed all 798 orderly EOF schedules and all 745 controlled read widths. **It published an empty 200 response after an I/O failure.** A caller that checks only the connection lifetime misses this.
+
+The [TLA+ model](../tla/ClientEOF.tla) now distinguishes a terminal error from orderly EOF. Removing the publication invariant lets the changed model pass. The full check finds a trace with a complete head and no content bytes. [The runner](../conformance/check.py) maps it back to byte 19 in the close-delimited vector. [Lean](../lean/ReadEnd.lean) explains why even this empty prefix distinguishes the outcomes. For a complete length-framed response, the failure can remain queued for the next operation.
+
+The three public APIs passed 1,572 [paired read schedules](../spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) each. They also passed the earlier 745 controlled read schedules each. This tests how they respond to a delivered error. Real reset timing, cancellation and bytes discarded by the OS remain separate questions.
+
+One .NET `shutdown.stream.expire` run exceeded the two-second test limit while other work was running. Ten immediate replays of this case passed with times from 1,016.7 to 1,052.9 ms. The original failure recorded no elapsed time beyond the threshold. We kept the limit and added timing for the draining and stopped observations on future overruns. The cause is open.

@@ -57,6 +57,10 @@ println!("{} {}", reply.status, reply.body.len());
 
 [send](../../src/rattle/src/connection.rs) needs exclusive access. A partial write or a failed read drops the socket. The [example](../../src/rattle/examples/client_example.rs) links the native library and reads the result as a `Response`.
 
+### Bring your own transport
+
+For deterministic tests each library can accept a scripted stream. Use a [duplex Stream](../../tests/library/csharp/WindowProbe.cs), a [Blood network layer](../../tests/library/blood/window.blood) or a [Rattle ClientTransport](../../src/rattle#client-transports). Run the [same read schedules](../../tests/library#eof-and-client-reuse) across all three. The transport only supplies bytes and read results. The connection still runs the library's HTTP parser.
+
 ## When can the caller send again?
 
 Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes local state. The peer can still close between requests. Invalid local requests fail before writing. Once writing begins, failure is terminal. A closing response can succeed while disallowing another send. No automatic retry occurs.
@@ -66,7 +70,7 @@ Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes loc
 | Requests | Origin-form targets and OPTIONS *. The library generates Host and any Content-Length. It reserves framing and connection fields. GET, HEAD, TRACE, DELETE and OPTIONS require an empty body here. |
 | Bounds | 16 MiB decoded body, 100 fields per head, 64 KiB head, 8192 bytes per line before CRLF. ClientOptions permits 16 interim responses by default. |
 | Timing | C# and Blood default to 30 seconds per exchange with cooperative enforcement. Rattle defaults to a 30-second read phase and a 30-second socket write timeout per operation. Connection establishment belongs to the caller. |
-| Completion | A 103 preserves the method. A 205 must finish framing and decode to zero bytes. A close-delimited reply ends at EOF. A buffered suffix without an outstanding request prevents reuse. The reader cannot account for unseen bytes still in the kernel. |
+| Completion | A 103 preserves the method. A 205 must finish framing and decode to zero bytes. A close-delimited reply ends at orderly EOF. A reported read error leaves it incomplete. A buffered suffix without an outstanding request prevents reuse. The reader cannot account for unseen bytes still in the kernel. |
 
 ### Waiting for 100 Continue
 

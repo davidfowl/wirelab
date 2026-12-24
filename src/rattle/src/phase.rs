@@ -20,14 +20,28 @@ mod clock {
     }
 }
 
-pub struct Phase<'a> {
-    reader: &'a mut BufReader<TcpStream>,
+/// Set the maximum wait for the next blocking read. The phase rechecks
+/// its monotonic deadline before handing the bytes to the parser.
+pub trait TimedRead: Read {
+    fn read_timeout(&self, timeout: Duration) -> io::Result<()>;
+}
+
+impl TimedRead for TcpStream {
+    fn read_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.set_read_timeout(Some(timeout))
+    }
+}
+
+pub struct Phase<'a, T = TcpStream> {
+    reader: &'a mut BufReader<T>,
     budget: Budget,
     pub timed_out: bool,
 }
 
-impl<'a> Phase<'a> {
-    pub fn new(reader: &'a mut BufReader<TcpStream>, timeout: Duration) -> Self {
+impl<'a, T: TimedRead> Phase<'a, T> {
+    pub(super) fn transport(&self) -> &T { self.reader.get_ref() }
+
+    pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
         Self { reader, budget: Budget::start(timeout), timed_out: false }
     }
@@ -50,7 +64,7 @@ impl Budget {
     }
 }
 
-impl Read for Phase<'_> {
+impl<T: TimedRead> Read for Phase<'_, T> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
         if dst.is_empty() { return Ok(0); }
         let data = self.fill_buf()?;
@@ -61,7 +75,7 @@ impl Read for Phase<'_> {
     }
 }
 
-impl BufRead for Phase<'_> {
+impl<T: TimedRead> BufRead for Phase<'_, T> {
     fn consume(&mut self, count: usize) { self.reader.consume(count); }
 
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
@@ -74,7 +88,7 @@ impl BufRead for Phase<'_> {
             return Err(io::ErrorKind::TimedOut.into());
         }
         if self.reader.buffer().is_empty() {
-            self.reader.get_ref().set_read_timeout(Some(Duration::from_nanos(left)))?;
+            self.reader.get_ref().read_timeout(Duration::from_nanos(left))?;
         }
         let result = self.reader.fill_buf();
         // The OS can round socket timeouts up. A successful late refill

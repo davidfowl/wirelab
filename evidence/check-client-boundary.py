@@ -105,6 +105,39 @@ def copy_client(work):
         shutil.copytree(root / path, work / path, ignore=shutil.ignore_patterns("bin", "obj"))
 
 
+def check_orderly(command):
+    cases = [c for c in json.loads(run.CASES.read_text())["cases"] if c["id"].startswith("eof.")]
+    results = list(run.observe("eof", cases, command + ["--eof", "{port}"], 0))
+    if len(results) != len(cases) or any(not r["passed"] for r in results):
+        raise RuntimeError(results)
+    print("Altered reader passed", sum(r["schedules"] for r in results), "EOF schedules.")
+
+
+def check_read_error(work):
+    # A transport failure must never supply the delimiter of a body.
+    copy_client(work)
+    source = work / "src/csharp/Server.cs"
+    original = source.read_text()
+    read = "end = await transport.ReadAsync(ReadWindow, token);"
+    if original.count(read) != 1:
+        raise ValueError("missing close-delimited read")
+    source.write_text(original.replace(read, "try { " + read + " } catch (IOException) { end = 0; }"))
+    build(work, "tests/library/csharp")
+    command = ["dotnet", str(work / "tests/library/csharp/bin/Release/net11.0/Checks.dll")]
+    check_orderly(command)
+    window.check(command + ["--window"])
+    try:
+        window.check(command + ["--window"], terminal=True)
+    except ValueError as error:
+        expected = ("eof.until-close cut=19 end=error width=1: "
+                    "expected 'failed - 19 refused error', got '200 - 19 refused error'")
+        if str(error) != expected:
+            raise
+        print("Controlled failure caught publication after an I/O error.", error)
+    else:
+        raise RuntimeError("a transport error supplied an orderly EOF")
+
+
 def check_lost_byte(work):
     copy_client(work)
     source = work / "src/csharp/ClientWire.cs"
@@ -127,11 +160,7 @@ def check_lost_byte(work):
     else:
         raise RuntimeError("caller check missed the dropped count")
     command = ["dotnet", str(folder / "Checks.dll")]
-    cases = [c for c in json.loads(run.CASES.read_text())["cases"] if c["id"].startswith("eof.")]
-    results = list(run.observe("eof", cases, command + ["--eof", "{port}"], 0))
-    if len(results) != len(cases) or any(not r["passed"] for r in results):
-        raise RuntimeError(results)
-    print("Zero-count caller passed", sum(r["schedules"] for r in results), "EOF schedules.")
+    check_orderly(command)
     try:
         window.check(command + ["--window"])
     except ValueError as error:
@@ -172,5 +201,6 @@ def check_late_send(work):
 if __name__ == "__main__":
     with TemporaryDirectory() as temp:
         check_contract(Path(temp))
+        check_read_error(Path(temp) / "error")
         check_lost_byte(Path(temp) / "lost")
         check_late_send(Path(temp) / "late")

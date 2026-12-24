@@ -26,10 +26,35 @@ def schedules():
                 yield label, row, result
 
 
-def check(command):
-    cases = list(schedules())
+def endings():
+    """Offer the same prefix with two distinguishable results on the next read."""
+    for case in json.loads(CASES.read_text())["cases"]:
+        if not case["id"].startswith("eof."):
+            continue
+        head = case["head"].encode("latin1")
+        reply = head + case["encoded"].encode("latin1")
+        mode = case["boundary"]
+        for cut in range(len(reply) + 1):
+            data = reply[:cut].hex() or "-"
+            for end in ("fin", "error"):
+                explicit = mode != "eof" and cut == len(reply)
+                by_close = mode == "eof" and end == "fin" and cut >= len(head)
+                result = "failed -"
+                if explicit or by_close:
+                    body = (reply[len(head):cut] if by_close else case["decoded"].encode("latin1"))
+                    result = f"{case['status']} {body.hex() or '-'}"
+                state = "ready" if explicit and mode == "persistent" else "refused"
+                observed = "unread" if explicit else end
+                for width in ([1, cut] if cut > 1 else [1]):
+                    label = f"{case['id']} cut={cut} end={end} width={width}"
+                    row = f"{case['method']} {width} {data} {end}\n"
+                    yield label, row, f"{result} {cut} {state} {observed}"
+
+
+def check(command, *, terminal=False):
+    cases = list(endings() if terminal else schedules())
     if not cases:
-        raise ValueError("no self-delimited cases")
+        raise ValueError("no controlled read cases")
     data = "".join(row for _, row, _ in cases).encode("ascii")
     result = subprocess.run(command, input=data, stdout=subprocess.PIPE, check=True, timeout=60)
     lines = result.stdout.decode("ascii").splitlines()
@@ -42,6 +67,10 @@ def check(command):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] != "--":
-        sys.exit("usage: python conformance/window.py -- COMMAND [ARGS ...]")
-    check(sys.argv[2:])
+    args = sys.argv[1:]
+    terminal = args[:1] == ["--endings"]
+    if terminal:
+        args = args[1:]
+    if len(args) < 2 or args[0] != "--":
+        sys.exit("usage: python conformance/window.py [--endings] -- COMMAND [ARGS ...]")
+    check(args[1:], terminal=terminal)

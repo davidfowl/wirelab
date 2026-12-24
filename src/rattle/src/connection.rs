@@ -73,20 +73,53 @@ impl<'a> ClientRequest<'a> {
     }
 }
 
-pub struct ClientConnection {
-    reader: Option<BufReader<TcpStream>>,
+/// A duplex byte stream. Writes must be visible to the peer without a
+/// separate flush. A concurrent writer shares the same send direction.
+/// shutdown_write must interrupt it without closing the receive direction.
+pub trait ClientTransport: phase::TimedRead + Write {
+    type Writer: Write + Send;
+    fn configure(&self, write_timeout: Duration) -> io::Result<()>;
+    /// Try one nonblocking upload write. Return zero if it would block.
+    fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize>;
+    fn upload_writer(&self) -> io::Result<Self::Writer>;
+    fn shutdown_write(&self) -> io::Result<()>;
+}
+
+impl ClientTransport for TcpStream {
+    type Writer = TcpStream;
+
+    fn configure(&self, timeout: Duration) -> io::Result<()> {
+        self.set_write_timeout(Some(timeout))?;
+        self.set_nodelay(true)
+    }
+
+    fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.set_nonblocking(true)?;
+        let sent = self.write(bytes);
+        self.set_nonblocking(false)?;
+        match sent {
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => Ok(0),
+            other => other,
+        }
+    }
+
+    fn upload_writer(&self) -> io::Result<TcpStream> { self.try_clone() }
+    fn shutdown_write(&self) -> io::Result<()> { self.shutdown(Shutdown::Write) }
+}
+
+pub struct ClientConnection<T = TcpStream> {
+    reader: Option<BufReader<T>>,
     authority: String,
     options: ClientOptions,
 }
 
-impl ClientConnection {
-    pub fn new(socket: TcpStream, authority: &str, options: ClientOptions) -> io::Result<Self> {
+impl<T: ClientTransport> ClientConnection<T> {
+    pub fn new(socket: T, authority: &str, options: ClientOptions) -> io::Result<Self> {
         if authority.len() > message::LINE_WIRE - 8 || target::resolve("GET", "/", authority).is_none()
             || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
             || options.write_timeout.is_zero() || options.continue_timeout.is_zero()
         { return Err(io::ErrorKind::InvalidInput.into()); }
-        socket.set_write_timeout(Some(options.write_timeout))?;
-        socket.set_nodelay(true)?;
+        socket.configure(options.write_timeout)?;
         Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options })
     }
 
@@ -117,7 +150,7 @@ impl ClientConnection {
 
 // RFC 9110 §10.1.1. One silence deadline across hints. A partial head
 // belongs to the normal parser until completion or the read deadline.
-fn wait_for_continue(reader: &mut BufReader<TcpStream>, method: &str, options: &mut ClientOptions)
+fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str, options: &mut ClientOptions)
     -> io::Result<Option<Response>>
 {
     let start = Instant::now();
@@ -129,7 +162,7 @@ fn wait_for_continue(reader: &mut BufReader<TcpStream>, method: &str, options: &
         if reader.buffer().is_empty() {
             let wait = options.continue_timeout.saturating_sub(elapsed).min(left);
             if wait.is_zero() { break; }
-            reader.get_ref().set_read_timeout(Some(wait))?;
+            reader.get_ref().read_timeout(wait)?;
             match reader.fill_buf() {
                 Ok([]) => return Err(io::ErrorKind::UnexpectedEof.into()),
                 Ok(_) => {}
@@ -144,7 +177,7 @@ fn wait_for_continue(reader: &mut BufReader<TcpStream>, method: &str, options: &
             0 => options.max_interim -= 1,
             1 => { options.max_interim -= 1; break; }
             2 => {
-                let _ = reader.get_ref().shutdown(Shutdown::Write);
+                let _ = reader.get_ref().shutdown_write();
                 let mut content = phase::Phase::new(reader, options.read_timeout.saturating_sub(start.elapsed()));
                 return finish(&mut content, h).map(Some).ok_or(io::ErrorKind::InvalidData.into());
             }
@@ -158,32 +191,24 @@ fn wait_for_continue(reader: &mut BufReader<TcpStream>, method: &str, options: &
 
 // Give a small body one nonblocking write. Only a short send needs a
 // second worker. Resume at the exact offset accepted by the kernel.
-fn exchange(reader: &mut BufReader<TcpStream>, request: &ClientRequest<'_>, options: &ClientOptions)
+fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>, options: &ClientOptions)
     -> io::Result<(Response, bool)>
 {
     let socket = reader.get_mut();
     let body = request.body;
-    let mut offset = 0;
-    if !body.is_empty() {
-        socket.set_nonblocking(true)?;
-        offset = match socket.write(body) {
-            Ok(n) => n,
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => 0,
-            Err(e) => return Err(e),
-        };
-        socket.set_nonblocking(false)?;
-    }
+    let offset = if body.is_empty() { 0 } else { socket.try_upload(body)? };
+    if offset > body.len() { return Err(io::ErrorKind::InvalidData.into()); }
     if offset == body.len() {
-        return read_response(reader, request.method, options, None);
+        return read_response(reader, request.method, options, false);
     }
 
-    let writer = socket.try_clone()?;
+    let mut writer = socket.upload_writer()?;
     std::thread::scope(|scope| {
-        let sending = std::thread::Builder::new().spawn_scoped(scope, || {
-            (&writer).write_all(&body[offset..])
+        let sending = std::thread::Builder::new().spawn_scoped(scope, move || {
+            writer.write_all(&body[offset..])
         })?;
-        let reply = read_response(reader, request.method, options, Some(&writer));
-        if reply.is_err() { let _ = writer.shutdown(Shutdown::Write); }
+        let reply = read_response(reader, request.method, options, true);
+        if reply.is_err() { let _ = reader.get_ref().shutdown_write(); }
         // A borrowed upload cannot outlive send, even on a parser failure.
         let sent = sending.join().map_err(|_| io::ErrorKind::Other)?;
         let (response, close) = reply?;
@@ -192,27 +217,27 @@ fn exchange(reader: &mut BufReader<TcpStream>, request: &ClientRequest<'_>, opti
     })
 }
 
-fn read_response(reader: &mut BufReader<TcpStream>, method: &str, options: &ClientOptions,
-                 writer: Option<&TcpStream>) -> io::Result<(Response, bool)> {
+fn read_response<T: ClientTransport>(reader: &mut BufReader<T>, method: &str, options: &ClientOptions,
+                 writing: bool) -> io::Result<(Response, bool)> {
     let mut phase = phase::Phase::new(reader, options.read_timeout);
-    if let Some(reply) = receive(&mut phase, method, options.max_interim, writer) {
+    if let Some(reply) = receive(&mut phase, method, options.max_interim, writing) {
         return Ok(reply);
     }
     Err(if phase.timed_out { io::ErrorKind::TimedOut } else { io::ErrorKind::InvalidData }.into())
 }
 
-fn next_head(reader: &mut phase::Phase<'_>, line: &mut Vec<u8>, method: &str) -> Option<message::Head> {
+fn next_head<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, line: &mut Vec<u8>, method: &str) -> Option<message::Head> {
     if !message::line(reader, line, message::LINE_WIRE)? { return None; }
     message::read_head(reader, line, Some(method))
 }
 
-fn finish(reader: &mut phase::Phase<'_>, h: message::Head) -> Option<Response> {
+fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, h: message::Head) -> Option<Response> {
     let (body, trailers) = message::read_sections(reader, &h)?;
     Some(Response { status: h.status, headers: h.fields, body, trailers, stream: None })
 }
 
-fn receive(reader: &mut phase::Phase<'_>, method: &str, mut remaining: usize,
-           writer: Option<&TcpStream>) -> Option<(Response, bool)> {
+fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, mut remaining: usize,
+           writing: bool) -> Option<(Response, bool)> {
     let mut line = Vec::new();
     loop {
         let h = next_head(reader, &mut line, method)?;
@@ -224,9 +249,9 @@ fn receive(reader: &mut phase::Phase<'_>, method: &str, mut remaining: usize,
         }
         // RFC 9112 §9.5. The peer can wait for our FIN before releasing
         // the error body. This profile retires every concurrent 4xx/5xx.
-        let refused = outbound::stop_upload(h.status, writer.is_some()) == 1;
+        let refused = outbound::stop_upload(h.status, writing) == 1;
         if refused {
-            if let Some(socket) = writer { let _ = socket.shutdown(Shutdown::Write); }
+            let _ = reader.transport().shutdown_write();
         }
         let close = h.close || refused;
         return Some((finish(reader, h)?, close));

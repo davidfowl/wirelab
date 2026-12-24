@@ -1,7 +1,8 @@
 //! HTTP/1.1 API with buffered requests and buffered or streaming responses. The caller owns routing.
 mod capability;
 mod connection;
-pub use connection::{ClientConnection, ClientOptions, ClientRequest};
+pub use connection::{ClientConnection, ClientOptions, ClientRequest, ClientTransport};
+pub use phase::TimedRead;
 mod codings;
 mod date;
 mod expectations;

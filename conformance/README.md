@@ -263,6 +263,29 @@ The runner uses the five self-delimited EOF vectors, with and without one extra 
 
 Replace [ReuseCandidate.gate](ReuseAdapter.lean) with your decision after successful framing. Prove both directions of [Refines](../lean/ClientWindow.lean), including the positive obligation to allow a clean persistent connection. This is a single-outstanding-request policy. A pipelined client must first establish who owns the next bytes. The checker connects the decision to [ClientAdapter](ClientAdapter.lean) across arbitrary read sizes and any number of accepted informational responses. `--lean` also simulates every read width and checks the observer against your gate. For a reader that replaces an exhausted buffer on refill, map each advance and refill to [Cursor](../lean/ClientWindow.lean). The derived `clientCursor` theorem uses the unread count in the current buffer to account for every byte across all preceding reads. It assumes that advances fit and the parser consumed exactly the framed reply. Try passing zero from the caller on every response. The helper proof can still succeed. The first extra byte must break the transport test.
 
+### Distinguish a read error from EOF
+
+```sh
+python conformance/window.py --endings -- ./my-client --window
+```
+
+Extend the controlled transport with one optional input field. The new lines are `METHOD WIDTH INPUT_HEX END`, where `-` represents an empty input. Keep returning the supplied data as before. Only when the client requests more bytes should the transport return an orderly EOF for `fin` or a permanent I/O failure for `error`. Keep this signal separate from the bytes. Returning an empty buffer for both outcomes defeats the test.
+
+Write `STATUS BODY_HEX FETCHED STATE OBSERVED`. Use `failed -` in the first two fields when the API reports failure without publishing a reply. Record `fin` or `error` only if a read actually encountered that signal. Otherwise report `unread`. On a retired connection always check the second call for a local refusal and no further writes.
+
+The 19 bytes `HTTP/1.1 200 OK\r\n\r\n` contain a complete head with no explicit body length. The two rows differ only in the result of the next read.
+
+| Input | Output |
+|---|---|
+| `GET 1 485454502f312e3120323030204f4b0d0a0d0a fin` | `200 - 19 refused fin` |
+| `GET 1 485454502f312e3120323030204f4b0d0a0d0a error` | `failed - 19 refused error` |
+
+Test every prefix from the six EOF vectors with both endings. Deliver the prefix whole and one byte at a time, counting widths only once for cuts zero and one. That gives 1,572 schedules. A complete self-delimited response must finish before consuming either signal. A pending error at the transport can still affect a future operation. This sequential API reports eligibility to send, with no promise that the peer is still reachable.
+
+[ReadEnd](../lean/ReadEnd.lean) proves the publication rule for arbitrary segment sizes given valid prefixes and truthful boundaries. With `--lean`, the checker also compares the observer against the model on all 1,572 schedules. This models a reported read error. It cannot establish when a particular OS or TLS library will deliver an error.
+
+The project adapters implement the same input protocol with a [Blood network effect](https://github.com/davidfowl/http11/blob/main/tests/library/blood/window.blood), a [native Rattle transport](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/window.rs) and a [.NET stream](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/WindowProbe.cs). Keep the expected answers out of these adapters.
+
 ### Uploads with simultaneous responses
 
 The `duplex` profile calls the same adapter with `duplex POST`. Send one ordinary POST to /1 with Host, Content-Length and 8 MiB of content. Octet `i` is `i mod 251`, counting from zero. Omit Expect, Connection and Transfer-Encoding. Use the library's ordinary send API. After its normal stdout response record, append `ready\n` or `closed\n` based on the library's permission to send again. A failed exchange must exit 1 with empty stdout.
@@ -393,7 +416,7 @@ For output pressure, replace the grant condition in [PressureAdapter.lean](Press
 
 [Writers.cfg](../tla/Writers.cfg) starts with three pending writes and two ticks of grace. Weak fairness applies to work as a whole. The baseline reaches 206 states. Five changes serialize writers, credit the wrong reader, cancel other writers on completion, extend grace or report stop early. Removing `Independent` allows the serialized implementation to pass in 130 states. The model treats finishing as one step. It does not model TCP buffering or guarantee that a client can read a given number of bytes in one second.
 
-[ClientEOF.cfg](../tla/ClientEOF.cfg) starts after a complete final head. An origin intends two bytes and sends zero, one or both. A FIN can arrive before queued data is consumed. The client decides what to publish, reports readiness and attempts the next request. TLC checks 60 distinct states with weak fairness for work as a whole. Six changes skip unread bytes, accept a short reply, wait for a withheld FIN, send after failure, retire every connection or misreport readiness. Removing `Reported` lets the last change pass even though application code receives the wrong answer.
+[ClientEOF.cfg](../tla/ClientEOF.cfg) starts after a complete final head. An origin intends two bytes and sends zero, one or both. An orderly FIN or a read failure can arrive before the queued prefix has been consumed. The client decides what to publish, reports readiness and attempts the next request. TLC checks 86 distinct states with weak fairness for work as a whole. Seven changes skip unread bytes, accept a short reply, wait for a withheld FIN, send after failure, retire every connection, misreport readiness or convert a read failure into EOF. Removing `Reported` lets false readiness pass. Removing `Published` lets the failed read produce a successful response. The checker maps the latter trace to [the controlled 19-byte prefix](#distinguish-a-read-error-from-eof).
 
 ## 4. Add a rule without changing the candidate
 

@@ -220,6 +220,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None):
         start = time.monotonic()
         signal(proc, "stop")
         observe(proc, "draining")
+        draining = time.monotonic() - start
         try:
             with socket.create_connection(address, TIMEOUT):
                 raise ValueError("listener still accepting TCP connections")
@@ -263,7 +264,8 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None):
         if expire and elapsed < grace / 1000 - 0.05:
             raise ValueError("shutdown expired prematurely")
         if elapsed > grace / 1000 + 1:
-            raise TimeoutError("shutdown exceeded grace and scheduling allowance")
+            raise TimeoutError(f"shutdown exceeded grace and scheduling allowance of {grace + 1000} ms "
+                               f"(draining after {draining * 1000:.1f} ms, stopped after {elapsed * 1000:.1f} ms)")
 
         signal(proc, "restart")
         observe(proc, "ready")

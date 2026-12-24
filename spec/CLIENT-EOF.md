@@ -93,15 +93,48 @@ Once the parser consumes the exact response, the check on the last buffer accoun
 
 The [.NET inspector](../verification/client_reuse.py) checks the subtraction and the construction of the returned tuple in the compiled async method. The Blood check follows `Bytes.len` into the helper and the result bit into the store at the pinned field offset. Both checks reject passing zero. The [Lean proof](../lean/ClientReuseGate.lean) checks the Release helper's instruction sequence, a translation of the matched pre-optimization [Blood IR](../verification/ir/client_reuse.template) and every implementation satisfying the Rattle clauses. It rejects changing either extracted comparison from zero to one.
 
-The immediate call checks are structural. They trust the metadata reader, IR matcher, layout and the interpretation of the selected instructions. They cannot show that every path reaches this code with the right close flag and cursor values. A complete proof still needs to connect the reader's refills, advances and failures to the model. Only the .NET library currently accepts the controlled stream used for these 745 schedules. Blood and Rattle still need equivalent control over returned reads.
+The immediate call checks are structural. They trust the metadata reader, IR matcher, layout and the interpretation of the selected instructions. They cannot show that every path reaches this code with the right close flag and cursor values. A complete proof still needs to connect the reader's refills, advances and failures to the model. All three libraries now pass these 745 schedules with [controlled reads](../conformance#control-the-last-read).
+
+## Did the client see EOF or an error?
+
+The next read matters when it supplies the message delimiter. Consider the same nineteen bytes in two executions.
+
+```text
+HTTP/1.1 200 OK\r\n\r\n
+```
+
+The status and field section are complete. An ordinary GET with this response has no explicit content length or transfer coding. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) makes the reply close-delimited. [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) allows completion on close unless the underlying connection signals an error.
+
+| Received prefix | Next transport result | What the buffered caller sees |
+|---|---|---|
+| Complete head, 0 content bytes | Orderly EOF | 200 and an empty body. Retire. |
+| Same bytes | Read failure | No response. Retire. |
+| Complete head, 4 content bytes | Orderly EOF | 200 and those four bytes. Retire. |
+| Same bytes | Read failure | No response. Retire. |
+| A different head specifying length 4, followed by four bytes | Failure queued for the next read | Publish the complete response. The client need not make that read to finish this message. |
+
+A client that closes the connection in both of the first two rows can still get publication wrong. The [temporary .NET build](../evidence/check-client-boundary.py) catches an I/O exception during a close-delimited body read and converts it to a zero-byte read. The test records both what the transport returned and what the application received. The altered client published a 200 at byte 19 after experiencing a read failure.
+
+The [portable experiment](../conformance#distinguish-a-read-error-from-eof) supplies identical valid prefixes paired with EOF and a read error. Each prefix is delivered whole and one byte at a time. At length zero or one there is only one distinct width. This gives `(399 × 2 − 12) × 2 = 1,572` schedules per client. The earlier 745 read-ahead schedules cover a different question. None of these controlled schedules counts toward the eleven loopback profiles.
+
+All three clients use their public connection and request APIs. The test layer supplies no expected boundary, status or body.
+
+| Library | What controls the read | What remains outside this check |
+|---|---|---|
+| [.NET 11](../tests/library/csharp/WindowProbe.cs) | A duplex stream returns bytes, zero, or throws an IOException. | Real socket cancellation and completion races |
+| [Blood](../tests/library/blood/window.blood) | A test implementation of the Net effect appends bytes to the caller's receive buffer or reports a connection reset. | Host descriptor, poller and OS behavior |
+| [Native Rattle](../src/rattle/checks/window.rs) | The client's [transport interface](../src/rattle#client-transports) supplies short reads and a connection reset through the same buffered reader as TCP. | Socket deadlines, partial upload writes and real half-close behavior |
+
+EOF and error are synthetic transport results. These tests do not force a kernel to deliver bytes before a TCP reset. The implementation can report a generic failure to its caller. The observation required here is that it withholds the reply and refuses reuse. Applications needing separate diagnostics for broken framing and a failed transport still need that distinction in their API.
 
 ## Which evidence supports each claim?
 
 | Evidence | Claim and assumptions |
 |---|---|
+| [ReadEnd](../lean/ReadEnd.lean) | For a valid prefix, prove when the next read is needed and whether the outstanding request is delivered. After a complete close-delimited head, the result of that read changes publication even with no content. The observer and Lean also agree at all 1,572 schedules on terminal observation, length or failure, and reuse. |
 | [ClientBoundary](../lean/ClientBoundary.lean) | For arbitrary modeled read sizes, remaining debt depends only on their sum. For a valid prefix with known head and encoded lengths, the outstanding request is delivered exactly on completion. Reuse additionally requires persistence and no unowned bytes. The ambiguity theorem compares a payload with a longer payload sharing the same prefix. |
 | [Rattle](../src/rattle/outbound/src/lib.rt) and [Lean](../lean/ClientReuseGate.lean) | After a successful read, the [caller](../src/rattle/src/connection.rs) restores its reader only if the peer allows persistence and the read-ahead buffer is empty. Lean checks all results allowed by the translated clauses. It assumes that the caller supplies truthful completion, close and buffer observations. |
-| [ClientEOF](../tla/ClientEOF.tla) | FIN can arrive while data is still queued. The bounded model separates consumption, publication, reported readiness and the next request. A client that misreports readiness but still refuses the send passes when we omit the reporting invariant. |
+| [ClientEOF](../tla/ClientEOF.tla) | A terminal read can be queued behind unread bytes. The checker maps a model that treats a failed read as EOF to the 19-byte case. Removing the publication invariant lets that model pass. The bounded model separates consumption, publication, reported readiness and the next request. A client that misreports readiness but still refuses the send passes when we omit the reporting invariant. |
 | [Loopback](../conformance/run.py) | The actual public libraries parse the bytes. The extracted observer and Lean agreed at all 399 offsets on transport termination, result length or failure, and reuse. The lengths and framing class are supplied by the vectors. Lean does not parse the raw status line, chunk grammar or field values in this check. |
 
 Rattle rejected ignoring close, tolerating one extra byte and always retiring. Removing just the requirement to preserve reuse let the always-retire implementation pass. Lean rejected the weakened clauses. The [controls](../evidence/check-native-grant.py) test the specification and implementation separately.
@@ -121,9 +154,11 @@ python conformance/run.py --port 0 eof -- src/rattle/bazel-bin/handler_checks --
 python conformance/check.py --lean --tlc ../scratch/tla2tools.jar
 python evidence/check-native-grant.py --outbound
 dotnet build verification/inspect -c Release
-python conformance/window.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --window
+python conformance/window.py --endings -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --window
+python conformance/window.py --endings -- tests/library/blood/checks --window
+python conformance/window.py --endings -- src/rattle/bazel-bin/handler_checks --window
 python evidence/check-client-boundary.py
 python comparison/eof/run.py ../comparisons/h11
 ```
 
-Open questions include transport resets, explicit application cancellation, streaming delivery through the public APIs and a proof that each compiled reader reaches exactly the boundary supplied to the model.
+Open questions include OS delivery during TCP resets, explicit application cancellation, streaming delivery through the public APIs and a proof that each compiled reader reaches exactly the boundary supplied to the model.

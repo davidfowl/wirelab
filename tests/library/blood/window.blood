@@ -1,0 +1,113 @@
+namespace checks
+
+// Replace only the network effect. The wire package still owns its
+// descriptor, buffering, framing, publication and decision to allow a send.
+priv struct Script {
+    input: Vec<u8>,
+    width: u64,
+    fetched: u64 = 0,
+    sent: u64 = 0,
+    ended: bool = false,
+}
+
+priv fn sent_bytes(state: std.sync.Shared<std.sync.Mutex<Script>>) -> u64 {
+    std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 { s.sent })
+}
+
+priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Net {
+    fn recv_upto(_fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { std.sys.IoError } {
+        let n = std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
+            let left = s.input.len() - s.fetched
+            let count = if left < s.width { left } else { s.width }
+            assert count <= limit
+            if count == 0 { s.ended = true }
+            into.push_bytes(s.input.view_range(s.fetched, s.fetched + count))
+            s.fetched += count
+            count
+        })
+        if n == 0 && fault { fail std.sys.io_of(std.os.ECONNRESET, "scripted read") }
+        n
+    }
+
+    fn send_vectored2(_fd: std.os.Fd, head: [u8], body: [u8]) -> u64 {
+        let n = head.len + body.len
+        std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| { s.sent += n })
+        n
+    }
+
+    // A virtual descriptor stays in this layer. Never pass it to host IO.
+    fn connect(_addr: std.sys.SocketAddr, _timeout: Option<std.os.Timespec>) -> std.os.Fd { std.os.from_raw(-1) }
+    fn close(move fd: std.os.Fd) { let _ = std.os.into_raw(move fd) }
+    fn set_nonblocking(_fd: std.os.Fd, _on: bool) {}
+    fn native_fd(_fd: std.os.Fd) -> Option<std.sys.NativeSocketFd> { .None }
+    fn try_sendfile_os(_fd: std.os.Fd, _file: std.sys.NativeFileFd, _offset: u64, _len: u64) -> Option<u64> { .None }
+
+    // No listeners, uploads or datagrams in the controlled read profile.
+    fn socket(_family: std.sys.IpFamily, _kind: std.sys.SockKind) -> std.os.Fd fails { std.sys.IoError } { fail unused() }
+    fn listen(_addr: std.sys.SocketAddr, _options: std.sys.ListenOptions) -> std.os.Fd fails { std.sys.IoError } { fail unused() }
+    fn accept(_fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { fail unused() }
+    fn accept_nonblocking(_fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { fail unused() }
+    fn connect_start(_addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } { fail unused() }
+    fn connect_finish(_fd: std.os.Fd) fails { std.sys.IoError } { fail unused() }
+    fn local_port(_fd: std.os.Fd) -> u16 fails { std.sys.IoError } { fail unused() }
+    fn send(_fd: std.os.Fd, _data: [u8]) fails { std.sys.IoError } { fail unused() }
+    fn send_from(_fd: std.os.Fd, _tx: std.bytes.Bytes, _from: u64) -> u64 fails { std.sys.IoError } { fail unused() }
+    fn readable(_fd: std.os.Fd) -> u64 fails { std.sys.IoError } { fail unused() }
+    fn shutdown_write(_fd: std.os.Fd) fails { std.sys.IoError } { fail unused() }
+    fn bind(_fd: std.os.Fd, _addr: std.sys.SocketAddr) fails { std.sys.IoError } { fail unused() }
+    fn send_to(_fd: std.os.Fd, _addr: std.sys.SocketAddr, _data: [u8]) -> u64 fails { std.sys.IoError } { fail unused() }
+    fn recv_from(_fd: std.os.Fd, mut _into: std.bytes.Bytes, _max: u64) -> std.sys.DatagramInfo fails { std.sys.IoError } { fail unused() }
+}
+
+priv fn unused() -> std.sys.IoError { std.sys.io_of(std.os.ENOTSUP, "unexpected network operation") }
+
+priv fn window_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let fields = row.split(" ")
+    if fields.len() != 3 && fields.len() != 4 { fail unused() }
+    let end = if fields.len() == 4 { fields[3].clone() } else { "" }
+    let width = std.num.parse_u64(fields[1]) ?? 0
+    let data = std.text.from_hex(fields[2]) ?? []
+    if width == 0 || (data.len() == 0 && fields[2] != "-") { fail unused() }
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    provide { WindowNet(end == "error", state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        let client = wire.ClientConnection.new(move peer, "example.org", wire.ClientOptions {})
+        defer { wire.ClientConnection.close(move client) ?? () }
+        let req = wire.ClientRequest { method: fields[0].clone(), target: "/1" }
+        let response = try wire.ClientConnection.send(mut client, req)
+        let before = sent_bytes(state)
+        if before == 0 { fail unused() }
+        let ready = wire.ClientConnection.can_send(client)
+        if !ready {
+            let next = wire.ClientRequest { method: "GET", target: "/2" }
+            if wire.ClientConnection.send(mut client, next)? is .Some(_) || wire.ClientConnection.can_send(client) || sent_bytes(state) != before { fail unused() }
+        }
+        let (fetched, ended) = std.sync.Shared.with_mutex<Script, (u64, bool)>(state, |mut s: Script| -> (u64, bool) { (s.fetched, s.ended) })
+        let published = match move response {
+            .Ok(.Some(reply)) => {
+                let body = if reply.body.len() == 0 { "-" } else { std.enc.hex_str(reply.body.view_of()) }
+                "${reply.status} $body"
+            },
+            _ => {
+                if !ended { fail unused() }
+                "failed -"
+            },
+        }
+        let terminal = if end == "" { "" } else if ended { " $end" } else { " unread" }
+        let result = if ready { "ready" } else { "refused" }
+        std.sys.Stdio.write_out("$published $fetched $result$terminal\n")?
+    }
+}
+
+priv fn window_probe() needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    loop {
+        let line: Option<Option<str>> = try input.next_line()
+        match move line {
+            .Some(.Some(row)) => window_row(row)?,
+            .Some(.None) => return,
+            .None => fail unused(),
+        }
+    }
+}

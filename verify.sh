@@ -114,7 +114,11 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   python evidence/check-shutdown.py
   python evidence/check-shutdown-action.py
-  python conformance/window.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --window
+  for mode in "" "--endings"; do
+    python conformance/window.py ${mode:+"$mode"} -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --window
+    python conformance/window.py ${mode:+"$mode"} -- tests/library/blood/checks --window
+    python conformance/window.py ${mode:+"$mode"} -- src/rattle/bazel-bin/handler_checks --window
+  done
   python evidence/check-client-boundary.py
   python evidence/check-upload-decision.py
   python evidence/check-stream-length.py

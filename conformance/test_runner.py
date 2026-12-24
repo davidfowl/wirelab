@@ -25,6 +25,23 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(rows["eof.fixed extra=0 width=4"], "200 6100ff62 42 ready")
         self.assertFalse(any(label.startswith("eof.until-close") for label in rows))
 
+    def test_read_endings(self):
+        rows = {label: expected for label, _, expected in window.endings()}
+        self.assertEqual(rows["eof.until-close cut=19 end=error width=1"], "failed - 19 refused error")
+        self.assertEqual(rows["eof.until-close cut=19 end=fin width=1"], "200 - 19 refused fin")
+        self.assertEqual(rows["eof.until-close cut=23 end=fin width=23"], "200 6100ff62 23 refused fin")
+        self.assertEqual(rows["eof.until-close cut=23 end=error width=23"], "failed - 23 refused error")
+        self.assertEqual(rows["eof.fixed cut=42 end=error width=1"], "200 6100ff62 42 ready unread")
+        self.assertEqual(rows["eof.hints-trailer cut=123 end=fin width=1"], "failed - 123 refused fin")
+
+    def test_swallowed_error(self):
+        answers = [expected for _, _, expected in window.endings()]
+        with patch("window.subprocess.run") as execute:
+            execute.return_value.stdout = "\n".join(answers).replace("failed - 19 refused error",
+                                                                     "200 - 19 refused error").encode()
+            with self.assertRaisesRegex(ValueError, "cut=19 end=error"):
+                window.check(["probe"], terminal=True)
+
     def test_window_observer(self):
         answers = [expected for _, _, expected in window.schedules()]
         with patch("window.subprocess.run") as execute:

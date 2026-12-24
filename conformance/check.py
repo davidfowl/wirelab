@@ -13,7 +13,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
-           "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ClientWindow", "Duplex", "UploadPolicy",
+           "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ReadEnd", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
@@ -39,12 +39,14 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ShutdownDecision", "ClientBoundary"):
+        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd"):
             claims = ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
             if name == "ShutdownDecision":
                 claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
+            if name == "ReadEnd":
+                claims = ("ReadEnd.observes", "ReadEnd.publication", "ReadEnd.ready", "ReadEnd.distinguish")
             if name == "ClientBoundary":
                 claims = ("ClientBoundary.segmented", "ClientBoundary.delivery", "ClientBoundary.reuse",
                           "ClientBoundary.ambiguous")
@@ -278,6 +280,39 @@ def main : IO Unit := do
             raise RuntimeError(f"{label}: observer {expected}, Lean {actual}")
     print(f"Lean and observer agreed on {len(lines)} controlled read counts and reuse decisions.")
 
+    from window import endings
+    source = """import ReadEnd
+open ClientBoundary ReadEnd
+def inputs : List (Mode × Nat × Nat × Nat) := [""" + ", ".join(rows) + """]
+def main : IO Unit := do
+  for (mode, head, framed, decoded) in inputs do
+    for cut in [0:head + framed + 1] do
+      for signal in [Ending.fin, Ending.error] do
+        let widths := if cut > 1 then [1, cut] else [1]
+        for width in widths do
+          let reads := List.replicate (cut / width) width
+          let observed := if !needsRead mode head framed reads then "unread"
+            else if signal == .fin then "fin" else "error"
+          let size := if mode == .eof then cut - head else decoded
+          let outcome := Outstanding.run [1] [result mode head framed reads signal]
+          let publication := if outcome.delivered.isEmpty then "failed" else toString size
+          let state := if outcome.stopped then "refused" else "ready"
+          IO.println s!"{publication} {reads.sum} {state} {observed}"
+"""
+    (work / "Signals.lean").write_text(source)
+    result = subprocess.run(["lean", "--run", "Signals.lean"], cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    if result.returncode:
+        raise RuntimeError(result.stdout)
+    lines = result.stdout.splitlines()
+    for (label, _, output), actual in zip(endings(), lines, strict=True):
+        status, body, suffix = output.split(" ", 2)
+        length = 0 if body == "-" else len(bytes.fromhex(body))
+        expected = f"{'failed' if status == 'failed' else length} {suffix}"
+        if actual != expected:
+            raise RuntimeError(f"{label}: observer {expected}, Lean {actual}")
+    print(f"Lean and observer agreed on {len(lines)} read endings, lengths and reuse decisions.")
+
 
 def client_control(work):
     # Mutate only the bundled example. Reject a parse error or unrelated
@@ -301,7 +336,8 @@ def model(work, jar):
         raise ValueError("unexpected TLC jar")
     check_model(work, jar, "Reuse", {"zero": "Complete", "data": "Boundary", "close": "Persistence"})
     check_model(work, jar, "ClientEOF", {"skip": "Drained", "short": "Published", "wait": "deadlock",
-                "late": "OnWire", "retire": "Reported", "report": "Reported"})
+                "late": "OnWire", "retire": "Reported", "report": "Reported", "swallow": "Published"})
+    check_model(work, jar, "ClientEOF", {"swallow": None}, omit="Published")
     check_model(work, jar, "ClientEOF", {"report": None}, omit="Reported")
     check_model(work, jar, "Admission", {"race": "Bound", "early": "Accounting", "leak": "Accounting"})
 
@@ -346,6 +382,22 @@ def check_model(work, jar, name, faults, omit=None):
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
         if prop in ("Deadline", "Announce"):
             expected = f"Action property {prop} is violated"
+        if name == "ClientEOF" and fault == "swallow" and prop:
+            # The model starts after the head. Map its zero-content trace to
+            # the actual final LF in the portable transport script.
+            last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
+            if any(last.get(k) != v for k, v in {
+                    "mode": '"eof"', "cut": "0", "read": "0", "ending": '"error"', "result": '"published"'}.items()):
+                raise RuntimeError("unexpected read failure trace\n" + result.stdout)
+            cases = json.loads((HERE / "cases.json").read_text())["cases"]
+            case, = [c for c in cases if c["id"] == "eof.until-close"]
+            head = case["head"].encode("latin1")
+            from window import endings
+            label = f"eof.until-close cut={len(head)} end=error width=1"
+            row, = [(data, output) for key, data, output in endings() if key == label]
+            if row != (f"GET 1 {head.hex()} error\n", f"failed - {len(head)} refused error"):
+                raise RuntimeError("missing transport replay for " + label)
+            print("ClientEOF swallow trace maps to", label)
         if name == "Writers" and prop == "Independent":
             # Keep the first model counterexample executable on real sockets.
             states = result.stdout.split("State ")[1:]
@@ -362,7 +414,7 @@ def check_model(work, jar, name, faults, omit=None):
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
             if name == "ClientEOF":
                 valid = (last.get("mode") == '"closing"' and last.get("read") == "2"
-                         and last.get("fin") == "FALSE" and last.get("result") == '"pending"')
+                         and last.get("ending") == '"open"' and last.get("result") == '"pending"')
             elif name == "Dispatch":
                 phase, free = ('"probe"', "1") if fault == "inline" else ('"waiting"', "0")
                 valid = (last.get("phase") == phase and last.get("free") == free
