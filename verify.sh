@@ -119,24 +119,7 @@ if [[ ${1:-native} == native ]]; then
   python -m bench.upload_storage bench/csharp/bin/Release/net11.0/AllocationProbe.dll --aborts
   python conformance/test_runner.py
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"
-  python conformance/run.py admission -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll
-  python conformance/run.py admission -- tests/library/blood/checks
-  python conformance/run.py admission -- src/rattle/bazel-bin/handler_checks
-  python conformance/run.py stream -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll
-  python conformance/run.py server -- dotnet examples/csharp/bin/Release/net11.0/Example.dll
-  python conformance/run.py storage -- dotnet examples/csharp/bin/Release/net11.0/Example.dll
-  python conformance/run.py server -- examples/blood/hello
-  python conformance/run.py storage -- examples/blood/hello
-  python conformance/run.py server -- src/rattle/bazel-bin/hello
-  python conformance/run.py storage -- src/rattle/bazel-bin/hello
-  python conformance/run.py client -- dotnet src/csharp/bin/Release/net11.0/Direct.dll
-  python conformance/run.py client -- src/blood/wire
-  python conformance/run.py client -- "$RATTLE_EXE"
-  for profile in client client-api duplex expect; do
-    python conformance/run.py --port 0 "$profile" -- dotnet examples/client/csharp/bin/Release/net11.0/ClientExample.dll '{port}'
-    python conformance/run.py --port 0 "$profile" -- examples/client/blood/client '{port}'
-    python conformance/run.py --port 0 "$profile" -- src/rattle/bazel-bin/client_example '{port}'
-  done
+  python conformance/suite.py conformance/project.json --require client > ../scratch/http11-coverage.json
   python -u -m tests.library.admission
   python -u -m tests.library.handlers
   python -u -m tests.library.response_limits --replay-clients

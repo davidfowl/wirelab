@@ -1508,3 +1508,11 @@ The answer changes with the order of events. [Send a POST head and wait](../spec
 The [original proof](../lean/Expect.lean) assumed silence ended the operation. [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) allows the client to proceed. A late 100 after that timeout must never start a second writer. We reused the single-use transition, [specified which prefixes permit release](../lean/ContinueWait.lean) and left the silence and parser assumptions visible. [TLC](../tla/TimedContinue.tla) caught a timer reset on 103. The wire test that sends an immediate hint can still pass with that defect.
 
 All three public clients passed [13 new schedules](../conformance#waiting-for-100-continue). All nine pairs completed a granted upload and a successor. The standalone kit ran 405 schedules across eight profiles, including C# alone for server streaming. We rebuilt the native Rattle examples using the recorded Bazel actions and cached dependencies, then compared the binaries to their verdicts. A clean release build and a proof of how real transport events reach the [checked decisions](../evidence/EXPECT.md#waiting-in-the-public-clients) remain open.
+
+## 110 · Which implementation passed?
+
+We could report 405 passing schedules while leaving a basic question unanswered. How many exercised the API someone would actually call?
+
+The [project manifest](../conformance/project.json) separates the three public libraries from their direct client fixtures. The libraries ran 127, 124 and 124 schedules. The other 30 came from the fixtures. All three public clients ran the same tests. Only C# ran the three streaming server schedules.
+
+The [portable runner](../conformance#replay-a-project-in-ci) records a missing adapter as untested. A failed case retains its error and the IDs of the cases that never ran. A startup failure leaves the entire profile outstanding. Require the profiles your project promises in CI so removing one cannot silently turn a failure into a pass.

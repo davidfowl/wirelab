@@ -26,6 +26,36 @@ The runner appends arguments, launches the adapter directly without a shell and 
 python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-server
 ```
 
+### Replay a project in CI
+
+Put the commands you trust in a file named `adapters.json`. This example covers an echo server and a client in the same project. Remove either adapter to start with just one side.
+
+```json
+{
+  "version": 1,
+  "candidates": [
+    {
+      "name": "my-http11",
+      "adapters": [
+        {"profiles": ["server", "storage"], "command": ["./my-echo-server"]},
+        {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["./my-client", "{port}"]}
+      ]
+    }
+  ]
+}
+```
+
+```sh
+python conformance/test_runner.py
+python conformance/suite.py adapters.json --require server --require client > coverage.json
+```
+
+Each `--require` applies to **every** candidate. Choose the requirements your project intends to support. The checker validates the whole manifest before starting a process. A candidate can assign each profile to one command. Commands run in the current working directory. Use separate arguments without shell quoting inside the JSON. Ports default to ephemeral. For a fixed port, add a numeric `port` beside `command`. The report includes command arguments, so keep secrets out of them.
+
+The suite prints a summary to stderr. The JSON records the hashes of the manifest, vectors and both Python runners. Each candidate has one row per profile. A failure ends that profile, preserves the failing case and lists unrun cases under `untested`. The next profile can still run. A missing adapter leaves an entire profile untested. Exit 0 means every configured profile passed. Exit 1 means a test or launch failed. Invalid configuration or a missing required profile returns 2. Save the report alongside your candidate revision and binary hashes. Run [the proof checks](#3-connect-an-implementation-to-a-proof) separately.
+
+The [project manifest](project.json) is a worked example. Its programs come from the [HTTP/1.1 checkout](https://github.com/davidfowl/http11), outside the source kit. With those programs built, run `python conformance/suite.py conformance/project.json > coverage.json` from that checkout. The public libraries cover 127 schedules in .NET and 124 each in Blood and native Rattle. The latter two leave server streaming open. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+
 ### Server adapter
 
 Start listening on `127.0.0.1` at the decimal port appended to your command. The runner reserves an ephemeral port, releases it for startup and makes a readiness connection that closes without a request. It stops the process after the last case. Each schedule gets a new connection. Implement the application behavior in a test handler. The library under test must own HTTP parsing, framing and persistence.

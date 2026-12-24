@@ -3,6 +3,9 @@ import io
 import json
 import socket
 import unittest
+from unittest.mock import patch
+
+import suite
 
 from run import CASES, equal, observe_request, quiet, reply, upload_bytes, wire
 
@@ -96,6 +99,64 @@ class ObserverTests(unittest.TestCase):
         reply(reader, first)
         reply(reader, second)
         self.assertEqual(reader.read(), b"")
+
+
+class SuiteTests(unittest.TestCase):
+    def setUp(self):
+        self.adapter = {"profiles": ["server"], "command": ["./candidate"]}
+        self.config = {"version": 1, "candidates": [{"name": "demo", "adapters": [self.adapter]}]}
+
+    def report(self, required=()):
+        return suite.report(json.dumps(self.config).encode(), CASES.read_bytes(), required)
+
+    def test_manifest_validation_precedes_launch(self):
+        with patch("run.observe") as observer:
+            with self.assertRaisesRegex(ValueError, "missing required"):
+                self.report(["expect"])
+            for profiles in ([], ["server", "server"], ["server", "unknown"]):
+                self.adapter["profiles"] = profiles
+                with self.assertRaises(ValueError):
+                    self.report()
+            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                suite.report(b'{"version": 1, "version": 1}', CASES.read_bytes(), ())
+            observer.assert_not_called()
+
+    def test_untested_is_distinct_from_passed(self):
+        def successful(profile, cases, command, port):
+            for case in cases:
+                yield dict(id=case["id"], passed=True, schedules=1)
+
+        with patch("run.observe", successful):
+            result = self.report(["server"])
+        rows = result["candidates"]["demo"]
+        self.assertEqual(result["failedProfiles"], 0)
+        self.assertEqual(result["untestedProfiles"], len(rows) - 1)
+        self.assertEqual(rows[0]["status"], "passed")
+        self.assertEqual(rows[0]["untested"], [])
+        self.assertEqual(result["passedSchedules"], len(rows[0]["results"]))
+        self.assertTrue(all(r["status"] == "untested" and r["untested"] for r in rows[1:]))
+
+    def test_failure_preserves_unrun_cases(self):
+        def broken(profile, cases, command, port):
+            if profile == "server":
+                yield dict(id=cases[0]["id"], passed=False, error="short")
+            else:
+                raise OSError("startup")
+
+        self.adapter["profiles"].append("storage")
+        with patch("run.observe", broken):
+            result = self.report()
+        first, second = result["candidates"]["demo"][:2]
+        self.assertEqual(result["failedProfiles"], 2)
+        self.assertEqual(first["results"][0]["error"], "short")
+        self.assertTrue(first["untested"])
+        self.assertEqual(second["error"], "startup")
+        self.assertTrue(second["untested"])
+        self.assertEqual(result["passedSchedules"], 0)
+
+    def test_empty_observer_fails(self):
+        with patch("run.observe", return_value=(x for x in ())):
+            self.assertEqual(self.report()["failedProfiles"], 1)
 
 
 if __name__ == "__main__":

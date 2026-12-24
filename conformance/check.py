@@ -22,7 +22,7 @@ def export(path):
     files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue") for ext in ("tla", "cfg")]
     files += ["conformance/" + name for name in
               ("README.md", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
-               "ContinueAdapter.lean", "cases.json", "run.py", "check.py", "test_runner.py")]
+               "ContinueAdapter.lean", "project.json", "cases.json", "run.py", "suite.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
         for name in sorted(files):
             bundle.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())

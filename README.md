@@ -14,6 +14,12 @@ Start with the [portable conformance kit](conformance). Supply a small server or
 python conformance/check.py --export http11-kit.zip
 ```
 
+For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report lists every untested profile and any cases left after a failure. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
+
+```sh
+python conformance/suite.py conformance/project.json --require client > coverage.json
+```
+
 ## Build an application
 
 | Library | Handler | Run from the repository root |

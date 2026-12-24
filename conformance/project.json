@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "candidates": [
+    {
+      "name": ".NET 11",
+      "adapters": [
+        {"profiles": ["server", "storage"], "command": ["dotnet", "examples/csharp/bin/Release/net11.0/Example.dll"]},
+        {"profiles": ["stream", "admission"], "command": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll"]},
+        {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["dotnet", "examples/client/csharp/bin/Release/net11.0/ClientExample.dll", "{port}"]}
+      ]
+    },
+    {
+      "name": "Blood",
+      "adapters": [
+        {"profiles": ["server", "storage"], "command": ["examples/blood/hello"]},
+        {"profiles": ["admission"], "command": ["tests/library/blood/checks"]},
+        {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["examples/client/blood/client", "{port}"]}
+      ]
+    },
+    {
+      "name": "Native Rattle",
+      "adapters": [
+        {"profiles": ["server", "storage"], "command": ["src/rattle/bazel-bin/hello"]},
+        {"profiles": ["admission"], "command": ["src/rattle/bazel-bin/handler_checks"]},
+        {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["src/rattle/bazel-bin/client_example", "{port}"]}
+      ]
+    },
+    {
+      "name": ".NET 11 direct fixture",
+      "adapters": [
+        {"profiles": ["client"], "port": 18093, "command": ["dotnet", "src/csharp/bin/Release/net11.0/Direct.dll"]}
+      ]
+    },
+    {
+      "name": "Blood direct fixture",
+      "adapters": [
+        {"profiles": ["client"], "port": 18093, "command": ["src/blood/wire"]}
+      ]
+    },
+    {
+      "name": "Native Rattle direct fixture",
+      "adapters": [
+        {"profiles": ["client"], "port": 18093, "command": ["src/rattle/bazel-bin/wire"]}
+      ]
+    }
+  ]
+}

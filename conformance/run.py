@@ -12,6 +12,8 @@ import time
 
 HOST = "127.0.0.1"
 TIMEOUT = 8
+CLIENTS = ("client", "client-api", "duplex", "expect")
+PROFILES = ("server", "storage", "stream", "admission", *CLIENTS)
 CASES = Path(__file__).with_name("cases.json")
 
 
@@ -337,12 +339,37 @@ def expect(case, listener, command):
         yield case["id"]
 
 
+def observe(profile, cases, command, port):
+    is_client = profile in CLIENTS
+    port = port if port is not None else (18093 if is_client else 0)
+    context = socket.create_server((HOST, port)) if is_client else endpoint(command, port)
+    with context as target:
+        if is_client:
+            target.settimeout(TIMEOUT)
+        if profile == "duplex":
+            target.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
+        for case in cases:
+            try:
+                if is_client:
+                    reader = {"duplex": duplex, "expect": expect}.get(profile, client)
+                    runs = list(reader(case, target, command))
+                else:
+                    run = {"storage": storage, "admission": admission}.get(profile, server)
+                    runs = list(run(case, target))
+                if not runs:
+                    raise ValueError("empty schedule")
+            except Exception as exc:
+                yield dict(id=case["id"], passed=False, error=str(exc))
+                return
+            yield dict(id=case["id"], passed=True, schedules=len(runs))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
     parser.add_argument("--case", help="run one exact case ID")
     parser.add_argument("--vectors", type=Path, default=CASES)
-    parser.add_argument("profile", choices=("server", "storage", "stream", "admission", "client", "client-api", "duplex", "expect"))
+    parser.add_argument("profile", choices=PROFILES)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     spec = json.loads(args.vectors.read_text())
@@ -351,28 +378,10 @@ def main():
              and (not args.case or c["id"] == args.case)]
     if not args.command or not cases or len({c["id"] for c in cases}) != len(cases):
         parser.error("provide an adapter command and select at least one unique case")
-    is_client = args.profile in ("client", "client-api", "duplex", "expect")
-    port = args.port if args.port is not None else (18093 if is_client else 0)
-    context = socket.create_server((HOST, port)) if is_client else endpoint(args.command, port)
-    with context as target:
-        if is_client:
-            target.settimeout(TIMEOUT)
-        if args.profile == "duplex":
-            target.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
-        for case in cases:
-            try:
-                if is_client:
-                    observe = {"duplex": duplex, "expect": expect}.get(args.profile, client)
-                    runs = list(observe(case, target, args.command))
-                else:
-                    run = {"storage": storage, "admission": admission}.get(args.profile, server)
-                    runs = list(run(case, target))
-                if not runs:
-                    raise ValueError("empty schedule")
-            except Exception as exc:
-                print(json.dumps(dict(id=case["id"], passed=False, error=str(exc))), flush=True)
-                return 1
-            print(json.dumps(dict(id=case["id"], passed=True, schedules=len(runs))), flush=True)
+    for result in observe(args.profile, cases, args.command, args.port):
+        print(json.dumps(result), flush=True)
+        if not result["passed"]:
+            return 1
     return 0
 
 
