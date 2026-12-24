@@ -11,7 +11,7 @@ internal enum BodyHandling { Buffer, Drain, Stream, EarlyFinal, Handoff }
 
 internal readonly record struct RequestHead(
     string Method, string Target, string Path, string Authority,
-    bool Close, bool Continue, bool Te, bool Willing);
+    bool Close, bool Continue, bool Te, bool Willing, string? UpgradeProtocol);
 
 internal abstract class ServerApplication
 {
@@ -28,9 +28,11 @@ internal abstract class ServerApplication
         BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime);
 }
 
-internal sealed class BufferedApplication(RequestHandler handler, long capacity) : ServerApplication
+internal sealed class BufferedApplication(RequestHandler handler, ServerOptions options) : ServerApplication
 {
-    private long _available = capacity;
+    public override string? TunnelAuthority => options.TunnelAuthority;
+    public override string? UpgradeProtocol => options.UpgradeProtocol;
+    private long _available = options.MaxBufferedBodyBytes;
 
     internal readonly struct Reservation(BufferedApplication owner, int bytes) : IDisposable
     {
@@ -60,7 +62,10 @@ internal sealed class BufferedApplication(RequestHandler handler, long capacity)
     {
         var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,
             body?.Retain() ?? ReadOnlyMemory<byte>.Empty,
-            Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
+            Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)))
+        {
+            UpgradeProtocol = head.UpgradeProtocol
+        };
         return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, lifetime);
     }
 }

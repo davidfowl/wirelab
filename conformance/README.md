@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 65 behaviors across eleven network profiles. Scripted [reader](#control-the-last-read) and [handoff](#transfer-a-client-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 65 behaviors across eleven network profiles. Scripted [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -139,7 +139,8 @@ The [project manifest](project.json) is a worked example. Its programs come from
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
-    --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" > coverage.json
+    --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
+    --require-server-handoff-for ".NET 11" > coverage.json
 ```
 
 Each public library covers 951 schedules. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
@@ -356,6 +357,36 @@ python conformance/check.py --handoff-adapter MyHandoff.lean
 The inputs are CONNECT intent, status, close option, Connection nomination of Upgrade, protocol selection state and presence of either framing field. [HandoffDecision.owner](../lean/HandoffDecision.lean) connects state 1 to exactly one matching layer across arbitrary field lists, then connects authorization to the bytes the next reader owns. Your parser must still produce those classifications and your transport must preserve the suffix. Document how you link your actual decision to the Lean function. A handwritten model alone leaves that link open.
 
 [HandoffReads.ownership](../lean/HandoffReads.lean) accounts for the prefix drained by the application, the bytes still buffered and the bytes yet to arrive. It assumes a valid field block and an authorized switch. The [Switch model](../tla/Switch.tla) explores three request intents, five response classes and two opaque bytes, with weak fairness of work as a whole. TLC checks 372 states. The discard mutation can finish with no payload. The checker maps that failure to `switch.discard` above and removes `Exact` to show why checking completion alone misses it. None of these checks proves an adapter faithfully reports ownership.
+
+### Transfer a server connection
+
+The HTTP handler decides whether to switch. The new protocol can start only after the server writes and flushes the entire switching response. To make that ordering observable, give the [server observer](server_handoff.py) a duplex test transport with a separate flush operation.
+
+```sh
+python conformance/server_handoff.py -- ./my-server --server-handoff
+```
+
+Start a fresh connection for each line of stdin. Read `MODE WIDTH INPUT_HEX`, using `-` for empty input. Each transport read returns the smaller of the requested size, WIDTH and the remaining input, followed by EOF. Enable persistent connections with room for another request. Configure CONNECT for `origin.test:443` and GET Upgrade for `chat/Ab`. Use the library's own parsing and eligibility checks. Have the handler accept an eligible CONNECT with 200 or an eligible Upgrade with 101, adding `X-Accept: yes` to either. Return 403 with zero content length otherwise. Malformed heads and invalid CONNECT requests can fail before dispatch. The [C# adapter](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/ServerHandoffProbe.cs) shows the separation.
+
+| MODE | Behavior |
+|---|---|
+| `accept` | The owner writes hex `00ff`, flushes and reads opaque input in pieces of at most three bytes through EOF. |
+| `decline` | The handler returns an empty 403 even when eligible. |
+| `write-error` | Record the first seven bytes of the switching response and fail the write. |
+| `flush-error` | Record the complete response head and fail its flush. |
+| `owner-error` | Fail on entry to the owner before any opaque I/O. |
+
+Print `CALLS OWNERS FETCHED COMMITTED INPUT_HEX OUTPUT_HEX` once per line. The first two counts measure HTTP handler and protocol callback entries. At callback entry record cumulative bytes fetched from the transport and bytes successfully flushed. With no callback report `-1 0` for those positions. Finish with opaque bytes delivered to the owner and **all** captured output, using `-` for empty buffers. A failed switch cannot append a second HTTP response. The 1,234 schedules include a suffix that looks like a second request, every read width for five accepted heads, truncated heads and failures on both sides of the switch.
+
+In CI set `"serverHandoff": ["./my-server", "--server-handoff"]` beside `adapters` and pass `--require-server-handoff-for NAME`. Missing commands remain untested under `serverHandoffs`.
+
+Copy [ServerHandoffAdapter.lean](ServerHandoffAdapter.lean) and replace its gate with your server's decision. The eight inputs are CONNECT, GET, closing or last request, Expect, positive content length or any transfer coding, destination match, Connection nomination and offered protocol membership. Validate the head and authority first.
+
+```sh
+python conformance/check.py --server-handoff-adapter MyServer.lean
+```
+
+[The theorem](../lean/ServerHandoff.lean) composes the gate with application consent, write and flush outcomes and a well-formed field boundary. It relates the bytes already fetched to the bytes read later across arbitrary splits. A handwritten adapter leaves a gap to the binary. Even a proof of a compiled gate still takes I/O outcomes as inputs. Measure those at the callback.
 
 ### Uploads with simultaneous responses
 

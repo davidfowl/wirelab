@@ -7,6 +7,18 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
 
+if (args is ["server-handoff", var serverLibrary]) {
+    var type = Assembly.LoadFile(Path.GetFullPath(serverLibrary)).GetType("Wire", true)!;
+    var gate = type.GetMethod("HandoffAllowed", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var code = gate.GetMethodBody()!;
+    if (gate.IsGenericMethod || code.ExceptionHandlingClauses.Count != 0 || code.LocalVariables.Count != 0 ||
+        !gate.GetParameters().Select(p => p.ParameterType).SequenceEqual(Enumerable.Repeat(typeof(bool), 8)) ||
+        gate.ReturnType != typeof(bool))
+        throw new InvalidDataException("Unexpected server handoff decision");
+    Console.WriteLine(Convert.ToHexString(code.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["upgrade-table", var library]) {
     var type = Assembly.LoadFile(Path.GetFullPath(library)).GetType("UpgradeTable", true)!;
     var stepMethod = type.GetMethod("Step", BindingFlags.Static | BindingFlags.Public)!;

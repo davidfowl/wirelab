@@ -16,7 +16,7 @@ A handler can retain `HttpRequest.Body`. [BodyBuffer](../BodyBuffer.cs) stages i
 
 The [stateful example](../../../comparison/boundary/csharp/Program.cs) keeps request data in a concurrent dictionary. Requests on one connection dispatch serially, while separate workers may access the dictionary concurrently. The handler copies the body before retaining it.
 
-Timeouts are independent. The header budget covers the request line and all fields. The body budget includes chunk metadata and trailers. The handler and response writer each get a separate deadline. `DrainTimeout` bounds teardown and `AcceptRetryDelay` sets the pause after a failed accept. `HandoffTimeout` applies to a host that supports protocol switching. The buffered public adapter never switches protocols.
+Timeouts are independent. The header budget covers the request line and all fields. The body budget includes chunk metadata and trailers. The handler and response writer each get a separate deadline. `DrainTimeout` bounds teardown and `AcceptRetryDelay` sets the pause after a failed accept.
 
 [Application.cs](../Application.cs) validates the complete response head before sending it. A handler exception before commitment produces a 500 and closes the connection if the connection is still active. A failed write ends the exchange.
 
@@ -53,6 +53,47 @@ The callback runs synchronously after header validation and before the first res
 * `Write` and `Text` require a known length and buffer the response. They cannot stream an unbounded result. Do not retain the destination. An asynchronous transport keeps its lease until the write finishes, including during cancellation.
 
 [What the tests and measurements establish](../../../bench/WRITERS.md)
+
+## Accepting a protocol switch
+
+Both options are disabled by default. This example accepts an echo protocol. It opens no outbound socket. Check application permissions before accepting a real tunnel or upgrade.
+
+```csharp
+using Http11;
+
+var options = new ServerOptions
+{
+    TunnelAuthority = "origin.test:443",
+    UpgradeProtocol = "chat/Ab",
+    HandoffTimeout = TimeSpan.FromMinutes(1)
+};
+await HttpServer.ListenAsync(options, Handle);
+
+static ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token) =>
+    ValueTask.FromResult(request.Method == "CONNECT" ? HttpResponse.AcceptTunnel(Echo)
+        : request is { Path: "/chat", UpgradeProtocol: not null } ? HttpResponse.AcceptUpgrade(Echo)
+        : new HttpResponse(403));
+
+static async ValueTask Echo(ServerHandoff channel, CancellationToken token)
+{
+    var buffer = new byte[8192];
+    while (true)
+    {
+        int count = await channel.ReadAsync(buffer);
+        if (count == 0) return;
+        await channel.WriteAsync(buffer.AsMemory(0, count));
+        await channel.FlushAsync();
+    }
+}
+```
+
+* CONNECT requires an exact configured destination with port and a matching Host. With a valid head, disabled CONNECT gets 501 and another destination gets 403. The handler can refuse with an ordinary error response, which ends the connection. Returning an ordinary 2xx for CONNECT is a handler error.
+* For GET, `request.UpgradeProtocol` identifies the configured protocol only if Connection nominates Upgrade and the offer includes it. Names compare without ASCII case, versions match exactly. The server selects one layer. Changing the application header collection cannot make a request eligible.
+* Both paths require another request slot, no close decision, no pending Expect, no transfer coding and no positive content length. The library generates the 200 or 101 head. Additional validated headers are allowed. Framing fields, bodies and trailers are forbidden.
+
+The [channel](../ServerHandoff.cs) becomes available after the complete head flushes. It uses the existing pooled receive window for read-ahead and delivers that prefix first. Await each operation. One read can overlap one write or flush. The callback borrows the channel until it returns. The server revokes access and cancels and drains abandoned I/O before releasing the receive buffer. Failures after the write starts end HTTP permanently. With `ServeConnectionAsync`, close the underlying stream after the task completes.
+
+`HandoffTimeout` defaults to five seconds total for writing the head and running the callback. Channel operations share that deadline. Pass the supplied token to other asynchronous work. A transport that ignores cancellation can delay cleanup. See the [proof and failure cases](../../../spec/HANDOFF.md#when-may-a-server-publish-the-channel).
 
 ## Streaming a response
 

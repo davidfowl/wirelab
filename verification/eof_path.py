@@ -25,9 +25,16 @@ def extract(assembly,path):
     end=j+a['HandlerLength']
     pump=find('Wire::System.Threading.Tasks.Task`1[Wire+Trailer[]] Pump(Mode, Int32, BodyBuffer, System.IO.Stream)')
     result=find('System.Runtime.CompilerServices.TaskAwaiter`1[Wire+Trailer[]]::Trailer[] GetResult()')
+    # Bind both skip targets by instruction identity. Async state-machine
+    # growth can widen the jump past the await without changing the filter.
+    [exit_pc] = rows[l+32]['targets']
+    [clear_pc] = rows[l+21]['targets']
     if not (b['TryOffset']<a['TryOffset']<=pump<result<i<j<end<=k<l and
             i==a['TryOffset']+a['TryLength'] and k==b['TryOffset']+b['TryLength'] and
-            l==k+64 and b['HandlerLength']==10 and rows[l+32]['targets']==[l+180]):
+            l==k+64 and b['HandlerLength']==10 and l+90 < exit_pc < l+256 and
+            rows[exit_pc]['name'] in ('leave.s','leave') and rows[exit_pc]['end']==clear_pc and
+            rows[clear_pc]['name']=='ldarg.0' and rows[clear_pc+1]['name']=='ldnull' and
+            rows[clear_pc+2]['name']=='stfld' and rows[clear_pc+2]['symbol']==rows[k+24]['symbol']):
         raise ValueError('Unexpected exception regions')
     print('Session pump',pump,'GetResult',result,'inner region',a,'outer region',b)
     # Local numbering follows compiler allocation. Bind only the typed
@@ -43,14 +50,17 @@ def extract(assembly,path):
                  exceptionLocal=store(k+12, 'System.Exception'),
                  selectorLocal=store(k+80, 'System.Int32'),
                  rejectionLocal=store(k+113, 'Wire+Rejection'))
-    values=dict(inner=list(raw[i:end]),outer=list(raw[k:l+90]),
+    selector=rows[l+3]
+    if selector['name']!='stfld' or not re.fullmatch(r'Wire\+<Session>d__\d+::Int32 <>7__wrap\d+',selector['symbol']):
+        raise ValueError('Unexpected selector field')
+    values=dict(skipWrite=exit_pc-(l+37),skipHandler=clear_pc-(l+26),inner=list(raw[i:end]),outer=list(raw[k:l+90]),
         eof=token(i,'System.IO.EndOfStreamException'),
         committed=field(r'Boolean <committed>5__\d+'),
         text=token(j+1,'Incomplete request body'),
         ctor=token(j+8,'System.IO.InvalidDataException::Void .ctor(System.String, System.Exception)'),
         exception=token(k,'System.Exception'),ex=field(r'System.Exception <ex>5__\d+'),
         invalid=token(k+35,'System.IO.InvalidDataException'),reject=token(k+48,'Wire+Rejection'),
-        flag=field(r'Int32 <>7__wrap3'),status=token(l+64,'Wire+Rejection::Int32 get_Status()'),
+        flag=token(l+3,selector['symbol']),status=token(l+64,'Wire+Rejection::Int32 get_Status()'),
         start=token(l+70,'Wire::System.String Start(Int32, Boolean)'),
         empty=token(l+75,'Content-Length: 0\r\n\r\n'),
         concat=token(l+80,'System.String::System.String Concat(System.String, System.String)'),
@@ -58,7 +68,9 @@ def extract(assembly,path):
     with path.open('w') as f:
         print('namespace EOFBytes',file=f)
         for name,v in slots.items(): print(f'def {name} : Nat := {v}',file=f)
-        for name,v in values.items(): print(f'def {name} : List Nat := {v}',file=f)
+        for name,v in values.items():
+            ty='Nat' if isinstance(v,int) else 'List Nat'
+            print(f'def {name} : {ty} := {v}',file=f)
         print('end EOFBytes',file=f)
 
 if __name__=='__main__': extract(sys.argv[1],Path(sys.argv[2]))

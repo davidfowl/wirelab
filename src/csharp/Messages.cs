@@ -12,6 +12,9 @@ public sealed record HttpRequest(
     string Method, string Target, string Path, string Authority,
     IReadOnlyList<HttpField> Headers, ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers)
 {
+    /// <summary>The configured protocol if this GET can switch. The handler still decides whether to accept.</summary>
+    public string? UpgradeProtocol { get; internal init; }
+
     public string QueryString
     {
         get
@@ -44,6 +47,17 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
         generatedLength = length;
         this.source = source;
     }
+
+    internal sealed record Switch(bool Tunnel, ServerHandoffHandler Handler);
+    internal Switch? Handoff => source as Switch;
+
+    /// <summary>Accept a CONNECT to the listener's configured destination.</summary>
+    public static HttpResponse AcceptTunnel(ServerHandoffHandler handler) =>
+        new(200, null, new Switch(true, handler ?? throw new ArgumentNullException(nameof(handler))));
+
+    /// <summary>Accept the single protocol identified by HttpRequest.UpgradeProtocol.</summary>
+    public static HttpResponse AcceptUpgrade(ServerHandoffHandler handler) =>
+        new(101, null, new Switch(false, handler ?? throw new ArgumentNullException(nameof(handler))));
 
     /// <summary>Representation length in bytes, or null for an unknown-length stream.</summary>
     public int? ContentLength => source is null ? Body.Length : generatedLength;

@@ -307,14 +307,19 @@ sealed partial class Wire
                 pendingHead.Dispose();
                 if (draining.IsCancellationRequested) return;
                 bool expect = expectations.Pending && (mode == Mode.Chunks || length > 0);
+                // Preserve the parsed eligibility decision independently of mutable
+                // application headers. CONNECT never falls through to an ordinary 2xx.
+                bool allowed = (connect || app.UpgradeProtocol != null) &&
+                    HandoffAllowed(connect, parts[0] == "GET", close, expectations.Pending,
+                        length > 0 || coding != Transfer.Absent, host == app.TunnelAuthority,
+                        negotiation.Nominated, negotiation.Offered);
+                if (connect && !allowed) throw new InvalidDataException();
                 var head = new RequestHead(parts[0], parts[1], path, SelectAuthority(absolute, host),
-                    close, expect, negotiation.Te, preferences.Willing);
+                    close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);
                 var handling = app.Prepare(head);
                 if (handling == BodyHandling.Handoff)
                 {
-                    if (close || expectations.Pending || length > 0 || coding != Transfer.Absent ||
-                        (connect ? host != app.TunnelAuthority : !negotiation.Nominated || !negotiation.Offered))
-                        throw new InvalidDataException();
+                    if (!allowed) throw new InvalidDataException();
                     timeout.CancelAfter(options.HandoffTimeout);
                     committed = true;
                     await Write(connect ? Start(200, false) + "\r\n" :

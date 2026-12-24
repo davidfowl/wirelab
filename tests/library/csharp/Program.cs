@@ -1,5 +1,23 @@
 using Http11;
 
+if (args is ["server-handoff-lifetime"])
+{
+    await ServerHandoffLifetime.Check();
+    return;
+}
+
+if (args is ["--server-handoff"])
+{
+    await ServerHandoffProbe.Run();
+    return;
+}
+
+if (args is ["--server-handoff", var switchPort])
+{
+    await ServerHandoffProbe.Listen(int.Parse(switchPort));
+    return;
+}
+
 if (args is ["--handoff"])
 {
     await HandoffProbe.Run();

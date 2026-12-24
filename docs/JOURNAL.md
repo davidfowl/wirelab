@@ -1652,3 +1652,11 @@ The [Blood client](../examples/client#taking-ownership-in-blood) now moves the H
 Then we made CONNECT stop one code early. [All 841 tests still passed](../spec/HANDOFF.md#what-did-841-handoff-tests-miss). The observer had covered every read width of 200 and 201 but had never supplied a 299. Lean proved the changed decision disagreed with the contract for that status. We added 1,000 portable cases, one for every valid status under each intent. They exposed the omission in the rebuilt binary.
 
 For a new implementation, enumerate small semantic domains separately from byte segmentation. Use a proof over arbitrary inputs for the decision and challenge the adapter with a real implementation change. Preserve the original group so the next reader can reproduce the gap. This experiment found a gap in our tests. It adds no historical CVE and makes no claim about overall defect rates.
+
+## 126 · A successful write can still leave the owner waiting
+
+We gave the [public .NET server](../src/csharp/Http11#accepting-a-protocol-switch) a protocol callback and asked when it could start. The RFCs define the wire boundary. They leave the local transport API to us. We chose to wait until the switching head has flushed. Otherwise the peer could be waiting for a response while the callback waits for the peer.
+
+We [changed two builds](../spec/HANDOFF.md#how-could-the-proof-pass-with-a-missing-flush). Lean and the observer both caught a missing Connection check. Removing the flush preserved the entire compiled decision. Even the captured output looked right. Recording **bytes flushed when the callback started** exposed the error. Future servers can reuse that observation without sharing our API.
+
+The larger async method also changed compiler-generated field numbers and branch distances. The [EOF extractor](../verification/eof_path.py) now identifies the selector store and both skip targets by their instructions and passes the actual distances to [Lean](../lean/EOFIL.lean). We reran the head and body EOF controls. The changed error paths still failed. This was a change in the verification tooling, with no change to the EOF rule.

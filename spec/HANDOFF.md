@@ -1,6 +1,6 @@
 # Crossing the HTTP/1.1 boundary
 
-The [public clients](../examples/client) can give the application a stream after CONNECT or a successful single-layer Upgrade. The [status 299 experiment](#what-did-841-handoff-tests-miss) shows how to test that decision in a new implementation. The public server APIs still need an equivalent ownership transfer.
+The [public clients](../examples/client) can give the application a stream after CONNECT or a successful single-layer Upgrade. The [status 299 experiment](#what-did-841-handoff-tests-miss) shows how to test that decision in a new implementation. The [.NET server](#when-may-a-server-publish-the-channel) exposes a scoped callback. The [portable checks](../conformance#transfer-a-server-connection) let another server test the same boundary.
 
 The direct client and server support a local echo protocol named
 `fixture/1` and a CONNECT endpoint that terminates at the listener itself.
@@ -63,6 +63,39 @@ flowchart TD
 ```
 
 With [Blood](../src/blood/client_handoff.blood), the original variable is consumed even when local validation fails. That exit returns the original connection in `.Invalid`. With [C#](../src/csharp/ClientHandoff.cs) and [Rattle](../src/rattle/src/client_handoff.rs), the caller keeps an HTTP object that rejects new requests once a write has started. The [portable checks](../conformance#transfer-a-client-connection) observe the same outcome through each language's API.
+
+## When may a server publish the channel?
+
+A client can send the head and the first bytes of the new protocol in one read. Suppose those bytes happen to form a second GET. Whether that GET belongs to HTTP depends on the outcome of the first request. The [public .NET server](../src/csharp/Http11#accepting-a-protocol-switch) makes three decisions in order.
+
+```mermaid
+flowchart LR
+    A[Validated request] --> B{Eligible?}
+    B -->|Yes| C{Handler accepts?}
+    B -->|No| D[HTTP handling or rejection]
+    C -->|No| D
+    C -->|Yes| E[Write switching head]
+    E --> F[Flush]
+    F -->|Success| G[Owner reads buffered suffix first]
+    E -->|Failure| H[End connection]
+    F -->|Failure| H
+    G --> H
+```
+
+1. **Eligibility.** [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires Connection to nominate Upgrade. The server can select a protocol from a longer offer. Compare names without ASCII case and versions exactly. [CONNECT](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) uses the destination instead. We restrict CONNECT to one configured authority with matching Host and Upgrade to one configured layer on GET. Our profile rejects switching with pending Expect, positive content length, transfer coding, close or an exhausted request budget.
+2. **Consent.** An eligible request can still get a 403. Only an explicit acceptance supplies an owner. We validate the status and extra fields before starting the write. The server emits 200 for a tunnel and 101 for Upgrade. Neither response has HTTP content or framing fields. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) puts the boundary at the end of the head.
+3. **Commitment.** A buffered write can succeed while a flush fails. Our library requires both to finish before the callback runs. A flush is a local transport observation. It says nothing about delivery to the peer. Once writing starts, a failure cannot produce a second status. After transfer the callback reads the pooled prefix before any further socket input. HTTP never resumes.
+
+### How could the proof pass with a missing flush?
+
+[Lean](../lean/ServerHandoffIL.lean) interprets the same 26 bytes of Release CIL in the standalone and library builds. `ServerHandoffIL.complete` checks all 256 combinations of eight Boolean inputs without axioms. It proves the helper returns the specified answer, including the cases that must succeed. [The ownership theorem](../lean/ServerHandoff.lean) composes that result with arbitrary lists of classified offers and a segmented, well-formed field block. It gives the owner exactly the early suffix followed by subsequent bytes if eligibility, acceptance, write and flush all succeed.
+
+| Change in a temporary build | What Lean saw | What the [portable observer](../conformance#transfer-a-server-connection) saw |
+|---|---|---|
+| Ignore Connection nomination | An offer alone changed the compiled answer from false to true. | A callback ran for a GET with only `Upgrade: ChAt/Ab`. |
+| Remove the flush | The eligibility instructions stayed identical. The ownership theorem still assumes accurate completion events. | At entry the callback saw zero flushed bytes, even though the complete 200 head was in the write buffer. |
+
+Run [the experiment](../evidence/check-server-handoff.py) after building the Release [test programs](../tests/library#public-server-handoff). The proof trusts the extractor, the CIL interpretation and the classified inputs. It does not establish that the caller passed the right arguments or waited for the right operations. The [lifetime checks](../tests/library/csharp/ServerHandoffLifetime.cs) exercise cancellation and revocation. The [switch model](../tla/Switch.tla) studies client ownership. Neither verifies live server transport scheduling. Blood and native Rattle still need public server adapters.
 
 ## Why transfer the buffer?
 

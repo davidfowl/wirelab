@@ -17,6 +17,11 @@ public sealed record ServerOptions
     public TimeSpan HandlerTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan AcceptRetryDelay { get; init; } = TimeSpan.FromMilliseconds(100);
+    /// <summary>Exact CONNECT destination including port. Null disables CONNECT.</summary>
+    public string? TunnelAuthority { get; init; }
+    /// <summary>One supported protocol name with optional version. Null disables Upgrade.</summary>
+    public string? UpgradeProtocol { get; init; }
+    /// <summary>Total budget for writing the switching head and running the protocol callback.</summary>
     public TimeSpan HandoffTimeout { get; init; } = TimeSpan.FromSeconds(5);
     /// One deadline across all connections after a graceful stop.
     public TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(30);
@@ -48,6 +53,7 @@ public sealed record ServerOptions
         ValidateTimeout(ShutdownTimeout);
         ValidateTimeout(DrainTimeout);
         ValidateTimeout(HandoffTimeout);
+        Wire.ValidateHandoffOptions(this);
         ValidateTimeout(AcceptRetryDelay);
     }
 }

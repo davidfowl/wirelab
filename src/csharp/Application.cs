@@ -34,6 +34,7 @@ sealed partial class Wire
         int headStart;
         BodyWrite placement;
         HttpResponse? streaming = null;
+        bool switching = false;
         bool chunked;
         ReadOnlyMemory<byte> data;
         try
@@ -41,6 +42,23 @@ sealed partial class Wire
             lifetime.CancelAfter(options.HandlerTimeout);
             var operation = handler(request, token);
             var response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
+            if (response.Handoff is { } handoff)
+            {
+                PrepareHandoff(request, response, handoff);
+                // Past this point even a failed flush may have transferred bytes.
+                // A second HTTP status would corrupt the new protocol.
+                switching = true;
+                lifetime.CancelAfter(options.HandoffTimeout);
+                await RunHandoffAsync(handoff.Handler, lifetime);
+                return false;
+            }
+            // RFC 9112 §6.3. A successful CONNECT needs a protocol owner.
+            // Ordinary refusals end the connection, including any read-ahead.
+            if (request.Method == "CONNECT")
+            {
+                if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
+                close = true;
+            }
             data = response.Body;
             if (response.GeneratesBody && !data.IsEmpty) throw new InvalidDataException();
             // A stream of unknown length cannot promise an empty representation.
@@ -73,7 +91,7 @@ sealed partial class Wire
                 if (placement == BodyWrite.Combined) output.Append(data.Span);
             }
         }
-        catch (Exception)
+        catch (Exception) when (!switching)
         {
             token.ThrowIfCancellationRequested();
             // No part of the response has been committed.

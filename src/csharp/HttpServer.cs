@@ -17,7 +17,7 @@ public static class HttpServer
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(handler);
         options.Validate();
-        var application = new BufferedApplication(handler, options.MaxBufferedBodyBytes);
+        var application = new BufferedApplication(handler, options);
         return Wire.Listen(options, () => application, cancellationToken);
     }
 
@@ -29,7 +29,7 @@ public static class HttpServer
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(handler);
         options.Validate();
-        var application = new BufferedApplication(handler, options.MaxBufferedBodyBytes);
+        var application = new BufferedApplication(handler, options);
         return Wire.ListenGracefully(options, () => application, stopping);
     }
 
@@ -41,7 +41,7 @@ public static class HttpServer
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
-        var application = new BufferedApplication(handler, options.MaxBufferedBodyBytes);
+        var application = new BufferedApplication(handler, options);
         return Wire.RunAsync(stream, options, () => application, cancellationToken);
     }
 }

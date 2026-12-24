@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-MODULES = ("Handoff", "Relay", "HandoffReads", "Upgrade", "HandoffDecision", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
+MODULES = ("Handoff", "Relay", "HandoffReads", "Upgrade", "HandoffDecision", "ServerHandoff", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ReadEnd", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
@@ -23,7 +23,7 @@ def export(path):
     files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "server_handoff.py", "ServerHandoffAdapter.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -32,7 +32,7 @@ def export(path):
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, action, handoff):
+def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, action, handoff, server_handoff):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
                                 text=True, cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
@@ -40,7 +40,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
         if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "HandoffReads"):
-            claims = ("clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
+            claims = ("serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
             if name == "ShutdownDecision":
@@ -61,6 +61,8 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
     for name in MODULES:
         shutil.copyfile(ROOT / "lean" / (name + ".lean"), work / (name + ".lean"))
         compile_module(name)
+    shutil.copyfile(server_handoff, work / "ServerHandoffAdapter.lean")
+    compile_module("ServerHandoffAdapter")
     shutil.copyfile(handoff, work / "HandoffAdapter.lean")
     compile_module("HandoffAdapter")
     shutil.copyfile(action, work / "ShutdownAction.lean")
@@ -91,6 +93,10 @@ import ContinueAdapter
 import PressureAdapter
 import ShutdownAdapter
 import HandoffAdapter
+import ServerHandoffAdapter
+
+def serverHandoff := ServerHandoff.owner (gate := ServerCandidate.eligible) ServerCandidate.refines
+#print axioms serverHandoff
 
 -- Apply the exact ownership theorem to the candidate decision.
 def clientHandoff := HandoffDecision.owner (gate := HandoffCandidate.gate) HandoffCandidate.refines
@@ -481,6 +487,7 @@ if __name__ == "__main__":
     parser.add_argument("--adapter", type=Path, help="check a local Lean implementation of the adapter contract")
     parser.add_argument("--client-adapter", type=Path, help="check a local Lean model of client reuse")
     parser.add_argument("--reuse-adapter", type=Path, help="check a local post-framing reuse decision")
+    parser.add_argument("--server-handoff-adapter", type=Path, help="check a server eligibility decision")
     parser.add_argument("--handoff-adapter", type=Path, help="check a local CONNECT and Upgrade decision")
     parser.add_argument("--upload-adapter", type=Path, help="check a local Lean model of stopping an upload")
     parser.add_argument("--continue-adapter", type=Path, help="check a local Lean model of Expect decisions")
@@ -494,7 +501,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         if any((args.lean, args.adapter, args.client_adapter, args.reuse_adapter, args.upload_adapter, args.handoff_adapter,
-                args.continue_adapter, args.pressure_adapter, args.shutdown_adapter, args.shutdown_action)):
+                args.server_handoff_adapter, args.continue_adapter, args.pressure_adapter, args.shutdown_adapter, args.shutdown_action)):
             proofs(work, args.adapter or HERE / "Adapter.lean", args.client_adapter or HERE / "ClientAdapter.lean",
                    args.reuse_adapter or HERE / "ReuseAdapter.lean",
                    args.upload_adapter or HERE / "UploadAdapter.lean",
@@ -502,7 +509,8 @@ if __name__ == "__main__":
                    args.pressure_adapter or HERE / "PressureAdapter.lean",
                    args.shutdown_adapter or HERE / "ShutdownAdapter.lean",
                    args.shutdown_action or HERE / "ShutdownAction.lean",
-                   args.handoff_adapter or HERE / "HandoffAdapter.lean")
+                   args.handoff_adapter or HERE / "HandoffAdapter.lean",
+                   args.server_handoff_adapter or HERE / "ServerHandoffAdapter.lean")
         if args.lean:
             handoff_oracle(work)
             eof_oracle(work)

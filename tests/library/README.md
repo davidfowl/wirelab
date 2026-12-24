@@ -69,7 +69,22 @@ python conformance/handoff.py -- src/rattle/bazel-bin/handler_checks --handoff
 RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.library.handoff
 ```
 
-[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [native probe](../../src/rattle/checks/handoff.rs) checks local validation, connection retirement, transport lifetime, empty reads and restoration of the read timeout. The [Blood probe](blood/handoff.blood) records descriptor closure, outbound data and short reads through its network layer. The [portable observer](../../conformance#transfer-a-client-connection) runs 841 boundary and refusal cases and 1,000 status decisions for each client. Run `python evidence/check-blood-handoff.py` to reproduce the [299 omission](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) and the compiler rejection of a moved handle. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public server adapters still have no switch operation.
+[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [native probe](../../src/rattle/checks/handoff.rs) checks local validation, connection retirement, transport lifetime, empty reads and restoration of the read timeout. The [Blood probe](blood/handoff.blood) records descriptor closure, outbound data and short reads through its network layer. The [portable observer](../../conformance#transfer-a-client-connection) runs 841 boundary and refusal cases and 1,000 status decisions for each client. Run `python evidence/check-blood-handoff.py` to reproduce the [299 omission](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) and the compiler rejection of a moved handle. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public .NET server adds six more exchanges to the 18 fixture exchanges.
+
+## Public server handoff
+
+The [.NET callback](../../src/csharp/Http11#accepting-a-protocol-switch) gets the read-ahead and the duplex transport after the switching head flushes. Build from the repository root with the pinned SDK and Lean available.
+
+```sh
+dotnet build src/csharp -c Release
+dotnet build verification/inspect -c Release
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
+python conformance/server_handoff.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --server-handoff
+python evidence/check-server-handoff.py
+```
+
+[The probe](csharp/ServerHandoffProbe.cs) records the callback's exact input and flush positions in 1,234 [portable schedules](../../conformance#transfer-a-server-connection). [Lifetime tests](csharp/ServerHandoffLifetime.cs) exercise overlapping operations, invalid response metadata, deadlines and an abandoned read. The [two changed builds](../../spec/HANDOFF.md#how-could-the-proof-pass-with-a-missing-flush) distinguish a wrong decision from an early callback. The loopback command above also runs all three clients against the public .NET server in both modes.
 
 ## EOF and client reuse
 

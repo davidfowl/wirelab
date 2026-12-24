@@ -1,4 +1,4 @@
-"""Exercise public handoff APIs against each local direct server."""
+"""Exercise public handoff APIs against the library and local direct servers."""
 from pathlib import Path
 import subprocess
 
@@ -17,7 +17,9 @@ CLIENTS = {
 if __name__ == "__main__":
     if RATTLE.read_bytes() != RATTLE.with_suffix(".verdict").read_bytes():
         raise RuntimeError("Rattle handoff adapter differs from the verdict")
-    for command, port in DIRECT:
+    public_port = 18093
+    public = [*CLIENTS[".NET 11"], "--server-handoff", str(public_port)]
+    for command, port in [*DIRECT, (public, public_port)]:
         with server(command, port):
             for name, client in CLIENTS.items():
                 for kind in ("connect", "upgrade"):

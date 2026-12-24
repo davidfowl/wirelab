@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import framing
 import handoff
+import server_handoff
 import shutdown
 import suite
 import window
@@ -38,6 +39,28 @@ class HandoffTests(unittest.TestCase):
             self.assertEqual(rows[f"status.upgrade.{code}"][4], upgrade)
         with self.assertRaisesRegex(ValueError, "expected 299"):
             handoff.observe(rows["status.connect.299"], "failed 0 - -")
+
+    def test_server_transfer_requires_flush_and_exact_suffix(self):
+        case = next(server_handoff.schedules())
+        head = b"HTTP/1.1 200 OK\r\nX-Accept: yes\r\n\r\n"
+        data = (head + server_handoff.GREETING).hex()
+        line = f"1 1 {case.transfer} {len(head)} {case.payload.hex()} {data}"
+        server_handoff.observe(case, line)
+        for altered, message in [
+            (line.replace(f" {len(head)} ", " 0 "), "before the exact head"),
+            (line.replace(case.payload.hex(), case.payload[1:].hex()), "opaque input"),
+            ("2" + line[1:], "HTTP handler count"),
+            (line + "00", "post-head output"),
+        ]:
+            with self.assertRaisesRegex(ValueError, message):
+                server_handoff.observe(case, altered)
+
+    def test_server_flush_failure_never_grants_ownership(self):
+        case = next(c for c in server_handoff.schedules() if c.name == "connect flush-error")
+        head = b"HTTP/1.1 200 OK\r\nX-Accept: yes\r\n\r\n"
+        server_handoff.observe(case, f"1 0 -1 0 - {head.hex()}")
+        with self.assertRaisesRegex(ValueError, "owner count"):
+            server_handoff.observe(case, f"1 1 0 0 - {head.hex()}")
 
     def test_read_ahead_stays_with_the_new_owner(self):
         case = next(c for c in handoff.schedules() if c[0] == "tunnel width=2")
@@ -464,6 +487,20 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("timed out", first["error"])
         self.assertEqual(second["status"], "passed")
         self.assertEqual(result["passedReadSchedules"], 1572)
+
+    def test_server_handoff_requires_its_own_adapter(self):
+        with self.assertRaisesRegex(ValueError, "missing required server handoff"):
+            suite.plans(self.config, [], [], server_switches=["demo"])
+        self.config["candidates"][0].update(adapters=[], serverHandoff=["probe"])
+        with patch("server_handoff.check", side_effect=ValueError("early owner")):
+            result = self.report()
+        self.assertEqual(result["failedServerHandoffs"], 1)
+        self.assertEqual(result["untestedHandoffs"], 1)
+        self.assertEqual(result["serverHandoffs"]["demo"]["error"], "early owner")
+        with patch("server_handoff.check", return_value=1234):
+            result = self.report()
+        self.assertEqual(result["passedServerHandoffSchedules"], 1234)
+        self.assertEqual(result["passedSchedules"] + result["passedHandoffSchedules"], 0)
 
     def test_handoff_is_independent_and_can_be_required(self):
         with self.assertRaisesRegex(ValueError, "missing required handoff"):
