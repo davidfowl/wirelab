@@ -151,11 +151,30 @@ The proof assumes successful writes and does not verify pool ownership. [WriteLi
 
 The [C# callback](../src/csharp/Http11#writing-a-response) fills the final span after the envelope is valid. For a fixed response, the first write includes the head and generated content. With negotiated trailers, the first write ends after the data and a second write sends the staged terminator and trailers. A generation failure before commitment can still produce a single 500. A failed transport write must never append a second status line. The compiled selection theorem above covers the existing memory path. The [callback checks](../tests/library/csharp/ResponseWriterChecks.cs) and [suspended transport](../tests/library/csharp/WriteLifetime.cs) exercise this additional path.
 
-The [Rattle writer](../src/rattle/src/lib.rs) sends the application's vector after a validated head. The [Blood writer](../src/blood/application.blood) coalesces fixed content that fits in the existing buffer. For larger fixed responses [transmit_pair](../src/blood/transport.blood) offers a head and body together. Chunked responses in Blood still copy content into the framing buffer.
+The [Blood writer](../src/blood/application.blood) coalesces the body and any trailer suffix when they fit in the existing head buffer. Otherwise [transmit_pair](../src/blood/transport.blood) offers the head and borrowed body together. A separate send finishes any trailer suffix. The [Rattle writer](../src/rattle/src/lib.rs) offers all three slices together. A streaming producer can supply one chunk at a time. In that case Rattle groups the size line, payload and CRLF, and holds the terminal chunk until the producer finishes.
 
 Suppose an 81-byte head precedes the payload and the first send accepts 4,014,080 bytes. The first **4,013,999 body bytes** have already gone out. Restarting at body offset zero duplicates them. A send stopping at byte 80 instead leaves one head byte and the whole body.
 
 [VectoredWrite.lean](../lean/VectoredWrite.lean) proves that the pending slices equal the unsent suffix after any sequence of reported partial writes. It also proves that restarting the body after crossing the boundary duplicates bytes. This assumes ordered prefix writes and representable offsets. The theorem covers the offset model. The Blood compiler, socket implementation, deadlines and eventual completion remain outside it.
+
+## When is the last slice finished?
+
+A producer writes `abc` as one chunk. The transport accepts four bytes, then one, then three. Here is the cursor before and after each return.
+
+| Bytes accepted so far | Size line | Data | Ending | Next unsent byte |
+| ---: | --- | --- | --- | --- |
+| 0 | `3\r\n` | `abc` | `\r\n` | `3` |
+| 4 | | `bc` | `\r\n` | `b` |
+| 5 | | `c` | `\r\n` | `c` |
+| 8 | | | | None |
+
+The [slice model](../lean/VectoredWrite.lean) proves that advancing any list of buffers by a reported count leaves exactly the unsent suffix. Repeating that operation preserves every byte and its order. A positive, bounded count reduces the remaining length. An interruption leaves the cursor alone. A successful return of zero with bytes pending must stop this writer.
+
+**Can the correct bytes still leave the writer stuck?** Change `n < length` to `n ≤ length` in the model. At eight bytes the last slice stays on the list with length zero. Concatenating the slices still yields the empty string. Even the theorem about delivery *if the list empties* still holds. But a loop that tests the list now asks for another write and can interpret a zero return as failure. The [portable negative control](../conformance/check.py) requires Lean to reject exactly the `drained` claim. Run `python conformance/check.py --lean`.
+
+A fixed response with no payload needs only its head. An empty chunked response can still owe `0\r\nX-End: ok\r\n\r\n` before the next status line. The `headOnly` theorem proves the single write preserves the byte sequence including an arbitrary successor exactly when both remaining slices are empty. The [trailer checks](../tests/library/response_trailers.py) exercise empty payloads on the real servers.
+
+The [native Rattle checks](../src/rattle/checks/server_handoff.rs) force every positive first-write length for three example vectors, plus interruptions, zero returns and late success. They test both output and dispatch of a pipelined successor. [Measured socket calls](../bench/rattle) check whether the Linux transport actually gathered the slices. Lean assumes the reported prefix is accurate. The model does not establish compiled equivalence, scheduling fairness or kernel behavior.
 
 ## What if a producer suspends?
 

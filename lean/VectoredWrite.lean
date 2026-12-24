@@ -73,8 +73,8 @@ theorem suffix (bs : List Bytes) (n : Nat) :
   | cons b bs ih =>
     rw [advance, List.flatten_cons]
     split
-    next h => rw [List.flatten_cons, List.drop_append_of_le_length (Nat.le_of_lt h)]
-    next h => rw [ih, ← List.drop_append (l₁ := b), Nat.add_sub_of_le (Nat.le_of_not_gt h)]
+    next h => rw [List.flatten_cons, List.drop_append_of_le_length (by omega)]
+    next h => rw [ih, ← List.drop_append (l₁ := b), Nat.add_sub_of_le (show b.length ≤ n by omega)]
 
 theorem drained (bs : List Bytes) (n : Nat) :
     advance bs n = [] ↔ bs.flatten.length ≤ n := by
@@ -114,6 +114,27 @@ theorem decreases (bs : List Bytes) (n : Nat) (fits : n ≤ bs.flatten.length) :
     (advance bs n).flatten.length < bs.flatten.length ↔ 0 < n := by
   rw [suffix, List.length_drop]; omega
 
+-- A fixed empty response can bypass the vector. Even without payload,
+-- a negotiated trailer section still contributes wire bytes (RFC 9112 §7.1).
+theorem headOnly (head body tail next : Bytes) :
+    head ++ next = (head ++ body ++ tail) ++ next ↔ body = [] ∧ tail = [] := by
+  constructor
+  · intro h
+    have sizes := congrArg List.length h
+    simp only [List.length_append] at sizes
+    exact ⟨List.length_eq_zero_iff.mp (by omega), List.length_eq_zero_iff.mp (by omega)⟩
+  · rintro ⟨rfl, rfl⟩
+    simp
+
+-- Weakening the boundary test to n ≤ length leaves an empty slice after
+-- an exact fit. A byte-only postcondition cannot distinguish it from [].
+theorem emptySlice (body : Bytes) :
+    [body.drop body.length].flatten = ([] : List Bytes).flatten ∧
+    [body.drop body.length] ≠ ([] : List Bytes) := by
+  simp
+
+#print axioms headOnly
+#print axioms emptySlice
 #print axioms suffix
 #print axioms drained
 #print axioms conservation

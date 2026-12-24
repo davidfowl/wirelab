@@ -1924,3 +1924,11 @@ The earlier 64 KiB p99 increase [reversed when we repeated the comparison](../be
 Allocation was easier to isolate. We split Host after its first two bytes in every request. The [test transport](../bench/csharp/SuspendedReadProbe.cs) can return a fragment inline or wait for the server to register its continuation. Removing the pool from ReadLineBytes cost nothing when only the first read suspended. It cost 144 B per GET when the second read suspended. The first wait happens before entering that method. The [other controls](../bench/paired/reader#what-does-pooling-save-when-reads-suspend) account for the rest of the 704 B difference when both reads wait.
 
 The experiment relies on a single thread and a warm pool. It gives us a reproducible cost per path. It leaves open how often a real socket takes each path and which thread resumes it.
+
+## 157 · Can every byte be correct and the write still fail?
+
+Blood already offered multiple slices to its transport. Rattle sent a chunk's size line, payload and CRLF separately. We tried a vector of borrowed slices. The [first trace](../bench/rattle) showed four fewer sends per two-chunk exchange. It also showed that the writer built a vector for an empty fixed successor. We now write just the head when both other slices are empty. Checking the payload alone would lose the terminal chunk and trailers of an empty chunked response.
+
+Then we changed one comparison in the [Lean cursor model](../spec/OUTBOUND.md#when-is-the-last-slice-finished). A write consuming exactly the remaining bytes left a single empty slice. All the byte-preservation claims still held. A writer waiting for the list to become empty could ask the transport to write again and treat the zero result as a failure. We added a separate condition for finishing and made the portable kit require that the altered model fail that condition.
+
+Native Rattle passed 261 partial-write and fault schedules. In the longer loopback comparison the revised writer used less CPU in 13 of 16 chunked pairs. Fixed length split evenly. Final resident memory rose slightly in all three cases. The slice proof assumes a transport that reports the prefix it actually took. We still need to link that model to the compiled cursor and measure worker availability with many slow readers.

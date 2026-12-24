@@ -1,5 +1,7 @@
 # Streaming three bytes over TCP
 
+The [native Rattle follow-up](rattle) counts socket sends before and after gathering the slices of a chunk. The original measurements below include the earlier scalar implementation.
+
 How much work does each process do for the same pair of HTTP/1.1 responses? [The driver](streaming.py) starts the public test application, opens a fresh connection for each pair and sends the streaming request followed by GET /ok. The [portable observer](../conformance/run.py) checks the exact bytes, second response and EOF. Every producer writes one byte, an empty segment, then two bytes. Only the framing and optional metadata vary.
 
 | Case | Output after the response head |

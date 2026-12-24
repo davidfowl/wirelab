@@ -33,6 +33,23 @@ def export(path):
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
+def check_exact_fit(work):
+    # Leave a zero-length slice behind on an exact write. Flattening hides it.
+    model = (work / "VectoredWrite.lean").read_text()
+    if model.count("if n < b.length then") != 1:
+        raise RuntimeError("Missing vectored write boundary")
+    changed = work / "KeepEmpty.lean"
+    changed.write_text(model.replace("if n < b.length then", "if n ≤ b.length then"))
+    result = subprocess.run(["lean", changed.name], cwd=work, text=True, timeout=240,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assumptions = dict(re.findall(r"'VectoredWrite\.(\w+)' depends on axioms: \[(.*?)\]", result.stdout))
+    failed = {name for name, axioms in assumptions.items() if "sorryAx" in axioms}
+    if (result.returncode != 1 or failed != {"drained"} or result.stdout.count("error:") != 1
+            or not {"suffix", "conservation", "exactOutput"} <= assumptions.keys()):
+        raise RuntimeError("Unexpected result for the exact-fit control\n" + result.stdout)
+    print("Keeping an empty slice preserved the bytes. Lean rejected the cursor at drained.")
+
+
 def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, action, handoff, server_handoff, upgrade):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
@@ -46,7 +63,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
             if name == "VectoredWrite":
                 claims = tuple("VectoredWrite." + theorem for theorem in
-                               ("suffix", "drained", "conservation", "exactOutput", "decreases"))
+                               ("suffix", "drained", "conservation", "exactOutput", "decreases", "headOnly", "emptySlice"))
             if name == "RequestLineSplit":
                 claims = tuple("RequestLineSplit." + theorem for theorem in
                                ("roundTrip", "exact", "exactlyTwo", "unique"))
@@ -108,6 +125,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
     for name in MODULES:
         shutil.copyfile(ROOT / "lean" / (name + ".lean"), work / (name + ".lean"))
         compile_module(name)
+    check_exact_fit(work)
     shutil.copyfile(upgrade, work / "UpgradeAdapter.lean")
     compile_module("UpgradeAdapter")
     shutil.copyfile(HERE / "UpgradeControl.lean", work / "UpgradeControl.lean")

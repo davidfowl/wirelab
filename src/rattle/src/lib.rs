@@ -189,6 +189,9 @@ impl<'a> Output<'a> {
     // A short write may stop inside any slice. Keep borrowing the original
     // bytes until all three parts drain, even on a scalar-only transport.
     fn write_parts(&mut self, first: &[u8], body: &[u8], end: &[u8]) -> io::Result<()> {
+        // The fixed empty response has only a head. An empty chunked
+        // response still owes the zero chunk and trailers (RFC 9112 §7.1).
+        if body.is_empty() && end.is_empty() { return self.write_all(first); }
         let mut parts = [IoSlice::new(first), IoSlice::new(body), IoSlice::new(end)];
         let mut pending = &mut parts[..];
         while !pending.is_empty() {

@@ -2,6 +2,8 @@
 
 [Matched server comparison](paired) runs the same two GET handlers against C# and Kestrel on .NET 11. It records server CPU, managed allocations, peak RSS, throughput and latency. The [byte reader comparison](paired/reader) found lower C# CPU in all 24 pairs with Kestrel. C# still allocated about three times as much per small reply. The increase in large-response p99 against the previous revision [reversed on a repeat run](paired/reader#does-the-64-kib-latency-increase-repeat).
 
+[Native Rattle writes](rattle) compares three streaming modes before and after batching each chunk. A separate Linux trace counts the sends and timeout updates.
+
 [Client proxy traffic](csharp/forward) compares .NET 11 allocations, CPU time, elapsed time and peak RSS against SocketsHttpHandler.
 
 Start with the [latest seven-server comparison](csharp/fields#how-do-the-seven-servers-compare-now) and [how we measure CPU, memory and latency](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.

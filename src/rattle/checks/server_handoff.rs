@@ -230,7 +230,8 @@ fn vectored_writes() -> io::Result<()> {
             let mut handled = 0;
             let result = server.serve_transport(peer, |request| {
                 handled += 1;
-                if request.path() == "/next" { return Response::new(204, Vec::new()); }
+                // Empty fixed successors must not consume a vector call.
+                if request.path() == "/next" { return Response::new(200, Vec::new()); }
                 let mut res = if stream {
                     Response::stream(200, None, |out| {
                         out.write(b"")?;
@@ -254,8 +255,8 @@ fn vectored_writes() -> io::Result<()> {
             if ok {
                 assert!(rest.starts_with(expected.as_bytes()));
                 let next = &rest[expected.len()..];
-                assert!(next.starts_with(b"HTTP/1.1 204 \r\nDate: "));
-                assert_eq!(&next[b"HTTP/1.1 204 \r\nDate: ".len() + 29..], b"\r\nConnection: close\r\n\r\n");
+                assert!(next.starts_with(STATUS.as_bytes()));
+                assert_eq!(&next[skip..], b"Connection: close\r\nContent-Length: 0\r\n\r\n");
             } else {
                 let end = expected.len() - if stream { TAIL.len() } else { 0 };
                 assert_eq!(rest, &expected.as_bytes()[..end - usize::from(second == "zero")]);

@@ -112,7 +112,7 @@ fn greeting(name: &str) -> Response {
 }
 ```
 
-The buffered constructors use the complete body to determine framing. It builds the head and optional trailer block separately, copying field names and values into those buffers. When the response permits content, the server writes the original body slice to the socket between them. The OS can still copy the bytes into its send buffer.
+The buffered constructors use the complete body to determine framing. The server offers a validated head, the original body slice and any trailer suffix in one vectored write. It uses a single ordinary write when only the head remains. A transport can accept a partial vector or use the default scalar fallback. The [cursor rule](../../spec/OUTBOUND.md#when-is-the-last-slice-finished) describes how to resume without duplicating bytes.
 
 ## Streaming a response
 
@@ -127,7 +127,7 @@ fn reply() -> http11::Response {
 
 Pass `None` for an unknown length. The [writer](src/lib.rs) borrows each slice for the duration of the call. The callback may move owned state into the response. It runs once on the connection's blocking worker, after header validation and commitment. It cannot retain the writer. HEAD skips the callback. An unknown length omits framing fields on HEAD. Use the constructors when creating a response because the producer is a private field.
 
-Each nonempty write produces a chunk when the length is unknown or optional trailers are negotiated. A supplied length remains binding in both cases. Empty writes do nothing. If any write fails, propagate the error. A later success cannot undo that failure. The library owns the terminal chunk, trailer section and permission to process another request. See the [test handler](checks/handler.rs) and [proof boundaries](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
+Each nonempty write produces a chunk when the length is unknown or optional trailers are negotiated. The writer formats the size on the stack and offers it with the borrowed payload and CRLF in a [single vector](../../bench/rattle). A supplied length remains binding in both cases. Empty writes do nothing. If any write fails, propagate the error. A later success cannot undo that failure. The library owns the terminal chunk, trailer section and permission to process another request. See the [test handler](checks/handler.rs) and [proof boundaries](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
 ## Bounding response writes
 

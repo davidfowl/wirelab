@@ -14,14 +14,15 @@ from tests.library.handlers import APPS
 
 def measure(name, case, warmup, pairs, baseline=None):
     omit_yield = name == "csharp-inline"
-    engine = "rattle" if name == "rattle-before" else "csharp" if omit_yield else name
-    command, port = APPS[engine]
-    if engine == "rattle":
+    if name in ("rattle", "rattle-before"):
+        command, port = APPS["rattle"]
         if name == "rattle-before":
-            command = [str(baseline)]
+            command = [str(baseline.resolve())]
         exe = Path(command[0])
         if exe.read_bytes() != exe.with_suffix(".verdict").read_bytes():
             raise ValueError("Rattle test executable differs from its native verdict")
+    else:
+        command, port = APPS["csharp" if omit_yield else name]
 
     def drive(count):
         for _ in range(count):
@@ -57,7 +58,11 @@ def main():
     parser.add_argument("--rattle-before", type=Path,
                         help="compare two native Rattle handler_checks builds in alternating order")
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("run without -O for response validation")
     if args.rattle_before:
+        if not args.rattle_before.is_file():
+            parser.error("missing native handler_checks baseline")
         if args.trials % 2:
             parser.error("use an even number of trials for paired runs")
         if args.rattle_before.samefile(APPS["rattle"][0][0]):
