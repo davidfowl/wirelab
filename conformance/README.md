@@ -139,7 +139,7 @@ The [project manifest](project.json) is a worked example. Its programs come from
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
-    --require-handoff-for ".NET 11" > coverage.json
+    --require-handoff-for ".NET 11" --require-handoff-for "Native Rattle" > coverage.json
 ```
 
 Each public library covers 951 schedules. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
@@ -333,9 +333,18 @@ Read `OP WIDTH INPUT_HEX` from stdin. Return EOF after the input. A dash denotes
 
 Record the fetched count at the decision. Verify that a second HTTP operation fails locally. On success, dispose the HTTP client, write `00 ff` through the new owner and read the stream to EOF in small pieces. Check that the transport closes exactly once when the owner disposes it. On refusal or incomplete input, require no owner, no opaque write and a retired connection.
 
-Print `STATUS FETCHED PAYLOAD_HEX WRITES_HEX` per line. Use `failed` for refusal and `-` for an empty payload. Include the entire outbound request and any opaque bytes in `WRITES_HEX`. A successful switch to an empty stream still has a status and emits the two bytes. Only a rejected switch has no owner. See the [C# adapter](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/HandoffProbe.cs).
+Print `STATUS FETCHED PAYLOAD_HEX WRITES_HEX` per line. Use `failed` for refusal and `-` for an empty payload. Include the entire outbound request and any opaque bytes in `WRITES_HEX`. A successful switch to an empty stream still has a status and emits the two bytes. Only a rejected switch has no owner. See the [C#](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/HandoffProbe.cs) and [native Rattle](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/handoff.rs) adapters.
 
 [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives CONNECT success precedence over framing fields. [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires a compatible Upgrade selection. This profile chooses a single layer, refuses a close option, and closes on refusal. It checks 841 schedules including every truncation before four successful heads end and each read width through a binary suffix. In CI add `"handoff": ["./my-client", "--handoff"]` beside `adapters` and pass `--require-handoff-for NAME`. The report lists `handoffs` separately. A missing adapter stays untested.
+
+To check a new decision, copy [HandoffAdapter.lean](HandoffAdapter.lean) and replace `gate` with your rule. Prove `refines` in both directions. As a control, try returning false for every Upgrade. The positive direction must fail even if every refusal test passes.
+
+```sh
+cp conformance/HandoffAdapter.lean MyHandoff.lean
+python conformance/check.py --handoff-adapter MyHandoff.lean
+```
+
+The inputs are CONNECT intent, status, close option, Connection nomination of Upgrade, protocol selection state and presence of either framing field. [HandoffDecision.owner](../lean/HandoffDecision.lean) connects state 1 to exactly one matching layer across arbitrary field lists, then connects authorization to the bytes the next reader owns. Your parser must still produce those classifications and your transport must preserve the suffix. Document how you link your actual decision to the Lean function. A handwritten model alone leaves that link open.
 
 [HandoffReads.ownership](../lean/HandoffReads.lean) accounts for the prefix drained by the application, the bytes still buffered and the bytes yet to arrive. It assumes a valid field block and an authorized switch. The [Switch model](../tla/Switch.tla) explores three request intents, five response classes and two opaque bytes, with weak fairness of work as a whole. TLC checks 372 states. The discard mutation can finish with no payload. The checker maps that failure to `switch.discard` above and removes `Exact` to show why checking completion alone misses it. None of these checks proves an adapter faithfully reports ownership.
 

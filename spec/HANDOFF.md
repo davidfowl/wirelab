@@ -194,7 +194,31 @@ We replaced that slice with an empty array in a [temporary client build](../evid
 | [UpgradeIL](../lean/UpgradeIL.lean) and [SwitchIL](../lean/SwitchIL.lean) | The [checker](../evidence/check-upgrade.py) extracts the table and 101 branch from the consumer's Http11.dll and separately checks the direct fixture. | Classified inputs, reflected metadata and restricted CIL semantics. This decision does not cover CONNECT or the stream wrapper. |
 | [Release CIL copy check](../verification/client_reuse.py) | The success path passes a copy of `input[pos..end]` and the transport to the new stream. Replacing the slice with an empty array fails this check. | This is a structural instruction check. Cursor correctness, runtime semantics and the constructor implementation remain assumptions. |
 | [HandoffReads.ownership](../lean/HandoffReads.lean) | For arbitrary HTTP read boundaries and application read sizes, bytes delivered so far, bytes still buffered and later bytes reconstruct the original payload in order. | The handoff was authorized and supplied the correct unread bytes. |
-| [Public client checks](../tests/library#public-client-handoff) | The adapter exercised 841 schedules. Both modes also echoed 262,171 bytes with each of three direct servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
+| [Public client checks](../tests/library#public-client-handoff) | The C# and Rattle adapters each exercised 841 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
+
+## Can refusing every Upgrade pass verification?
+
+Suppose the client offered `chat/Ab` and the peer sent this head, followed immediately by two binary bytes.
+
+```http
+HTTP/1.1 101 Switching Protocols
+Connection: Upgrade
+Upgrade: CHAT/Ab
+
+```
+
+The name matches without regard to case. The version matches exactly. There is one layer, an explicit nomination, no close option and no framing field. In this client profile the caller must receive a stream, even if the peer sends no further bytes.
+
+| Experiment | Native Rattle | Independent Lean check |
+|---|---|---|
+| Delete the requirement to accept a matching 101. Keep the refusal rules. | A function that declines every Upgrade verifies. | `bothAnswers` proves results 0 and 1 each satisfy the remaining clauses for this very head. |
+| Restore the positive requirement. | The same function fails clause 11. Accepting an advertisement fails clause 6. Accepting an extra layer fails clause 10. | [HandoffGate.exact](../lean/HandoffGate.lean) proves all eleven clauses together fix the result for every input. |
+
+The [native helper](../src/rattle/outbound/src/lib.rt) also covers CONNECT. Changing it to accept only 200 fails clause 4. A 201 after CONNECT starts a tunnel even with framing fields, subject to our local refusal of a close option. A 201 after GET with the same fields never authorizes an Upgrade.
+
+Run `python evidence/check-handoff-gate.py` with Lean available. The [checker](../evidence/check-handoff-gate.py) translates the actual postconditions, rejecting unrecognized syntax. It compares the complete contract with the [portable rule](../lean/HandoffDecision.lean) and constructs the ambiguous case in a temporary copy. The [native controls](../evidence/check-native-grant.py) separately change the implementation and rerun the Rattle prover. For another client, [supply its own decision](../conformance#transfer-a-client-connection) and show how the code implements that decision.
+
+**Where the proof ends.** Lean relates the selection state to arbitrary lists of classified protocol items. Given a valid field block and a function satisfying the rule, the model transfers exactly the buffered suffix followed by subsequent bytes, or transfers nothing on refusal. The parser must classify the actual fields correctly. The translator, native toolchain and live transport remain trusted. The [Rattle channel](../src/rattle/src/client_handoff.rs) moves the original buffered reader and exposes only a write handle for concurrent sending. This keeps the application from skipping ahead through a cloned socket. The [TCP and scripted checks](../tests/library#public-client-handoff) exercise that implementation.
 
 ## Replaying two hops
 

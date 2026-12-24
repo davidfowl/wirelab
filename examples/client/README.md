@@ -73,6 +73,25 @@ println!("{} {}", reply.status, reply.body.len());
 
 [send](../../src/rattle/src/connection.rs) needs exclusive access. A partial write or a failed read drops the socket. The [example](../../src/rattle/examples/client_example.rs) links the native library and reads the result as a `Response`.
 
+### Taking ownership in Rattle
+
+Given a fresh connection to an origin that understands your protocol, propose one name with an optional version. Here the application protocol expects a ping and a four-byte reply.
+
+```rust
+use std::io::{Read, Write};
+
+let mut channel = client.upgrade("/chat", "chat/Ab")?;
+drop(client);
+channel.write_all(b"ping")?;
+channel.flush()?;
+let mut reply = [0; 4];
+channel.read_exact(&mut reply)?;
+```
+
+For CONNECT, supply a stream connected to the proxy and pass the **destination** including its port as the authority to `ClientConnection::new`. Then call `client.open_tunnel()?`. Both methods return [ClientHandoff](../../src/rattle/src/client_handoff.rs) with public `status` and `headers`. The original buffered reader moves into the channel. Use `channel.writer()?` for a separate write handle and `channel.shutdown_write()?` to finish sending. Drop both handles when finished. The configured read timeout applies afresh after the handshake.
+
+An invalid local offer leaves HTTP available. Once writing starts the HTTP connection is consumed, including on refusal. A refused switch returns an error and discards the response. These methods support a single layer, with no challenge retry, custom headers or TLS negotiation.
+
 ### Bring your own transport
 
 For deterministic tests each library can accept a scripted stream. Use a [duplex Stream](../../tests/library/csharp/WindowProbe.cs), a [Blood network layer](../../tests/library/blood/window.blood) or a [Rattle ClientTransport](../../src/rattle#client-transports). Run the [same read schedules](../../tests/library#eof-and-client-reuse) across all three. The transport only supplies bytes and read results. The connection still runs the library's HTTP parser.
@@ -108,7 +127,7 @@ The library starts reading while a body write is pending. A 103 or an early 200 
 - Blood needs the Tasks effect and a task provider. Its first vectored send can include content. A scoped writer resumes at the first unsent byte.
 - Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
 
-The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers and pipelining remain outside these public clients. Blood and native Rattle still use [protocol fixtures](../../src#protocol-fixtures) for CONNECT and Upgrade. The public connection performs no DNS selection, TLS negotiation or pooling.
+The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers and pipelining remain outside these public clients. Blood still uses [protocol fixtures](../../src#protocol-fixtures) for CONNECT and Upgrade. The public connection performs no DNS selection, TLS negotiation or pooling.
 
 ## Repeat the checks
 

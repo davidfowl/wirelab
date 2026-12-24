@@ -28,6 +28,7 @@
     },
     {
       "name": "Native Rattle",
+      "handoff": ["src/rattle/bazel-bin/handler_checks", "--handoff"],
       "controlledReads": ["src/rattle/bazel-bin/handler_checks", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["src/rattle/bazel-bin/hello"]},

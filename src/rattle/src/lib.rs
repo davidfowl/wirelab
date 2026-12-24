@@ -1,6 +1,8 @@
 //! HTTP/1.1 API with buffered requests and buffered or streaming responses. The caller owns routing.
 mod capability;
 mod connection;
+mod client_handoff;
+pub use client_handoff::{ClientHandoff, HandoffWriter};
 pub use connection::{ClientConnection, ClientOptions, ClientRequest, ClientTransport};
 pub use phase::TimedRead;
 mod codings;
@@ -36,6 +38,12 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn handoff(tunnel: bool, status: usize, closing: bool, nominated: bool, summary: usize, framed: bool) -> u8 {
+        let eligible = if tunnel { (200..300).contains(&status) }
+            else { status == 101 && nominated && summary == 1 && !framed };
+        (!closing && eligible) as u8
+    }
+
     pub fn client_reuse(closing: bool, buffered: usize) -> u8 {
         (!closing && buffered == 0) as u8
     }

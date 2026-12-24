@@ -148,3 +148,29 @@ pub fn client_reuse(closing: bool, buffered: usize) -> u8
 {
     if closing || buffered > 0 { 0 } else { 1 }
 }
+
+// RFC 9112 §6.3 and RFC 9110 §§7.8, 9.3.6. A 2xx CONNECT ignores
+// framing fields. For an Upgrade offer, only a nominated 101 selecting
+// exactly one matching layer (summary 1) can grant ownership. A 200 can
+// advertise without switching (CVE-2024-23326, evidence/SWITCHES.md).
+// Refusing a close option on either path is local policy.
+#[total]
+pub fn handoff(tunnel: bool, status: usize, closing: bool, nominated: bool, summary: usize, framed: bool) -> u8
+    ensures { closing ≡ true → result ≡ 0 }
+    ensures { tunnel ≡ true → status < 200 → result ≡ 0 }
+    ensures { tunnel ≡ true → 299 < status → result ≡ 0 }
+    ensures { tunnel ≡ true → closing ≡ false → 200 ≤ status → status ≤ 299 → result ≡ 1 }
+    ensures { tunnel ≡ false → status < 101 → result ≡ 0 }
+    ensures { tunnel ≡ false → 101 < status → result ≡ 0 }
+    ensures { tunnel ≡ false → nominated ≡ false → result ≡ 0 }
+    ensures { tunnel ≡ false → framed ≡ true → result ≡ 0 }
+    ensures { tunnel ≡ false → summary < 1 → result ≡ 0 }
+    ensures { tunnel ≡ false → 1 < summary → result ≡ 0 }
+    ensures { tunnel ≡ false → closing ≡ false → status ≡ 101 → nominated ≡ true → summary ≡ 1 → framed ≡ false → result ≡ 1 }
+{
+    if closing { 0 }
+    else if tunnel {
+        if status >= 200 && status < 300 { 1 } else { 0 }
+    } else if status == 101 && nominated && summary == 1 && !framed { 1 }
+    else { 0 }
+}

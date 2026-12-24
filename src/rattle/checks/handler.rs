@@ -1,4 +1,5 @@
 mod window;
+mod handoff;
 mod eof;
 mod shutdown;
 use http11::{Request, Response, Server, ServerOptions};
@@ -129,6 +130,12 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let port = args.next().unwrap();
+    if port == "--handoff" {
+        return match args.next() {
+            Some(kind) => handoff::echo(&kind, &args.next().unwrap()),
+            None => handoff::run(),
+        };
+    }
     if port == "--window" { return window::run(); }
     if port == "--eof" {
         return eof::run(&args.next().unwrap(), &args.next().unwrap(), args.next().unwrap().parse().unwrap());

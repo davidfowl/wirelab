@@ -109,7 +109,26 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted always retiring under the weakened client contract', digest(out))
+        # Necessity alone permits declining every valid Upgrade.
+        grant = ('    ensures { tunnel ≡ false → closing ≡ false → status ≡ 101 → '
+                 'nominated ≡ true → summary ≡ 1 → framed ≡ false → result ≡ 1 }\n')
+        accept = 'status == 101 && nominated && summary == 1 && !framed { 1 }'
+        deny = accept.replace('{ 1 }', '{ 0 }')
+        if source.count(grant) != 1 or source.count(accept) != 1:
+            raise ValueError("missing positive switch obligation")
+        weak.write_text(source.replace(grant, '').replace(accept, deny))
+        out = work / 'decline_all_upgrades.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted declining all upgrades under the weakened switch contract', digest(out))
         controls=[
+            ('decline_all_upgrades', accept, deny, ['summary ≡ 1 → framed ≡ false → result ≡ 1']),
+            ('accept_advertisement', 'status == 101 && nominated', 'status >= 101 && nominated',
+             ['101 < status → result ≡ 0']),
+            ('accept_extra_layer', 'summary == 1 && !framed', 'summary >= 1 && !framed',
+             ['1 < summary → result ≡ 0']),
+            ('connect_only_200', 'status >= 200 && status < 300', 'status == 200',
+             ['200 ≤ status → status ≤ 299 → result ≡ 1']),
             ('ignore_close','closing || buffered > 0','buffered > 0',
              ['closing ≡ true → result ≡ 0']),
             ('one_extra','closing || buffered > 0','closing || buffered > 1',

@@ -56,16 +56,18 @@ Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](
 
 ## Public client handoff
 
-Build the [three direct servers](../../src) and the .NET checks. From the repository root run
+Build the [three direct servers](../../src) and the public client probes. From the repository root run
 
 ```sh
 dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
 python conformance/handoff.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --handoff
+(cd src/rattle && bazel build :handler_checks)
+python conformance/handoff.py -- src/rattle/bazel-bin/handler_checks --handoff
 RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.library.handoff
 ```
 
-[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [portable observer](../../conformance#transfer-a-client-connection) controls read widths. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public server adapters still have no switch operation.
+[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [native probe](../../src/rattle/checks/handoff.rs) checks local validation, connection retirement, transport lifetime, empty reads and restoration of the read timeout. The [portable observer](../../conformance#transfer-a-client-connection) controls read widths for both. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public server adapters still have no switch operation.
 
 ## EOF and client reuse
 

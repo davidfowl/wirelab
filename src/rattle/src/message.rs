@@ -150,11 +150,24 @@ pub fn read_head<R: BufRead>(
     read_head_with_upgrade(reader, start, response_to, None)
 }
 
+// No slash and an empty version are distinct. Only the former is legal.
+pub type Protocol<'a> = (&'a [u8], Option<&'a [u8]>);
+
+pub fn protocol(item: &[u8]) -> Option<Protocol<'_>> {
+    let mut parts = item.split(|&c| c == b'/');
+    let name = parts.next()?;
+    let version = parts.next();
+    if name.is_empty() || !name.iter().copied().all(token)
+        || version.is_some_and(|v| v.is_empty() || !v.iter().copied().all(token))
+        || parts.next().is_some() { return None; }
+    Some((name, version))
+}
+
 pub fn read_head_with_upgrade<R: BufRead>(
     reader: &mut R,
     start: &[u8],
     response_to: Option<&str>,
-    supported: Option<(&[u8], &[u8])>,
+    supported: Option<Protocol<'_>>,
 ) -> Option<Head> {
     let mut parts = start.splitn(3, |&c| c == b' ');
     let first = std::str::from_utf8(parts.next()?).ok()?;
@@ -239,16 +252,11 @@ pub fn read_head_with_upgrade<R: BufRead>(
                         if empty_protocols > 16 { return None; }
                         continue;
                     }
-                    let mut parts = item.split(|&c| c == b'/');
-                    let name = parts.next()?;
-                    let version = parts.next();
-                    if name.is_empty() || !name.iter().copied().all(token)
-                        || version.is_some_and(|v| v.is_empty() || !v.iter().copied().all(token))
-                        || parts.next().is_some() { return None; }
+                    let (name, version) = protocol(item)?;
                     // RFC 9110 §7.8. Validate the syntax even if this host
                     // has no upgrade protocol. Versions are case-sensitive.
                     let hit = supported.is_some_and(|(protocol, expected)| {
-                        name.eq_ignore_ascii_case(protocol) && version == Some(expected)
+                        name.eq_ignore_ascii_case(protocol) && version == expected
                     });
                     protocols = crate::upgrade_table::step(protocols,hit);
                 }

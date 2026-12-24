@@ -1,5 +1,5 @@
 //! One ordinary HTTP/1.1 exchange at a time on an owned transport.
-use crate::{message, phase, target, Fields, Response};
+use crate::{client_handoff, message, phase, target, ClientHandoff, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
 use std::io::{self, BufRead, BufReader, Write};
@@ -125,6 +125,24 @@ impl<T: ClientTransport> ClientConnection<T> {
 
     pub fn can_send(&self) -> bool { self.reader.is_some() }
 
+    /// CONNECT to the configured authority through the supplied transport.
+    pub fn open_tunnel(&mut self) -> io::Result<ClientHandoff<T>> {
+        self.switch(None)
+    }
+
+    /// Offer one protocol with a bodyless GET to an origin-form target.
+    pub fn upgrade(&mut self, target: &str, protocol: &str) -> io::Result<ClientHandoff<T>> {
+        self.switch(Some((target, protocol)))
+    }
+
+    fn switch(&mut self, offer: Option<(&str, &str)>) -> io::Result<ClientHandoff<T>> {
+        let request = client_handoff::prepare(&self.authority, offer).ok_or(io::ErrorKind::InvalidInput)?;
+        // After preflight the reader leaves HTTP permanently. Failure drops
+        // it. Success transfers the very same buffer to the protocol owner.
+        let reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        client_handoff::exchange(reader, request, self.options)
+    }
+
     pub fn send(&mut self, request: &ClientRequest<'_>) -> io::Result<Response> {
         let head = request.encode(&self.authority).ok_or(io::ErrorKind::InvalidInput)?;
         // Take before writing. Every failure drops the socket, including a
@@ -241,6 +259,8 @@ fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, m
     let mut line = Vec::new();
     loop {
         let h = next_head(reader, &mut line, method)?;
+        // RFC 9110 §15.2.2. An ordinary request cannot authorize a
+        // protocol switch (CVE-2026-43974, evidence/SWITCHES.md).
         if h.status == 101 { return None; }
         // RFC 9112 §9.2. A 103 leaves the original method outstanding.
         if h.status < 200 {

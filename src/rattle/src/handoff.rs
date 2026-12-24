@@ -4,7 +4,7 @@ use std::io::{BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
-pub const PROTOCOL: (&[u8], &[u8]) = (b"fixture", b"1");
+pub const PROTOCOL: message::Protocol<'static> = (b"fixture", Some(b"1"));
 const AUTHORITY: &str = "localhost:18092";
 const HANDOFF_SECONDS: u64 = 5;
 

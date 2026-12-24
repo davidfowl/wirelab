@@ -4,6 +4,12 @@ The [client API](src/connection.rs) takes a connected TCP stream and sends one `
 
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
+## Switching protocols
+
+[Open a tunnel or propose an Upgrade](../../examples/client#taking-ownership-in-rattle) with the public client. [ClientHandoff](src/client_handoff.rs) owns the original buffered reader. A separate writer hides the read capability of a cloned TCP handle. Otherwise, a read through that handle could overtake the buffered prefix.
+
+The [native contract](outbound/src/lib.rt) covers the decision on a classified head. The [Lean comparison](../../spec/HANDOFF.md#can-refusing-every-upgrade-pass-verification) checks its completeness. [Scripted reads](checks/handoff.rs) exercise byte ownership and connection lifetime.
+
 ## Client transports
 
 `ClientConnection<T>` owns one duplex byte stream. The default type is `TcpStream`. Existing TCP applications keep using `ClientConnection::new(socket, authority, options)`. The [controlled reader](checks/window.rs) supplies its own stream so a test can choose exactly which bytes the parser sees on each refill.
