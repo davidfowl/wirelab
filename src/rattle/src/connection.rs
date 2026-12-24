@@ -166,7 +166,7 @@ impl ClientTransport for TcpStream {
 // RFC 9112 §§9.3.1, 9.5. One local write budget covers every attempt.
 // After a partial failure the peer may already have processed a prefix.
 // The caller has taken the reader, so every error retires the connection.
-fn write_batch<T: ClientTransport>(socket: &mut T, mut bytes: &[u8], timeout: Duration) -> io::Result<()> {
+pub(super) fn write_heads<T: ClientTransport>(socket: &mut T, mut bytes: &[u8], timeout: Duration) -> io::Result<()> {
     let budget = phase::Budget::start(timeout);
     let remaining = || -> io::Result<Duration> {
         let left = budget.remaining();
@@ -259,7 +259,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         // Local validation leaves the transport untouched. From this point
         // only a successfully drained queue can restore the idle reader.
         let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
-        write_batch(reader.get_mut(), &heads, self.options.write_timeout)?;
+        write_heads(reader.get_mut(), &heads, self.options.write_timeout)?;
         let start = Instant::now();
         for (i, request) in requests.iter().enumerate() {
             let mut options = self.options;
@@ -313,7 +313,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         // Take before writing. Every failure drops the socket, including a
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
         let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
-        reader.get_mut().write_all(&head)?;
+        write_heads(reader.get_mut(), &head, self.options.write_timeout)?;
         let mut options = self.options;
         if request.expect_continue {
             if let Some(response) = wait_for_continue(&mut reader, request.method, &mut options, out)? {
@@ -359,14 +359,14 @@ fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str
             }
         }
         let mut phase = phase::Phase::new(reader, options.read_timeout.saturating_sub(start.elapsed()));
-        let h = next_head(&mut phase, &mut line, method).ok_or(io::ErrorKind::InvalidData)?;
+        let h = next_head(&mut phase, &mut line, method).ok_or_else(|| read_failure(&phase))?;
         match outbound::continue_action(h.status, options.max_interim) {
             0 => options.max_interim -= 1,
             1 => { options.max_interim -= 1; break; }
             2 => {
                 let _ = reader.get_ref().shutdown_write();
                 let mut content = phase::Phase::new(reader, options.read_timeout.saturating_sub(start.elapsed()));
-                return finish(&mut content, h, out).map(Some).ok_or(io::ErrorKind::InvalidData.into());
+                return finish(&mut content, h, out).map(Some).ok_or_else(|| read_failure(&content));
             }
             _ => return Err(io::ErrorKind::InvalidData.into()),
         }
@@ -434,7 +434,14 @@ fn read_response<T: ClientTransport>(reader: &mut BufReader<T>, method: &str, op
     if let Some(reply) = receive(&mut phase, method, options.max_interim, writing, out) {
         return Ok(reply);
     }
-    Err(if phase.timed_out { io::ErrorKind::TimedOut } else { io::ErrorKind::InvalidData }.into())
+    Err(read_failure(&phase))
+}
+
+// RFC 9112 §8. Incomplete inputs are terminal. Keep the transport
+// error kind when the parser stops because its next read failed.
+pub(super) fn read_failure<T>(phase: &phase::Phase<'_, T>) -> io::Error {
+    if phase.timed_out { return io::ErrorKind::TimedOut.into(); }
+    phase.read_error.unwrap_or(io::ErrorKind::InvalidData).into()
 }
 
 fn next_head<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, line: &mut Vec<u8>, method: &str) -> Option<message::Head> {

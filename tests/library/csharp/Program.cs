@@ -60,6 +60,12 @@ if (args is ["--server-handoff", var switchPort])
     return;
 }
 
+if (args is ["--switch-failure"])
+{
+    await SwitchFailureProbe.Run();
+    return;
+}
+
 if (args is ["--handoff"])
 {
     await HandoffProbe.Run();

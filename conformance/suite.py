@@ -16,6 +16,7 @@ import pipeline
 import pipeline_handoff
 import pipeline_write
 import pipeline_pressure
+import switch_failure
 import handoff
 import server_handoff
 import run
@@ -65,6 +66,7 @@ PROBES = {
     "request_bodies": Probe("requestBody", "requestBodies", "request body", request_body),
     "pipelines": Probe("pipeline", "pipelines", "pipeline", pipeline),
     "pipeline_switches": Probe("pipelineHandoff", "pipelineHandoffs", "pipeline handoff", pipeline_handoff),
+    "switch_failures": Probe("switchFailure", "switchFailures", "switch failure", switch_failure),
     "pipeline_pressure": Probe("pipelinePressure", "pipelinePressureTests", "pipeline pressure", pipeline_pressure),
     "pipeline_writes": Probe("pipelineWrite", "pipelineWrites", "pipeline write", pipeline_write),
 }

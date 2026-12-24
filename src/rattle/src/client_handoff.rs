@@ -1,5 +1,5 @@
 //! A successful handshake transfers the reader, including its unread suffix.
-use crate::{message, phase, target, ClientOptions, ClientTransport, Fields, Response};
+use crate::{connection, message, phase, target, ClientOptions, ClientTransport, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -79,11 +79,12 @@ pub(super) fn prepare<'a>(authority: &str, offer: Option<(&str, &'a str)>) -> Op
 pub(super) fn exchange<T: ClientTransport>(
     mut reader: BufReader<T>, request: Handshake<'_>, options: ClientOptions,
 ) -> io::Result<ClientHandoff<T>> {
-    reader.get_mut().write_all(&request.bytes)?;
+    // Finish the request under one deadline before accepting the peer's
+    // switch. A partial write or failed flush retires the sole reader.
+    connection::write_heads(reader.get_mut(), &request.bytes, options.write_timeout)?;
     let mut phase = phase::Phase::new(&mut reader, options.read_timeout);
-    let head = response(&mut phase, request.protocol, options.max_interim).ok_or_else(|| {
-        if phase.timed_out { io::ErrorKind::TimedOut } else { io::ErrorKind::InvalidData }
-    })?;
+    let head = response(&mut phase, request.protocol, options.max_interim)
+        .ok_or_else(|| connection::read_failure(&phase))?;
     // The last HTTP refill may have armed a nearly exhausted deadline.
     // Restore the configured per-read wait for the protocol stream.
     reader.get_ref().read_timeout(options.read_timeout)?;

@@ -6,6 +6,8 @@ The [.NET 11 allocation study](csharp) separates request reading, handler execut
 
 [Streaming server input](REQUEST-READERS.md) measures CPU and RSS for all three libraries during a drain. The [.NET allocation experiment](csharp#reading-a-request-body) compares buffered and incremental request handling at 64 KiB and 1 MiB.
 
+[Switching protocols after a batch](SWITCHES.md) measures client CPU and resident memory for CONNECT and Upgrade in 42 fresh processes.
+
 [Streaming client uploads](SOURCES.md) measures CPU and RSS between a 100 Continue grant and receipt of the request body in 60 fresh processes.
 
 [Writing response bodies](WRITERS.md) compares the three native libraries and measures the .NET 11 callback against new and reused arrays.

@@ -134,6 +134,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-source-native.py
   python evidence/check-handoff-gate.py
   python evidence/check-blood-handoff.py
+  python evidence/check-switch-deadline.py
   python evidence/check-blood-server.py
   python evidence/check-native-upgrade.py
   python evidence/check-server-handoff.py
@@ -155,6 +156,7 @@ if [[ ${1:-native} == native ]]; then
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
     --require-pipeline-write-for ".NET 11" --require-pipeline-write-for Blood --require-pipeline-write-for "Native Rattle" \
+    --require-switch-failure-for ".NET 11" --require-switch-failure-for Blood --require-switch-failure-for "Native Rattle" \
     --require-pipeline-pressure-for ".NET 11" --require-pipeline-pressure-for Blood --require-pipeline-pressure-for "Native Rattle" \
     --require-pipeline-handoff-for ".NET 11" --require-pipeline-handoff-for Blood --require-pipeline-handoff-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \

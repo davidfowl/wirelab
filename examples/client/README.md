@@ -165,7 +165,10 @@ let client = wire.ClientConnection.new(move peer, "origin.test:443", wire.Client
 let result = wire.ClientConnection.open_tunnel(move client)?
 match move result {
     .Invalid(original) => { wire.ClientConnection.close(move original)?; return 1 },
-    .Refused => return 1,
+    .Refused(cleanup) => {
+        if cleanup is .Some(e) { fail e }
+        return 1
+    },
     .Switched(channel) => {
         defer { wire.ClientHandoff.close(move channel) ?? () }
         let received = std.bytes.Bytes.new()
@@ -174,6 +177,8 @@ match move result {
     },
 }
 ```
+
+If you matched `.Refused` in an earlier version, **change the pattern to `.Refused(cleanup)`**. A `.Some(e)` means the switch was refused and the close also failed. The example propagates that error. A caller that needs both facts should record the refusal first. See [why cleanup is separate](../../spec/SWITCH-FAILURE.md).
 
 This read assumes a peer that speaks first. For a bodyless GET to an origin, use `wire.ClientConnection.upgrade(move client, "/chat", "chat/Ab")?` instead. The offer is one protocol with an optional case-sensitive version. The call consumes the HTTP handle. A transport error closes the descriptor and propagates the error. Refusal closes it and discards the body. On success the [channel](../../src/blood/client_handoff.blood) exposes the status and final headers and drains any read-ahead first.
 

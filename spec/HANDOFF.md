@@ -28,6 +28,8 @@ It does not implement WebSocket or any second HTTP version.
 
 ## Ownership
 
+[What if the last read fails or completes too late?](SWITCH-FAILURE.md) A reset after `HTTP` tells us nothing about whether the peer would have granted the switch.
+
 [The cancellation race](RETIREMENT.md#when-does-the-switch-take-effect) starts with a valid switching response. A transport can return that response after the caller has cancelled. The C# client checks cancellation again before attempting to transfer ownership.
 
 1. A bounded HTTP reader may receive bytes beyond the header terminator.
@@ -452,7 +454,7 @@ python evidence/check-blood-handoff.py
 python conformance/check.py --lean
 ```
 
-The [first command](../evidence/check-blood-handoff.py) checks the [complete helper template](../verification/ir/handoff_gate.template) in the public probe's pre-optimization IR. It also checks the [immediate argument loads and result branch](../verification/ir/accept_switch_call.template) for the scripted and host transports. It rejects a caller that always passes selection state 1. The checker rebuilds the changed client in a temporary directory and runs both groups of tests. A separate compile check tries to query the consumed HTTP client after handoff. Blood rejects it with `use_after_move`.
+The [first command](../evidence/check-blood-handoff.py) checks the [complete helper template](../verification/ir/handoff_gate.template) in the public probe's pre-optimization IR. It also checks the [immediate argument loads and result branch](../verification/ir/accept_switch_call.template) for three specializations covering the host and scripted transports. It rejects a caller that always passes selection state 1. The checker rebuilds the changed client in a temporary directory and runs both groups of tests. A separate compile check tries to query the consumed HTTP client after handoff. Blood rejects it with `use_after_move`.
 
 The [second command](../conformance/check.py) works in the standalone kit. [Lean](../conformance/HandoffStatus.lean) and Python independently compute the expected result for every status from 100 to 599 under both request intents. A 101 is decisive. After any other 1xx the observer sends one more head, so treating a hint as a refusal will fail. A 299 advertised alongside a matching Upgrade is still an ordinary response to GET.
 

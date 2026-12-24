@@ -511,7 +511,7 @@ Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The [checker](
 
 [Retirement](Retirement.tla) starts after I/O has begun. An explicit disposer can race a final result or a protocol handoff. The model distinguishes the token sample from the atomic claim, the start of transport disposal from its completion and the exchange result from the cleanup diagnostic. The actor that starts disposal owns its result. The model abstracts ordinary exchange outcomes and only models the cancellation sample for handoff.
 
-The [configuration](Retirement.cfg) reached 104 distinct states, 196 generated, with one worker and seed 1. Weak fairness of Work prevents permanent stuttering. The actions form finite stages with at most one cancellation, one explicit claim and one cleanup. If cleanup is pending it must eventually succeed or fail. Done has a terminal self-loop. This excludes transports that never return.
+The [configuration](Retirement.cfg) reached 144 distinct states, 272 generated, with one worker and seed 1. Weak fairness of Work prevents permanent stuttering. The actions form finite stages with at most one cancellation, one explicit claim and one cleanup. If cleanup is pending it must eventually succeed or fail. Done has a terminal self-loop. This excludes transports that never return.
 
 | Change | Counterexample |
 |---|---|
@@ -519,6 +519,10 @@ The [configuration](Retirement.cfg) reached 104 distinct states, 196 generated, 
 | Claim a stream after explicit disposal won | OneOwner fails with cleanup already started |
 | Return before automatic disposal finishes | Joined fails while disposal is pending |
 | Replace the primary outcome with a cleanup error | Primary fails. Omitting it admits the mutation. |
+| Treat a reset as refusal (`reset`) | Primary fails. Replay CONNECT with only `HTTP` before a reset. |
+| Hide a refusal on failed close (`hide`) | Primary fails. Replay CONNECT with a complete 403 and a close error. |
 | Forbid handoff whenever cancellation has happened by publication | Absolute fails when cancellation arrives between sample and claim |
 
 The [portable runner](../conformance/check.py) checks violation names and final state fields. Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. [Public regressions and the Release code check](../spec/RETIREMENT.md) exercise the corresponding client decisions. There is no deterministic application hook between the sample and atomic claim. The Absolute counterexample is model evidence.
+
+Removing Primary admits both `reset` and `hide`. The runner maps their terminal states to [controlled client inputs](../conformance/switch_failure.py). The [before and after results](../spec/SWITCH-FAILURE.md) explain what a transport release count missed.

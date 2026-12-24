@@ -122,3 +122,92 @@ pub fn echo(kind: &str, port: &str) -> io::Result<()> {
     assert_eq!(owner.read(&mut [0])?, 0);
     io::stdout().write_all(&output)
 }
+
+// Stop the peer at a byte offset, including resets in the middle of a
+// successful switching head. Drop must have exactly one owner.
+fn terminal_controls() -> io::Result<()> {
+    use std::time::Duration;
+    let limit = Duration::from_millis(20);
+    // Every script has a valid final waiting. No error may give it to
+    // the protocol owner, and a failed send must not start a read.
+    for op in ["connect", "upgrade", "single"] {
+        let reply = match op {
+            "connect" => "HTTP/1.1 200 OK\r\n\r\n",
+            "upgrade" => "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: chat/Ab\r\n\r\n",
+            _ => "HTTP/1.1 204 No Content\r\n\r\n",
+        };
+        let hex: String = reply.bytes().map(|b| format!("{b:02x}")).collect();
+        for mode in ["late", "late-flush", "flush", "zero", "late-read"] {
+            let mut trace = Trace { delayed: limit * 2, ..Trace::default() };
+            let mut options = ClientOptions::default();
+            if mode == "late-read" {
+                trace.read_delay = trace.delayed;
+                options.read_timeout = limit;
+            } else {
+                trace.write_fault.set(Some(mode));
+                if mode == "late" { trace.write_width = Some(3); }
+                if mode.starts_with("late") { options.write_timeout = limit; }
+            }
+            let peer = trace.peer(8192, &hex, false)?;
+            let mut client = ClientConnection::new(peer, "origin.test:443", options)?;
+            let result = match op {
+                "connect" => client.open_tunnel().map(drop),
+                "upgrade" => client.upgrade("/chat", "chat/Ab").map(drop),
+                _ => client.send(&ClientRequest::new("GET", "/")).map(drop),
+            };
+            let expected = match mode {
+                "flush" => io::ErrorKind::BrokenPipe,
+                "zero" => io::ErrorKind::WriteZero,
+                _ => io::ErrorKind::TimedOut,
+            };
+            assert_eq!(result.unwrap_err().kind(), expected);
+            assert_eq!(trace.fetched.get(), if mode == "late-read" { reply.len() } else { 0 });
+            if mode == "late" { assert_eq!(trace.sent.borrow().len(), 3); }
+            assert!(trace.dropped.get() && !client.can_send());
+        }
+    }
+    Ok(())
+}
+
+pub fn retirement() -> io::Result<()> {
+    terminal_controls()?;
+    let mut out = io::stdout();
+    for row in io::stdin().lock().lines() {
+        let line = row?;
+        let mut fields = line.split_ascii_whitespace();
+        let op = fields.next().unwrap();
+        let width: usize = fields.next().unwrap().parse().unwrap();
+        let cut = fields.next().unwrap();
+        let trace = Trace {
+            write_width: Some(width),
+            write_cut: if cut == "-" { None } else { Some(cut.parse().unwrap()) },
+            ..Trace::default()
+        };
+        let peer = trace.peer(width, fields.next().unwrap(), true)?;
+        let mut client = ClientConnection::new(peer, "origin.test:443", ClientOptions::default())?;
+        let result = match op {
+            "connect" => client.open_tunnel(),
+            "upgrade" => client.upgrade("/chat", "chat/Ab"),
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        };
+        assert!(!client.can_send());
+        let fetched = trace.fetched.get();
+        let before = trace.dropped.get();
+        assert!(matches!(client.open_tunnel(), Err(e) if e.kind() == io::ErrorKind::NotConnected));
+        drop(client);
+        let outcome = match result {
+            Ok(owner) => { assert!(!trace.dropped.get()); drop(owner); "switched" }
+            Err(e) => match e.kind() {
+                io::ErrorKind::BrokenPipe => "write",
+                io::ErrorKind::ConnectionReset => "read",
+                io::ErrorKind::InvalidData => "refused",
+                _ => return Err(e),
+            }
+        };
+        write!(out, "{outcome} {fetched} {} {} ", before as u8, trace.dropped.get() as u8)?;
+        if trace.sent.borrow().is_empty() { write!(out, "-")?; }
+        for byte in trace.sent.borrow().iter() { write!(out, "{byte:02x}")?; }
+        writeln!(out)?;
+    }
+    Ok(())
+}

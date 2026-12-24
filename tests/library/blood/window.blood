@@ -12,6 +12,7 @@ priv struct Script {
     write_cut: Option<u64> = .None,
     writes: std.bytes.Bytes = std.bytes.Bytes.new(),
     closed: bool = false,
+    close_error: bool = false,
     ended: bool = false,
 }
 
@@ -47,9 +48,14 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
 
     // A virtual descriptor stays in this layer. Never pass it to host IO.
     fn connect(_addr: std.sys.SocketAddr, _timeout: Option<std.os.Timespec>) -> std.os.Fd { std.os.from_raw(-1) }
-    fn close(move fd: std.os.Fd) {
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
         let _ = std.os.into_raw(move fd)
-        std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| { assert !s.closed; s.closed = true })
+        let broken = std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool {
+            assert !s.closed
+            s.closed = true
+            s.close_error
+        })
+        if broken { fail std.sys.io_of(std.os.EIO, "scripted close") }
     }
     fn set_nonblocking(_fd: std.os.Fd, _on: bool) {}
     fn native_fd(_fd: std.os.Fd) -> Option<std.sys.NativeSocketFd> { .None }

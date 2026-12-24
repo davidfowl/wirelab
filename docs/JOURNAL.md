@@ -1814,3 +1814,11 @@ We made a duplex stream throw from disposal. A complete 204 disappeared. A faile
 We extracted the claim and disposal constants from Release code. Lean rejected a change that left the HTTP client busy after handing the stream to another owner. It accepted a change that rethrew the cleanup error. The ownership theorem had no requirement about exception precedence. A separate TLC invariant and a public test both caught that change.
 
 One earlier control changed meaning. Removing the post-flush check now passes the transport test because the reader also checks cancellation before fetching bytes. The instruction check still detects the omission. Removing both guards lets the pending flush start a read, which the transport test detects again.
+
+## 142 · The last read used the rest of the budget
+
+After a CONNECT request our scripted peer sent four bytes, `HTTP`, then reset the connection. Native Rattle reported invalid data. The parser had discarded the reason the read stopped. With a complete 403 and a failing close, Blood lost the refusal. Both clients had released the transport exactly once. We needed a second question in the spec. **Which outcome reaches the application?**
+
+We added [two model changes](../tla#retirement-and-handoff) and replayed each failure against the old and new libraries. The three clients now pass [874 shared schedules each](../conformance#fail-a-client-switch). Reporting the close failure alongside the refusal required changing Blood's public pattern to `.Refused(cleanup)`.
+
+Then we tried a 19-byte success with a 19 ms budget and charged a millisecond per byte. Blood used to hand out the stream. The last read started in time and finished at expiry. We added a check before transfer and changed its comparison from `>=` to `>` in a temporary build. **All 874 cases still passed.** A [virtual clock and a check of the compiled comparison](../spec/SWITCH-FAILURE.md) caught the change. Lean assumes the clock inputs are accurate. We still need to establish when the actual loops sample them.

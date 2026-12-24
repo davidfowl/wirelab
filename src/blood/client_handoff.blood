@@ -4,7 +4,8 @@ namespace wire
 // Once a write starts, any exit consumes it, including transport failure.
 pub enum HandoffResult {
     Invalid(ClientConnection),
-    Refused,
+    // A refused switch and a failed close are independent outcomes.
+    Refused(Option<std.sys.IoError>),
     Switched(ClientHandoff),
 }
 
@@ -63,7 +64,13 @@ priv fn switch_exchange(peer: std.os.Fd, tx: std.bytes.Bytes, mut rx: std.bytes.
     let until = deadline(options.exchange_timeout_ms)
     std.sys.Net.set_nonblocking(peer, true)?
     transmit(peer, tx, until)?
-    accept_switch(peer, mut rx, offer, until, options.max_interim)?
+    let reply = accept_switch(peer, mut rx, offer, until, options.max_interim)?
+    // RFC 9112 §9.5 leaves the deadline local. A recv started in time
+    // can still complete late with a valid head and an opaque suffix.
+    if reply is .Some(_) && (std.tasks.scope_cancelled() || std.sys.Clock.now() >= until) {
+        fail std.sys.io_of(std.os.ETIMEDOUT, "")
+    }
+    move reply
 }
 
 priv fn start_switch(move client: ClientConnection, tunnel: bool, target: str, protocol: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
@@ -76,7 +83,13 @@ priv fn start_switch(move client: ClientConnection, tunnel: bool, target: str, p
     let rx = std.bytes.Bytes.new()
     match (try switch_exchange(peer, tx, mut rx, protocol, options)) {
         .Err(e) => { std.sys.Net.close(move peer) ?? (); fail e },
-        .Ok(.None) => { std.sys.Net.close(move peer)?; return .Refused },
+        .Ok(.None) => {
+            let cleanup: Option<std.sys.IoError> = match (try std.sys.Net.close(move peer)) {
+                .Ok(_) => .None,
+                .Err(e) => .Some(move e),
+            }
+            return .Refused(move cleanup)
+        },
         .Ok(.Some(head)) => {
             let SwitchHead { status, headers } = move head
             return .Switched(ClientHandoff {

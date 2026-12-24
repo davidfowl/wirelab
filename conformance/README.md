@@ -140,6 +140,7 @@ python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
     --require-pipeline-write-for ".NET 11" --require-pipeline-write-for Blood --require-pipeline-write-for "Native Rattle" \
+    --require-switch-failure-for ".NET 11" --require-switch-failure-for Blood --require-switch-failure-for "Native Rattle" \
     --require-pipeline-pressure-for ".NET 11" --require-pipeline-pressure-for Blood --require-pipeline-pressure-for "Native Rattle" \
     --require-pipeline-handoff-for ".NET 11" --require-pipeline-handoff-for Blood --require-pipeline-handoff-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
@@ -150,7 +151,7 @@ python conformance/suite.py conformance/project.json --require client \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, [switch failures](#fail-a-client-switch), upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -413,6 +414,27 @@ Test every prefix from the six EOF vectors with both endings. Deliver the prefix
 [ReadEnd](../lean/ReadEnd.lean) proves the publication rule for arbitrary segment sizes given valid prefixes and truthful boundaries. With `--lean`, the checker also compares the observer against the model on all 1,572 schedules. This models a reported read error. It cannot establish when a particular OS or TLS library will deliver an error.
 
 The project adapters implement the same input protocol with a [Blood network effect](https://github.com/davidfowl/http11/blob/main/tests/library/blood/window.blood), a [native Rattle transport](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/window.rs) and a [.NET stream](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/WindowProbe.cs). Keep the expected answers out of these adapters.
+
+### Fail a client switch
+
+Declare `"switchFailure": ["./my-client", "--switch-failure"]` and use `--require-switch-failure-for my-client`. Run [the observer](switch_failure.py) alone with `python conformance/switch_failure.py -- ./my-client --switch-failure`. This optional profile tests the public client with a controlled transport. It requires a fixed serialization for byte comparison.
+
+Read one line per exchange, `OP WIDTH CUT REPLY_HEX`. Start a fresh HTTP connection to `origin.test:443`. Use CONNECT to that authority for `connect` or GET /chat offering `chat/Ab` for `upgrade`. The request fields and their order are in [REQUESTS](switch_failure.py). The transport caps each step at WIDTH bytes. A write-all API can perform the steps inside a single call.
+
+* CUT is the number of request bytes to accept before failing a write, or `-` for no write failure. Preload the reply even on a failed write.
+* REPLY_HEX gives all available input, with `-` for empty. A further read raises a connection reset. Never synthesize EOF.
+* Count releases of the underlying transport. Where close can report failure, inject a second, distinct error during disposal. Keep the primary outcome observable.
+
+Print `OUTCOME FETCHED BEFORE AFTER SENT_HEX`. Use `write` or `read` for the corresponding transport error, `refused` for the complete 403, and `switched` for a successful grant. FETCHED counts bytes read. BEFORE counts releases at operation completion. Dispose any returned protocol owner, then report the final count AFTER. SENT_HEX records every accepted request byte or `-`. No operation leaves HTTP reusable.
+
+| Schedules per library | Required observation |
+|---|---|
+| 286 interrupted writes | Exact proper prefix, zero reply bytes fetched, one release |
+| 572 resets while reading | Read failure even after an interim response, one release |
+| 8 complete refusals | Refusal survives disposal, one release |
+| 8 grants | Zero releases before transfer, one after protocol disposal |
+
+The widths are 1 and 8,192. Response prefixes shared by different finals are tested once per operation and width. [SwitchDeadline](../lean/SwitchDeadline.lean) adds time to the ownership rule. Local clock tests are counted separately.
 
 ### Check retirement and cancellation
 

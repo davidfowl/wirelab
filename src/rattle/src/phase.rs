@@ -36,6 +36,9 @@ pub struct Phase<'a, T = TcpStream> {
     reader: &'a mut BufReader<T>,
     budget: Budget,
     pub timed_out: bool,
+    // The framing parser returns Option. Preserve a transport failure
+    // separately so a reset cannot become a syntactic rejection.
+    pub(super) read_error: Option<io::ErrorKind>,
 }
 
 impl<'a, T: TimedRead> Phase<'a, T> {
@@ -43,7 +46,7 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), timed_out: false }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, read_error: None }
     }
 }
 
@@ -88,7 +91,10 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
             return Err(io::ErrorKind::TimedOut.into());
         }
         if self.reader.buffer().is_empty() {
-            self.reader.get_ref().read_timeout(Duration::from_nanos(left))?;
+            if let Err(error) = self.reader.get_ref().read_timeout(Duration::from_nanos(left)) {
+                self.read_error = Some(error.kind());
+                return Err(error);
+            }
         }
         let result = self.reader.fill_buf();
         // The OS can round socket timeouts up. A successful late refill
@@ -98,6 +104,7 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
             return Err(io::ErrorKind::TimedOut.into());
         }
         if let Err(e) = &result {
+            self.read_error = Some(e.kind());
             self.timed_out = matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock);
         }
         result

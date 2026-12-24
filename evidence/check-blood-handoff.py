@@ -75,7 +75,7 @@ def check(work):
     # must fail at compile time. Require the specific linearity diagnostic.
     probe = app / "handoff.blood"
     lines = probe.read_text().splitlines()
-    [call] = [i for i, line in enumerate(lines) if "open_channel(move client, fields[0]" in line]
+    [call] = [i for i, line in enumerate(lines) if "let attempt = open_channel(move client, fields[0]" in line]
     lines.insert(call+1, "        let _ = wire.ClientConnection.can_send(client)")
     probe.write_text("\n".join(lines) + "\n")
     result = subprocess.run(["blood", "check"], cwd=app, text=True, timeout=180,

@@ -17,6 +17,7 @@ pub(super) struct Trace {
     pub write_wait: Cell<Duration>,
     pub write_fault: Cell<Option<&'static str>>,
     pub delayed: Duration,
+    pub read_delay: Duration,
     pub flushes: Cell<usize>,
 }
 
@@ -48,6 +49,7 @@ impl Drop for Script<'_> {
 impl Read for Script<'_> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
         if dst.is_empty() { return Ok(0); }
+        if !self.trace.read_delay.is_zero() { std::thread::sleep(self.trace.read_delay); }
         let start = self.trace.fetched.get();
         if start == self.bytes.len() {
             self.trace.ended.set(true);

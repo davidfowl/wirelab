@@ -140,6 +140,7 @@ fn main() -> std::io::Result<()> {
             None => server_handoff::run(),
         };
     }
+    if port == "--switch-failure" { return handoff::retirement(); }
     if port == "--handoff" {
         return match args.next() {
             Some(kind) => handoff::echo(&kind, &args.next().unwrap()),

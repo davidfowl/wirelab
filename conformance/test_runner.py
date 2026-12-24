@@ -11,6 +11,7 @@ import handoff
 import pipeline_handoff
 import pipeline_write
 import pipeline_pressure
+import switch_failure
 import server_handoff
 import shutdown
 import suite
@@ -600,6 +601,29 @@ class SuiteTests(unittest.TestCase):
                 observed(image[:8096], line=outcome)
         with self.assertRaises(ValueError):
             pipeline_pressure.verify("resume", 4000, image, image, len(image), len(image), 10, "complete 8 1 50000")
+
+    def test_switch_failure_observes_error_and_owner(self):
+        wire = switch_failure.REQUESTS["connect"].hex()
+        case = switch_failure.Case("connect", 1, None, b"HTTP", "read")
+        switch_failure.observe(case, f"read 4 1 1 {wire}")
+        for changed in ("refused 4 1 1", "read 4 0 1", "read 4 1 2", "read 3 1 1"):
+            with self.assertRaises(ValueError):
+                switch_failure.observe(case, f"{changed} {wire}")
+        sent = switch_failure.Case("connect", 1, 1, switch_failure.GRANTS["connect"], "write")
+        switch_failure.observe(sent, "write 0 1 1 43")
+        with self.assertRaises(ValueError):
+            switch_failure.observe(sent, "write 0 1 1 434f")
+        with self.assertRaises(ValueError):
+            switch_failure.observe(sent, "write 1 1 1 43")
+
+    def test_require_switch_failure(self):
+        with self.assertRaisesRegex(ValueError, "missing required switch failure"):
+            suite.plans(self.config, [], [], switch_failures=["demo"])
+        self.config["candidates"][0].update(adapters=[], switchFailure=["probe"])
+        with patch("switch_failure.check", side_effect=ValueError("lost error")):
+            result = self.report()
+        self.assertEqual(result["failedSwitchFailures"], 1)
+        self.assertEqual(result["switchFailures"]["demo"]["error"], "lost error")
 
     def test_require_pipeline_pressure(self):
         with self.assertRaisesRegex(ValueError, "missing required pipeline pressure"):

@@ -24,7 +24,7 @@ Accept == /\ phase = "claim" /\ (~sampled \/ Fault = "ignore")
           /\ result' = "handoff" /\ returned' = "handoff"
           /\ UNCHANGED <<cancelled,sampled,cleanup,diagnostic>>
 Finish == /\ phase = "busy" \/ (phase = "claim" /\ (sampled \/ owner # "http"))
-          /\ result' \in IF phase = "busy" THEN {"failure","final","cancel"}
+          /\ result' \in IF phase = "busy" THEN {"failure","final","cancel","read","refused"}
                          ELSE IF sampled THEN {"cancel"} ELSE {"disposed"}
           /\ phase' = "retire"
           /\ UNCHANGED <<cancelled,sampled,owner,cleanup,returned,diagnostic>>
@@ -39,7 +39,10 @@ Retire == /\ phase = "retire"
 Complete == /\ cleanup = "pending" /\ cleanup' \in {"ok","error"}
             /\ IF phase = "waiting"
                   THEN /\ phase' = "done"
-                       /\ returned' = IF Fault = "mask" /\ cleanup' = "error" THEN "cleanup" ELSE result
+                       /\ returned' = CASE Fault = "mask" /\ cleanup' = "error" -> "cleanup"
+                                         [] Fault = "reset" /\ result = "read" -> "refused"
+                                         [] Fault = "hide" /\ result = "refused" /\ cleanup' = "error" -> "cleanup"
+                                         [] OTHER -> result
                        /\ diagnostic' = IF cleanup' = "error" THEN "error" ELSE "none"
                   ELSE UNCHANGED <<phase,returned,diagnostic>>
             /\ UNCHANGED <<cancelled,sampled,result,owner>>

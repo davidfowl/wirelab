@@ -22,11 +22,11 @@ priv fn check_preflight() needs { std.sys.Clock, std.sys.Poll } fails { std.sys.
                         if !ready || sent_bytes(state) != 0 { fail unused() }
                     },
                     .Switched(owner) => { wire.ClientHandoff.close(move owner)?; fail unused() },
-                    .Refused => fail unused(),
+                    .Refused(_) => fail unused(),
                 }
             },
             .Switched(owner) => { wire.ClientHandoff.close(move owner)?; fail unused() },
-            .Refused => fail unused(),
+            .Refused(_) => fail unused(),
         }
     }
 }
@@ -78,7 +78,10 @@ priv fn handoff_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll
                 if !retired { fail unused() }
                 "blocked"
             },
-            .Refused => "failed",
+            .Refused(cleanup) => {
+                if cleanup is .Some(e) { fail e }
+                "failed"
+            },
             .Switched(owner) => {
                 defer { wire.ClientHandoff.close(move owner) ?? () }
                 for i in 0..owner.headers.len() {
@@ -139,7 +142,7 @@ priv fn handoff_echo(op: str, port: u16) needs { std.sys.Stdio, std.sys.Net, std
     let attempt = open_channel(move client, op, "/handoff", "fixture/1")?
     match move attempt {
         .Invalid(original) => { wire.ClientConnection.close(move original)?; fail unused() },
-        .Refused => fail unused(),
+        .Refused(_) => fail unused(),
         .Switched(owner) => {
             defer { wire.ClientHandoff.close(move owner) ?? () }
             scope {
@@ -149,5 +152,74 @@ priv fn handoff_echo(op: str, port: u16) needs { std.sys.Stdio, std.sys.Net, std
                 if read is .Err(e) { fail e }
             }
         },
+    }
+}
+
+// Charge one millisecond for each fetched byte. A read can return the
+// entire head exactly when the deadline expires.
+priv layer SwitchClock(state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Clock {
+    fn now() -> u64 { position(state) * 1000000 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { assert false }
+}
+
+priv fn is_closed(state: std.sync.Shared<std.sync.Mutex<Script>>) -> u64 {
+    std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 { if s.closed { 1 } else { 0 } })
+}
+
+priv fn failure_row(row: str, limit: u64) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    let fields = row.split(" ")
+    if fields.len() != 4 { fail unused() }
+    let width = std.num.parse_u64(fields[1]) ?? 0
+    let cut: Option<u64> = if fields[2] == "-" { .None } else { try std.num.parse_u64(fields[2]) }
+    let data = std.text.from_hex(fields[3]) ?? []
+    let state = std.sync.Shared.new_mutex<Script>(Script {
+        input: move data, width, write_width: width, write_cut: cut, close_error: true,
+    })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    provide { WindowNet(true, state), SwitchClock(state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        let client = wire.ClientConnection.new(move peer, "origin.test:443", wire.ClientOptions { exchange_timeout_ms: limit })
+        let result = try open_channel(move client, fields[0], "/chat", "chat/Ab")
+        let before = is_closed(state)
+        let outcome = match move result {
+            .Err(e) => {
+                if e.path == "partial head" { "write" }
+                else if e.path == "scripted read" { "read" }
+                else if e.kind is .TimedOut { "timeout" }
+                else { fail e }
+            },
+            .Ok(.Invalid(original)) => { wire.ClientConnection.close(move original)?; fail unused() },
+            .Ok(.Refused(cleanup)) => {
+                let .Some(e) = move cleanup else { fail unused() }
+                if e.path != "scripted close" { fail e }
+                "refused"
+            },
+            .Ok(.Switched(owner)) => {
+                let closed = try wire.ClientHandoff.close(move owner)
+                if closed is .Err(e) { if e.path != "scripted close" { fail e } }
+                else { fail unused() }
+                "switched"
+            },
+        }
+        let after = is_closed(state)
+        let fetched = position(state)
+        let sent = std.sync.Shared.with_mutex<Script, str>(state, |mut s: Script| -> str {
+            if s.sent == 0 { "-" } else { std.enc.hex_str(s.writes.view_of()) }
+        })
+        std.sys.Stdio.write_out("$outcome $fetched $before $after $sent\n")?
+    }
+}
+
+priv fn switch_failures(limit: u64) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    loop {
+        let line: Option<Option<str>> = try input.next_line()
+        match move line {
+            .Some(.Some(row)) => failure_row(row, limit)?,
+            .Some(.None) => return,
+            .None => fail unused(),
+        }
     }
 }

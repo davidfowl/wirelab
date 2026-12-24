@@ -18,16 +18,16 @@ def decision(modules):
     for body in copies:
         compare("handoff_gate", body, constants)
 
-    # The real and scripted Net layers specialize the same parser twice.
+    # Host, scripted Net and the virtual clock specialize the same parser.
     # Check the immediate loads and the result branch. Slot layout and
     # meanings are assumptions of this pinned compiler, not derived here.
     template = (TEMPLATES / "accept_switch_call.template").read_text().replace("$HASH", "$" + symbol)
     sites = [template.replace("STATUS", status).replace("HEAD", head)
-             for status, head in (("7", "9"), ("9", "11"))]
+             for status, head in (("7", "9"), ("9", "11"), ("10", "12"))]
     call = "call fastcc i1 @blood$wire_wire.handoff_gate$" + symbol + "("
     parsers = [body for text in modules.values() for body in re.findall(
         r"^define [^\n]*@blood\$wire_wire\.accept_switch_[a-f0-9]+\$[^\n]*\n.*?^}", text, re.M | re.S)]
-    if (len(parsers) != 2 or any(body.count(call) != 1 for body in parsers)
+    if (len(parsers) != len(sites) or any(body.count(call) != 1 for body in parsers)
             or any(sum(body.count(site) for body in parsers) != 1 for site in sites)):
         raise ValueError("Unexpected Blood handoff call")
     return "".join(f"def HandoffNumbers.{key.lower()} : Nat := {value}\n"
