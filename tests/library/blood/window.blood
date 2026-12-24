@@ -12,6 +12,7 @@ priv struct Script {
     write_cut: Option<u64> = .None,
     // Report the cut as a kernel timeout, before any deadline of ours.
     host_timeout: bool = false,
+    late_from: Option<u64> = .None,
     largest_vector_body: u64 = 0,
     flush_ms: u64 = 0,
     writes: std.bytes.Bytes = std.bytes.Bytes.new(),

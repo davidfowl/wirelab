@@ -149,6 +149,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         if args.len() == 1 && args[0] == "--response-writes" { response_writes()?; return 0 }
+        if args.len() == 1 && args[0] == "--late-reads" { late_reads()?; return 0 }
         if args.len() == 1 && args[0] == "--pipeline-write" { pipeline_writes()?; return 0 }
         if args.len() == 6 && args[0] == "--forward" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

@@ -1,0 +1,63 @@
+namespace checks
+
+// Time passes only inside the read that returns the body. That read starts
+// before the deadline and succeeds after it.
+priv layer LateClock(state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Clock {
+    fn now() -> u64 {
+        std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
+            if s.late_from is .Some(n) && s.fetched > n { 2000000000 } else { 0 }
+        })
+    }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { assert false }
+}
+
+@derive(Copy)
+priv struct LateApp { state: view std.sync.Shared<std.sync.Mutex<Script>> }
+
+priv fn saw(app: LateApp, what: str) {
+    let line = what.clone()
+    std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { s.events.mode = line.clone() })
+}
+
+impl wire.Handler for LateApp {
+    fn ended(app: LateApp, outcome: wire.ExchangeOutcome) {
+        std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { s.events.outcomes.push(outcome) })
+    }
+    fn stream_request(_app: LateApp, req: wire.Request) -> bool { !on(req, "/buffer") }
+    fn handle(app: LateApp, _req: wire.Request, mut _res: wire.Response) { saw(app, "dispatched") }
+    fn handle_stream(app: LateApp, req: wire.Request, mut _res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        let data = std.bytes.Bytes.new()
+        let step = read(mut data, if on(req, "/drain") { .Drain } else { .Read(4) })
+        let line = match step { .Data(_) => "data", .End(_) => "end", .Failed => "failed" }
+        saw(app, if data.len() != 0 && line == "failed" { "failed with bytes" } else { line })
+    }
+}
+
+priv fn late_read(path: str, chunked: bool, late: bool) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    let framing = if chunked { "Transfer-Encoding: chunked" } else { "Content-Length: 4" }
+    let head = "POST /$path HTTP/1.1\r\nHost: a\r\n$framing\r\n\r\n"
+    let body = if chunked { "4\r\nabcd\r\n0\r\n\r\n" } else { "abcd" }
+    let data = std.bytes.of_str("$head$body")
+    let from: Option<u64> = if late { .Some(head.len()) } else { .None }
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: head.len(), late_from: from })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    let server = wire.ServerProtocol.new(wire.ServerOptions { max_requests: 1, body_timeout_ms: 1000 })?
+    provide { WindowNet(false, state), LateClock(state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        let app = LateApp { state }
+        let _ = try server.serve_connection(move peer, app) { true }
+    }
+    let seen = std.sync.Shared.with_mutex<Script, str>(state, |mut s: Script| -> str { s.events.mode.clone() })
+    let when = if late { "late" } else { "in time" }
+    let shape = if chunked { "chunked" } else { "fixed" }
+    std.sys.Stdio.write_out("$path $shape $when: $seen\n")?
+}
+
+priv fn late_reads() needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    for path in ["read", "drain", "buffer"] {
+        for chunked in [false, true] { for late in [false, true] { late_read(path, chunked, late)? } }
+    }
+}
