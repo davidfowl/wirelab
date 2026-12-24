@@ -134,6 +134,7 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let port = args.next().unwrap();
+    if port == "--server-write-budget" { return server_handoff::write_budget(); }
     if port == "--server-handoff" {
         return match args.next() {
             Some(port) => server_handoff::listen(&port),

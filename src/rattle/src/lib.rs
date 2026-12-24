@@ -174,10 +174,37 @@ struct Stream {
     produce: Producer,
 }
 
-pub struct ResponseBody<'a> {
+// RFC 9112 §§8, 9.5. Partial writes and Interrupted retries spend the
+// same budget. Even a late success on the final byte must preclude reuse.
+struct Output<'a> {
     socket: &'a mut dyn ServerTransport,
-    started: std::time::Instant,
-    timeout: Duration,
+    budget: phase::Budget,
+}
+
+impl<'a> Output<'a> {
+    fn new(socket: &'a mut dyn ServerTransport, timeout: Duration) -> Self {
+        Self { socket, budget: phase::Budget::start(timeout) }
+    }
+}
+
+impl Write for Output<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.socket.write_timeout(self.budget.wait()?)?;
+        let count = self.socket.write(bytes)?;
+        self.budget.wait()?;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.socket.write_timeout(self.budget.wait()?)?;
+        self.socket.flush()?;
+        self.budget.wait()?;
+        Ok(())
+    }
+}
+
+pub struct ResponseBody<'a> {
+    output: Output<'a>,
     remaining: Option<usize>,
     chunked: bool,
     failed: bool,
@@ -185,25 +212,6 @@ pub struct ResponseBody<'a> {
 }
 
 impl ResponseBody<'_> {
-    fn budget(&self) -> io::Result<Duration> {
-        let left = self.timeout.saturating_sub(self.started.elapsed());
-        if left.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
-        Ok(left)
-    }
-
-    fn send(&mut self, mut bytes: &[u8]) -> io::Result<()> {
-        while !bytes.is_empty() {
-            self.socket.write_timeout(self.budget()?)?;
-            match self.socket.write(bytes) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(n) => bytes = &bytes[n..],
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(())
-    }
-
     /// Write one segment. The slice can be reused after this call returns.
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         // RFC 9112 §§6.3, 8. Reject the whole segment before any output.
@@ -215,18 +223,18 @@ impl ResponseBody<'_> {
             Some(_) => return Err(io::ErrorKind::InvalidInput.into()),
             None => None,
         };
-        self.budget()?;
+        self.output.budget.wait()?;
         // RFC 9112 §7.1. An empty producer write cannot be a last chunk.
         if !bytes.is_empty() {
             if self.chunked {
                 let mut prefix = std::mem::take(&mut self.prefix);
                 prefix.clear();
                 write!(prefix, "{:x}\r\n", bytes.len())?;
-                self.send(&prefix)?;
+                self.output.write_all(&prefix)?;
                 self.prefix = prefix;
             }
-            self.send(bytes)?;
-            if self.chunked { self.send(b"\r\n")?; }
+            self.output.write_all(bytes)?;
+            if self.chunked { self.output.write_all(b"\r\n")?; }
         }
         self.remaining = next;
         self.failed = false;
@@ -234,11 +242,11 @@ impl ResponseBody<'_> {
     }
 
     fn complete(&mut self, end: &[u8]) -> io::Result<()> {
-        self.budget()?;
+        self.output.budget.wait()?;
         if self.failed || self.remaining.unwrap_or(0) != 0 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        self.send(end)
+        self.output.write_all(end)
     }
 }
 
@@ -394,7 +402,7 @@ pub struct ServerOptions {
     pub header_timeout: Duration,
     /// Includes chunk framing and trailers. Starts after any 100 Continue.
     pub body_timeout: Duration,
-    /// Per blocking socket write.
+    /// One absolute budget per ordinary response, including 100 Continue separately.
     pub write_timeout: Duration,
     /// Exact CONNECT authority with port. None disables tunneling.
     pub tunnel_authority: Option<String>,
@@ -514,7 +522,6 @@ impl Server {
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
         socket.set_nodelay(true).ok()?;
-        socket.set_write_timeout(Some(self.protocol.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
         // Both normal completion and early error replies own the same teardown.
         let outcome = self.protocol.session(&mut reader, buffer, &mut handler, worker);
@@ -534,13 +541,11 @@ impl ServerProtocol {
     /// Consume one transport. The transport's Drop owns final teardown.
     pub fn serve_transport<T: ServerTransport>(&self, transport: T, mut handler: impl FnMut(Request) -> Response)
         -> Option<()> {
-        transport.write_timeout(self.options.write_timeout).ok()?;
         self.session(&mut BufReader::new(transport), true, &mut |request, _| handler(request), None)
     }
 
     pub fn serve_transport_streaming<T: ServerTransport>(&self, transport: T,
         mut handler: impl FnMut(Request, &mut RequestBody<'_, T>) -> Response) -> Option<()> {
-        transport.write_timeout(self.options.write_timeout).ok()?;
         self.session(&mut BufReader::new(transport), false, &mut handler, None)
     }
 
@@ -550,6 +555,10 @@ impl ServerProtocol {
                 |free| free.checked_sub(bytes)).ok()?;
         }
         Some(Reservation { available: &self.available, bytes })
+    }
+
+    fn reject(&self, socket: &mut dyn ServerTransport, status: &str) -> Option<()> {
+        date::reject(&mut Output::new(socket, self.options.write_timeout), status)
     }
 
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
@@ -563,33 +572,33 @@ impl ServerProtocol {
             match message::line(&mut head, &mut line, message::LINE_WIRE) {
                 Some(false) => return Some(()),
                 None if head.timed_out || worker.is_some_and(|slot| slot.stopping()) => return None,
-                None => return date::reject(reader.get_mut(), "400 Bad Request"),
+                None => return self.reject(reader.get_mut(), "400 Bad Request"),
                 Some(true) => {}
             }
             if message::unsupported_major(&line) {
-                return date::reject(reader.get_mut(), "505 HTTP Version Not Supported");
+                return self.reject(reader.get_mut(), "505 HTTP Version Not Supported");
             }
             let Some(h) = message::read_head_with_upgrade(&mut head, &line, None, supported) else {
                 if head.timed_out || worker.is_some_and(|slot| slot.stopping()) { return None; }
-                return date::reject(reader.get_mut(), "400 Bad Request");
+                return self.reject(reader.get_mut(), "400 Bad Request");
             };
             let limit = self.options.max_body_bytes;
             if h.too_large || h.size > limit {
-                return date::reject(reader.get_mut(), "413 Content Too Large");
+                return self.reject(reader.get_mut(), "413 Content Too Large");
             }
             match capability::request_error(h.mode, h.unsupported) {
                 0 => {}
-                501 => return date::reject(reader.get_mut(), "501 Not Implemented"),
-                _ => return date::reject(reader.get_mut(), "400 Bad Request"),
+                501 => return self.reject(reader.get_mut(), "501 Not Implemented"),
+                _ => return self.reject(reader.get_mut(), "400 Bad Request"),
             }
             if h.refused_expectation {
-                return date::reject(reader.get_mut(), "417 Expectation Failed");
+                return self.reject(reader.get_mut(), "417 Expectation Failed");
             }
             let tunnel = h.method == "CONNECT";
             let close = h.close || index + 1 == self.options.max_requests;
             let eligible = match self.options.eligible(&h, close) {
                 Ok(value) => value,
-                Err(status) => return date::reject(reader.get_mut(), status),
+                Err(status) => return self.reject(reader.get_mut(), status),
             };
             // Stop must honor any 100 Continue granted beyond this point.
             if let Some(slot) = worker { slot.phase(true)?; }
@@ -597,10 +606,12 @@ impl ServerProtocol {
             // sizes are unknown until decoding. Hold capacity through output.
             let bytes = if !buffer { 0 } else if h.mode == policy::Mode::Chunks { limit } else { h.size };
             let Some(_reservation) = self.reserve(bytes) else {
-                return date::reject(reader.get_mut(), "503 Service Unavailable");
+                return self.reject(reader.get_mut(), "503 Service Unavailable");
             };
             if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
-                reader.get_mut().write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
+                // The body read and final response start their own clocks.
+                Output::new(reader.get_mut(), self.options.write_timeout)
+                    .write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
             }
             if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             let head_only = h.method == "HEAD";
@@ -612,7 +623,7 @@ impl ServerProtocol {
             if buffer {
                 if !input.collect_into(&mut body, &mut trailers) {
                     if input.timed_out() { return None; }
-                    return date::reject(reader.get_mut(), "400 Bad Request");
+                    return self.reject(reader.get_mut(), "400 Bad Request");
                 }
                 if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             }
@@ -627,41 +638,39 @@ impl ServerProtocol {
             // handler response. Normal early return must announce closure.
             if let Some(status) = input.failure() {
                 if input.timed_out() { return None; }
-                return date::reject(reader.get_mut(), status);
+                return self.reject(reader.get_mut(), status);
             }
             let close = outbound::request_close(close, input.is_complete()) != 0
                 || worker.is_some_and(|slot| slot.stopping());
             if response.switch.is_some() {
-                if close || !eligible { return date::reject(reader.get_mut(), "500 Internal Server Error"); }
+                if close || !eligible { return self.reject(reader.get_mut(), "500 Internal Server Error"); }
                 let Some(head) = response.switching_head(tunnel, self.options.upgrade_protocol.as_deref()) else {
-                    return date::reject(reader.get_mut(), "500 Internal Server Error");
+                    return self.reject(reader.get_mut(), "500 Internal Server Error");
                 };
                 return response.switch?.run(reader, &head, self.options.handoff_timeout).ok();
             }
             // RFC 9112 §6.3. An ordinary 2xx would promise a tunnel with no owner.
             if tunnel && (200..300).contains(&response.status) {
-                return date::reject(reader.get_mut(), "500 Internal Server Error");
+                return self.reject(reader.get_mut(), "500 Internal Server Error");
             }
             let close = close || tunnel;
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
-                return date::reject(reader.get_mut(), "500 Internal Server Error");
+                return self.reject(reader.get_mut(), "500 Internal Server Error");
             };
-            let socket = reader.get_mut();
-            if let Some(stream) = response.stream {
-                let mut writer = ResponseBody {
-                    socket, started: std::time::Instant::now(), timeout: self.options.write_timeout,
-                    remaining: stream.length, chunked: !envelope.end.is_empty(), failed: false, prefix: Vec::new(),
-                };
-                writer.send(&envelope.head).ok()?;
-                if envelope.send_body {
+            let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
+            output.write_all(&envelope.head).ok()?;
+            if envelope.send_body {
+                if let Some(stream) = response.stream {
+                    let mut writer = ResponseBody {
+                        output, remaining: stream.length, chunked: !envelope.end.is_empty(),
+                        failed: false, prefix: Vec::new(),
+                    };
                     (stream.produce)(&mut writer).ok()?;
                     writer.complete(&envelope.end).ok()?;
+                } else {
+                    output.write_all(&response.body).ok()?;
+                    output.write_all(&envelope.end).ok()?;
                 }
-                socket.write_timeout(self.options.write_timeout).ok()?;
-            } else {
-                socket.write_all(&envelope.head).ok()?;
-                if envelope.send_body { socket.write_all(&response.body).ok()?; }
-                if !envelope.end.is_empty() { socket.write_all(&envelope.end).ok()?; }
             }
             if close { break; }
         }

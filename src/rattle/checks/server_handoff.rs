@@ -8,6 +8,7 @@ use std::time::Duration;
 
 #[derive(Default)]
 struct Observations {
+    waits: Vec<Duration>,
     fetched: usize,
     flushed: usize,
     entry: Option<(usize, usize)>,
@@ -36,12 +37,17 @@ impl TimedRead for Transport<'_> {
 impl ServerTransport for Transport<'_> {
     fn write_timeout(&self, timeout: Duration) -> io::Result<()> {
         assert!(!timeout.is_zero());
+        self.events.lock().unwrap().waits.push(timeout);
         Ok(())
     }
 }
 
 impl Write for Transport<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if (self.mode == "late-data" && bytes == b"abc")
+            || (self.mode == "late-end" && bytes.starts_with(b"0\r\n")) {
+            self.trace.write_fault.set(Some("late"));
+        }
         if self.mode == "write-error" {
             let left = 7usize.saturating_sub(self.trace.sent.borrow().len());
             if left == 0 { return Err(io::ErrorKind::BrokenPipe.into()); }
@@ -52,6 +58,7 @@ impl Write for Transport<'_> {
 
     fn flush(&mut self) -> io::Result<()> {
         if self.mode == "flush-error" { return Err(io::ErrorKind::BrokenPipe.into()); }
+        self.stream.flush()?;
         self.events.lock().unwrap().flushed = self.trace.sent.borrow().len();
         Ok(())
     }
@@ -63,6 +70,87 @@ fn options() -> ServerOptions {
         upgrade_protocol: Some("chat/Ab".to_owned()),
         ..ServerOptions::default()
     }
+}
+
+// Simulate a transport returning success after its requested wait, as
+// can happen with OS timer rounding. No timing threshold is asserted.
+pub fn write_budget() -> io::Result<()> {
+    const GET: &str = "GET / HTTP/1.1\r\nHost: test\r\n\r\n";
+    const HEAD: &str = "HEAD / HTTP/1.1\r\nHost: test\r\n\r\n";
+    const POST: &str = "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1\r\nExpect: 100-continue\r\n\r\na";
+    const CONNECT: &str = "CONNECT origin.test:443 HTTP/1.1\r\nHost: origin.test:443\r\n\r\n";
+    const UPGRADE: &str = "GET / HTTP/1.1\r\nHost: test\r\nConnection: Upgrade\r\nUpgrade: chat/Ab\r\n\r\n";
+    let limit = Duration::from_millis(50);
+    let server = ServerProtocol::new(ServerOptions {
+        write_timeout: limit, handoff_timeout: limit, ..options()
+    })?;
+    let cases = [
+        ("partial", GET, "late", 1),
+        ("buffered", GET, "late-data", 1),
+        ("stream", GET, "late-data", 1),
+        ("chunked", GET, "late-end", 1),
+        ("head", HEAD, "late", 1),
+        ("stream-head", HEAD, "late", 1),
+        ("continue", POST, "late", 0),
+        ("rejection", "GET / HTTP/1.1\r\n\r\n", "late", 0),
+        ("connect", CONNECT, "late", 1),
+        ("upgrade", UPGRADE, "late-flush", 1),
+        ("retry", GET, "interrupt", 1),
+    ];
+    for (case, request, mode, expected_calls) in cases {
+        let success = case == "retry";
+        let mut hex = Vec::new();
+        emit(&mut hex, request.as_bytes())?;
+        if !success { emit(&mut hex, GET.as_bytes())?; }
+        let trace = Trace {
+            delayed: limit,
+            write_width: matches!(case, "partial" | "retry").then_some(7),
+            ..Trace::default()
+        };
+        trace.write_fault.set(Some(mode));
+        let events = Arc::new(Mutex::new(Observations::default()));
+        let peer = Transport {
+            stream: trace.peer(4096, std::str::from_utf8(&hex).unwrap(), false)?,
+            trace: &trace, mode, events: events.clone()
+        };
+        let mut calls = 0;
+        let result = server.serve_transport(peer, |_| {
+            calls += 1;
+            assert_eq!(calls, 1, "unexpected successor in {case}");
+            match case {
+                "stream" => Response::stream(200, Some(3), |body| body.write(b"abc")),
+                "chunked" => Response::stream(200, None, |body| body.write(b"abc")),
+                "stream-head" => Response::stream(200, Some(3), |_| panic!("HEAD producer ran")),
+                "connect" => Response::accept_tunnel(|_| panic!("late CONNECT")),
+                "upgrade" => Response::accept_upgrade(|_| panic!("late flush")),
+                _ => Response::new(200, b"abc".to_vec()),
+            }
+        });
+        assert_eq!(result.is_some(), success, "{case}");
+        assert_eq!(calls, expected_calls, "{case}");
+        assert!(trace.dropped.get());
+        let sent = trace.sent.borrow();
+        let log = events.lock().unwrap();
+        assert!(!log.waits.is_empty() && log.waits[0] <= limit);
+        assert!(log.waits.windows(2).all(|pair| pair[1] <= pair[0]), "{case}");
+        match case {
+            "partial" => assert_eq!(&*sent, b"HTTP/1."),
+            "continue" => assert_eq!(&*sent, b"HTTP/1.1 100 Continue\r\n\r\n"),
+            "rejection" => assert!(sent.starts_with(b"HTTP/1.1 400 ")),
+            "connect" => assert_eq!(trace.flushes.get(), 0),
+            "upgrade" => assert_eq!(trace.flushes.get(), 1),
+            "head" | "stream-head" => assert!(sent.ends_with(b"\r\n\r\n")),
+            "chunked" => assert!(sent.ends_with(b"3\r\nabc\r\n0\r\n\r\n")),
+            "retry" => {
+                assert!(sent.ends_with(b"\r\n\r\nabc"));
+                assert_eq!(log.waits.len(), (sent.len() - 3).div_ceil(7) + 2);
+                assert!(log.waits.last() < log.waits.first());
+            }
+            _ => assert!(sent.ends_with(b"\r\n\r\nabc")),
+        }
+    }
+    println!("{} server write budget checks passed", cases.len());
+    Ok(())
 }
 
 fn preflight() -> io::Result<()> {

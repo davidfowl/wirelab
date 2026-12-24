@@ -278,6 +278,9 @@ python -m tests.library.deadlines
 dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-deadline
+tests/library/blood/checks --response-writes
+src/rattle/bazel-bin/handler_checks --server-write-budget
 ```
 
 ## Retaining a C# request body

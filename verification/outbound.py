@@ -124,14 +124,17 @@ def field(modules):
 
 
 def check_call(modules, name, symbol, result, encoder="encode_response"):
-    specializations = {name for text in modules.values() for name in
-               re.findall(rf"^define [^\n]*@blood\$wire_wire\.({encoder}_[a-f0-9]+)\$", text, re.M)}
-    if len(specializations) != 1:
-        raise ValueError(f"Expected one {encoder} specialization")
-    _, callers = definitions(modules, specializations.pop())
+    # Both the live clock and the response-write probe specialize the
+    # encoder through reply_start. Require both and check every IR copy.
+    pattern = rf"^define [^\n]*@blood\$wire_wire\.({encoder}_[a-f0-9]+)\$"
+    specializations = {fn for text in modules.values() for fn in re.findall(pattern, text, re.M)}
+    if len(specializations) != 2:
+        raise ValueError(f"Expected two {encoder} specializations, found {len(specializations)}")
     call = f"call fastcc {result} @blood$wire_wire.{name}${symbol}("
-    if any(m[0].count(call) != 1 for m in callers):
-        raise ValueError(f"Expected one {name} call in {encoder}")
+    for specialization in sorted(specializations):
+        _, callers = definitions(modules, specialization)
+        if any(m[0].count(call) != 1 for m in callers):
+            raise ValueError(f"Expected one {name} call in {specialization}")
 
 
 def emit(path, code, values, namespace="OutboundBytes"):

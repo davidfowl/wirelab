@@ -2,6 +2,8 @@
 
 **Current decision — no production deployment for C#, Blood or Rattle.** Each has a public listener and a [client with buffered and streaming uploads and downloads](../examples/client#download-into-a-destination). We can demonstrate specific behaviors and reproduce counterexamples to weaker specifications. None has a complete release record against a named deployment.
 
+**Server work comes first.** Use the [server-only command](../conformance#run-just-the-public-servers) to qualify each origin without running a client adapter. Each public server passed 125 loopback schedules, 48 request reader schedules and 3,486 protocol handoffs. The [write deadline checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) separately exercise late completion and cancellation. These runs reused native build dependencies. Sustained load, a clean rebuild and independent review remain open.
+
 Follow the [GitHub release checklist](https://github.com/davidfowl/http11/issues/1) for open work and the evidence attached to closed issues.
 
 [Two checks adapted from Http11Probe and HTTP Arena](../comparison/VALIDATION.md) run on the public examples. Independent validation of the release builds remains open. A local adaptation earns no upstream score.

@@ -419,7 +419,11 @@ sealed partial class Wire
                     : default;
                 timeout.CancelAfter(handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
                     ? options.HandlerTimeout : options.BodyTimeout);
-                if (expect) await Write("HTTP/1.1 100 Continue\r\n\r\n");
+                if (expect)
+                {
+                    await Write("HTTP/1.1 100 Continue\r\n\r\n");
+                    token.ThrowIfCancellationRequested();
+                }
                 bool buffer = handling == BodyHandling.Buffer;
                 bool hasPayload = mode == Mode.Chunks || length > 0;
                 using var stage = buffer && hasPayload ? new BodyBuffer() : null;

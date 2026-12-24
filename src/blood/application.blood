@@ -91,6 +91,8 @@ priv fn append_declared_name(mut names: std.bytes.Bytes, name: [u8]) {
 // RFC 9110 §§6.5.1, 6.6.2. Deduplicate only the announcement. The
 // separate section keeps every occurrence, including an empty value.
 priv fn prepare_trailers(res: Response, mut names: std.bytes.Bytes, mut block: std.bytes.Bytes) -> bool {
+    // The last-chunk line and any preceding data CRLF belong to framing.
+    let start = block.len()
     if res.trailers.len() > MAX_FIELDS { return false }
     for i in 0..res.trailers.len() {
         let f = res.trailers[i]
@@ -109,7 +111,7 @@ priv fn prepare_trailers(res: Response, mut names: std.bytes.Bytes, mut block: s
         block.push_str(": ")
         block.push_bytes(value)
         block.push_str("\r\n")
-        if block.len() + 2 > MAX_SECTION_BYTES { return false }
+        if block.len() - start + 2 > MAX_SECTION_BYTES { return false }
     }
     block.push_str("\r\n")
     true
@@ -158,15 +160,21 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
     if res.headers.len() > slots - announcement { return .Invalid }
     reply_start(mut tx, code, close)
     if !append_response_fields(mut tx, res) { return .Invalid }
-    let block = std.bytes.Bytes.new()
     if res.trailers.len() != 0 {
+        // RFC 9112 §7.1. A nonempty buffered body forms a single chunk.
+        // Streaming writes supply their own data CRLF. Validate even omitted
+        // metadata before committing the head to the transport.
+        if chunked {
+            if res.stream is .None && size != 0 { tail.push_str("\r\n") }
+            tail.push_str("0\r\n")
+        }
         let names = std.bytes.Bytes.new()
-        if !prepare_trailers(res, mut names, mut block) { return .Invalid }
+        if !prepare_trailers(res, mut names, mut tail) { return .Invalid }
         if chunked {
             tx.push_str("Transfer-Encoding: chunked\r\nTrailer: ")
             tx.push_bytes(names.view_of())
             tx.push_str("\r\n")
-        }
+        } else { tail.clear() }
     }
     if !chunked && length {
         if unknown { tx.push_str("Transfer-Encoding: chunked\r\n") }
@@ -175,27 +183,20 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
     tx.push_str("\r\n")
     if tx.len() > MAX_SECTION_BYTES { return .Invalid }
     if res.stream is .Some(_) && plan == SEND_CONTENT {
-        if chunked || unknown {
-            tail.push_str("0\r\n")
-            if chunked { tail.push_bytes(block.view_of()) } else { tail.push_str("\r\n") }
-        }
+        if unknown && !chunked { tail.push_str("0\r\n\r\n") }
         return .Streaming
     }
-    if chunked {
-        // RFC 9112 §7.1. Empty content produces just the last chunk.
-        if size != 0 {
+    if plan == SEND_CONTENT {
+        if chunked && size != 0 {
             tx.push_hex(size, 0, .Lower)
             tx.push_str("\r\n")
-            tx.push_bytes(res.body.view_of())
-            tx.push_str("\r\n")
         }
-        tx.push_str("0\r\n")
-        tx.push_bytes(block.view_of())
-    } else if plan == SEND_CONTENT {
-        // Coalesce small bodies in the existing buffer. A larger fixed response
-        // can borrow the handler's bytes without growing tx for the connection.
-        if size > tx.cap() - tx.len() { return .SeparateBody }
+        // The head buffer lives across requests. Only coalesce when the
+        // whole response fits without retaining a body-sized allocation.
+        let spare = tx.cap() - tx.len()
+        if size > spare || tail.len() > spare - size { return .SeparateBody }
         tx.push_bytes(res.body.view_of())
+        tx.push_bytes(tail.view_of())
     }
     .Buffered
 }
@@ -220,6 +221,14 @@ pub trait Handler {
     /// Return true only after all writes succeed. The borrowed callback
     /// waits for socket capacity and cannot escape the response.
     fn produce(_app: Self, _req: Request, _write: [u8] -> bool) -> bool { false }
+}
+
+// A transport or host flush can finish late even when it started on time.
+// A buffered successor must never be dispatched after that deadline.
+priv fn finish_write(until: u64, flush: () -> bool) needs { std.sys.Clock } fails { std.sys.IoError } {
+    if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+    if !flush() { fail std.sys.io_of(std.os.EIO, "") }
+    if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
 }
 
 priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>, flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
@@ -260,8 +269,9 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
             if req.expect && (req.chunked || req.length > 0) {
                 tx.clear()
                 tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
-                transmit(peer, tx, deadline(options.write_timeout_ms))?
-                if !flush() { fail std.sys.io_of(std.os.EIO, "") }
+                let until = deadline(options.write_timeout_ms)
+                transmit(peer, tx, until)?
+                finish_write(until, flush)?
             }
             // RFC 9112 §9.3 requires reading the whole request or closing. Even an
             // application that ignores the body must never inherit a partial read
@@ -293,23 +303,30 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
             }
             if status == 0 {
                 let tail = std.bytes.Bytes.new()
-                match encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing) {
+                let encoded = encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing)
+                let until = deadline(options.write_timeout_ms)
+                match encoded {
                     .Invalid => { status = 500 },
-                    .Buffered => transmit(peer, tx, deadline(options.write_timeout_ms))?,
+                    .Buffered => transmit(peer, tx, until)?,
                     .Streaming => {
                         let .Some(stream) = res.stream else { return }
-                        if !produce_response(peer, app, req.request, stream, tx, tail, deadline(options.write_timeout_ms))? { return }
+                        if !produce_response(peer, app, req.request, stream, tx, tail, until)? { return }
                     },
-                    .SeparateBody => transmit_pair(peer, tx.view_of(), res.body, deadline(options.write_timeout_ms))?,
+                    .SeparateBody => {
+                        transmit_pair(peer, tx.view_of(), res.body, until)?
+                        transmit(peer, tail, until)?
+                    },
                 }
+                if status == 0 { finish_write(until, flush)? }
             }
         }
         if status != 0 {
             reply_start(mut tx, status, true)
             tx.push_str("Content-Length: 0\r\n\r\n")
-            transmit(peer, tx, deadline(options.write_timeout_ms))?
+            let until = deadline(options.write_timeout_ms)
+            transmit(peer, tx, until)?
+            finish_write(until, flush)?
         }
-        if !flush() { fail std.sys.io_of(std.os.EIO, "") }
         if status != 0 || req.close { return }
     }
 }

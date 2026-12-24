@@ -15,6 +15,8 @@ public sealed record ServerOptions
     public TimeSpan HeaderTimeout { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan BodyTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan HandlerTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// One budget from the first final response write through the last,
+    /// including time spent producing streamed content and trailers.
     public TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan AcceptRetryDelay { get; init; } = TimeSpan.FromMilliseconds(100);
     /// <summary>Exact CONNECT destination including port. Null disables CONNECT.</summary>

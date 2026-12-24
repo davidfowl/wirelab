@@ -101,37 +101,29 @@ struct Channel<'a, T> {
 
 impl<T: ServerTransport> ServerHandoff for Channel<'_, T> {}
 
-impl<T> Channel<'_, T> {
-    fn remaining(&self) -> io::Result<Duration> {
-        let nanos = self.budget.remaining();
-        if nanos == 0 { return Err(io::ErrorKind::TimedOut.into()); }
-        Ok(Duration::from_nanos(nanos))
-    }
-}
-
 impl<T: ServerTransport> Read for Channel<'_, T> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         if bytes.is_empty() { return Ok(0); }
-        let left = self.remaining()?;
+        let left = self.budget.wait()?;
         if self.reader.buffer().is_empty() { self.reader.get_ref().read_timeout(left)?; }
         let count = self.reader.read(bytes)?;
-        self.remaining()?;
+        self.budget.wait()?;
         Ok(count)
     }
 }
 
 impl<T: ServerTransport> Write for Channel<'_, T> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.reader.get_ref().write_timeout(self.remaining()?)?;
+        self.reader.get_ref().write_timeout(self.budget.wait()?)?;
         let count = self.reader.get_mut().write(bytes)?;
-        self.remaining()?;
+        self.budget.wait()?;
         Ok(count)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.reader.get_ref().write_timeout(self.remaining()?)?;
+        self.reader.get_ref().write_timeout(self.budget.wait()?)?;
         self.reader.get_mut().flush()?;
-        self.remaining()?;
+        self.budget.wait()?;
         Ok(())
     }
 }
@@ -145,7 +137,7 @@ impl Switch {
         channel.write_all(head)?;
         channel.flush()?;
         (self.owner)(&mut channel)?;
-        channel.remaining()?;
+        channel.budget.wait()?;
         Ok(())
     }
 }

@@ -1,15 +1,51 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Http11;
 
+// A timer wakes cooperative I/O. Its callback can run late, and a stream
+// can return success after cancellation. Check the same monotonic deadline
+// at both ends of every write, including the final one (RFC 9112 §§8, 9.5).
+internal readonly struct ResponseDeadline
+{
+    readonly long start;
+    readonly TimeSpan limit;
+    internal CancellationToken Token { get; }
+
+    internal ResponseDeadline(CancellationTokenSource lifetime, TimeSpan limit)
+    {
+        start = Stopwatch.GetTimestamp();
+        this.limit = limit;
+        Token = lifetime.Token;
+        Token.ThrowIfCancellationRequested();
+        lifetime.CancelAfter(limit);
+    }
+
+    internal void Check()
+    {
+        Token.ThrowIfCancellationRequested();
+        if (Stopwatch.GetElapsedTime(start) >= limit)
+            throw new OperationCanceledException("Response write deadline elapsed", Token);
+    }
+
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+    internal async ValueTask WriteAsync(Stream destination, ReadOnlyMemory<byte> bytes)
+    {
+        Check();
+        await destination.WriteAsync(bytes, Token);
+        Check();
+    }
+}
+
 /// <summary>Sequential writer for one streaming response. Await each write before starting the next.</summary>
 public sealed class HttpResponseBody
 {
     readonly Lock gate = new();
-    readonly CancellationToken token;
+    readonly ResponseDeadline deadline;
     readonly bool chunked;
     Stream? transport;
     int? remaining;
@@ -17,10 +53,10 @@ public sealed class HttpResponseBody
     bool busy, failed;
     TaskCompletionSource? pending;
 
-    internal HttpResponseBody(Stream transport, CancellationToken token, int? length, bool chunked)
+    internal HttpResponseBody(Stream transport, ResponseDeadline deadline, int? length, bool chunked)
     {
         this.transport = transport;
-        this.token = token;
+        this.deadline = deadline;
         this.chunked = chunked;
         remaining = length;
     }
@@ -59,7 +95,7 @@ public sealed class HttpResponseBody
         bool success = false;
         try
         {
-            token.ThrowIfCancellationRequested();
+            deadline.Check();
             // RFC 9112 §7.1. Only successful producer completion emits a zero
             // chunk. An empty application write must leave the stream open.
             if (length != 0)
@@ -73,15 +109,15 @@ public sealed class HttpResponseBody
                 {
                     buffer.Fill(length, writer);
                     if (chunked) buffer.Append("\r\n"u8);
-                    await destination.WriteAsync(buffer.Written, token);
+                    await deadline.WriteAsync(destination, buffer.Written);
                 }
                 else if (chunked)
                 {
-                    await destination.WriteAsync(buffer.Written, token);
-                    await destination.WriteAsync(bytes, token);
-                    await destination.WriteAsync(buffer.Written[^2..], token);
+                    await deadline.WriteAsync(destination, buffer.Written);
+                    await deadline.WriteAsync(destination, bytes);
+                    await deadline.WriteAsync(destination, buffer.Written[^2..]);
                 }
-                else await destination.WriteAsync(bytes, token);
+                else await deadline.WriteAsync(destination, bytes);
                 buffer.Reset();
             }
             success = true;
@@ -102,10 +138,12 @@ public sealed class HttpResponseBody
     {
         try
         {
+            deadline.Check();
+            var token = deadline.Token;
             var operation = produce(this, token);
             if (operation.IsCompletedSuccessfully) operation.GetAwaiter().GetResult();
             else await operation.AsTask().WaitAsync(token);
-            token.ThrowIfCancellationRequested();
+            deadline.Check();
         }
         catch (Exception error) when (error is not IOException and not OperationCanceledException)
         {

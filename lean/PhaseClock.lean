@@ -45,6 +45,32 @@ theorem persistent (previous next : List Nat) (ok : previous.sum < 10000) :
   rw [absolute _ (by decide)]
   split <;> simp_all <;> omega
 
+-- A successful transport return can arrive after the last byte has spent
+-- all remaining time. The caller must already have checked framing, peer
+-- persistence, and normal producer completion. This is only the time gate.
+def finishWrite (limit : Nat) (prior : List Nat) (lastGap : Nat)
+    (cancelled : Bool) : Bool :=
+  match remaining limit prior with
+  | none => false
+  | some left => !cancelled && decide (lastGap < left)
+
+theorem finishWrite_iff (limit : Nat) (positive : 0 < limit) (prior : List Nat)
+    (lastGap : Nat) (cancelled : Bool) :
+    finishWrite limit prior lastGap cancelled = true ↔
+      cancelled = false ∧ prior.sum + lastGap < limit := by
+  unfold finishWrite
+  rw [absolute limit positive]
+  by_cases before : prior.sum < limit <;> cases cancelled <;> simp [before] <;> omega
+
+-- Checking only before the last call would permit the successor here.
+theorem lateCompletion :
+    remaining 10 [3, 4] = some 3 ∧
+    finishWrite 10 [3, 4] 2 false = true ∧
+    finishWrite 10 [3, 4] 3 false = false ∧
+    finishWrite 10 [3, 4] 2 true = false := by decide
+
+#print axioms finishWrite_iff
+#print axioms lateCompletion
 #print axioms absolute
 #print axioms noRenewal
 #print axioms samePhase

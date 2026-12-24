@@ -165,3 +165,36 @@ python -m tests.library.deadlines
 ```
 
 The [socket test](../tests/library/deadlines.py) spends part of the first head's budget, completes it, and makes progress inside the second head. It separately crosses from chunk data into trailers and checks a fresh connection after expiry. Its timing windows allow scheduler variation. The tests use the default 10 and 30 second settings.
+
+## What if the last write succeeds too late?
+
+Imagine a server with a 10 ms write budget. It spends 3 ms on the head and 4 ms on the body. The last write starts with 3 ms left and returns success exactly 3 ms later. The entire response may be on the wire. Can the server invoke a handler for a second request it already has in memory?
+
+**No.** We expire the budget at equality. The server releases the write lease after the transport returns, then retires the connection. It cannot retract bytes, resume an interrupted response or send an error status after commitment. [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) leaves timeout policy to implementations. This is a local rule about connection ownership.
+
+| Elapsed at entry | Last call | Transport result | Can the clock permit a successor? |
+| ---: | ---: | --- | --- |
+| 7 ms | 2 ms | Success | Yes, if framing and all other reuse rules allow it |
+| 7 ms | 3 ms | Success | No, even if every byte was sent |
+| 7 ms | 2 ms | Success after cancellation | No |
+| 7 ms | 1 ms | Failed after a prefix | No, regardless of remaining time |
+
+The budget starts at the first write of an ordinary final response. The head, any streaming producer, body and terminal framing share it. A short write, a retry and a new chunk each consume time. None can renew it. Handler preparation and a [protocol switch](HANDOFF.md) have separate rules.
+
+| Public server | Implementation and regression test |
+| --- | --- |
+| [C#](../src/csharp/HttpResponseBody.cs) | A cancellation timer wakes cooperative I/O. The writer checks both elapsed time and cancellation around each write. [32 cases](../tests/library/csharp/ResponseDeadlineChecks.cs) let a transport return normally after cancellation or deadline expiry. The 100 Continue write uses the body budget. |
+| [Blood](../src/blood/application.blood) | One deadline includes the host flush. [23 cases](../tests/library/blood/response_writes.blood) use a virtual clock, exact expiry, short writes and cuts around a borrowed 4 KiB body. The body need not fit in the reusable head buffer. The CRLF and zero chunk precede the trailer section and do not consume its field budget. |
+| [Native Rattle](../src/rattle/src/lib.rs) | Each blocking wait is capped at the remaining time. A successful return gets another check. [11 cases](../src/rattle/checks/server_handoff.rs) include a successful interrupted retry and ten late completions. Both Rattle and Blood give 100 Continue a separate budget. |
+
+[Lean](../lean/PhaseClock.lean) proves `finishWrite_iff` for any finite list of elapsed gaps, positive limit and last elapsed interval. Time permits reuse exactly when total elapsed time is strictly below the limit and cancellation is absent. The [Rattle contract bridge](../lean/ClockBridge.lean) checks the remaining-time calculation. Neither proves that a program samples every completion or that the kernel wakes a blocked thread. A custom transport must honor its timeout. A synchronous callback can still stall a worker.
+
+[Removing the last interval](../evidence/check-clock.py) breaks the theorem. [Removing the post-write check in a rebuilt .NET server](../evidence/check-response-deadline.py) lets a cancelled HEAD reach a second handler. Keeping the second request in memory matters. A transport read could otherwise observe cancellation and hide the missing check.
+
+```sh
+python evidence/check-clock.py
+python evidence/check-clock-bridge.py
+python evidence/check-response-deadline.py
+tests/library/blood/checks --response-writes
+src/rattle/bazel-bin/handler_checks --server-write-budget
+```

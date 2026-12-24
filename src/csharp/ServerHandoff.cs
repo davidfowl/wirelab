@@ -162,6 +162,7 @@ sealed partial class Wire
     {
         token.ThrowIfCancellationRequested();
         await transport.WriteAsync(output.Written, token);
+        token.ThrowIfCancellationRequested();
         await transport.FlushAsync(token);
         token.ThrowIfCancellationRequested();
         // Keep the original pooled window leased until all opaque I/O ends.

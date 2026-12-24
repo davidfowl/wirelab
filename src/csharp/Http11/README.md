@@ -30,7 +30,7 @@ The [stateful example](../../../comparison/boundary/csharp/Program.cs) keeps req
 
 Timeouts are independent. The header budget covers the request line and all fields. The body budget includes chunk metadata and trailers. The handler and response writer each get a separate deadline. `DrainTimeout` bounds teardown and `AcceptRetryDelay` sets the pause after a failed accept.
 
-[Application.cs](../Application.cs) validates the complete response head before sending it. A handler exception before commitment produces a 500 and closes the connection if the connection is still active. A failed write ends the exchange.
+[Application.cs](../Application.cs) validates the complete response head before sending it. A handler exception before commitment produces a 500 and closes the connection if the connection is still active. A failed write ends the exchange. The [response deadline](../../../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) covers the head, producer, body and trailer writes together. A custom stream must honor cancellation and complete outstanding operations before the connection can release their memory.
 
 Add optional response metadata to `HttpResponse.Trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../../examples#optional-response-trailers) and [delivery rules](../../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 

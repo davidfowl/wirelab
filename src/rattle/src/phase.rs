@@ -60,6 +60,12 @@ impl Budget {
         Self { start: Instant::now(), limit: u64::try_from(timeout.as_nanos()).unwrap_or(0) }
     }
 
+    pub(super) fn wait(&self) -> io::Result<Duration> {
+        let nanos = self.remaining();
+        if nanos == 0 { return Err(io::ErrorKind::TimedOut.into()); }
+        Ok(Duration::from_nanos(nanos))
+    }
+
     pub(super) fn remaining(&self) -> u64 {
         // A gap beyond u64 nanoseconds has exhausted every valid budget.
         let elapsed = u64::try_from(self.start.elapsed().as_nanos()).unwrap_or(u64::MAX);

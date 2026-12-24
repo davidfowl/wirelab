@@ -47,6 +47,7 @@ priv fn write_segment(peer: std.os.Fd, mut output: Output, data: [u8]) -> bool n
 
 priv fn produce_response<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request, stream: Stream, tx: std.bytes.Bytes, tail: std.bytes.Bytes, until: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     transmit(peer, tx, until)?
+    if std.sys.Clock.now() >= until || std.tasks.scope_cancelled() { return false }
     let output = Output { remaining: stream.length, chunked: tail.len() != 0, until }
     let ok = Handler.produce(app, req) { data => write_segment(peer, mut output, data) ?? false }
     if !ok || output.failed || std.sys.Clock.now() >= until || std.tasks.scope_cancelled() { return false }

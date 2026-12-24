@@ -10,6 +10,15 @@ with tempfile.TemporaryDirectory() as work:
     ok=lean(src)
     if ok.returncode or 'sorryAx' in ok.stdout: raise RuntimeError(ok.stdout+ok.stderr)
     print(ok.stdout.strip())
+    # The total-time model must also notice the last completion. A check
+    # before the call alone is compatible with a late successful return.
+    gate = "decide (lastGap < left)"
+    if src.count(gate) != 1: raise ValueError(gate)
+    late = lean(src.replace(gate, "decide (0 < left)"))
+    if late.returncode != 1 or not any("PhaseClock.finishWrite_iff'" in line and "sorryAx" in line
+                                       for line in late.stdout.splitlines()):
+        raise RuntimeError(late.stdout + late.stderr)
+    print("Lean rejected the writer that only checks time before the last call.")
     old='remaining (left-gap) later'
     if src.count(old)!=1: raise ValueError(old)
     altered=src.replace(old,'remaining left later')

@@ -121,17 +121,17 @@ sealed partial class Wire
             return false;
         }
 
-        lifetime.CancelAfter(options.WriteTimeout);
-        await transport.WriteAsync(output.Written[headStart..], token);
+        var deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
+        await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
         {
             // Only normal producer completion can authorize the staged zero chunk
             // or a successor. RFC 9112 §§7.1, 8 and 9.3.
-            var body = new HttpResponseBody(transport, token, streaming.ContentLength, chunked);
+            var body = new HttpResponseBody(transport, deadline, streaming.ContentLength, chunked);
             await body.ProduceAsync(streaming.Producer!);
         }
-        if (placement == BodyWrite.Separate) await transport.WriteAsync(data, token);
-        if (headStart != 0) await transport.WriteAsync(output.Written[..headStart], token);
+        if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);
+        if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);
         output.Reset();
         return !close;
     }

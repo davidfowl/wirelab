@@ -10,6 +10,8 @@ priv struct Script {
     sent: u64 = 0,
     write_width: u64 = 0,
     write_cut: Option<u64> = .None,
+    largest_vector_body: u64 = 0,
+    flush_ms: u64 = 0,
     writes: std.bytes.Bytes = std.bytes.Bytes.new(),
     closed: bool = false,
     close_error: bool = false,
@@ -18,6 +20,16 @@ priv struct Script {
 
 priv fn sent_bytes(state: std.sync.Shared<std.sync.Mutex<Script>>) -> u64 {
     std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 { s.sent })
+}
+
+priv fn write_room(s: Script, length: u64) -> u64 {
+    let count = length
+    if s.write_width != 0 && count > s.write_width { count = s.write_width }
+    if s.write_cut is .Some(cut) {
+        if s.sent >= cut { return 0 }
+        if count > cut - s.sent { count = cut - s.sent }
+    }
+    count
 }
 
 priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Net {
@@ -36,14 +48,16 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
     }
 
     fn send_vectored2(_fd: std.os.Fd, head: [u8], body: [u8]) -> u64 {
-        let n = head.len + body.len
-        std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| {
+        std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
             assert !s.closed
+            if body.len > s.largest_vector_body { s.largest_vector_body = body.len }
+            let n = write_room(s, head.len + body.len)
+            let prefix = if n < head.len { n } else { head.len }
             s.sent += n
-            s.writes.push_bytes(head)
-            s.writes.push_bytes(body)
+            s.writes.push_bytes(head[0..prefix])
+            s.writes.push_bytes(body[0..n-prefix])
+            n
         })
-        n
     }
 
     // A virtual descriptor stays in this layer. Never pass it to host IO.
@@ -73,12 +87,7 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
     fn send_from(_fd: std.os.Fd, tx: std.bytes.Bytes, from: u64) -> u64 fails { std.sys.IoError } {
         let n = std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
             assert !s.closed
-            let count = tx.len() - from
-            if s.write_width != 0 && count > s.write_width { count = s.write_width }
-            if s.write_cut is .Some(cut) {
-                if s.sent >= cut { return 0 }
-                if count > cut - s.sent { count = cut - s.sent }
-            }
+            let count = write_room(s, tx.len() - from)
             if s.events.mode == "write-error" {
                 if s.sent >= 7 { return 0 }
                 if count > 7 - s.sent { count = 7 - s.sent }

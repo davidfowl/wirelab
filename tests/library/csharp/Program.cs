@@ -160,6 +160,12 @@ if (args is ["client"])
     return;
 }
 
+if (args is ["response-deadline"])
+{
+    await ResponseDeadlineChecks.Check();
+    return;
+}
+
 if (args is ["write-lifetime"])
 {
     await WriteLifetime.Check();

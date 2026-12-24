@@ -1884,3 +1884,13 @@ The [first .NET comparison](../bench/csharp/forward) found an allocation deficit
 Each of three internal .NET client operations has one consumer. That let us use a pooling async method builder without exposing pooled operations through the library API. The [controlled reader](../tests/library/csharp/ClientChecks.cs) checks earlier responses after later operations succeed or cancel. We still trust the runtime to recycle state machines correctly.
 
 In [six matched groups](../bench/csharp/forward#what-if-the-internal-awaiters-can-be-reused), median allocation fell 19.8%. We still allocate almost twice as much as SocketsHttpHandler. Timing varied considerably, including a group where pooling almost doubled CPU time. The next measurement should separate inline completion from suspension and attribute the remaining allocations before making another change.
+
+## 152 · The last byte can arrive after the deadline
+
+Our old timeout tests made progress midway through a request and checked when the server closed. They never asked whether a successful response write could finish too late. Rattle's buffered path let successive writes spend a fresh wait. The .NET transport could ignore cancellation and report success while a whole second request sat in the reader.
+
+We made [the final return a decision point](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late). The Lean model now accounts for the last interval and cancellation. In a changed .NET build, dropping only the completion check dispatched another handler after a cancelled HEAD. The test makes that visible without depending on a socket read.
+
+Blood had a related cost. Its buffered trailer path copied the body into a buffer kept for later requests. A large body can now travel as a borrowed slice between validated framing and a separate trailer suffix. The controlled transport checks the actual slice length, cuts on both sides of it and replay of the next response. We still need process memory measurements with many slow readers.
+
+The virtual clock also changed the compiled Blood test program. It generated two response encoders. The [IR check](../verification/outbound.py) used to assume exactly one. Each copy must now call the same checked helpers. Passing the same wire cases would not establish that link.

@@ -22,7 +22,9 @@ Implement `wire.Handler` on a shareable type and provide `std.tasks.PoolTasks` a
 
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 
-Buffered handlers build the full body in `Response.body`. For a fixed-length response, the writer appends the body to the encoded head if it fits in the spare buffer capacity. Otherwise it passes both buffers to `Net.send_vectored2`, avoiding a second body copy. A short write resumes at the first unsent byte under the original deadline. Buffered chunked responses still assemble the body and trailer block in the output buffer.
+Buffered handlers build the full body in `Response.body`. The [writer](application.blood) appends the body and any negotiated trailers to the encoded head when they fit in the spare capacity. Otherwise it passes the head and the handler's body to `Net.send_vectored2`. A chunked head includes the first chunk size. The writer sends the staged final chunk and trailers only after all body bytes have been accepted. This keeps the reusable connection buffer from growing with the content.
+
+One `write_timeout_ms` deadline covers short writes, the final chunk and the host flush for a response. A host callback must cooperate with cancellation. If the last write or flush returns at or after the deadline, the server closes without dispatching a buffered successor. Bytes already sent can still reach the peer. Run `tests/library/blood/checks --response-writes` after building the [test application](../../tests/library/blood/response_writes.blood) to exercise short writes across chunk boundaries, interrupted output and both deadline checks with a virtual clock.
 
 ## Reading a request as it arrives
 
