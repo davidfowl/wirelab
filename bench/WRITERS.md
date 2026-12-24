@@ -61,6 +61,8 @@ The [paired driver](writers.py) alternates the previous and revised executables,
 
 An earlier run overlapped compiler jobs and had large timing swings. We repeated the full set with our builds stopped. Only that repeat is tabulated. Managed allocation counts and socket measurements answer different questions.
 
+The [matched follow-up](csharp/writer_cost) found higher CPU in three of eight short pairs. A separate test on one binary found lower CPU with inline socket completions in all 16 pairs. The library still uses the runtime defaults.
+
 ## Reproduce
 
 Use the [store build instructions](../comparison/boundary#reproduce-the-run) on Linux. For the previous binaries build revision `5f8e1da` in a separate checkout. The Rattle programs used here were built by replaying the native actions from the audited Bazel graph with cached dependencies. The driver checks both executables against their verdicts.

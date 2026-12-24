@@ -1534,3 +1534,9 @@ Before it has a socket. A request and an ordinary response both lack framing fie
 We took the 48 decisions already compared inside this repository and made them a [portable first adapter](../conformance#check-a-framing-decision-before-opening-a-socket). An implementer can now enumerate the inputs and supply a file of observed outputs. The checker names the first differing triple. Lean proves agreement across the observed table and rejects an altered request row. The .NET 11, Blood and native Rattle fixtures each supplied a matching table.
 
 This is a useful place to separate two obligations. The table assumes the role and framing fields were classified correctly. A client that pairs a final response with the wrong method after a 103 can select the wrong row of a perfect table. Keep the wire test and require evidence for how a build reaches the selector.
+
+## 113 · What if both sides run the same executable?
+
+The original small-response comparison found higher .NET CPU in four of four pairs. Adding an identical-binary control changed what we could infer. In the [repeated trials](../bench/csharp/writer_cost) two launches of the revised binary differed by a median absolute 80.8 µs/request. The new build used more CPU in three of eight pairs. A synchronous stream isolated a reproducible eight-byte net allocation saving.
+
+Changing one process setting on the current build lowered CPU in all 16 socket pairs. Voluntary context switches fell from about 2.6 to one per request. We left the runtime default in place. Running an application continuation on the socket thread raises a different question. How long can one slow handler delay unrelated clients? A correct byte sequence from one active connection gives no bound on that delay.

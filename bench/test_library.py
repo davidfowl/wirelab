@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from bench.csharp.writer_cost.report import report
 from bench.library import date, exchange, LINKS
 from bench.report import allocations, summarize, writers
 
@@ -34,6 +35,19 @@ class LibraryBench(unittest.TestCase):
         for wrong in (body[:-1], body[:-1] + b"x"):
             with self.assertRaises(AssertionError):
                 exchange(io.BytesIO(head + wrong), "C#", 100, False, body)
+
+    def test_writer_controls(self):
+        folder = Path(__file__).parent / "csharp/writer_cost"
+        for name in ("probe", "current", "default", "inline"):
+            with (folder / (name + ".csv")).open() as file:
+                rows = list(csv.DictReader(file))
+            with self.subTest(name=name), contextlib.redirect_stdout(io.StringIO()):
+                report(name, rows)
+                for bad in (rows[:-1], [rows[1], rows[0], *rows[2:]],
+                            [dict(rows[0], build="missing"), *rows[1:]],
+                            [dict(rows[0], requests="64"), *rows[1:]]):
+                    with self.assertRaises(ValueError):
+                        report(name, bad)
 
     def test_writer_pairs(self):
         with Path(__file__).with_name("writers.csv").open() as f:

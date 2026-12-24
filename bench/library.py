@@ -81,7 +81,7 @@ def drive(engine, rounds, regular, closing, payload=None):
     return samples
 
 
-def measure(engine, cmd, warmup, rounds, *, fields=b"", body_size=None):
+def measure(engine, cmd, warmup, rounds, *, fields=b"", body_size=None, snapshot=None):
     target = b"/control/links" if body_size is None else b"/stored-body"
     payload = None if body_size is None else bytes(range(256)) * (body_size // 256) + bytes(range(body_size % 256))
     regular = request(b"GET", target, fields)
@@ -101,11 +101,15 @@ def measure(engine, cmd, warmup, rounds, *, fields=b"", body_size=None):
                 assert reader.read(1) == b""
         drive(engine, warmup, regular, closing, payload)
         warm = rss()
+        if snapshot:
+            snapshot(proc.pid)
         cpu_start = cpu()
         start = time.perf_counter_ns()
         times = drive(engine, rounds, regular, closing, payload)
         wall_ns = time.perf_counter_ns() - start
         cpu_ns = cpu() - cpu_start
+        if snapshot:
+            snapshot(proc.pid)
         end = rss()
         high = memory(proc.pid, "status", "VmHWM")
         assert proc.poll() is None and cpu_ns > 0
