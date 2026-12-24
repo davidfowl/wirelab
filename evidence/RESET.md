@@ -106,3 +106,27 @@ segmentation theorem. The native contract run requires the Bazel
 dependencies and checked logic. [Wire cases](reset-wire.log) use a
 synthetic peer for response cuts, queued successors and tunnel bytes.
 A one-byte write does not imply a one-byte TCP read.
+
+## What if the 205 has no framing fields?
+
+After GET, [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3)
+assigns the rest of the connection to this response. No data available
+yet does not establish an empty body. A complete second status line on
+that connection counts as content, even with a second request outstanding.
+After HEAD the same bytes can start the next response.
+
+[Lean](../lean/ResetBoundary.lean) proves that the model publishes exactly
+on clean EOF with an empty stream and a pending request, retaining the
+unanswered suffix in order. This assumes the caller selected EOF framing,
+accurate transport events, successful reads within resource limits and
+eligible requests. The gate has no knowledge of those assumptions.
+The model distinguishes a read failure from clean EOF. It abstracts timing
+and does not prove the socket implementation or eventual retry.
+
+The [loopback checks](../tests/reset_checks.py) put an interim response
+before the 205. Each client recovered the two outstanding safe requests
+in order on a fresh connection, with and without an explicit close field.
+Both a single H and a complete following response caused rejection on GET.
+HEAD preserved the following response on the original socket. The 50 ms
+silence check is only a bounded observation. The accepted and rejected
+traces also check output, process exit and unexpected connections.

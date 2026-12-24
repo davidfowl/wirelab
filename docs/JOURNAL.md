@@ -1244,3 +1244,11 @@ Rattle also proved a reader that rejects every 205 once we removed the
 positive clause. Lean showed that the same empty input admitted two
 answers under that weakened contract. Restoring the clause made Rattle
 reject the changed reader. [Evidence and boundaries](../evidence/RESET.md)
+
+## 74 · When a second response is actually content
+
+A GET and a HEAD can see the same 205 head followed by HTTP/1.1 200 OK.
+Without a length or transfer coding, only HEAD can use those bytes for
+the next reply. The GET case needs EOF and zero content before releasing
+the pending requests to another connection. We added the transport event
+and the remaining queue to the [proof and tests](../evidence/RESET.md#what-if-the-205-has-no-framing-fields).

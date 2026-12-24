@@ -1,11 +1,12 @@
 """Status 205 has no content. HTTP/1.1 still frames it, unlike 204."""
-import socket,subprocess
+import select,socket,subprocess
 from http.client import parse_headers
 from tests.direct_checks import DIRECT,NEXT
 from tests.client.responses import DIRECT_CLIENTS,ADDR,request
 from tests.interop import port_lock,server
 from tests.streaming.handoff_checks import scripted
-from tests.client.client_pipeline import peer,result,process,CLOSE
+from tests.client.client_pipeline import peer,result,process,CLOSE,HINT,EMPTY
+from tests.client.retry_checks import finish,serial
 
 HEAD=b'HTTP/1.1 205 Reset Content\r\n'
 FIX=b'Content-Length: 0\r\n\r\n'
@@ -50,7 +51,37 @@ def once(listener,cmd,wire,valid):
         finally:
             if p.poll() is None: p.kill()
 
+def close_boundary(listener,cmd):
+    # A GET with no TE or CL owns every remaining octet until EOF.
+    # The same header block on HEAD leaves the next response untouched.
+    for fields in (b'', b'Connection: close\r\n'):
+        for tail in (b'', b'H', CLOSE):
+            with process(cmd,['GET','HEAD','GET']) as p:
+                with peer(listener) as (s,r):
+                    for i,m in enumerate(('GET','HEAD','GET'),1): request(r,m,i)
+                    s.sendall(HINT+HEAD+fields+b'\r\n')
+                    # A bounded observation, backed by positive EOF and suffix checks.
+                    assert not select.select([listener,p.stdout],[],[],.05)[0],cmd
+                    if tail: s.sendall(tail)
+                    s.shutdown(socket.SHUT_WR)
+                if tail:
+                    finish(listener,p,b'',1)
+                else:
+                    with peer(listener) as (s,r):
+                        serial(r,s,'HEAD',2)
+                        s.sendall(EMPTY)
+                        serial(r,s,'GET',3)
+                        s.sendall(CLOSE)
+                        finish(listener,p,OK+b'204 0\n200 1\nz',0)
+    with process(cmd,['HEAD','GET']) as p,peer(listener) as (s,r):
+        request(r,'HEAD',1)
+        request(r,'GET',2)
+        s.sendall(HINT+HEAD+b'\r\n'+CLOSE)
+        finish(listener,p,OK+b'200 1\nz',0)
+    print(cmd,'205 EOF: two serial recoveries, four content refusals, one HEAD successor')
+
 def clients(listener,cmd):
+    close_boundary(listener,cmd)
     for method,wire in [('GET',FIX),('GET',CH+TRAIL),('HEAD',CH),('HEAD',FIX),('HEAD',b'\r\n')]:
         pipeline(listener,cmd,method,wire,True)
     for wire in (ONE,NONEMPTY): pipeline(listener,cmd,'GET',wire,False)
