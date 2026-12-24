@@ -1,6 +1,6 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP share one [specification](spec), [proof obligations](spec/PROOFS.md) and [conformance kit](conformance). The servers handle [independent connections concurrently](spec/CONNECTIONS.md), preserve request order on each connection and buffer incoming requests by default. All three can [stream a request into the handler](spec/REQUEST-END.md). The [public clients](examples/client) send one request at a time, [stream or buffer uploads](spec/UPLOAD-SOURCE.md), [stream or buffer replies](examples/client#download-into-a-destination) and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The fixtures exercise pipelining.
+Three HTTP/1.1 libraries built from scratch over TCP share one [specification](spec), [proof obligations](spec/PROOFS.md) and [conformance kit](conformance). The servers handle [independent connections concurrently](spec/CONNECTIONS.md), preserve request order on each connection and buffer incoming requests by default. All three can [stream a request into the handler](spec/REQUEST-END.md). The [public clients](examples/client) support [bounded request pipelines](spec/CLIENT-PIPELINE.md), [stream or buffer uploads](spec/UPLOAD-SOURCE.md), [stream or buffer replies](examples/client#download-into-a-destination) and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The direct fixtures also exercise serial retry.
 
 | Library | Read a request | Stream a response | Accept CONNECT or Upgrade | Take over the stream as a client |
 |---|---|---|---|---|
@@ -33,11 +33,12 @@ Start with one decision. Write down the expected outcome before running the libr
 | Does the client recognize every successful CONNECT? | Record the status and which reader receives the next byte. | [How 841 passing tests missed status 299](spec/HANDOFF.md#what-did-841-handoff-tests-miss) |
 | Did queued work run after shutdown? | Count handler calls even when the response and EOF look correct. | [From a host counter to Lean, Rattle and TLA+](spec/SHUTDOWN.md) |
 
-For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report gives separate totals for network tests, [server request reads](conformance#stream-a-request-into-a-handler), [upload sources](conformance#how-far-can-a-client-read-from-an-upload), [downloads](conformance#stream-a-reply), [controlled reads](conformance#control-the-last-read), [client handoffs](conformance#transfer-a-client-connection) and [server handoffs](conformance#transfer-a-server-connection). Missing profiles stay visible. The [19-byte example](spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) shows why the distinction matters. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
+For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report gives separate totals for network tests, [client pipelines](conformance#pipeline-requests-on-one-connection), [server request reads](conformance#stream-a-request-into-a-handler), [upload sources](conformance#how-far-can-a-client-read-from-an-upload), [downloads](conformance#stream-a-reply), [controlled reads](conformance#control-the-last-read), [client handoffs](conformance#transfer-a-client-connection) and [server handoffs](conformance#transfer-a-server-connection). Missing profiles stay visible. The [19-byte example](spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) shows why the distinction matters. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
 
 ```sh
 python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \

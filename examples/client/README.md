@@ -10,6 +10,56 @@ dotnet run --project examples/client/csharp -c Release -- 8080 paths GET / HEAD 
 
 The caller connects to the chosen peer and supplies its HTTP authority. The connection owns the transport. Keep request buffers stable until the send finishes. Each successful send returns a complete, buffered final reply with ordered headers, decoded bytes and a separate ordered trailer list.
 
+## Pipeline a batch
+
+Use a pipeline when a later request can be sent before the earlier response arrives. These examples assume an established connection. Each submits two requests before waiting for either response. The first reply belongs to HEAD even if the server sends 103 Early Hints first.
+
+### C# on a connected stream
+
+```csharp
+await client.PipelineAsync([new("HEAD", "/"), new("GET", "/")], (reply, token) =>
+{
+    Console.WriteLine($"{reply.StatusCode} {reply.Body.Length}");
+    return ValueTask.CompletedTask;
+}, cancellationToken);
+```
+
+[PipelineAsync](../../src/csharp/ClientPipeline.cs) awaits the callback before delivering the next reply. Throwing or cancelling during delivery retires the connection.
+
+### Blood on a connected descriptor
+
+```blood
+let batch: Vec<wire.ClientRequest> = [
+    wire.ClientRequest { method: "HEAD", target: "/" },
+    wire.ClientRequest { method: "GET", target: "/" },
+]
+let statuses: Vec<u16> = []
+let complete = wire.ClientConnection.pipeline(mut client, batch, |reply: wire.Response| -> bool {
+    statuses.push(reply.status)
+    true
+})?
+```
+
+The [callback](../../src/blood/pipeline.blood) borrows a response. Return false to stop. Check both the I/O result and the returned Boolean. The caller still owns the connection and must close it when finished.
+
+### Native Rattle on a connected transport
+
+```rust
+let batch = [ClientRequest::new("HEAD", "/"), ClientRequest::new("GET", "/")];
+client.pipeline(&batch, |reply| {
+    println!("{} {}", reply.status, reply.body.len());
+    Ok(())
+})?;
+```
+
+[Rattle](../../src/rattle/src/connection.rs) transfers the response to the callback. An error stops delivery. As in Blood, the callback is synchronous and must bound its own work.
+
+### Limits and recovery
+
+All three validate the complete batch before the first write. The defaults allow 16 requests and 64 KiB of serialized heads **in total**. Set `MaxPipelineRequests` in C# or `max_pipeline_requests` in Blood and Rattle. Zero disables the API. Rattle callers constructing every `ClientOptions` field must supply the new limit or use `..ClientOptions::default()`. Only bodyless GET, HEAD and OPTIONS are eligible. Use a separate operation for uploads or a protocol switch.
+
+The callback sees one buffered final at a time, including 4xx and 5xx responses. Keep a count of successful deliveries. After an interrupt the server may have processed requests you have no reply for. The libraries never replay them automatically. Check `CanSend` or `can_send` before the next operation. [Why a complete batch can still retire the connection](../../spec/CLIENT-PIPELINE.md).
+
 ## Download into a destination
 
 Use these calls in place of the buffered send in each example. Provide a writable destination separate from the HTTP connection. Keep output private until the call completes and you have checked the status. A 404 can have a body. A framing error can leave [a partial or even full file](../../spec/DOWNLOAD.md).

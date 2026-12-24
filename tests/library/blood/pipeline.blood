@@ -1,0 +1,36 @@
+namespace checks
+
+priv fn pipeline_probe(port: u16, mode: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions { max_interim: 1, max_pipeline_requests: 3 })
+    defer { wire.ClientConnection.close(move client) ?? () }
+    let bad: Vec<wire.ClientRequest> = [
+        wire.ClientRequest { method: "HEAD", target: "/1" },
+        wire.ClientRequest { method: "POST", target: "/2" },
+    ]
+    let sent = wire.ClientConnection.pipeline(mut client, bad, |_res: wire.Response| -> bool { false })?
+    if sent || !wire.ClientConnection.can_send(client) { fail unused() }
+    let requests: Vec<wire.ClientRequest> = [
+        wire.ClientRequest { method: "HEAD", target: "/1" },
+        wire.ClientRequest { method: "GET", target: "/2" },
+        wire.ClientRequest { method: "OPTIONS", target: "*" },
+    ]
+    let log = std.bytes.Bytes.new()
+    let ok = wire.ClientConnection.pipeline(mut client, requests, |res: wire.Response| -> bool {
+        let status = res.status
+        let count = res.body.len()
+        let sum: u64 = 0
+        for b in res.body.view_of() { sum += b.to_u64() }
+        let trailers = res.trailers.len()
+        log.push_str("$status $count $sum $trailers\n")
+        mode != "stop"
+    }) ?? false
+    let ready: u64 = if wire.ClientConnection.can_send(client) { 1 } else { 0 }
+    let success: u64 = if ok { 1 } else { 0 }
+    log.push_str("end $success $ready\n")
+    std.sys.Stdio.write_out(log.view_of())?
+    if ready == 1 {
+        let .Some(reply) = wire.ClientConnection.send(mut client, wire.ClientRequest { method: "GET", target: "/next" })? else { fail unused() }
+        if reply.status != 204 || wire.ClientConnection.can_send(client) { fail unused() }
+    }
+}

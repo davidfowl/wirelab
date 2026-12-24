@@ -176,6 +176,21 @@ sealed partial class Wire
     async Task<(ClientResponse Response, bool Reusable)> ReadClientReplyAsync(
         string method, int remaining, CancellationTokenSource? upload)
     {
+        var (status, mode, size, close) = await ReadFinalHeadAsync(method, remaining);
+        // RFC 9112 §9.5. Stop at the error head. The peer may wait for
+        // FIN before sending content. A general Stream has no half-close.
+        if (StopUpload(status, upload != null))
+        {
+            close = true;
+            upload!.Cancel();
+            ShutdownSend();
+        }
+        var result = await CompleteClientReplyAsync(status, mode, size);
+        return (result, ClientReuse(close, end - pos));
+    }
+
+    async Task<(int status, Mode mode, int size, bool close)> ReadFinalHeadAsync(string method, int remaining)
+    {
         while (true)
         {
             // RFC 9112 §9.2. Keep the method outstanding across every 1xx.
@@ -185,16 +200,7 @@ sealed partial class Wire
                 if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
                 continue;
             }
-            // RFC 9112 §9.5. Stop at the error head. The peer may wait for
-            // FIN before sending content. A general Stream has no half-close.
-            if (StopUpload(status, upload != null))
-            {
-                close = true;
-                upload!.Cancel();
-                ShutdownSend();
-            }
-            var result = await CompleteClientReplyAsync(status, mode, size);
-            return (result, ClientReuse(close, end - pos));
+            return (status, mode, size, close);
         }
     }
 

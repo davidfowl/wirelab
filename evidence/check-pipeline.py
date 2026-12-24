@@ -1,0 +1,135 @@
+"""Check the final-response decision against native clauses, Blood IR and Release CIL."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from conformance import pipeline
+from verification.blood_grant import compare, definitions
+from verification.outbound import csharp, translate_clauses
+
+
+def blood(modules):
+    symbol, copies = definitions(modules, "pipeline_action")
+    values = {}
+    for name, slot in [("ADVANCE", 3), ("SHORT", 2), ("IDLE", 13), ("RETIRE", 12)]:
+        value, = re.findall(rf"%r_{slot} = select i1 true, i8 ([0-3]), i8 \1\n", copies[0][0])
+        values[name] = int(value)
+    for body in copies:
+        compare("pipeline_action", body, values)
+    callers = [body for text in modules.values() for body in re.findall(
+        r"^define \w+ fastcc void @blood\$wire_wire\.ClientConnection\.pipeline_[a-f0-9]+\$[a-f0-9]+\(.*?^}",
+        text, re.M | re.S)]
+    call = "call fastcc i8 @blood$wire_wire.pipeline_action$" + symbol + "("
+    if not callers or any(body.count(call) != 1 for body in callers):
+        raise ValueError("Expected one decision per emitted pipeline")
+    return ("if more then (if closing then {SHORT} else {ADVANCE}) "
+            "else if closing || buffered then {RETIRE} else {IDLE}").format(**values)
+
+
+def cil(code):
+    # ldarg.1, brfalse.s +7, ldarg.0, brtrue.s +2, two constant returns,
+    # ldarg.0, ldarg.2, or, brtrue.s +2, two constant returns.
+    match = re.fullmatch("032c07022d02(1[6-9])2a(1[6-9])2a0204602d02(1[6-9])2a(1[6-9])2a", code.hex())
+    if not match:
+        raise ValueError(f"Unrecognized PipelineAction {code.hex()}")
+    advance, short, idle, retire = [int(op, 16) - 0x16 for op in match.groups()]
+    return (f"if more then (if closing then {short} else {advance}) "
+            f"else if closing || buffered then {retire} else {idle}")
+
+
+def compile_lean(work, name, reject=None):
+    result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"], cwd=work,
+                            env=dict(os.environ, LEAN_PATH=str(work)), text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    if reject:
+        failed = re.findall(r"'ClientPipelineNative\.(\w+)' depends on axioms: \[.*?sorryAx", result.stdout)
+        if result.returncode != 1 or failed != [reject]:
+            raise RuntimeError(result.stdout)
+        print("Lean rejected the control at", reject)
+    elif result.returncode or "sorryAx" in result.stdout:
+        raise RuntimeError(result.stdout)
+    else:
+        print(result.stdout, end="")
+
+
+def check(work):
+    for name in ("Outstanding", "ClientPipeline", "ClientPipelineNative"):
+        shutil.copy(ROOT / "lean" / (name + ".lean"), work)
+    compile_lean(work, "Outstanding")
+    compile_lean(work, "ClientPipeline")
+    source = (ROOT / "src/rattle/outbound/src/lib.rt").read_text()
+    assembly = ROOT / "tests/library/csharp/bin/Release/net11.0/Http11.dll"
+    code = csharp(assembly, "pipeline-action")
+    print("Release CIL", code.hex())
+    ir = work / "ir"
+    subprocess.run(["blood", "build", "--emit", "ir", "-o", ir],
+                   cwd=ROOT / "tests/library/blood", check=True, timeout=240)
+    modules = {p: p.read_text() for p in ir.glob("*.ll")}
+
+    def run(contract, emitted, data, reject=None):
+        raw = work / "outbound.rt"
+        raw.write_text(contract)
+        inputs = work / "PipelineInputs.lean"
+        translate_clauses(raw, inputs,
+                          "pub fn pipeline_action(closing: bool, more: bool, buffered: bool) -> u8",
+                          r"(?:closing|more|buffered) ≡ (?:true|false)|result ≡ [0-3]",
+                          "def pipelineSpec (closing more buffered : Bool) (result : Nat) : Prop :=")
+        with inputs.open("a") as output:
+            for label, expression in [("blood", blood(emitted)), ("cil", cil(data))]:
+                print(f"def {label}Action (closing more buffered : Bool) : Nat := {expression}", file=output)
+        compile_lean(work, "PipelineInputs")
+        compile_lean(work, "ClientPipelineNative", reject)
+
+    run(source, modules, code)
+    advance = "    ensures { more ≡ true → closing ≡ false → result ≡ 2 }\n"
+    run(source.replace(advance, ""), modules, code, "rattle")
+    # Change the advance result to retire. Preserve the checked instruction shape.
+    run(source, modules, code[:6] + b"\x16" + code[7:], "cil")
+    changed = dict(modules)
+    _, copies = definitions(modules, "pipeline_action")
+    for body in copies:
+        for path in changed:
+            changed[path] = changed[path].replace(body[0], body[0].replace("i8 2, i8 2", "i8 0, i8 0"))
+    run(source, changed, code, "blood")
+
+
+def lost_queue(work):
+    # A correct compiled helper can still receive the wrong queue length.
+    shutil.copy(ROOT / "global.json", work)
+    for path in ("src/csharp", "tests/library/csharp"):
+        shutil.copytree(ROOT / path, work / path, ignore=shutil.ignore_patterns("bin", "obj"))
+    source = work / "src/csharp/ClientPipeline.cs"
+    text = source.read_text()
+    call = "PipelineAction(close, i + 1 < methods.Length, pos != end)"
+    if text.count(call) != 1:
+        raise ValueError("Missing pipeline caller")
+    source.write_text(text.replace(call, "PipelineAction(close, false, pos != end)"))
+    subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release",
+                    "--disable-build-servers", "-p:UseSharedCompilation=false"],
+                   cwd=work, check=True, timeout=240)
+    folder = Path("tests/library/csharp/bin/Release/net11.0")
+    if csharp(work / folder / "Http11.dll", "pipeline-action") != csharp(ROOT / folder / "Http11.dll", "pipeline-action"):
+        raise ValueError("Caller mutation changed the decision")
+    first, = [case for case in pipeline.schedules() if case.name == "close-first"]
+    try:
+        pipeline.observe(["dotnet", str(work / folder / "Checks.dll"), "--pipeline"], first, False)
+    except ValueError as error:
+        wrong = pipeline.LAST + b"end 1 0\n"
+        if str(error) != f"exit 0, expected {first.output!r}, got {wrong!r}":
+            raise
+        print("Unchanged CIL decision. TCP observer rejected false batch success.", error)
+    else:
+        raise RuntimeError("Observer missed the lost queue")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as folder:
+        check(Path(folder))
+    with TemporaryDirectory() as folder:
+        lost_queue(Path(folder))

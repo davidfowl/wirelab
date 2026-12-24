@@ -1,0 +1,50 @@
+namespace wire
+
+@derive(Copy)
+priv enum PipelineAction { Retire, Ready, Advance, Short }
+
+// RFC 9112 §§9.2, 9.3.2. Read-ahead belongs to the next outstanding
+// request. With an empty queue that same suffix prevents reuse.
+priv fn pipeline_action(closing: bool, more: bool, buffered: bool) -> PipelineAction {
+    if more { return if closing { .Short } else { .Advance } }
+    if closing || buffered { .Retire } else { .Ready }
+}
+
+/// Publish completed finals in order. False means the batch did not
+/// complete. Previously delivered responses remain valid. Never retry here.
+pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<ClientRequest>,
+    deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let ms = client.options.exchange_timeout_ms
+    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || requests.len() == 0 ||
+        requests.len() > client.options.max_pipeline_requests { return false }
+    // Preflight the entire batch before committing any head.
+    let batch = std.bytes.Bytes.new()
+    let head = std.bytes.Bytes.new()
+    for i in 0..requests.len() {
+        let req = requests[i]
+        if req.method != "GET" && req.method != "HEAD" && req.method != "OPTIONS" { return false }
+        head.clear()
+        if !client_head(mut head, client.authority.view_of(), req, .None, client.options.max_request_body_bytes) { return false }
+        if head.len() > MAX_SECTION_BYTES - batch.len() { return false }
+        batch.push_bytes(head.view_of())
+    }
+    client.ready = false
+    let until = deadline(ms)
+    std.sys.Net.set_nonblocking(client.peer, true)?
+    transmit(client.peer, batch, until)?
+    let state = ClientRead { remaining: client.options.max_interim }
+    for i in 0..requests.len() {
+        // Reset the hint allowance for each method, preserving the receive buffer.
+        state.remaining = client.options.max_interim
+        let .Some(reply) = client_reply(client.peer, requests[i].method == "HEAD", false, until,
+            mut state, false, |_bytes: [u8]| -> bool { false }, .None)? else { return false }
+        if !deliver(reply) { return false }
+        match pipeline_action(state.closing, i + 1 < requests.len(), state.rx.len() != 0) {
+            .Advance => continue,
+            .Short => return false,
+            .Ready => { client.ready = true; return true },
+            .Retire => return true,
+        }
+    }
+    false
+}

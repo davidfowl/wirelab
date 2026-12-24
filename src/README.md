@@ -115,6 +115,8 @@ a bound on blocking local stdin or stdout. The [streaming senders](../evidence/S
 
 ## Reading responses
 
+The [public pipeline APIs](../examples/client#pipeline-a-batch) expose a completed prefix and report an unanswered suffix. They never retry automatically.
+
 The direct `exchange HEAD GET` command reads two final responses from the
 scripted loopback origin on 18093. It sends one request at a time and
 writes the status and decoded length as one ASCII line followed by the

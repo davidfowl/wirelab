@@ -447,3 +447,18 @@ The [configuration](RequestEnd.cfg) checks a finite, monotonically advancing exc
 | Wait for more data on early return | Deadlock after the first event | Withhold the rest of the POST until the response arrives |
 
 Removing Useful lets the always-close change pass the remaining checks. The [runner](../conformance/check.py) checks the final states and matches each witness to a scheduled exchange. The [application observer](../spec/REQUEST-END.md) executes those cases independently. Replay with `python conformance/check.py --tlc ../scratch/tla2tools.jar`.
+
+## Client pipeline
+
+[ClientPipeline.tla](ClientPipeline.tla) models one client submitting three requests, an ordered intermediary in both directions and an origin that withholds responses until it sees all three requests. The origin either closes on final 1, 2 or 3, or sends three persistent finals with zero or one informational response before each. A relay may get ahead of the consumer. One response event stands for a complete message.
+
+The [configuration](ClientPipeline.cfg) checks four safety invariants, deadlock and eventual completion under weak fairness of `Work`. Each work step increases a bounded counter. Terminal stuttering is explicit. There are 318 generated and 183 distinct states in the baseline. Request bodies, byte framing, peer crashes, cancellation, buffer limits and unbounded progress are outside this model.
+
+| Change | Expected finding | [Portable witness](../conformance/pipeline.py) in the seeded run |
+|---|---|---|
+| Count a hint as a final | Owner | hints |
+| Stop on read-ahead with a queued successor | Drained | close-middle |
+| Report success on early closure | Reported | close-first |
+| Wait for one reply before sending the second request | Deadlock | close-first, before any reply |
+
+With `Reported` removed, the short-batch change passes the remaining properties. [The runner](../conformance/check.py) checks the final trace state and looks up the corresponding schedule. It uses one worker and seed 1. Replay with `python conformance/check.py --tlc ../scratch/tla2tools.jar`. [Decision proofs and the changed caller](../spec/CLIENT-PIPELINE.md).

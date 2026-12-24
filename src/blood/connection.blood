@@ -5,6 +5,7 @@ pub struct ClientOptions {
     pub exchange_timeout_ms: u64 = 30000,
     pub continue_timeout_ms: u64 = 1000,
     pub max_interim: u64 = 16,
+    pub max_pipeline_requests: u64 = 16,
     pub max_request_body_bytes: u64 = MAX_BODY_BYTES,
 }
 
@@ -96,6 +97,7 @@ priv struct ClientRead {
     wait_until: u64 = 0,
     release: bool = false,
     ready: bool = false,
+    closing: bool = false,
 }
 
 pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
@@ -251,6 +253,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         // delivery while retaining the normal 205 framing and trailers.
         if streaming && !may_publish(status, 1) { msg.max_body = 0 }
         if body_to(peer, mut state.rx, mut msg, mut body, until, streaming, write)? != 0 || !may_publish(status, body.len()) { return .None }
+        state.closing = msg.close
         state.ready = client_reuse(waiting || refused || msg.close, state.rx.len())
         // RFC 9110 §6.5.1. Keep trailers separate.
         return .Some(Response {

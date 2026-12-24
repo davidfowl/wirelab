@@ -1,6 +1,6 @@
 [Specification guide](README.md) / [Production comparison](../comparison/boundary) / **Pipelining**
 
-For ordering across different sockets, see [independent connections](CONNECTIONS.md).
+For ordering across different sockets, see [independent connections](CONNECTIONS.md). For response ownership on one socket, see [client pipelines](CLIENT-PIPELINE.md).
 
 # The replies came back in order. Why did GET return 404?
 

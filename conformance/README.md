@@ -138,6 +138,7 @@ The [project manifest](project.json) is a worked example. Its programs come from
 ```sh
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
@@ -146,7 +147,7 @@ python conformance/suite.py conformance/project.json --require client \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 951 schedules. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -268,6 +269,16 @@ For each vector the origin sends every prefix, including zero bytes and the enti
 | `eof.until-close` | Every orderly FIN after a complete head supplies a valid body boundary, even for the empty body. No reuse. |
 
 The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurate head boundary and encoded length, and an orderly end of input where required. `python conformance/check.py --lean` compares the modeled length and reuse decision to the observer for every offset. This leaves validation of those supplied boundaries and decoding to the implementation. The [worked implementation and mutation](https://github.com/davidfowl/http11/blob/main/spec/CLIENT-EOF.md) show what escapes if the adapter stops after the first error.
+
+### Pipeline requests on one connection
+
+Declare `"pipeline": ["./my-client", "--pipeline"]` beside `adapters` and require it with `--require-pipeline-for my-client`. To run the observer alone use `python conformance/pipeline.py -- ./my-client --pipeline`. The [observer](pipeline.py) appends `PORT MODE`. Use IPv4 loopback and Host `127.0.0.1:PORT`. Set the interim limit to one per request.
+
+1. Submit `HEAD /1`, `GET /2` and `OPTIONS *` together. Send only the Host field. The observer waits for the exact three requests before replying. This exposes a serial sender.
+2. For every complete final, print `STATUS DECODED_BYTES BYTE_SUM TRAILER_COUNT` in decimal. BYTE_SUM adds the unsigned decoded octets. Mode `stop` aborts the callback after the first final. Mode `read` accepts every complete final.
+3. Print `end SUCCESS READY` using 1 or 0 for each flag. Success requires all three finals and successful delivery. Ready means another request is permitted. When ready, send `GET /next`, check for a closing 204 and close. Exit zero even for an expected HTTP error.
+
+The 160 schedules include 142 premature EOF positions and nine exchanges under two write patterns. TCP can combine writes. For a 101 the bytewise pattern sends the status line’s final LF together with the blank line, since a client can reject at the status line. [Lean](../lean/ClientPipeline.lean) proves that a closing final discharges exactly its own request. The [model](../tla/ClientPipeline.tla) varies the order in which an intermediary relays messages, preserving FIFO within each direction.
 
 ### Stream a request into a handler
 

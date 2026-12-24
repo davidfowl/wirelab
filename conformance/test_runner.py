@@ -579,6 +579,16 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(second["status"], "passed")
         self.assertEqual(result["passedReadSchedules"], 1572)
 
+    def test_pipeline_requires_its_own_adapter(self):
+        with self.assertRaisesRegex(ValueError, "missing required pipeline"):
+            suite.plans(self.config, [], [], pipelines=["demo"])
+        self.config["candidates"][0].update(adapters=[], pipeline=["probe"])
+        with patch("pipeline.check", side_effect=ValueError("premature reuse")):
+            result = self.report()
+        self.assertEqual(result["failedPipelines"], 1)
+        self.assertEqual(result["pipelines"]["demo"]["error"], "premature reuse")
+        self.assertEqual(result["untestedSources"], 1)
+
     def test_request_body_requires_its_own_adapter(self):
         with self.assertRaisesRegex(ValueError, "missing required request body"):
             suite.plans(self.config, [], [], request_bodies=["demo"])

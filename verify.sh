@@ -119,6 +119,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   python evidence/check-shutdown.py
   python evidence/check-shutdown-action.py
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll pipeline
+  python evidence/check-pipeline.py
   python evidence/check-client-boundary.py
   python evidence/check-download.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
@@ -146,6 +148,7 @@ if [[ ${1:-native} == native ]]; then
   done
   python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \

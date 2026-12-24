@@ -33,6 +33,19 @@ python conformance/request_body.py -- dotnet tests/library/csharp/bin/Release/ne
 
 The .NET in-process transport varies the maximum read size from one byte to the entire request pair. The [48 TCP exchanges](../../conformance#stream-a-request-into-a-handler) pause delivery until the application enters the handler and reads the first byte. The [negative control](../../spec/REQUEST-END.md) changes the close decision in a temporary build.
 
+## Client pipelines
+
+[.NET](csharp/PipelineChecks.cs), [Blood](blood/pipeline.blood) and [native Rattle](../../src/rattle/checks/pipeline.rs) submit the same batch and record each final before reporting completion. The [portable observer](../../conformance#pipeline-requests-on-one-connection) waits for the complete batch before writing a single reply. Build the three adapters as above.
+
+```sh
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll pipeline
+python conformance/pipeline.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --pipeline
+python conformance/pipeline.py -- tests/library/blood/checks --pipeline
+python conformance/pipeline.py -- src/rattle/bazel-bin/handler_checks --pipeline
+```
+
+[Proof and mutation checks](../../spec/CLIENT-PIPELINE.md#reproduce) exercise decision boundaries separately from TCP.
+
 ## Client and server pairs
 
 With the servers above built, run the [public client applications](../../examples/client) against them.

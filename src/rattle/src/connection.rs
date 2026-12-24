@@ -1,4 +1,4 @@
-//! One ordinary HTTP/1.1 exchange at a time on an owned transport.
+//! One exchange or bounded request pipeline at a time on an owned transport.
 use crate::{client_handoff, message, phase, target, ClientHandoff, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
@@ -14,6 +14,7 @@ pub struct ClientOptions {
     pub read_timeout: Duration,
     pub write_timeout: Duration,
     pub max_interim: usize,
+    pub max_pipeline_requests: usize,
     pub max_request_body_bytes: usize,
 }
 
@@ -24,6 +25,7 @@ impl Default for ClientOptions {
             read_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(phase::BODY_SECONDS),
             max_interim: 16,
+            max_pipeline_requests: 16,
             max_request_body_bytes: message::MAX_BODY,
         }
     }
@@ -196,6 +198,55 @@ impl<T: ClientTransport> ClientConnection<T> {
         let reply = self.download(request, &mut body)?;
         Ok(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,
                       stream: None, switch: None })
+    }
+
+    /// Send one bounded batch of bodyless GET, HEAD or OPTIONS requests.
+    /// Deliver each complete final in order. On error the delivered prefix
+    /// remains valid. Never replay an unanswered request automatically.
+    pub fn pipeline(&mut self, requests: &[ClientRequest<'_>],
+                    mut deliver: impl FnMut(Response) -> io::Result<()>) -> io::Result<()> {
+        if requests.is_empty() || requests.len() > self.options.max_pipeline_requests {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut heads = Vec::new();
+        for request in requests {
+            if !matches!(request.method, "GET" | "HEAD" | "OPTIONS") {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            let head = request.encode(&self.authority, None, self.options.max_request_body_bytes)
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            if head.len() > message::SECTION - heads.len() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            heads.extend_from_slice(&head);
+        }
+        // Local validation leaves the transport untouched. From this point
+        // only a successfully drained queue can restore the idle reader.
+        let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        reader.get_mut().write_all(&heads)?;
+        reader.get_mut().flush()?;
+        let start = Instant::now();
+        for (i, request) in requests.iter().enumerate() {
+            let mut options = self.options;
+            options.read_timeout = options.read_timeout.saturating_sub(start.elapsed());
+            if options.read_timeout.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
+            let mut body = Vec::new();
+            let stop = AtomicBool::new(false);
+            let mut out = Delivery { stopped: &stop, sink: &mut body, count: 0, error: None };
+            // RFC 9112 §9.2. The oldest method owns all interim heads
+            // and its entire final, including the trailer terminator.
+            let (reply, close) = read_response(&mut reader, request.method, &options, false, &mut out)?;
+            deliver(Response { status: reply.status, headers: reply.headers, body,
+                               trailers: reply.trailers, stream: None, switch: None })?;
+            let more = i + 1 < requests.len();
+            match outbound::pipeline_action(close, more, !reader.buffer().is_empty()) {
+                2 => continue,
+                3 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                1 => { self.reader = Some(reader); return Ok(()); }
+                _ => return Ok(()),
+            }
+        }
+        Err(io::ErrorKind::InvalidData.into())
     }
 
     /// Stream decoded content, including error responses. The sink can

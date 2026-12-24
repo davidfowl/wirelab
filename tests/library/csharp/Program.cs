@@ -1,5 +1,17 @@
 using Http11;
 
+if (args is ["pipeline"])
+{
+    await PipelineChecks.Check();
+    return;
+}
+
+if (args is ["--pipeline", var pipelinePort, var pipelineMode])
+{
+    await PipelineChecks.Observe(int.Parse(pipelinePort), pipelineMode);
+    return;
+}
+
 if (args is ["request-body"])
 {
     await RequestBodyChecks.Check();

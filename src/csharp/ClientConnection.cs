@@ -10,6 +10,7 @@ public sealed record ClientOptions
 {
     public TimeSpan ExchangeTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan ContinueTimeout { get; init; } = TimeSpan.FromSeconds(1);
+    public int MaxPipelineRequests { get; init; } = 16;
     public int MaxInterim { get; init; } = 16;
     public int MaxRequestBodyBytes { get; init; } = Limits.BodyBytes;
     public int MaxResponseBodyBytes { get; init; } = Limits.BodyBytes;
@@ -34,7 +35,7 @@ public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Hea
     public int? StreamedBytes { get; internal init; }
 }
 
-/// <summary>Owns an already connected duplex stream. Send one request at a time.</summary>
+/// <summary>Owns an already connected duplex stream. Send one request or bounded pipeline at a time.</summary>
 public sealed partial class ClientConnection : IAsyncDisposable
 {
     const int Ready = 0, Busy = 1, Closed = 2;
@@ -52,6 +53,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
         this.options = options ?? new();
         if (this.options.ExchangeTimeout.TotalMilliseconds is < 1 or > int.MaxValue ||
             this.options.ContinueTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0 ||
+            this.options.MaxPipelineRequests < 0 ||
             this.options.MaxRequestBodyBytes is < 0 or > Limits.BodyBytes ||
             this.options.MaxResponseBodyBytes is < 0 or > Limits.BodyBytes)
             throw new ArgumentOutOfRangeException(nameof(options));

@@ -14,17 +14,17 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Handoff", "Relay", "HandoffReads", "Upgrade", "HandoffDecision", "ServerHandoff",
            "Sections", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "UpgradeMember", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
-           "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ReadEnd", "Download", "ClientWindow", "Duplex", "UploadPolicy",
+           "InterruptedTrailers", "Outstanding", "ClientPipeline", "ClientReuse", "ClientBoundary", "ReadEnd", "Download", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "SourceRead", "RequestEnd", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "ClientPipeline", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -57,6 +57,9 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                           "UpgradeFields.exact", "UpgradeFields.compose", "UpgradeFields.combine", "UpgradeFields.roles")
             if name == "HandoffReads":
                 claims = ("HandoffReads.partition", "HandoffReads.ownership", "HandoffReads.refused")
+            if name == "ClientPipeline":
+                claims = ("ClientPipeline.owner", "ClientPipeline.idle", "ClientPipeline.closingPrefix",
+                          "ClientPipeline.interim")
             if name == "RequestEnd":
                 claims = ("RequestEnd.exact", "RequestEnd.split", "RequestEnd.suffix",
                           "RequestEnd.unfinished", "RequestEnd.incomplete")
@@ -415,6 +418,9 @@ def model(work, jar):
     check_model(work, jar, "Switch", {"cr": "HeadComplete", "token": "Consent", "advert": "Consent",
                                      "unsolicited": "Consent", "discard": "Exact"})
     check_model(work, jar, "Switch", {"discard": None}, omit="Exact")
+    check_model(work, jar, "ClientPipeline", {"hint": "Owner", "suffix": "Drained",
+                 "short": "Reported", "serial": "deadlock"})
+    check_model(work, jar, "ClientPipeline", {"short": None}, omit="Reported")
     check_model(work, jar, "RequestEnd", {"partial": "Boundary", "zero": "Boundary",
                 "always": "Useful", "wait": "deadlock"})
     check_model(work, jar, "RequestEnd", {"always": None}, omit="Useful")
@@ -466,6 +472,19 @@ def check_model(work, jar, name, faults, omit=None):
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
         if prop in ("Deadline", "Announce"):
             expected = f"Action property {prop} is violated"
+        if name == "ClientPipeline" and prop:
+            from pipeline import schedules
+            last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
+            closing = int(last["closing"])
+            case = ("hints" if last["hints"] == "TRUE" else
+                    {1: "close-first", 2: "close-middle", 3: "close-last", 4: "coalesced"}[closing])
+            if case not in {row.name for row in schedules()}:
+                raise RuntimeError("Missing pipeline schedule " + case)
+            if fault == "hint" and case != "hints" or fault == "short" and closing >= 3:
+                raise RuntimeError("Unexpected pipeline trace " + str(last))
+            if fault == "suffix" and int(last["consumed"]) >= int(last["relayed"]):
+                raise RuntimeError("Missing read-ahead " + str(last))
+            print(name, fault, "maps to", case)
         if name == "RequestEnd" and prop:
             from request_body import Case, TAIL, schedules
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
@@ -525,7 +544,9 @@ def check_model(work, jar, name, faults, omit=None):
         if prop == "deadlock":
             expected = "Deadlock reached"
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
-            if name == "RequestEnd":
+            if name == "ClientPipeline":
+                valid = last.get("sent") == "1" and last.get("forwarded") == "1" and last.get("produced") == "0"
+            elif name == "RequestEnd":
                 valid = last.get("stop") == "TRUE" and last.get("sent") == "1"
             elif name == "ClientEOF":
                 valid = (last.get("mode") == '"closing"' and last.get("read") == "2"

@@ -1,6 +1,6 @@
 # HTTP/1.1 in Rattle
 
-The [client API](src/connection.rs) takes a connected TCP stream and sends one `ClientRequest` at a time. Use [upload](../../examples/client#stream-a-request-in-rattle) to [stream the request](src/source.rs) from a borrowed reader. A short body write starts a scoped writer so the reader can observe refusals. See the [native client](../../examples/client#native-rattle) and [executable](examples/client_example.rs).
+The [client API](src/connection.rs) takes a connected TCP stream and accepts a single `ClientRequest` or a [bounded pipeline](../../examples/client#pipeline-a-batch). Use [upload](../../examples/client#stream-a-request-in-rattle) to [stream the request](src/source.rs) from a borrowed reader. A short body write starts a scoped writer so the reader can observe refusals. See the [native client](../../examples/client#native-rattle) and [executable](examples/client_example.rs).
 
 [ClientConnection::download](../../examples/client#download-into-a-destination) writes decoded content into a borrowed `Write` destination. The call is synchronous. Check the final status before publishing the output. A failure can leave a prefix.
 

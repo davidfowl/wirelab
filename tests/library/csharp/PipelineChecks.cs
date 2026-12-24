@@ -1,0 +1,95 @@
+using Http11;
+using System.Net.Sockets;
+
+static class PipelineChecks
+{
+    sealed class Peer(byte[] data, int width) : TestConnection(data, width)
+    {
+        public int Written => output.WrittenCount;
+    }
+
+    public static async Task Check()
+    {
+        byte[] image = "HTTP/1.1 103 Early Hints\r\nX-I: x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 7\r\nX-A: first\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 1\r\nX-A: second\r\n\r\nz"u8.ToArray();
+        ClientRequest[] batch = [new("HEAD", "/1"), new("GET", "/2")];
+        for (int width = 1; width <= image.Length; width++)
+        {
+            await using var client = new ClientConnection(new Peer(image, width), "test");
+            List<ClientResponse> seen = [];
+            await client.PipelineAsync(batch, (response, _) => { seen.Add(response); return default; });
+            if (seen.Count != 2 || !seen[0].Body.IsEmpty || seen[0].Headers.Count != 2 ||
+                seen[0].Headers[1].Value != "first" || seen[1].Headers[1].Value != "second" ||
+                !seen[1].Body.Span.SequenceEqual("z"u8) || !client.CanSend)
+                throw new Exception($"Lost response ownership at width {width}");
+        }
+
+        var peer = new Peer([..image, 33], image.Length + 1);
+        await using var connection = new ClientConnection(peer, "test", new() { MaxPipelineRequests = 2 });
+        ClientRequest oversized = new("GET", "/");
+        for (int i = 0; i < 8; i++) oversized.Headers.Add(new("X", new string('a', 8186)));
+        ClientRequest[][] invalid = [[], [..batch, batch[1]], [batch[0], new("GET", "bad")],
+            [batch[0], new("GET", "/", new byte[1])], [batch[0], oversized],
+            [batch[0], new("GET", "/") { ExpectContinue = true }]];
+        foreach (var bad in invalid)
+        {
+            try
+            {
+                await connection.PipelineAsync(bad, (_, _) => throw new Exception());
+                throw new Exception("Accepted invalid batch");
+            }
+            catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException) { }
+            if (!connection.CanSend || peer.Written != 0) throw new Exception("Preflight committed a prefix");
+        }
+        int count = 0;
+        await connection.PipelineAsync(batch, (_, _) => { count++; return default; });
+        if (count != 2 || connection.CanSend) throw new Exception("Unowned buffered suffix");
+
+        using var stop = new CancellationTokenSource();
+        await using var cancelled = new ClientConnection(new Peer(image, image.Length), "test");
+        int callbacks = 0;
+        try
+        {
+            await cancelled.PipelineAsync(batch, (_, _) => { callbacks++; stop.Cancel(); return default; }, stop.Token);
+            throw new Exception("Ignored cancellation");
+        }
+        catch (OperationCanceledException) when (callbacks == 1 && !cancelled.CanSend) { }
+        Console.WriteLine($"Pipeline passed {image.Length} read widths, {invalid.Length} preflight failures, surplus and cancellation");
+    }
+
+    public static async Task Observe(int port, string mode)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}",
+            new() { MaxInterim = 1, MaxPipelineRequests = 3 });
+        ClientRequest[] requests = [new("HEAD", "/1"), new("GET", "/2"), new("OPTIONS", "*")];
+        try
+        {
+            await client.PipelineAsync([requests[0], new("POST", "/2")], (_, _) => throw new Exception());
+            throw new Exception("Accepted POST");
+        }
+        catch (InvalidDataException) when (client.CanSend) { }
+        bool ok = false;
+        try
+        {
+            await client.PipelineAsync(requests, async (reply, token) =>
+            {
+                if (client.CanSend) throw new Exception("Premature reuse");
+                await Task.Yield();
+                requests[1] = new("HEAD", "/changed");
+                int sum = 0;
+                foreach (byte b in reply.Body.Span) sum += b;
+                Console.WriteLine($"{reply.StatusCode} {reply.Body.Length} {sum} {reply.Trailers.Count}");
+                if (mode == "stop") throw new IOException("Stop delivery");
+            });
+            ok = true;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException) { }
+        Console.WriteLine($"end {(ok ? 1 : 0)} {(client.CanSend ? 1 : 0)}");
+        if (client.CanSend)
+        {
+            var next = await client.SendAsync(new("GET", "/next"));
+            if (next.StatusCode != 204 || client.CanSend) throw new Exception("Successor failed");
+        }
+    }
+}

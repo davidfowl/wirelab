@@ -155,7 +155,22 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted always closing under the weakened request contract', digest(out))
+        # Single-send reuse would discard an already queued final if it
+        # sees any read-ahead. Remove just the positive advance obligation.
+        advance = '    ensures { more ≡ true → closing ≡ false → result ≡ 2 }\n'
+        branch = 'if closing { 3 } else { 2 }'
+        lose = 'if closing || buffered { 3 } else { 2 }'
+        if source.count(advance) != 1 or source.count(branch) != 1:
+            raise ValueError('missing pipeline advance obligation')
+        weak.write_text(source.replace(advance, '').replace(branch, lose))
+        out = work / 'drop_queued.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted losing a queued response under the weaker contract', digest(out))
         controls=[
+            ('drop_queued', branch, lose, ['more ≡ true → closing ≡ false → result ≡ 2']),
+            ('skip_short', branch, 'if closing { 0 } else { 2 }',
+             ['more ≡ true → closing ≡ true → result ≡ 3']),
             ('always_close_request', end, '1', ['closing ≡ false → complete ≡ true → result ≡ 0']),
             ('skip_request_end', end, 'if closing { 1 } else { 0 }', ['complete ≡ false → result ≡ 1']),
             ('greedy_source', probe, two, ['left ≡ 0 → chunked ≡ true → result ≡ 1']),

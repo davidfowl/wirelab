@@ -1760,3 +1760,13 @@ All three servers passed the same [48 schedules](../conformance#stream-a-request
 The first full replay failed on the existing client case for a 205 with a positive length. Native Rattle can reject the response at the head. If the final content byte arrives separately, closing with unread data can reset the connection. In 500 repetitions with the peer withholding FIN, the old observer failed 73 times while reading for a successor. It required a clean FIN even for this rejection.
 
 The [revised observer](../conformance/run.py) still sends the entire response, checks for successor bytes and verifies the client exit and empty output. Only the final read for this invalid response also allows reset. All 500 repetitions passed with whole and bytewise writes. A [control](../conformance/test_runner.py) rejects a successor byte and a reset on a normal closing response. This was an observer defect. We changed no client code.
+
+## 137 · A reply arrived early. Who owns it?
+
+The single-send client retires a connection when its final response leaves bytes in the read buffer. Carry that decision into a pipeline and it can throw away a reply the application is already waiting for. The [new decision](../spec/CLIENT-PIPELINE.md) asks how many requests remain. A 103 also has an owner. Removing HEAD on that interim would make the next 200 look like a GET with 900 bytes of content.
+
+We removed the clause requiring the client to advance on a persistent final with a queued successor. Native Rattle then accepted a change discarding the successor whenever bytes were buffered. The full contract rejected it. Lean rejected the weaker contract against the independent ownership rule. It also rejected changes to the advance result in copies of the Blood IR and .NET CIL.
+
+The most useful control left the compiled C# helper unchanged. Its caller passed `false` for “more outstanding.” On an early closing 204, both programs published one 204 and closed. Only the altered caller reported that all three requests had completed. [The observer](../conformance/pipeline.py) needed a separate batch result. Omitting `Reported` from the [TLA+ checks](../tla#client-pipeline) let the corresponding fault pass.
+
+All three public clients now accept bounded batches of bodyless GET, HEAD and OPTIONS requests. Each passed 160 schedules against the scripted origin. The .NET checks also varied the read width 138 ways and changed the input list during an awaited callback. These results leave flow control on large or stalled batches, recovery policy, protocol handoff after a batch and verification of the caller loops open. We have no pipeline speed comparison yet.

@@ -80,6 +80,19 @@ if (args is ["source-window", var sourceLibrary])
     return;
 }
 
+if (args is ["pipeline-action", var batchLibrary])
+{
+    var type = Assembly.LoadFile(Path.GetFullPath(batchLibrary)).GetType("Wire", true)!;
+    var gate = type.GetMethod("PipelineAction", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var code = gate.GetMethodBody()!;
+    if (gate.IsGenericMethod || code.ExceptionHandlingClauses.Count != 0 || code.LocalVariables.Count != 0 ||
+        !gate.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(bool), typeof(bool), typeof(bool)}) ||
+        gate.ReturnType != typeof(byte))
+        throw new InvalidDataException("Unexpected pipeline decision");
+    Console.WriteLine(Convert.ToHexString(code.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["client-reuse", var reuseLibrary])
 {
     var type = Assembly.LoadFile(Path.GetFullPath(reuseLibrary)).GetType("Wire", true)!;

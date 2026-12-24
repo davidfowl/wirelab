@@ -47,6 +47,12 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn pipeline_action(closing: bool, more: bool, buffered: bool) -> u8 {
+        if more {
+            if closing { 3 } else { 2 }
+        } else if closing || buffered { 0 } else { 1 }
+    }
+
     pub fn request_close(closing: bool, complete: bool) -> u8 {
         if closing || !complete { 1 } else { 0 }
     }

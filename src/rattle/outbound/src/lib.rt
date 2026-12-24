@@ -222,3 +222,18 @@ pub fn request_close(closing: bool, complete: bool) -> u8
 {
     if closing || !complete { 1 } else { 0 }
 }
+
+// RFC 9112 §§9.2–9.3.2. After a complete final, 2 advances the
+// queue, 3 reports a short batch, 1 returns to idle, 0 retires.
+#[total]
+pub fn pipeline_action(closing: bool, more: bool, buffered: bool) -> u8
+    ensures { more ≡ true → closing ≡ false → result ≡ 2 }
+    ensures { more ≡ true → closing ≡ true → result ≡ 3 }
+    ensures { more ≡ false → closing ≡ true → result ≡ 0 }
+    ensures { more ≡ false → buffered ≡ true → result ≡ 0 }
+    ensures { more ≡ false → closing ≡ false → buffered ≡ false → result ≡ 1 }
+{
+    if more {
+        if closing { 3 } else { 2 }
+    } else if closing || buffered { 0 } else { 1 }
+}
