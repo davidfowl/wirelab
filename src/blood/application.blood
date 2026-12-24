@@ -92,6 +92,13 @@ priv fn trailer_name(name: [u8]) -> bool {
         || same(name, "repr-digest") || same(name, "server-timing")
 }
 
+// RFC 9110 §§5.3, 6.6.2. Keep the literal and the two writes together
+// so the extracted IR checks the separator and the name in wire order.
+priv fn append_declared_name(mut names: std.bytes.Bytes, name: [u8]) {
+    if names.len() != 0 { names.push_str(", ") }
+    names.push_bytes(name)
+}
+
 // RFC 9110 §§6.5.1, 6.6.2. Deduplicate only the announcement. The
 // separate section keeps every occurrence, including an empty value.
 priv fn prepare_trailers(res: Response, mut names: std.bytes.Bytes, mut block: std.bytes.Bytes) -> bool {
@@ -106,8 +113,7 @@ priv fn prepare_trailers(res: Response, mut names: std.bytes.Bytes, mut block: s
         for j in 0..i {
             if same(res.trailers[j].name.view_of(), label) { break }
         } else {
-            if names.len() != 0 { names.push_str(", ") }
-            names.push_bytes(name)
+            append_declared_name(mut names, name)
             if !response_field_fits(b"Trailer".len, names.len()) { return false }
         }
         block.push_bytes(name)

@@ -76,14 +76,16 @@ python evidence/check-trailer-separator.py
 
 ### Native Rattle separator control
 
-To repeat the same experiment with the [Rattle writer](../../src/rattle/src/lib.rs), build an isolated copy of the committed module. This command uses the provisioned workspace layout. It leaves the original module and positive test executables unchanged. The native build can require substantial space for its own Bazel cache.
+The [current helper](../../src/rattle/declaration/src/lib.rt) checks the separator before the executable can be published. After the native build, run `python evidence/check-native-grant.py --declaration` to repeat the three negative controls.
+
+To reproduce the earlier gap, build an isolated copy of the [original writer](https://github.com/davidfowl/http11/blob/95757b2/src/rattle/src/lib.rs). This command uses the provisioned workspace layout. It leaves the original module and positive test executables unchanged. The native build can require substantial space for its own Bazel cache.
 
 ```sh
 source env.sh
 tmp=$(mktemp -d)
 mkdir "$tmp/repo"
 ln -s "$(realpath ../.tools)" "$tmp/.tools"
-git archive HEAD src/rattle | tar -x -C "$tmp/repo"
+git archive 95757b2 src/rattle | tar -x -C "$tmp/repo"
 module="$tmp/repo/src/rattle"
 sed -i 's/declaration.extend_from_slice(b", ")/declaration.extend_from_slice(b"; ")/' "$module/src/lib.rs"
 (cd "$module" && bazel --output_user_root="$tmp/bazel" --batch build :handler_checks)

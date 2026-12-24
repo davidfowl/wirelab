@@ -18,7 +18,7 @@ rattle_library(
     root = "src/lib.rs",
     srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/main.rs"]),
     crate_features = ["contracts"],
-    deps = HTTP_DEPS + ["//outbound:outbound"],
+    deps = HTTP_DEPS + ["//declaration:declaration", "//outbound:outbound"],
 )
 
 rattle_binary(

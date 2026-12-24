@@ -97,16 +97,25 @@ if (args is ["allow",var path]) {
     return;
 }
 
+bool declaration=args is ["declaration" or "declaration-caller",_];
 bool delivery=args is ["delivery",_];
 bool switching=args is ["switch",_];
 bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload",_];
-var asm=Assembly.LoadFile(Path.GetFullPath(delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
+var asm=Assembly.LoadFile(Path.GetFullPath(declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
-if (chunk) {
+if (declaration) {
+    var flags = BindingFlags.Static | BindingFlags.NonPublic;
+    var append = wire.GetMethod("AppendDeclaredName", flags)!;
+    if (append.IsGenericMethod || append.ReturnType != typeof(void) ||
+        !append.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(System.Text.StringBuilder), typeof(string) }) ||
+        append.GetMethodBody()!.ExceptionHandlingClauses.Count != 0 || append.GetMethodBody()!.LocalVariables.Count != 0)
+        throw new InvalidDataException("Unexpected declaration helper signature");
+    method = args[0] == "declaration" ? append : wire.GetMethod("SerializeTrailers", flags)!;
+} else if (chunk) {
     method=wire.GetMethod("Chunk",BindingFlags.NonPublic|BindingFlags.Static)!;
     if (method.ReturnType!=typeof(int) || method.GetMethodBody()!.ExceptionHandlingClauses.Count!=0 ||
         !method.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[]{typeof(string)}))
@@ -167,6 +176,10 @@ var roots=new List<int> {0};
 foreach(var clause in body.ExceptionHandlingClauses) {
     roots.Add(clause.HandlerOffset);
     if(clause.Flags==ExceptionHandlingClauseOptions.Filter) roots.Add(clause.FilterOffset);
+}
+if (declaration) {
+    Console.WriteLine(JsonSerializer.Serialize(new { bytes=Convert.ToHexString(bytes), rows }));
+    return;
 }
 if (delivery) {
     var fits=wire.GetMethod("Fits",BindingFlags.NonPublic|BindingFlags.Static)!;

@@ -66,6 +66,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-native-grant.py --outbound
+  python -u evidence/check-native-grant.py --declaration
   python -u evidence/check-request-weak.py
   sha256sum ../.tools/rattle/rattle/build/rattle src/rattle/bazel-bin/wire
   export RATTLE_EXE=src/rattle/bazel-bin/wire

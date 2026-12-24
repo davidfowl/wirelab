@@ -64,13 +64,28 @@ The byte theorem assumes at least one trailer, valid token names and no applicat
 
 Replace the comma with a semicolon. `Trailer: X-A; X-B` has exactly the same length. A test with one name never executes the changed code. With two names the old Lean proofs still pass, including the complete body and suffix check. The independent `recover` proof fails.
 
-[The executable control](../evidence/check-trailer-separator.py) makes the same edit in temporary C# and Blood builds. The handler tests first check a single name. They then check the chunk framing, both trailing fields, content and next response before comparing the declaration. Only the exact mismatch between the two separator bytes counts as the expected failure. We also [rebuilt the native Rattle writer with the same change](../tests/library#native-rattle-separator-control). It produced a verdict, and the wire check caught the semicolon. The [Rattle contract](../src/rattle/outbound/src/lib.rt) determines whether the response can send trailers. The [library caller](../src/rattle/src/lib.rs) emits the separator after making that decision. Nothing in the decision contract mentions that byte.
+[The executable control](../evidence/check-trailer-separator.py) makes the same edit in temporary C# and Blood builds. The handler tests first check a single name. They then check the chunk framing, both trailing fields, content and next response before comparing the declaration. Only the exact mismatch between the two separator bytes counts as the expected failure. In the [original native experiment](../tests/library#native-rattle-separator-control), Rattle still issued a verdict. We had specified when a response could send trailers. The caller chose the actual separator outside that contract.
 
-| Isolated change | What still passed | What caught it |
-| --- | --- | --- |
-| Lean serializer | Name selection, limits, section round trip and suffix | `TrailerNames.recover` |
-| Native Rattle caller | Theorem and verdict, single name, content and next response | Two-name declaration check |
-| Blood and .NET 11 C# writers | Build, single name, content and next response | Same two-name declaration check |
+## What changed in the writer?
+
+The [new Rattle contract](../src/rattle/declaration/src/lib.rt) describes the entire buffer after one append. An empty buffer gets exactly the name. A nonempty buffer keeps every previous byte and gains exactly a comma, a space and the name. The same two calls now have a single allowed outcome.
+
+```text
+[]            + X-A   → X-A
+X-A           + X-B   → X-A, X-B
+X-A, X-B      + X-C   → X-A, X-B, X-C
+```
+
+| Change made in isolation | Evidence that catches it |
+| --- | --- |
+| Replace the comma in the [Lean serializer](../lean/TrailerEnvelope.lean) | The older length and suffix theorems still pass. `TrailerNames.recover` fails. |
+| Write a semicolon inside the native helper, invert its empty check or omit the name | [Rattle rejects each implementation](../evidence/check-native-grant.py) before issuing a theorem. |
+| Change the separator in the Rattle contract itself | [Lean](../lean/DeclarationAppend.lean) rejects agreement with the independent append rule. |
+| Change the separator in the extracted C# or Blood helper | Lean rejects the corresponding agreement theorem. The live two-name test also detects this change in rebuilt applications. |
+
+[The extractor](../verification/declaration.py) matches the complete helper instruction sequence in Release CIL and the complete helper body in Blood IR. It reads the literal bytes and checks that each writer contains a call to its helper. Lean models the recognized branches and successful standard library appends on ASCII tokens. It proves that repeating this operation from an empty buffer, for any nonempty list of valid field names, lets the reader recover those names in order.
+
+**One gap remains at the call site.** A caller could skip a name entirely. Each individual append would still satisfy its contract. The model assumes the writer calls the helper once per selected name in order. The live tests exercise selection, but we have no general proof connecting that loop to the model. The extraction code, runtimes, allocations and socket writes also remain trusted.
 
 [Build the handler fixtures](../tests/library#handler-errors-and-configured-limits) and run from the repository root.
 

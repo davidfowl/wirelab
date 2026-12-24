@@ -48,7 +48,7 @@ Use [Blood](https://github.com/anomalyco/blood) 0.0.19 with Clang and LLD 19 on 
 
 ### Native Rattle · port 18092
 
-Use Bazel 9.3.1 and the [bootstrapped Rattle toolchain](docs/guide.md#toolchains). The [Bazel module](src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks [seven component libraries](src/rattle).
+Use Bazel 9.3.1 and the [bootstrapped Rattle toolchain](docs/guide.md#toolchains). The [Bazel module](src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks [eight component libraries](src/rattle).
 
 ```sh
 (cd src/rattle && bazel build :wire) && src/rattle/bazel-bin/wire

@@ -13,7 +13,7 @@ PROJECT=ROOT/'src/rattle'
 def query(project):
     return json.loads(subprocess.check_output([
         'bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch',
-        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :handler_checks + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset + //clock:clock'],cwd=project))
+        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset + //clock:clock'],cwd=project))
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -94,6 +94,12 @@ def audit(graph,project):
     for step in (outbound, stage('//outbound:outbound', 'Contracts'), stage('//outbound:outbound', 'Typing')):
         require(not {'--axiom', '--unproved', '--trial'}.intersection(step['arguments']),
                 'Unexpected proof option for outbound')
+    declaration = stage('//declaration:declaration', 'Theorem')
+    require({'declaration/src/lib.rt', 'declaration/proofs/Lib.antt'} <= inputs(declaration),
+            'Missing native declaration contract or proof')
+    for step in (declaration, stage('//declaration:declaration', 'Contracts'), stage('//declaration:declaration', 'Typing')):
+        require(not {'--axiom', '--unproved', '--trial'}.intersection(step['arguments']),
+                'Unexpected proof option for declaration')
     library = stage('//:http11', 'Theorem')
     require({'src/lib.rs', 'src/phase.rs'} <= inputs(library), 'Missing shared library reader')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
@@ -109,6 +115,9 @@ def audit(graph,project):
             (stage('//outbound:outbound', 'Contracts'), 'outbound/outbound.contracts', library),
             (outbound, 'outbound/outbound.theorem', stage('//outbound:outbound', 'Typing')),
             (stage('//outbound:outbound', 'Typing'), 'outbound/outbound.typing', linked),
+            (stage('//declaration:declaration', 'Contracts'), 'declaration/declaration.contracts', library),
+            (declaration, 'declaration/declaration.theorem', stage('//declaration:declaration', 'Typing')),
+            (stage('//declaration:declaration', 'Typing'), 'declaration/declaration.typing', linked),
             (stage('//clock:clock', 'Contracts'), 'clock/clock.contracts', library),
             (stage('//clock:clock', 'Typing'), 'clock/clock.typing', linked),
             (library, 'http11.theorem', stage('//:http11', 'Typing')),
@@ -136,7 +145,7 @@ def main():
         shutil.copytree(PROJECT/'src',work/'src')
         shutil.copytree(PROJECT/'examples',work/'examples')
         shutil.copytree(PROJECT/'checks',work/'checks')
-        for crate in ('grant','lines','framing','chain','reset','clock','outbound'): shutil.copytree(PROJECT/crate,work/crate)
+        for crate in ('grant','lines','framing','chain','reset','clock','outbound','declaration'): shutil.copytree(PROJECT/crate,work/crate)
         for name in ('.bazelversion','MODULE.bazel','MODULE.bazel.lock'):
             shutil.copy(PROJECT/name,work)
         src=(PROJECT/'BUILD.bazel').read_text()

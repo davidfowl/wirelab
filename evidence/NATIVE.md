@@ -1,6 +1,6 @@
 # How far does the native verdict reach?
 
-The HTTP program uses Rattle’s Rust dialect for the network code and seven
+The HTTP program uses Rattle’s Rust dialect for the network code and eight
 native Rattle libraries for protocol decisions. For example, a request
 with two Transfer-Encoding field lines must remember a previous chunked
 coding. Looking only at the last line would allow a repeated chunked
@@ -17,6 +17,7 @@ classifying the fields.
 | [grant.step](../src/rattle/grant/src/lib.rt) | [Authorization on finite traces](../lean/GrantBridge.lean), [proof output](grant-bridge.log) | [Late and repeated release](native-grant.log) |
 | [reset.publish](../src/rattle/reset/src/lib.rt) | [Decoded 205 content and exact suffix](RESET.md) | [Accept one byte or reject all empty responses](native-reset.log) |
 | [clock.remaining](../src/rattle/clock/src/lib.rt) | [Time across any sequence of gaps](../lean/ClockBridge.lean), [proof output](clock-bridge.log) | [Renew the entire budget or admit equality](native-clock.log) |
+| [declaration.append](../src/rattle/declaration/src/lib.rt) | [Exact byte append and repeated name recovery](../lean/DeclarationAppend.lean) | Write a semicolon, invert the empty check or omit the name |
 | [outbound.trailers](../src/rattle/outbound/src/lib.rt) | [Negotiation](../lean/TrailerGate.lean) · [declaration and both budgets](../lean/TrailerEnvelope.lean) | [Ignore Connection or allow a length-only plan](../spec/RESPONSE-TRAILERS.md#what-did-we-prove-about-sending) |
 | [outbound.field_fits](../src/rattle/outbound/src/lib.rt) | [Serialized line width](../lean/ResponseField.lean) · [ordered fields](../lean/ResponseHead.lean) | [Omit the space or reject a full line](../spec/RESPONSE-FIELDS.md#try-to-break-the-claim) |
 | [outbound.capacity](../src/rattle/outbound/src/lib.rt) | [Generated slots and section budget](../lean/ResponseBudget.lean) | [Forget Connection or waste the last slot](../spec/SECTIONS.md#how-many-fields-can-a-handler-return) |
@@ -32,7 +33,7 @@ translator, numeric encodings, CIL extraction and interpretation, both
 toolchains and the runtime remain in the trust boundary.
 
 The [Bazel audit](check-rattle-plan.py) traces six components to the wire
-fixture. The outbound component belongs to the buffered application library.
+fixture. Each of the outbound and declaration components belongs to the buffered application library.
 The audit follows its contract and typed theorem through the library to the
 hello, store and handler_checks executables. An unproved build plan must fail this audit. The [build
 rules](../src/rattle/BUILD.bazel) exclude the compatibility line, coding
@@ -79,6 +80,7 @@ python evidence/check-native-grant.py --framing
 python evidence/check-native-grant.py --reset
 python evidence/check-native-grant.py --clock
 python evidence/check-native-grant.py --outbound
+python evidence/check-native-grant.py --declaration
 python evidence/check-outbound.py
 python evidence/check-clock-bridge.py
 bash verification/prove.sh

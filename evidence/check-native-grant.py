@@ -7,7 +7,7 @@ from pathlib import Path
 import hashlib,os,subprocess,tempfile,sys
 ROOT=Path(__file__).resolve().parents[1]
 TOOL=ROOT.parent/'.tools/rattle/rattle/build/rattle'
-crates = ('grant', 'lines', 'framing', 'chain', 'reset', 'clock', 'outbound')
+crates = ('grant', 'lines', 'framing', 'chain', 'reset', 'clock', 'outbound', 'declaration')
 CRATE = next((name for name in crates if '--' + name in sys.argv), 'grant')
 PACKAGE=ROOT/'src/rattle'/CRATE
 SOURCE=PACKAGE/'src/lib.rt'
@@ -31,11 +31,18 @@ def run(work,base):
         resolved=(base/path).resolve(strict=True)
         flags+=['--logic',f'{name}={resolved}']
     flags+=['--contracts',str(core)+'.contracts']
+    interfaces=['--interface',str(core)+'.rti']
+    if CRATE=='declaration':
+        for name in ('os','access','global','alloc','heap','std'):
+            flags+=['--contracts',str(out/'library'/name/(name+'.contracts'))]
+        interfaces+=['--interface',str(out/'library/std/std.rti')]
+    else:
+        interfaces+=['--codegen-interface',str(core)+'.rtc']
     for path in (TOOL,SOURCE,PROOFS,logic/'logic.hashes'):
         print(path.name,digest(path))
     def theorem(source,output):
         return subprocess.run([str(TOOL),'theorem',*flags,'--output',str(output),
-            '--interface',str(core)+'.rti','--codegen-interface',str(core)+'.rtc',
+            *interfaces,
             '--antt','Lib.antt='+str(PROOFS),'--untracked',str(source)],
             cwd=base,capture_output=True,text=True)
     first=work/(CRATE+'.theorem')
@@ -45,7 +52,12 @@ def run(work,base):
     typed=work/(CRATE+'.typed')
     subprocess.run([str(TOOL),'typing',*flags,'--output',str(typed),str(first)],cwd=base,check=True)
     print('typing',digest(typed))
-    if CRATE=='clock':
+    if CRATE=='declaration':
+        controls=[
+            ('separator','b", "', 'b"; "', ['0 < length dst.old']),
+            ('inverted','if !dst.is_empty()', 'if dst.is_empty()', ['length dst.old']),
+            ('omitted','dst.extend_from_slice(name);', '', ['length dst.old'])]
+    elif CRATE=='clock':
         live = '    ensures { elapsed < limit → result ≡ limit - elapsed }\n'
         source = SOURCE.read_text()
         if source.count(live) != 1: raise ValueError(live)

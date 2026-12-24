@@ -101,6 +101,14 @@ sealed partial class Wire
         if (section.Length > Limits.SectionBytes) throw new InvalidDataException();
     }
 
+    // RFC 9110 §§5.3, 6.6.2. The byte-level declaration proof depends
+    // on this exact append, including the absence of a leading comma.
+    static void AppendDeclaredName(StringBuilder declaration, string name)
+    {
+        if (declaration.Length > 0) declaration.Append(", ");
+        declaration.Append(name);
+    }
+
     // RFC 9110 §§6.5.1, 6.6.2. Preserve every occurrence but declare
     // each name only once. Stage even omitted metadata for validation.
     static (string Declaration, string Block) SerializeTrailers(List<HttpField> trailers)
@@ -115,11 +123,7 @@ sealed partial class Wire
             if (!(name.Length > 2 && name.StartsWith("x-", StringComparison.OrdinalIgnoreCase)) &&
                 name.ToLowerInvariant() is not ("content-digest" or "repr-digest" or "server-timing"))
                 throw new InvalidDataException();
-            if (names.Add(name))
-            {
-                if (declaration.Length > 0) declaration.Append(", ");
-                declaration.Append(name);
-            }
+            if (names.Add(name)) AppendDeclaredName(declaration, name);
         }
         block.Append("\r\n");
         if (!FieldFits("Trailer".Length, declaration.Length) || block.Length > Limits.SectionBytes)

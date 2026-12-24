@@ -1376,3 +1376,11 @@ The earlier model let a single field named `X-A, X-B` produce the same declarati
 Then we deliberately changed the separator from a comma to a semicolon. The old envelope proofs passed. Native Rattle produced a verdict for the changed caller. The checker needs to read the names back to catch the mistake. [All three changed implementations](../spec/DECLARATIONS.md#change-one-byte) preserved content, trailer occurrences and the successor, and all failed the two-name declaration check.
 
 For this run we replayed the Bazel actions for the native library and test program with previously built dependencies. We compared the published executable with its verdict. The isolated native rebuild is a separate reproduction step. The normal verification script runs the Lean, C# and Blood negative controls and the positive native cases. Verifying the complete field-writing loops remains open.
+
+## 93 · A proof about the bytes that change
+
+The previous semicolon experiment gave us a concrete test for a stronger contract. We moved the [native write](../src/rattle/declaration/src/lib.rt) behind a postcondition describing the complete destination buffer. We changed the separator again. This time Rattle refused to issue a theorem. It also caught an inverted empty check and an omitted name.
+
+We isolated the corresponding operations in [C#](../src/csharp/Application.cs) and [Blood](../src/blood/application.blood). The [extractor](../verification/declaration.py) recognizes each compiled helper and resolves its literal. [Lean](../lean/DeclarationAppend.lean) relates those modeled operations and the native postcondition to one append rule, then relates repeated calls to the earlier name recovery theorem. This still assumes successful standard library operations and the correct list of calls. See [the experiment](../spec/DECLARATIONS.md#what-changed-in-the-writer).
+
+The native build replayed the Bazel actions for the changed component, library and three consumers with cached dependencies. The graph audit checks that the contract and typed proof reach the consumers. The separate mutation test reruns theorem checking on temporary sources.

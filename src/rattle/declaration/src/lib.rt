@@ -1,0 +1,12 @@
+// RFC 9110 §§5.3 and 6.6.2. Preserve the prefix and copy the entire
+// next name. Only subsequent names need the comma and space.
+#[total]
+pub fn append(dst: &mut Vec<u8>, name: &[u8])
+    ensures { length dst.old ≡ 0 → dst.new ≡ dst.old ++ name.now }
+    ensures { 0 < length dst.old → dst.new ≡ (dst.old ++ [ 44, 32 ]) ++ name.now }
+{
+    if !dst.is_empty() {
+        dst.extend_from_slice(b", ");
+    }
+    dst.extend_from_slice(name);
+}

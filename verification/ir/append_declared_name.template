@@ -1,0 +1,36 @@
+define internal fastcc i8 @blood$wire_wire.append_declared_name$HASH(ptr noalias nonnull align 8 dereferenceable(32) %arg_0, ptr noalias readonly align 1 %arg_1_ptr, i64 noundef %arg_1_len) inlinehint align 64 #0 {
+entry_alloca:
+  %slot_2 = alloca {}, align 1
+  %slot_3 = alloca { ptr, i64, i64 }, align 8
+  %areg_4 = getelementptr inbounds i8, ptr %slot_3, i64 0
+  %slen_1 = icmp ule i64 %arg_1_len, 9223372036854775807
+  call void @llvm.assume(i1 %slen_1)
+  br label %bb_0
+bb_0:
+  %r_1 = call fastcc i64 @blood$std.bytes.Bytes.len$cf55d97c978d0d7cd2bb41646dca0266(ptr %arg_0)
+  %r_3 = icmp ne i64 %r_1, 0
+  br i1 %r_3, label %bb_2, label %bb_3
+bb_1:
+  br label %bb_4
+bb_2:
+  %stsv0_0 = insertvalue { ptr, i64, i64 } poison, ptr @.qstr_LITERAL, 0
+  %stsv1_0 = insertvalue { ptr, i64, i64 } %stsv0_0, i64 2, 1
+  %stsv2_0 = insertvalue { ptr, i64, i64 } %stsv1_0, i64 0, 2
+  store { ptr, i64, i64 } %stsv2_0, ptr %areg_4, align 8
+  %r_5 = call fastcc i8 @blood$std.bytes.Bytes.push_str$5d7f9f5f327024d0ac1a298ff8b26dfc(ptr %arg_0, ptr %slot_3)
+  %sdcp_1 = getelementptr inbounds { ptr, i64, i64 }, ptr %slot_3, i64 0, i32 2
+  %sdcap_1 = load i64, ptr %sdcp_1, align 8
+  %sdst_1 = icmp sle i64 %sdcap_1, 0
+  br i1 %sdst_1, label %sddn_1, label %sdfr_1
+sdfr_1:
+  call void @__blood_drop_t_Str_ba7992b8bbece8fbe2a98561824a235a(ptr nonnull %slot_3)
+  br label %sddn_1
+sddn_1:
+  br label %bb_4
+bb_3:
+  br label %bb_1
+bb_4:
+  %r_7 = select i1 true, i8 0, i8 0
+  %r_9 = call fastcc i8 @blood$std.bytes.Bytes.push_bytes$8f55a193874c89d9d890195b0e2aea80(ptr %arg_0, ptr %arg_1_ptr, i64 %arg_1_len)
+  ret i8 %r_9
+}

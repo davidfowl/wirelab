@@ -10,6 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tests.library.response_trailers import TCHAR
+from verification import declaration
 from verification.outbound import (
     blood, capacity, csharp, emit, field, trailers, translate, translate_capacity, translate_field,
     translate_trailers,
@@ -18,7 +19,7 @@ from verification.outbound import (
 NATIVE = ROOT / "src/rattle/outbound/src/lib.rt"
 
 
-def verify(work, code, budget_code, field_code, trailer_code, modules):
+def verify(work, code, budget_code, field_code, trailer_code, modules, assembly):
     env = dict(os.environ, LEAN_PATH=str(work))
 
     def lean(name, *theorems, reject=None, namespace="Outbound"):
@@ -39,7 +40,7 @@ def verify(work, code, budget_code, field_code, trailer_code, modules):
                  "ResponseLength", "Sections", "ResponseBudget", "Trailers", "TrailerPairs",
                  "ResponseField", "FieldValue", "ResponseHead", "Chunks", "ChunkSafety", "Writes",
                  "TrailerBody", "InterruptedTrailers", "ResponseSections", "TrailerGate", "TrailerEnvelope",
-                 "StrictLine", "SectionWire", "FieldWire", "TrailerNames"):
+                 "StrictLine", "SectionWire", "FieldWire", "TrailerNames", "DeclarationAppend"):
         shutil.copy(ROOT / "lean" / (name + ".lean"), work)
 
     translate(NATIVE, work / "OutboundSpec.lean")
@@ -138,6 +139,22 @@ end Outbound
         lean(dependency)
     lean("TrailerNames", "ambiguous", "recover", "earliest", "order", "bytes", "coverage",
          "splitLines", namespace="TrailerNames")
+
+    separators = [declaration.native(), declaration.cil(assembly), declaration.blood(modules)]
+
+    def check_append(values, reject=None):
+        declaration.emit(work / "DeclarationBytes.lean", *values)
+        lean("DeclarationBytes")
+        lean("DeclarationAppend", "unique", "cilAgreement", "bloodAgreement", "fold", "readback",
+             reject=reject, namespace="DeclarationAppend")
+
+    check_append(separators)
+    for index, theorem in enumerate(("unique", "cilAgreement", "bloodAgreement")):
+        mutated = separators.copy()
+        mutated[index] = [59, 32]
+        check_append(mutated, theorem)
+        print("Lean rejected a semicolon in", ("Rattle", "CIL", "Blood IR")[index])
+    check_append(separators)
 
     # Check the exact alphabet used by the socket tests, independently of
     # the three implementations' language-specific predicates.
@@ -243,7 +260,7 @@ def main():
         subprocess.run(["blood", "build", "--emit", "ir", "-o", ir],
                        cwd=ROOT / "tests/library/blood", check=True)
         verify(work, code, csharp(assembly, "capacity"), csharp(assembly, "field"),
-               csharp(assembly, "trailers"), {p: p.read_text() for p in ir.glob("*.ll")})
+               csharp(assembly, "trailers"), {p: p.read_text() for p in ir.glob("*.ll")}, assembly)
 
 
 if __name__ == "__main__":

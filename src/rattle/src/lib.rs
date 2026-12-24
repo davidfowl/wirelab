@@ -55,6 +55,14 @@ mod outbound {
     }
 }
 
+#[cfg(not(feature = "contracts"))]
+mod declaration {
+    pub fn append(dst: &mut Vec<u8>, name: &[u8]) {
+        if !dst.is_empty() { dst.extend_from_slice(b", "); }
+        dst.extend_from_slice(name);
+    }
+}
+
 pub type Fields = Vec<(String, Vec<u8>)>;
 
 pub struct Request {
@@ -148,8 +156,9 @@ impl Response {
                 if !trailer_name(name) { return None; }
                 Self::append_field(&mut end, name, value, start)?;
                 if !names.iter().any(|prior| prior.eq_ignore_ascii_case(name)) {
-                    if !names.is_empty() { declaration.extend_from_slice(b", "); }
-                    declaration.extend_from_slice(name.as_bytes());
+                    // RFC 9110 §6.6.2. The native helper proves the exact
+                    // append. This caller still owns case-insensitive selection.
+                    declaration::append(&mut declaration, name.as_bytes());
                     names.push(name);
                 }
             }
