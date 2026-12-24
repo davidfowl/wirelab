@@ -63,4 +63,36 @@ All three recovered when a single slot opened at capacity. A separate [compariso
 3. B replaces the first key and receives 204 **before** A sends the last byte.
 4. A finishes the upload and reads B’s replacement. B reads the complete upload. See [how to reproduce the tests](../tests/library#independent-connections).
 
-The model checks an abstract scheduler. It does not prove OS scheduling, enforce deadlines, verify resource ownership in compiled code or bound tail latency. The socket test samples real executions. We still need sustained load, competing waiters, slow readers, cancellation, shutdown and aggregate memory measurements. For example, 128 simultaneous 16 MiB request bodies alone could account for 2 GiB before accounting for copies, headers or responses. Size the body and connection limits together.
+The model checks an abstract scheduler. It does not prove OS scheduling, enforce deadlines, verify resource ownership in compiled code or bound tail latency. The socket test samples real executions. The [finite queue test](../bench/RECOVERY.md) adds competing waiters and one paused reader. Sustained load, cancellation, shutdown and process budgets remain open. For example, 128 simultaneous 16 MiB request bodies alone could account for 2 GiB before accounting for copies, headers or responses. Size the body and connection limits together.
+
+## Is the last worker available again?
+
+Put four clients in the backlog while all slots are occupied. Release one slot.
+Each waiting client sends a complete request and reads the reply to EOF. A
+client may leave its sending side open indefinitely. A **finite** batch must
+finish and return the worker to the listener. There is no FIFO requirement.
+A connection in teardown still owns its slot.
+
+[WaitingRoom.tla](../tla/WaitingRoom.tla) abstracts the other slots away.
+TLC explored 406 distinct states for four waiters, with deadlock checking
+enabled and a terminal self-loop. Weak fairness covers admitting an eligible
+request, completing the reply and releasing a draining worker. The release
+action abstracts the expiration of a bounded drain or earlier completion.
+The model assumes a functioning timer. Neither opening the first slot nor
+returning a FIN from a client has a fairness assumption.
+
+Consider a worker that requires a peer FIN before releasing its slot.
+
+1. One slot opens. The worker takes a request, sends the reply and shuts down its write side.
+2. The peer reads EOF and leaves its own write side open.
+3. The worker stays in teardown. No other worker becomes available.
+
+The `waitForFin` variant passes `OneReply` and violates `Recovery`.
+Requiring fairness on the peer would erase this schedule. The `overbook`
+variant breaks the capacity invariant while a worker still owns the slot.
+Run `python tla/check-isolation.py` for both models and the weakened checks.
+
+The [native replay](../bench/RECOVERY.md) checks all four clients and then
+sends a fifth request to observe that the last worker is available. This
+finite schedule cannot establish fairness under a continuous stream of new
+arrivals or a deployment latency bound.

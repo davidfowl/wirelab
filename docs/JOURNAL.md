@@ -1450,3 +1450,11 @@ The [teardown proof](../lean/Teardown.lean) and the Rattle fixture tests passed 
 The [public socket regression](../tests/library/teardown.py) needed two observations to distinguish the old behavior. Send enough late input to leave data outside the request buffer, then check EOF after the exact response body. The short successor passed on the old build. A longer one ended in a reset.
 
 The two paths now share the same bounded loop. Lean checks the discard prefix and byte limit for an arbitrary cutoff. The proof still assumes that the caller reaches the loop and that the clock and read sizes are accurate. The socket test covers those entry points on loopback. Neither can guarantee delivery over a failing network.
+
+## 103 · When is the last worker free?
+
+The first [progress requirement](../spec/CONNECTIONS.md) asked whether a waiting request could finish after a slot opened. A worker that waited forever for the client to close its sending side could satisfy that requirement. [TLC](../tla/WaitingRoom.tla) accepted the weakened contract and rejected the same worker when we required the entire finite batch to finish and return the slot.
+
+The [native replay](../bench/RECOVERY.md) makes the cost of the fix visible. With prompt peer closure, a fifth probe completed in single-digit milliseconds at the median. With the same four clients holding their sending sides open, the medians exceeded 400 ms. Each worker bounded its own wait. The next client still paid for four sequential drains.
+
+All socket counts returned to baseline. Memory did not follow the same pattern. We need separate evidence for a process memory budget and sustained service.

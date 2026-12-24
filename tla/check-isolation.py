@@ -10,21 +10,24 @@ HERE = Path(__file__).resolve().parent
 JAR = Path(os.getenv("TLC_JAR", HERE.parents[1] / "scratch/tla2tools.jar")).resolve()
 
 
-def check(fault, *, recovery_only=False, expected="No error has been found"):
+def check(fault, *, model="Isolation", omit=None, expected="No error has been found"):
     with TemporaryDirectory() as directory:
         work = Path(directory)
-        shutil.copy(HERE / "Isolation.tla", work)
-        cfg = (HERE / "Isolation.cfg").read_text().replace('"none"', f'"{fault}"')
-        if recovery_only:
-            cfg = cfg.replace(" Independent", "")
-        (work / "Isolation.cfg").write_text(cfg)
+        shutil.copy(HERE / f"{model}.tla", work)
+        cfg = (HERE / f"{model}.cfg").read_text().replace('"none"', f'"{fault}"')
+        if omit:
+            if cfg.count(" " + omit) != 1:
+                raise ValueError(omit)
+            cfg = cfg.replace(" " + omit, "")
+        (work / f"{model}.cfg").write_text(cfg)
         result = subprocess.run(
             ["java", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
-             "-workers", "1", "-seed", "1", "Isolation"],
+             "-workers", "1", "-seed", "1", model],
             cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         if expected not in result.stdout or (result.returncode == 0) != (expected == "No error has been found"):
             raise RuntimeError(result.stdout)
-        print(fault, "recovery only" if recovery_only else "full spec", expected)
+        states = next(line for line in result.stdout.splitlines() if "distinct states found" in line)
+        print(model, fault, "omit " + omit if omit else "full spec", expected, states)
 
 
 if __name__ == "__main__":
@@ -32,6 +35,11 @@ if __name__ == "__main__":
         raise RuntimeError("Unexpected TLC jar")
     check("none")
     for fault in ("serial", "lock"):
-        check(fault, recovery_only=True)
+        check(fault, omit="Independent")
         check(fault, expected="Temporal property Independent was violated")
     check("overbook", expected="Invariant Bound is violated")
+
+    check("none", model="WaitingRoom")
+    check("waitForFin", model="WaitingRoom", omit="Recovery")
+    check("waitForFin", model="WaitingRoom", expected="Temporal property Recovery was violated")
+    check("overbook", model="WaitingRoom", expected="Invariant Bound is violated")

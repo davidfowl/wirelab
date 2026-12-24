@@ -6,6 +6,8 @@ The [.NET 11 allocation study](csharp) separates request reading, handler execut
 
 [Writing response bodies](WRITERS.md) compares the three native libraries and measures the .NET 11 callback against new and reused arrays.
 
+[One slot, four waiting clients](RECOVERY.md) measures how closing a connection affects the next client under load.
+
 ## Protocol fixtures
 
 From the project root, use the builds that passed the conformance suite.
