@@ -27,16 +27,36 @@ shutdown can still lead to an immediate close.
 
 * [Blood worker](../src/blood/listener.blood) calls
   [finish_output](../src/blood/transport.blood) with one deadline.
-* [C# worker](../src/csharp/Server.cs) uses cancellation and reuses the
-  session buffer after normal return. Exceptions may skip staged shutdown.
-* [Rattle worker](../src/rattle/src/main.rs) recomputes the time remaining
+* [C# worker](../src/csharp/Server.cs) uses cancellation and rents a
+  separate discard buffer after normal return. Exceptions may skip staged shutdown.
+* [Rattle library and fixture](../src/rattle/src/phase.rs) share one loop that recomputes the time remaining
   before each read. Kernel timeout rounding and scheduling affect timing.
+
+## Why test the public listener separately?
+
+At `e479c1f`, the Rattle fixture called the drain loop. The application library
+dropped its socket as soon as the request loop returned. Both could deliver
+the correct status, fields and body.
+
+The [regression](../tests/library/teardown.py) sends a closing GET followed
+in the same write by a second request. With a 56-byte successor, all three
+libraries returned a single response and clean EOF. A 32,833-byte successor
+exceeds the read-ahead buffer. On Linux the old Rattle example returned the
+correct body, then a reset. C# and Blood ended with EOF. TCP segmentation and
+kernel buffering affect whether the reset occurs.
+
+The [public Rattle listener](../src/rattle/src/lib.rs) now runs the same
+teardown as the fixture on both success and early return. After the fix all
+three examples passed four trials per tail size, including the empty control.
+Build the [native examples](../tests/library) and run
+`python -m tests.library.teardown`. Use `RATTLE_EXAMPLE` to replay an earlier binary.
+A reset after the discard budget runs out remains possible.
 
 ## What the checks establish
 
 [Lean](../lean/Teardown.lean) models read admissions with elapsed time,
-positive sizes, and EOF. It checks an exact prefix and a 65,536 byte
-bound. The [negative controls](../evidence/teardown.log) admit a read at
+positive sizes, and EOF. It checks the exact prefix and byte bound for any cutoff and read
+count, then specializes to 65,536 bytes and the default 100 ms. The [negative controls](../evidence/teardown.log) admit a read at
 the cutoff or an extra byte per read. Each violates the bound. The
 model assumes correct clock samples. No wall-clock scheduling guarantee
 or proof of TCP behavior follows.

@@ -215,6 +215,8 @@ pub struct ServerOptions {
     pub body_timeout: Duration,
     /// Per blocking socket write.
     pub write_timeout: Duration,
+    /// Absolute deadline for discarding late input after output shutdown.
+    pub drain_timeout: Duration,
 }
 
 impl Default for ServerOptions {
@@ -227,6 +229,7 @@ impl Default for ServerOptions {
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
+            drain_timeout: Duration::from_millis(phase::DRAIN_MILLIS),
         }
     }
 }
@@ -238,6 +241,7 @@ impl ServerOptions {
             self.header_timeout,
             self.body_timeout,
             self.write_timeout,
+            self.drain_timeout,
         ];
         if !(1..=MAX_WORKERS).contains(&self.workers)
             || !(1..=MAX_REQUESTS).contains(&self.max_requests)
@@ -278,9 +282,16 @@ impl Server {
         socket.set_nodelay(true).ok()?;
         socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
+        // Both normal completion and early error replies own the same teardown.
+        let outcome = self.session(&mut reader, &mut handler);
+        phase::finish_output(reader.get_mut(), self.options.drain_timeout);
+        outcome
+    }
+
+    fn session(&self, reader: &mut BufReader<TcpStream>, handler: &mut impl FnMut(Request) -> Response) -> Option<()> {
         let mut line = Vec::new();
         for index in 0..self.options.max_requests {
-            let mut head = Phase::new(&mut reader, self.options.header_timeout);
+            let mut head = Phase::new(reader, self.options.header_timeout);
             match message::line(&mut head, &mut line, message::LINE_WIRE) {
                 Some(false) => return Some(()),
                 None if head.timed_out => return None,
@@ -316,7 +327,7 @@ impl Server {
             // RFC 9112 §9.3 requires reading the whole request or closing. Even an
             // application that ignores the body must never inherit a partial read
             // as the next request (CVE-2022-22720, evidence/DRAIN.md).
-            let mut payload = Phase::new(&mut reader, self.options.body_timeout);
+            let mut payload = Phase::new(reader, self.options.body_timeout);
             let Some(trailers) = message::pump_bounded(&mut payload, &h, &mut body, limit) else {
                 if payload.timed_out { return None; }
                 return date::reject(reader.get_mut(), "400 Bad Request");

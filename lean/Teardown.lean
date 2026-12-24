@@ -4,32 +4,33 @@ namespace Teardown
 -- Successful receives after output shutdown. Times are monotonic offsets
 -- at read admission. A zero count denotes EOF. Timeout or I/O failure
 -- ends the trace. No assumption about when TCP delivers a FIN is made.
+-- Start and cutoff use the same tick unit.
 structure Read where
-  startMs : Nat
+  start : Nat
   bytes : Nat
 
-def eligible (r : Read) : Bool :=
-  r.startMs < 100 && 0 < r.bytes && r.bytes ≤ 8192
+def eligible (cutoff : Nat) (r : Read) : Bool :=
+  r.start < cutoff && 0 < r.bytes && r.bytes ≤ 8192
 
-def discard : Nat → List Read → List Read
+def discard (cutoff : Nat) : Nat → List Read → List Read
   | 0, _ | _, [] => []
   | n+1, r::rs =>
-    if eligible r then r :: discard n rs else []
+    if eligible cutoff r then r :: discard cutoff n rs else []
 
 -- The contract uses an absolute cutoff independent of prior progress.
-theorem exactPrefix (n : Nat) (xs : List Read) :
-    discard n xs = (xs.takeWhile eligible).take n := by
+theorem exactPrefix (cutoff n : Nat) (xs : List Read) :
+    discard cutoff n xs = (xs.takeWhile (eligible cutoff)).take n := by
   induction n generalizing xs with
   | zero => simp [discard]
   | succ n ih =>
     cases xs with
     | nil => rfl
     | cons r rs =>
-      cases h : eligible r <;> simp [discard, List.takeWhile, h, ih]
+      cases h : eligible cutoff r <;> simp [discard, List.takeWhile, h, ih]
 
-theorem bounded (n : Nat) (xs : List Read) :
-    ((discard n xs).map Read.bytes).sum ≤ n * 8192 ∧
-    ∀ r ∈ discard n xs, r.startMs < 100 := by
+theorem bounded (cutoff n : Nat) (xs : List Read) :
+    ((discard cutoff n xs).map Read.bytes).sum ≤ n * 8192 ∧
+    ∀ r ∈ discard cutoff n xs, r.start < cutoff := by
   induction n generalizing xs with
   | zero => simp [discard]
   | succ n ih =>
@@ -51,12 +52,13 @@ theorem bounded (n : Nat) (xs : List Read) :
       next => simp
 
 theorem limit (xs : List Read) :
-    ((discard 8 xs).map Read.bytes).sum ≤ 65536 ∧
-    ∀ r ∈ discard 8 xs, r.startMs < 100 := bounded 8 xs
+    ((discard 100 8 xs).map Read.bytes).sum ≤ 65536 ∧
+    ∀ r ∈ discard 100 8 xs, r.start < 100 := bounded 100 8 xs
 
 -- A trace containing a single late byte distinguishes a fixed deadline
 -- from an idle timeout renewed by the first read.
-example : (discard 8 [⟨99,1⟩,⟨100,1⟩]).length = 1 := by rfl
+example : (discard 100 8 [⟨99,1⟩,⟨100,1⟩]).length = 1 := by rfl
 #print axioms exactPrefix
+#print axioms bounded
 #print axioms limit
 end Teardown

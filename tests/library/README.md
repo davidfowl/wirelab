@@ -34,6 +34,8 @@ python -m tests.library.isolation
 python -m tests.library.isolation --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
+Run `python -m tests.library.teardown` to check [closure with late bytes](../../spec/TEARDOWN.md) against the public examples. The test requires exactly one reply and EOF even with a second request larger than the read-ahead buffer.
+
 ## Handler errors and configured limits
 
 The [handler tests](handlers.py) use test applications in [C#](csharp/Program.cs), [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs). Each listener accepts two requests per connection with a three-byte body limit.

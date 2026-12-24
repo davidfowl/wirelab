@@ -1442,3 +1442,11 @@ We tried to remove a body copy. The right change depended on who owned the bytes
 A Blood send accepted 4,014,080 bytes of an 81-byte head and an 8,388,611-byte body, then the socket blocked. Continuing from body offset zero would repeat 4,013,999 bytes. [Lean checks the offset model](../lean/VectoredWrite.lean), including a proof that such a restart duplicates bytes. The [consumer test](../tests/library/consumers.py) checks the full payload and two successors. Socket scheduling determines how many bytes each individual write accepts.
 
 The [measurements](../bench/WRITERS.md) explain why we need multiple release criteria. For 64 KiB, the C# callback matched the managed allocation of a reused array and halved the number of transport calls. On the separate three-byte socket workload, its CPU cost increased in every pair. The new response representation also added 24 allocated bytes per request to the [earlier POST probe](../tests/library#retaining-a-c-request-body). These are different workloads. Lower allocations alone cannot qualify a release.
+
+## 102 · A correct response followed by a reset
+
+The [teardown proof](../lean/Teardown.lean) and the Rattle fixture tests passed while the public library skipped the entire drain loop. We were checking the wrong entry point for [issue #2](https://github.com/davidfowl/http11/issues/2).
+
+The [public socket regression](../tests/library/teardown.py) needed two observations to distinguish the old behavior. Send enough late input to leave data outside the request buffer, then check EOF after the exact response body. The short successor passed on the old build. A longer one ended in a reset.
+
+The two paths now share the same bounded loop. Lean checks the discard prefix and byte limit for an arbitrary cutoff. The proof still assumes that the caller reaches the loop and that the clock and read sizes are accurate. The socket test covers those entry points on loopback. Neither can guarantee delivery over a failing network.

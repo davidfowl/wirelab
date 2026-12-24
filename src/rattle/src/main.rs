@@ -95,7 +95,6 @@ fn field_block(fields: &[(String, Vec<u8>)], trace_only: bool) -> Vec<u8> {
 // Standalone test origin. The library binds the caller's address.
 const ADDRESS: &str = "127.0.0.1:18092";
 const WRITE_SECONDS: u64 = 10;
-const DRAIN_MILLIS: u64 = 100;
 
 fn serve(socket: TcpStream) -> Option<()> {
     // Send small payloads without waiting for an ACK of the response head.
@@ -105,23 +104,8 @@ fn serve(socket: TcpStream) -> Option<()> {
         .ok()?;
     let mut reader = BufReader::new(socket);
     let outcome = session(&mut reader);
-    let _ = finish_output(reader.get_mut());
+    phase::finish_output(reader.get_mut(), Duration::from_millis(phase::DRAIN_MILLIS));
     outcome
-}
-
-// RFC 9112 section 9.6. Send FIN before discarding any late input.
-fn finish_output(socket: &mut TcpStream) -> Option<()> {
-    use std::io::Read;
-    use std::time::Instant;
-    socket.shutdown(std::net::Shutdown::Write).ok()?;
-    let until = Instant::now() + Duration::from_millis(DRAIN_MILLIS);
-    let mut discard = [0u8; 8192];
-    for _ in 0..8 {
-        let left = until.checked_duration_since(Instant::now())?;
-        socket.set_read_timeout(Some(left)).ok()?;
-        if socket.read(&mut discard).ok()? == 0 { break; }
-    }
-    Some(())
 }
 
 fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {

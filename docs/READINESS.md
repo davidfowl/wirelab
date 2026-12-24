@@ -2,6 +2,8 @@
 
 **Current decision — no production deployment for C#, Blood or Rattle.** Each has a working public listener. We can demonstrate specific behaviors and reproduce counterexamples to weaker specifications. None has a complete release record against a named deployment.
 
+Follow the [GitHub release checklist](https://github.com/davidfowl/http11/issues/1) for open work and the evidence attached to closed issues.
+
 ## Three different decisions
 
 1. **Is a change done?** Name the observable rule and which entry points it covers. Show a case that would fail if the rule were removed or reversed. Run the affected native builds, proof checks and wire tests, including a correctly framed successor or an explicit close. Record the remaining assumptions. For performance work, preserve the validated workload, baseline and raw measurements.

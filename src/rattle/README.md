@@ -32,6 +32,7 @@ The library and the protocol fixture use the [same scoped workers and phase read
 | `header_timeout` | 10 s | Start line and all headers, including refills |
 | `body_timeout` | 30 s | Entire request body, including chunk framing and trailers |
 | `write_timeout` | 30 s | Each blocking write |
+| `drain_timeout` | 100 ms | One budget for up to eight late reads after [output shutdown](../../spec/TEARDOWN.md) |
 | `max_requests` | 100 | Request count per connection |
 | `max_body_bytes` | 16 MiB | Decoded request body per exchange |
 
