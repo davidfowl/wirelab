@@ -1,7 +1,5 @@
 """Rebuild a one-status omission and show which obligations detect it."""
-import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -10,20 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from conformance import handoff
-from verification.blood_handoff import decision
-
-
-def compile_lean(work, module, *claims):
-    result = subprocess.run(["lean", "-o", module + ".olean", module + ".lean"], cwd=work,
-                            env=dict(os.environ, LEAN_PATH=str(work)), text=True, timeout=180,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if result.returncode or "sorryAx" in result.stdout:
-        raise RuntimeError(result.stdout)
-    for claim in claims:
-        match = re.search(rf"'{re.escape(claim)}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
-        if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
-            raise RuntimeError(result.stdout)
-    print(result.stdout, end="")
+from verification.blood_handoff import compile_lean, copy_probe, decision
 
 
 def experiment(work, app, control):
@@ -37,7 +22,7 @@ def experiment(work, app, control):
         shutil.copy(ROOT / "lean/BloodHandoffAgreement.lean", work)
         compile_lean(work, "BloodHandoffAgreement", "refines", "ownerAgreement")
         # Preserve the helper, but drop the selection state at the call.
-        changed = {p: text.replace("i64 %r_186, i1 %r_187)", "i64 1, i1 %r_187)")
+        changed = {p: text.replace("i64 %r_187, i1 %r_188)", "i64 1, i1 %r_188)")
                    for p, text in modules.items()}
         try:
             decision(changed)
@@ -77,11 +62,7 @@ def check(work):
         if module != "BloodHandoff":
             compile_lean(work, module)
     experiment(work, ROOT / "tests/library/blood", False)
-    for directory in ("src/blood", "tests/library/blood"):
-        (work / directory).mkdir(parents=True)
-        for src in (ROOT / directory).glob("[!.]*.blood"):
-            shutil.copy(src, work / directory)
-    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
+    copy_probe(ROOT, work)
     source = work / "src/blood/handoff.blood"
     text = source.read_text()
     if text.count("status >= 200 && status < 300") != 1:

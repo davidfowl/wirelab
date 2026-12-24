@@ -1,0 +1,167 @@
+namespace checks
+
+// Transport events and callback positions are observations. The public
+// library owns all HTTP classification, response framing and read-ahead.
+priv struct SwitchEvents {
+    mode: str = "",
+    calls: u64 = 0,
+    owners: u64 = 0,
+    flushed: u64 = 0,
+    entry: Option<u64> = .None,
+    committed: u64 = 0,
+    payload: std.bytes.Bytes = std.bytes.Bytes.new(),
+    shutdown: bool = false,
+}
+
+@derive(Copy)
+priv struct SwitchProbe {
+    state: view std.sync.Shared<std.sync.Mutex<Script>>,
+}
+
+impl wire.Handler for SwitchProbe {
+    fn handle(app: SwitchProbe, req: wire.Request, mut res: wire.Response) {
+        let mode = std.sync.Shared.with_mutex<Script, str>(app.state, |mut s: Script| -> str {
+            s.events.calls += 1
+            s.events.mode.clone()
+        })
+        if mode == "decline" { res.status = 403; return }
+        if mode == "ordinary" { return }
+        if mode == "wrong" { res.accept_upgrade(); return }
+        if std.bytes.eq(req.method.view_of(), b"CONNECT") { res.accept_tunnel() }
+        else if req.upgrade_protocol is .Some(protocol) {
+            assert protocol == "chat/Ab"
+            res.accept_upgrade()
+        } else { res.status = 403; return }
+        header(mut res, "X-Accept", "yes")
+        if mode == "status" { res.status = 101 }
+        if mode == "framing" { header(mut res, "Content-Length", "0") }
+        if mode == "body" { res.body.push_byte(42) }
+        if mode == "stream" { res.stream = .Some(wire.Stream {}) }
+        if mode == "trailer" {
+            res.trailers.push(wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() })
+        }
+    }
+
+    fn handoff(app: SwitchProbe, _req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>, write: [u8] -> bool) -> bool {
+        let stop = std.sync.Shared.with_mutex<Script, bool>(app.state, |mut s: Script| -> bool {
+            assert !s.closed
+            s.events.owners += 1
+            s.events.entry = .Some(s.fetched)
+            s.events.committed = s.events.flushed
+            s.events.mode == "owner-error"
+        })
+        if stop { return false }
+        let received = std.bytes.Bytes.new()
+        let before = position(app.state)
+        let .Some(empty) = read(mut received, 0) else { return false }
+        if empty != 0 || before != position(app.state) { return false }
+        let greeting: [u8; 2] = [0, 255]
+        if !write(greeting) { return false }
+        loop {
+            let .Some(count) = read(mut received, 3) else { return false }
+            if count > 3 { return false }
+            if count == 0 { break }
+        }
+        std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| {
+            s.events.payload.push_bytes(received.view_of())
+        })
+        true
+    }
+}
+
+priv fn switch_options() -> wire.ServerOptions {
+    wire.ServerOptions { tunnel_authority: .Some("origin.test:443"), upgrade_protocol: .Some("chat/Ab") }
+}
+
+priv fn switch_row(server: wire.ServerProtocol, row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let fields = row.split(" ")
+    if fields.len() != 3 { fail unused() }
+    let width = std.num.parse_u64(fields[1]) ?? 0
+    let data = std.text.from_hex(fields[2]) ?? []
+    if width == 0 || (data.len() == 0 && fields[2] != "-") { fail unused() }
+    let events = SwitchEvents { mode: fields[0].clone() }
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width, events: move events })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    provide { WindowNet(false, state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        let app = SwitchProbe { state }
+        let result = try server.serve_connection(move peer, app) {
+            std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool {
+                if s.events.mode == "flush-error" { return false }
+                s.events.flushed = s.sent
+                true
+            })
+        }
+        let expected_failure = fields[0].ends_with("-error")
+        if (result is .Err(_)) != expected_failure { fail unused() }
+        let observation = std.sync.Shared.with_mutex<Script, str>(state, |mut s: Script| -> str {
+            if !s.closed || !s.events.shutdown { return "bad descriptor lifetime" }
+            let fetched = if s.events.entry is .Some(n) { "$n" } else { "-1" }
+            let received = if s.events.payload.len() == 0 { "-" } else { std.enc.hex_str(s.events.payload.view_of()) }
+            let output = if s.sent == 0 { "-" } else { std.enc.hex_str(s.writes.view_of()) }
+            "${s.events.calls} ${s.events.owners} $fetched ${s.events.committed} $received $output"
+        })
+        std.sys.Stdio.write_out("$observation\n")?
+    }
+}
+
+priv fn check_switch_boundary(server: wire.ServerProtocol) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    for invalid in ["", "/1", "chat/", "chat,other", "chat/1/2", "chat\r\n"] {
+        let options = wire.ServerOptions { upgrade_protocol: .Some(invalid.clone()) }
+        if (try wire.ServerProtocol.new(move options)) is .Ok(_) { fail unused() }
+    }
+    let bad = wire.ServerOptions { tunnel_authority: .Some("no-port") }
+    if (try wire.ServerProtocol.new(move bad)) is .Ok(_) { fail unused() }
+    for mode in ["ordinary", "wrong", "status", "framing", "body", "stream", "trailer"] {
+        let input = std.bytes.of_str("CONNECT origin.test:443 HTTP/1.1\r\nHost: origin.test:443\r\n\r\n")
+        let events = SwitchEvents { mode: mode.clone() }
+        let state = std.sync.Shared.new_mutex<Script>(Script { input: move input, width: 1, events: move events })
+        defer std.sync.Shared.release_mutex<Script>(state)
+        provide { WindowNet(false, state) } {
+            let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+            let app = SwitchProbe { state }
+            server.serve_connection(move peer, app, { => true })?
+            let ok = std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool {
+                s.closed && s.events.shutdown && s.events.calls == 1 && s.events.owners == 0 &&
+                    s.sent >= 13 && std.bytes.eq(s.writes.view_range(0, 13), b"HTTP/1.1 500 ")
+            })
+            if !ok { fail unused() }
+        }
+    }
+}
+
+priv fn server_probe() needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let options = switch_options()
+    let server = wire.ServerProtocol.new(move options)?
+    check_switch_boundary(server)?
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    loop {
+        let line: Option<Option<str>> = try input.next_line()
+        match move line {
+            .Some(.Some(row)) => switch_row(server, row)?,
+            .Some(.None) => return,
+            .None => fail unused(),
+        }
+    }
+}
+
+@derive(Copy)
+priv struct SwitchEcho {}
+
+impl wire.Handler for SwitchEcho {
+    fn handle(_app: SwitchEcho, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.method.view_of(), b"CONNECT") { res.accept_tunnel() }
+        else if std.bytes.eq(req.path.view_of(), b"/handoff") && req.upgrade_protocol is .Some(_) { res.accept_upgrade() }
+        else { res.status = 404 }
+    }
+
+    fn handoff(_app: SwitchEcho, _req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>, write: [u8] -> bool) -> bool {
+        let data = std.bytes.Bytes.new()
+        loop {
+            data.clear()
+            let .Some(n) = read(mut data, 8192) else { return false }
+            if n == 0 { return true }
+            if !write(data.view_of()) { return false }
+        }
+    }
+}

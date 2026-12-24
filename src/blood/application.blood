@@ -13,11 +13,14 @@ pub struct Request {
     pub headers: Vec<Field> = [],
     pub trailers: Vec<Field> = [],
     pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Set only for an eligible GET. The application still chooses whether to switch.
+    pub upgrade_protocol: Option<str> = .None,
 }
 
 pub struct Response {
     pub stream: Option<Stream> = .None,
     pub status: u16 = 200,
+    pub handoff: Option<ServerSwitch> = .None,
     // Optional ordered metadata. See spec/RESPONSE-TRAILERS.md.
     pub trailers: Vec<Field> = [],
     pub headers: Vec<Field> = [],
@@ -120,6 +123,22 @@ priv enum EncodedResponse {
     Streaming,
 }
 
+priv fn append_response_fields(mut tx: std.bytes.Bytes, res: Response) -> bool {
+    for i in 0..res.headers.len() {
+        let name = res.headers[i].name.view_of()
+        let value = res.headers[i].value.view_of()
+        // The buffered API reserves the same names as the request writer, plus Date.
+        if !response_field_fits(name.len, value.len) || !custom_name(name) || same(name, "date") { return false }
+        for b in value { if b != 9 && (b < 32 || b > 126) { return false } }
+        tx.push_bytes(name)
+        tx.push_str(": ")
+        tx.push_bytes(value)
+        tx.push_str("\r\n")
+        if tx.len() > MAX_SECTION_BYTES { return false }
+    }
+    true
+}
+
 priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool) -> EncodedResponse needs { std.sys.Clock } {
     let code = res.status
     let size = res.body.len()
@@ -138,18 +157,7 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
     let announcement: u64 = if chunked { 1 } else { 0 }
     if res.headers.len() > slots - announcement { return .Invalid }
     reply_start(mut tx, code, close)
-    for i in 0..res.headers.len() {
-        let name = res.headers[i].name.view_of()
-        let value = res.headers[i].value.view_of()
-        // The buffered API reserves the same names as the request writer, plus Date.
-        if !response_field_fits(name.len, value.len) || !custom_name(name) || same(name, "date") { return .Invalid }
-        for b in value { if b != 9 && (b < 32 || b > 126) { return .Invalid } }
-        tx.push_bytes(name)
-        tx.push_str(": ")
-        tx.push_bytes(value)
-        tx.push_str("\r\n")
-        if tx.len() > MAX_SECTION_BYTES { return .Invalid }
-    }
+    if !append_response_fields(mut tx, res) { return .Invalid }
     let block = std.bytes.Bytes.new()
     if res.trailers.len() != 0 {
         let names = std.bytes.Bytes.new()
@@ -195,12 +203,17 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
 pub trait Handler {
     fn handle(app: Self, req: Request, mut res: Response);
 
+    /// These operations borrow the connection until the callback returns.
+    /// Read appends up to the limit. None signals failure, Some(0) signals EOF
+    /// for a nonempty read. Write waits for the entire slice.
+    fn handoff(_app: Self, _req: Request, _read: (mut std.bytes.Bytes, u64) -> Option<u64>, _write: [u8] -> bool) -> bool { false }
+
     /// Return true only after all writes succeed. The borrowed callback
     /// waits for socket capacity and cannot escape the response.
     fn produce(_app: Self, _req: Request, _write: [u8] -> bool) -> bool { false }
 }
 
-priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>, flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
@@ -215,13 +228,16 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
         // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
         // whole head so each byte cannot restart the clock (CVE-2018-12122,
         // lean/PhaseClock.lean).
-        let status = fields(Buffered {}, peer, mut rx, mut req, false, deadline(options.header_timeout_ms), slot)?
+        let status = fields(Buffered { protocol: configured_protocol(options) }, peer, mut rx, mut req, false, deadline(options.header_timeout_ms), slot)?
         // The last stop observation before reservation and 100 Continue
         // admits this exchange, including a later body and handler.
         if control is .Some(stop) && stop.is_stopping() { return }
         if status == 1 { return }
-        if status == 0 && req.connect { status = 501 }
+        if status == 0 && req.connect && options.tunnel_authority is .None { status = 501 }
         if status == 0 && req.length > options.max_body_bytes { status = 413 }
+        if status == 0 && (req.connect || options.upgrade_protocol is .Some(_)) {
+            status = classify_switch(options, mut req)
+        }
         // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
         // the full bound for chunks and keep the charge through output.
         let charge = if req.chunked { options.max_body_bytes } else { req.length }
@@ -234,6 +250,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
                 tx.clear()
                 tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
                 transmit(peer, tx, deadline(options.write_timeout_ms))?
+                if !flush() { fail std.sys.io_of(std.os.EIO, "") }
             }
             // RFC 9112 §9.3 requires reading the whole request or closing. Even an
             // application that ignores the body must never inherit a partial read
@@ -250,23 +267,37 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
             Handler.handle(app, req.request, mut res)
             if std.tasks.scope_cancelled() { return }
             if control is .Some(stop) && stop.is_stopping() { req.close = true }
-            let tail = std.bytes.Bytes.new()
-            match encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing) {
-                .Invalid => { status = 500 },
-                .Buffered => transmit(peer, tx, deadline(options.write_timeout_ms))?,
-                .Streaming => {
-                    let .Some(stream) = res.stream else { return }
-                    if !produce_response(peer, app, req.request, stream, tx, tail, deadline(options.write_timeout_ms))? { return }
-                },
-                .SeparateBody => transmit_pair(peer, tx.view_of(), res.body, deadline(options.write_timeout_ms))?,
+            if res.handoff is .Some(kind) {
+                if prepare_switch(mut tx, req, res, kind) {
+                    // Commitment is terminal, including a partial write or failed flush.
+                    run_switch(peer, mut rx, tx, app, req.request, deadline(options.handoff_timeout_ms), flush)?
+                    return
+                }
+                status = 500
+            } else if req.connect {
+                // RFC 9112 §6.3. A 2xx cannot promise a tunnel without an owner.
+                if res.status >= 200 && res.status < 300 { status = 500 }
+                req.close = true
+            }
+            if status == 0 {
+                let tail = std.bytes.Bytes.new()
+                match encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing) {
+                    .Invalid => { status = 500 },
+                    .Buffered => transmit(peer, tx, deadline(options.write_timeout_ms))?,
+                    .Streaming => {
+                        let .Some(stream) = res.stream else { return }
+                        if !produce_response(peer, app, req.request, stream, tx, tail, deadline(options.write_timeout_ms))? { return }
+                    },
+                    .SeparateBody => transmit_pair(peer, tx.view_of(), res.body, deadline(options.write_timeout_ms))?,
+                }
             }
         }
         if status != 0 {
             reply_start(mut tx, status, true)
             tx.push_str("Content-Length: 0\r\n\r\n")
             transmit(peer, tx, deadline(options.write_timeout_ms))?
-            return
         }
-        if req.close { return }
+        if !flush() { fail std.sys.io_of(std.os.EIO, "") }
+        if status != 0 || req.close { return }
     }
 }

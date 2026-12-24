@@ -39,6 +39,57 @@ For an unknown length use `wire.Stream {}`. Leave `res.body` empty. The server v
 
 The [writer](response_stream.blood) borrows the bytes until the call returns. It uses a nonblocking descriptor and waits on poll for capacity. All writes share one deadline. The callback is sequential, and the deadline cannot interrupt computation inside the handler. Return false on failure. Ignoring a failed write still suppresses the last chunk and prevents reuse. The default producer returns false. See the [test application](../../tests/library/blood/main.blood) and [completion proof](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
+## Accepting a protocol switch
+
+Both switches are disabled by default. To try them, replace the [example program](../../examples/blood/main.blood) with this loopback echo handler. It echoes opaque bytes for a configured CONNECT destination or an offered chat protocol. It opens no outbound connection.
+
+```blood
+namespace example
+
+@derive(Copy)
+priv struct SwitchEcho {}
+
+impl wire.Handler for SwitchEcho {
+    fn handle(_app: SwitchEcho, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.method.view_of(), b"CONNECT") { res.accept_tunnel() }
+        else if std.bytes.eq(req.path.view_of(), b"/chat") && req.upgrade_protocol is .Some(_) { res.accept_upgrade() }
+        else { res.status = 404 }
+    }
+
+    fn handoff(_app: SwitchEcho, _req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>, write: [u8] -> bool) -> bool {
+        let data = std.bytes.Bytes.new()
+        loop {
+            data.clear()
+            let .Some(n) = read(mut data, 8192) else { return false }
+            if n == 0 { return true }
+            if !write(data.view_of()) { return false }
+        }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let options = wire.ServerOptions {
+            tunnel_authority: .Some("origin.test:443"),
+            upgrade_protocol: .Some("chat/Ab"),
+        }
+        let args = std.os.args()
+        if args.len() > 0 {
+            let .Some(port) = wire.port_number(args[0]) else { return 2 }
+            options.port = port
+        }
+        wire.listen(options, SwitchEcho {})?
+        0
+    }
+}
+```
+
+`ServerOptions` now owns its optional strings and no longer derives `Copy`. CONNECT requires an exact target and Host match, including the configured port. For GET, `upgrade_protocol` on the request is populated only for an eligible offer. Choose whether to accept in `handle`. An acceptance with an incompatible status, body, stream, trailer or reserved field fails before commitment. See the [eligibility and consent rules](../../spec/HANDOFF.md#when-may-a-server-publish-the-channel).
+
+The [handoff callback](server_handoff.blood) runs once after the switching head is written and flushed. A positive read limit appends up to that many bytes, draining read-ahead first. `.Some(0)` then means EOF and `.None` means failure. A write returns true after sending and flushing the slice. Returning false ends the exchange with an error. HTTP never resumes. Blood rejects retaining the write closure. Each callback occupies a worker. `handoff_timeout_ms` gives the head and subsequent I/O one elapsed budget, 5,000 ms by default. Cancellation and deadlines are cooperative and cannot interrupt application code that never returns to the library.
+
+For a custom host, create one `wire.ServerProtocol.new(move options)?` to share the upload budget. Call `server.serve_connection(move peer, app, { => true })?` for direct TCP writes. The protocol owns shutdown and close. A buffered Net provider must supply a real flush callback that returns false on failure. The [scripted provider](../../tests/library/blood/server_handoff.blood) records exactly when the owner receives control.
+
 ## Stopping the listener
 
 Create one `wire.Shutdown.new()` per generation. With `std.tasks.PoolTasks` installed, run the listener in a scoped task. The host can then wait for a signal and request a drain.

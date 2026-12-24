@@ -120,6 +120,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-client-boundary.py
   python evidence/check-handoff-gate.py
   python evidence/check-blood-handoff.py
+  python evidence/check-blood-server.py
   python evidence/check-server-handoff.py
   python evidence/check-upload-decision.py
   python evidence/check-stream-length.py
@@ -133,7 +134,7 @@ if [[ ${1:-native} == native ]]; then
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
-    --require-server-handoff-for ".NET 11" --require-server-handoff-for "Native Rattle" > ../scratch/http11-coverage.json
+    --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > ../scratch/http11-coverage.json
   python -u -m tests.library.admission
   python -m bench.csharp.dispatch --check --window-ms 2000
   python -u -m tests.library.handlers

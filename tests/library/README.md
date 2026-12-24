@@ -94,7 +94,15 @@ python evidence/check-rattle-borrow.py
 python evidence/check-handoff-gate.py
 ```
 
-The [.NET](csharp/ServerHandoffProbe.cs) and [Rattle](../../src/rattle/checks/server_handoff.rs) probes each record the callback's exact input and flush positions in 1,522 [portable schedules](../../conformance#transfer-a-server-connection). [Lifetime tests](csharp/ServerHandoffLifetime.cs) exercise overlapping operations, invalid response metadata, deadlines and an abandoned read. The [two changed builds](../../spec/HANDOFF.md#how-could-the-proof-pass-with-a-missing-flush) distinguish a wrong decision from an early callback. The loopback command above also runs all three clients against both public servers in both modes.
+For [Blood](../../src/blood#accepting-a-protocol-switch), build the probe and check the [offer experiment](../../spec/HANDOFF.md#can-a-server-select-an-unoffered-protocol). The last command makes temporary builds and requires Lean.
+
+```sh
+(cd tests/library/blood && blood build -o checks)
+python conformance/server_handoff.py -- tests/library/blood/checks --server-handoff
+python evidence/check-blood-server.py
+```
+
+The [.NET](csharp/ServerHandoffProbe.cs), [Blood](blood/server_handoff.blood) and [Rattle](../../src/rattle/checks/server_handoff.rs) probes each record the callback's exact input and flush positions in 1,522 [portable schedules](../../conformance#transfer-a-server-connection). [Lifetime tests](csharp/ServerHandoffLifetime.cs) exercise overlapping operations, invalid response metadata, deadlines and an abandoned read. The [two changed builds](../../spec/HANDOFF.md#how-could-the-proof-pass-with-a-missing-flush) distinguish a wrong decision from an early callback. The loopback command above also runs all three clients against all three public servers in both modes.
 
 ## EOF and client reuse
 

@@ -1,6 +1,6 @@
 # Crossing the HTTP/1.1 boundary
 
-The [public clients](../examples/client) can give the application a stream after CONNECT or a successful single-layer Upgrade. The [status 299 experiment](#what-did-841-handoff-tests-miss) shows how to test that decision in a new implementation. The [.NET and Rattle servers](#when-may-a-server-publish-the-channel) expose scoped callbacks. The [portable checks](../conformance#transfer-a-server-connection) let another server test the same boundary.
+The [public clients](../examples/client) can give the application a stream after CONNECT or a successful single-layer Upgrade. The [status 299 experiment](#what-did-841-handoff-tests-miss) shows how to test that decision in a new implementation. All three [public servers](#when-may-a-server-publish-the-channel) expose scoped callbacks. The [portable checks](../conformance#transfer-a-server-connection) let another server test the same boundary.
 
 The direct client and server support a local echo protocol named
 `fixture/1` and a CONNECT endpoint that terminates at the listener itself.
@@ -66,7 +66,7 @@ With [Blood](../src/blood/client_handoff.blood), the original variable is consum
 
 ## When may a server publish the channel?
 
-A client can send the head and the first bytes of the new protocol in one read. Suppose those bytes happen to form a second GET. Whether that GET belongs to HTTP depends on the outcome of the first request. The public [.NET](../src/csharp/Http11#accepting-a-protocol-switch) and [Rattle](../src/rattle#accepting-a-protocol-switch) servers make three decisions in order.
+A client can send the head and the first bytes of the new protocol in one read. Suppose those bytes happen to form a second GET. Whether that GET belongs to HTTP depends on the outcome of the first request. The public [.NET](../src/csharp/Http11#accepting-a-protocol-switch), [Blood](../src/blood#accepting-a-protocol-switch) and [Rattle](../src/rattle#accepting-a-protocol-switch) servers make three decisions in order.
 
 ```mermaid
 flowchart LR
@@ -99,7 +99,7 @@ Run [the experiment](../evidence/check-server-handoff.py) after building the Rel
 
 ### Which decisions can a new server test on the wire?
 
-[Native Rattle](../src/rattle/src/server_handoff.rs) and [.NET](../src/csharp/ServerHandoff.cs) use the same eight classified inputs. Their implementations reach the rule in different ways. Lean interprets the .NET helper's instructions. Rattle checks the native function against [nine postconditions](../src/rattle/outbound/src/lib.rt). [Lean](../lean/ServerHandoffGate.lean) proves that every natural number satisfying those translated clauses equals the required answer, including every case where a switch must be allowed. That also rules out stray result codes.
+[Native Rattle](../src/rattle/src/server_handoff.rs), [Blood](../src/blood/server_handoff.blood) and [.NET](../src/csharp/ServerHandoff.cs) use the same eight classified inputs. Their implementations reach the rule in different ways. Lean interprets the .NET helper's instructions and the Blood helper's Boolean control flow. Rattle checks the native function against [nine postconditions](../src/rattle/outbound/src/lib.rt). [Lean](../lean/ServerHandoffGate.lean) proves that every natural number satisfying those translated clauses equals the required answer, including every case where a switch must be allowed. That also rules out stray result codes.
 
 Eight Boolean inputs give 256 combinations. Some are impossible on the wire. A request cannot be both GET and CONNECT. Others collapse several encodings into the same decision. The [observer](../conformance/server_handoff.py) sends 288 combinations of method, close, Expect, framing, Host, nomination and offer. It varies framing even when the decoded body is empty. [Lean](../conformance/ServerHandoffStatus.lean) projects the same choices through a proven adapter and compares the expected final status of every row. The application in this test accepts every eligible request.
 
@@ -114,6 +114,39 @@ Eight Boolean inputs give 256 combinations. Some are impossible on the wire. A r
 The last row is a local destination policy. The request target already passed the allowlist. We changed the helper to disregard the Host comparison. Rattle rejected the change. We then removed just the clause for a mismatched destination. Rattle proved the altered function against that weaker contract, and Lean showed that **both answers** satisfy it for the very same input. The wire case survives either change to the contract because its expected rejection is specified independently.
 
 To reproduce, build the [native adapters](../tests/library#public-server-handoff), then run `python evidence/check-native-grant.py --outbound` for the native mutations and `python evidence/check-handoff-gate.py` for the translation and ambiguity proof. The result assumes faithful extraction of the clauses and the supplied classification. The [scripted transport](../src/rattle/checks/server_handoff.rs) tests the actual parser, dispatch and borrowed channel. It cannot establish that every caller computes the eight inputs correctly.
+
+### Can a server select an unoffered protocol?
+
+Here are two GET requests to the same endpoint. Each line ends with CRLF, including the final blank line.
+
+```http
+GET /chat HTTP/1.1
+Host: origin.test:443
+Connection: keep-alive, Upgrade
+
+```
+
+```http
+GET /chat HTTP/1.1
+Host: origin.test:443
+Connection: keep-alive, Upgrade
+Upgrade: ChAt/Ab
+
+```
+
+The connection option tells the next hop how to handle a field. Only the second request actually offers a protocol. Under [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8), only the second permits a switch to `chat/Ab`. The test application returns 403 for an ineligible GET and accepts an eligible one. The RFC does not prescribe that 403.
+
+We changed the [Blood decision](../src/blood/server_handoff.blood) from `get && nominated && offered` to `get && nominated && nominated`. Both versions accept the second request. The first separates them.
+
+| Check | Evidence |
+|---|---|
+| [Extracted decision](../verification/blood_server.py) | Both versions have 25 blocks. Two branches now read the same nomination slot. Counting branches misses the change. |
+| [Lean agreement](../lean/BloodServerAgreement.lean) | The original graph terminates and agrees with the [server rule](../lean/ServerHandoff.lean) for all 256 Boolean tuples. For GET with nomination alone, Lean evaluates the changed graph to true and the original to false. |
+| [Portable observer](../conformance/server_handoff.py) | With one byte per read, the changed server invoked a protocol owner where none was permitted. This check runs the library's parser, handler and writer. |
+
+Run `python evidence/check-blood-server.py` with Blood and Lean. The [experiment](../evidence/check-blood-server.py) rebuilds both programs in a temporary workspace. A separate control replaces the offer argument with a constant at the call site. The [caller check](../verification/ir/classify_switch_call.template) rejects it even though the decision helper is unchanged.
+
+For a new server, keep nomination and membership separate all the way from the parser to the [portable adapter](../conformance/ServerHandoffAdapter.lean). Run the same [wire schedules](../conformance#transfer-a-server-connection) before and after changing one input. A proof over classified inputs assumes the parser computed those inputs correctly. The Blood result also trusts the extractor and its [instruction semantics](../lean/BloodServerIR.lean). The optimizer, callback timing, descriptor lifetime and actual network writes remain outside the theorem.
 
 ## Why transfer the buffer?
 

@@ -140,7 +140,7 @@ python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
-    --require-server-handoff-for ".NET 11" --require-server-handoff-for "Native Rattle" > coverage.json
+    --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
 Each public library covers 951 schedules. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
@@ -366,7 +366,7 @@ The HTTP handler decides whether to switch. The new protocol can start only afte
 python conformance/server_handoff.py -- ./my-server --server-handoff
 ```
 
-Start a fresh connection for each line of stdin. Read `MODE WIDTH INPUT_HEX`, using `-` for empty input. Each transport read returns the smaller of the requested size, WIDTH and the remaining input, followed by EOF. Enable persistent connections with room for another request. Configure CONNECT for `origin.test:443` and GET Upgrade for `chat/Ab`. Use the library's own parsing and eligibility checks. Have the handler accept an eligible CONNECT with 200 or an eligible Upgrade with 101, adding `X-Accept: yes` to either. Return 403 with zero content length otherwise. Malformed heads and invalid CONNECT requests can fail before dispatch. The [C#](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/ServerHandoffProbe.cs) and [native Rattle](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/server_handoff.rs) adapters show how to instrument two different transport APIs.
+Start a fresh connection for each line of stdin. Read `MODE WIDTH INPUT_HEX`, using `-` for empty input. Each transport read returns the smaller of the requested size, WIDTH and the remaining input, followed by EOF. Enable persistent connections with room for another request. Configure CONNECT for `origin.test:443` and GET Upgrade for `chat/Ab`. Use the library's own parsing and eligibility checks. Have the handler accept an eligible CONNECT with 200 or an eligible Upgrade with 101, adding `X-Accept: yes` to either. Return 403 with zero content length otherwise. Malformed heads and invalid CONNECT requests can fail before dispatch. The [C#](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/ServerHandoffProbe.cs), [Blood](https://github.com/davidfowl/http11/blob/main/tests/library/blood/server_handoff.blood) and [native Rattle](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/server_handoff.rs) adapters show how to instrument each transport API. Blood uses a flush callback for buffered transports and sends directly on TCP.
 
 | MODE | Behavior |
 |---|---|

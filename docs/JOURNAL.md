@@ -1670,3 +1670,13 @@ The most useful pair has the same decoded body. A GET with a matching nominated 
 We [removed the Host obligation](../evidence/check-native-grant.py) from the Rattle contract and changed the helper to ignore a mismatch. Rattle proved it. Lean showed that the weakened clauses allowed either outcome. Restoring that single clause made Rattle reject the altered helper. The wire case has its own expected answer, so it can challenge an implementation even when the helper and its contract change together.
 
 The same ownership rule also calls for different kinds of evidence. .NET revokes the channel and drains outstanding operations. Native Rattle [rejects a callback that tries to extend the borrow](../evidence/check-rattle-borrow.py) during compilation. Neither check proves the parser supplied the right suffix. That still requires observing the bytes and connecting the real reader to the model.
+
+## 128 · Did the client actually offer the protocol?
+
+The [Blood server](../src/blood#accepting-a-protocol-switch) now uses the same [handoff schedules](../conformance#transfer-a-server-connection) as .NET and native Rattle. The distinction worth carrying into a new implementation is between a connection option and an offer. [Two requests](../spec/HANDOFF.md#can-a-server-select-an-unoffered-protocol) differ by one header. Testing only the successful switch lets a duplicated nomination check stand in for the missing membership check.
+
+We changed the Blood helper to read nomination twice. The original and changed compiler output both had 25 basic blocks. [Lean](../lean/BloodServerAgreement.lean) checks what the branches read and where they lead. It gave opposite answers on the missing-offer case. The independent observer saw an extra callback. Changing the caller to pass a constant instead left the helper proof intact. The [call-site check](../verification/ir/classify_switch_call.template) caught that change.
+
+Adding a field to the request also moved the offsets in an existing client check. We had to review the [client call site](../verification/ir/accept_switch_call.template) even though its rule was unchanged. This is the maintenance cost of checking a compiler's concrete layout. Keep the shared predicate, executable examples and observation format independent of those offsets.
+
+All three libraries passed 1,522 server schedules each. Each public client echoed 262,171 bytes in both modes against three public servers and three fixtures, for 36 loopback exchanges. Blood rejected retaining the write callback and reusing a moved descriptor. The library still relies on cooperative cancellation and uses a worker for the duration of a switch. We have no end-to-end proof of parsing, callback timing or network delivery.

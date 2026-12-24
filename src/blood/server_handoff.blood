@@ -1,0 +1,110 @@
+namespace wire
+
+@derive(Copy)
+pub enum ServerSwitch { Tunnel, Upgrade }
+
+pub fn Response.accept_tunnel(mut res: Response) {
+    res.status = 200
+    res.handoff = .Some(.Tunnel)
+}
+
+pub fn Response.accept_upgrade(mut res: Response) {
+    res.status = 101
+    res.handoff = .Some(.Upgrade)
+}
+
+priv fn configured_protocol(options: ServerOptions) -> view str {
+    if options.upgrade_protocol is .Some(protocol) { return protocol }
+    ""
+}
+
+priv fn valid_switch_options(options: ServerOptions) -> bool {
+    if options.tunnel_authority is .Some(authority) {
+        if authority.len + b"CONNECT  HTTP/1.1".len > MAX_LINE_BYTES || !valid_host(authority, true) { return false }
+    }
+    if options.upgrade_protocol is .Some(protocol) {
+        if protocol.len + b"Upgrade: ".len > MAX_LINE_BYTES || !single_offer(protocol) { return false }
+    }
+    true
+}
+
+// RFC 9110 §§7.8, 9.3.6. An advertisement cannot authorize a switch
+// (CVE-2024-23326). Membership suffices for a request offer. CONNECT
+// uses our exact destination policy instead. See spec/HANDOFF.md.
+priv fn server_handoff_gate(tunnel: bool, get: bool, closing: bool, expect: bool, payload: bool, destination: bool, nominated: bool, offered: bool) -> bool {
+    if closing || expect || payload { return false }
+    if tunnel { return destination }
+    get && nominated && offered
+}
+
+priv fn classify_switch(options: ServerOptions, mut req: Incoming) -> u16 {
+    let destination = false
+    if req.connect {
+        let .Some(authority) = options.tunnel_authority else { return 501 }
+        if !std.bytes.eq(req.request.target.view_of(), authority) { return 403 }
+        destination = std.bytes.eq(req.host.view_of(), authority)
+    }
+    let get = std.bytes.eq(req.request.method.view_of(), b"GET")
+    let payload = req.length > 0 || req.coded
+    let offered = req.protocols == 1 || req.protocols == 3
+    let allowed = server_handoff_gate(req.connect, get, req.close, req.expect, payload, destination, req.nominated, offered)
+    if req.connect && !allowed { return 400 }
+    if !req.connect && allowed { req.request.upgrade_protocol = .Some(configured_protocol(options).to_owned()) }
+    0
+}
+
+priv fn prepare_switch(mut tx: std.bytes.Bytes, req: Incoming, res: Response, kind: ServerSwitch) -> bool needs { std.sys.Clock } {
+    if req.close || res.body.len() != 0 || res.stream is .Some(_) || res.trailers.len() != 0 { return false }
+    match kind {
+        .Tunnel => {
+            if !req.connect || res.status != 200 || res.headers.len() > MAX_FIELDS - 1 { return false }
+            reply_start(mut tx, 200, false)
+        },
+        .Upgrade => {
+            let .Some(protocol) = req.request.upgrade_protocol else { return false }
+            if req.connect || res.status != 101 || res.headers.len() > MAX_FIELDS - 2 { return false }
+            tx.clear()
+            tx.push_str("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: $protocol\r\n")
+        },
+    }
+    if !append_response_fields(mut tx, res) { return false }
+    tx.push_str("\r\n")
+    tx.len() <= MAX_SECTION_BYTES
+}
+
+priv fn switch_read(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut into: std.bytes.Bytes, limit: u64, until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    if limit == 0 { return 0 }
+    if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+    if rx.len() == 0 {
+        let cap = if limit < IO_BLOCK_BYTES { limit } else { IO_BLOCK_BYTES }
+        if receive_bounded(peer, mut rx, until, .None, cap)? == 0 { return 0 }
+        if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+    }
+    let count = if rx.len() < limit { rx.len() } else { limit }
+    into.push_bytes(rx.view_range(0, count))
+    rx.consume(count)
+    count
+}
+
+priv fn run_switch<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.Bytes, tx: std.bytes.Bytes, app: H, req: Request, until: u64, flush: () -> bool) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    transmit(peer, tx, until)?
+    if !flush() { fail std.sys.io_of(std.os.EIO, "") }
+    if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+    let read_failed = false
+    let write_failed = false
+    let ok = Handler.handoff(app, req, |mut into: std.bytes.Bytes, limit: u64| -> Option<u64> {
+        if read_failed { return .None }
+        let result: Option<u64> = try switch_read(peer, mut rx, mut into, limit, until)
+        if result is .None { read_failed = true }
+        result
+    }, |data: [u8]| -> bool {
+        if write_failed || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { return false }
+        write_failed = true
+        let sent: Option<u64> = try transmit_prefix(peer, data, b"", until)
+        if sent is .None || !flush() || std.sys.Clock.now() >= until { return false }
+        write_failed = false
+        true
+    })
+    if !ok || read_failed || write_failed { fail std.sys.io_of(std.os.EIO, "") }
+    if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+}

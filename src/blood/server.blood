@@ -83,7 +83,7 @@ priv fn body_in(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
             // The zero chunk starts the trailer section (RFC 9112 §7.1). Require
             // its final blank line before reuse, even with no fields. CVE-2023-46589,
             // spec/TRAILERS.md. A trailer error ends this exchange.
-            if n == 0 { return fields(Buffered {}, peer, mut rx, mut req, true, until, .None)? }
+            if n == 0 { return fields(Buffered { protocol: "" }, peer, mut rx, mut req, true, until, .None)? }
             left = n
         }
         if left > remaining { return 413 }

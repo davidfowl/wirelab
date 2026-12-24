@@ -54,18 +54,17 @@ priv fn same(d: [u8], s: str) -> bool { std.bytes.eq_ignore_ascii_case(d, 0, d.l
 // The listener supplies its resource policy. Specializing the parser for
 // the public handler keeps test routes out of consumer executables.
 priv trait RequestPolicy {
-    fn offer(policy: Self) -> str;
+    fn offer(policy: Self) -> view str;
     fn option(policy: Self, name: [u8], mut req: Incoming);
     fn target(policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16;
     fn header(policy: Self, name: [u8], value: [u8], mut req: Incoming);
 }
 
 @derive(Copy)
-priv struct Buffered {}
+priv struct Buffered { protocol: view str }
 
 impl RequestPolicy for Buffered {
-    // The buffered API validates Upgrade syntax but never switches protocols.
-    fn offer(_policy: Self) -> str { "" }
+    fn offer(policy: Self) -> view str { policy.protocol }
     fn option(_policy: Self, _name: [u8], mut _req: Incoming) {}
 
     fn target(_policy: Self, _method: [u8], _raw: [u8], path: [u8], mut req: Incoming) -> u16 {
@@ -128,7 +127,7 @@ priv fn field_name_byte(c: u8) -> u8 {
 }
 
 priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 {
-    parse_field(Buffered {}, d, mut req, trailer)
+    parse_field(Buffered { protocol: "" }, d, mut req, trailer)
 }
 
 priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, trailer: bool) -> u16 {

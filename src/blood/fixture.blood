@@ -9,7 +9,7 @@ priv const FIXTURE_EXCHANGE_MS: u64 = 30000
 priv struct Fixture { now: std.time.Timestamp }
 
 impl RequestPolicy for Fixture {
-    fn offer(_policy: Self) -> str { "fixture/1" }
+    fn offer(_policy: Self) -> view str { "fixture/1" }
 
     fn option(_policy: Self, name: [u8], mut req: Incoming) {
         if same(name, "x-trace") { req.local_trace = true }

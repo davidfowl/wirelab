@@ -113,19 +113,25 @@ def field(modules):
     }
     for body in bodies:
         compare("response_field_fits", body, values)
-    check_call(modules, "response_field_fits", symbol, "i1")
+    # Both serializers use the same field loop. Check each edge separately.
+    fields, loops = definitions(modules, "append_response_fields")
+    call = f"call fastcc i1 @blood$wire_wire.response_field_fits${symbol}("
+    if any(m[0].count(call) != 1 for m in loops):
+        raise ValueError("Expected one field limit check in append_response_fields")
+    for encoder in ("encode_response", "prepare_switch"):
+        check_call(modules, "append_response_fields", fields, "i1", encoder)
     return values
 
 
-def check_call(modules, name, symbol, result):
+def check_call(modules, name, symbol, result, encoder="encode_response"):
     specializations = {name for text in modules.values() for name in
-               re.findall(r"^define [^\n]*@blood\$wire_wire\.(encode_response_[a-f0-9]+)\$", text, re.M)}
+               re.findall(rf"^define [^\n]*@blood\$wire_wire\.({encoder}_[a-f0-9]+)\$", text, re.M)}
     if len(specializations) != 1:
-        raise ValueError("Expected one encode_response specialization")
+        raise ValueError(f"Expected one {encoder} specialization")
     _, callers = definitions(modules, specializations.pop())
     call = f"call fastcc {result} @blood$wire_wire.{name}${symbol}("
     if any(m[0].count(call) != 1 for m in callers):
-        raise ValueError(f"Expected one {name} call in encode_response")
+        raise ValueError(f"Expected one {name} call in {encoder}")
 
 
 def emit(path, code, values, namespace="OutboundBytes"):

@@ -1,5 +1,8 @@
-"""Read Blood's pre-optimization CONNECT and Upgrade decision in the client probe."""
+"""Read Blood's pre-optimization CONNECT and Upgrade decision in the library probe."""
+import os
 import re
+import shutil
+import subprocess
 
 from verification.blood_grant import TEMPLATES, compare, definitions, number
 
@@ -29,3 +32,26 @@ def decision(modules):
         raise ValueError("Unexpected Blood handoff call")
     return "".join(f"def HandoffNumbers.{key.lower()} : Nat := {value}\n"
                    for key, value in constants.items())
+
+
+def compile_lean(work, module, *claims):
+    result = subprocess.run(["lean", "-o", module + ".olean", module + ".lean"], cwd=work,
+                            env=dict(os.environ, LEAN_PATH=str(work)), text=True, timeout=180,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode or "sorryAx" in result.stdout:
+        raise RuntimeError(result.stdout)
+    for claim in claims:
+        if f"'{claim}' does not depend on any axioms" in result.stdout:
+            continue
+        match = re.search(rf"'{re.escape(claim)}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
+        if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
+            raise RuntimeError(result.stdout)
+    print(result.stdout, end="")
+
+
+def copy_probe(root, work):
+    for directory in ("src/blood", "tests/library/blood"):
+        (work / directory).mkdir(parents=True)
+        for src in (root / directory).glob("[!.]*.blood"):
+            shutil.copy(src, work / directory)
+    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')

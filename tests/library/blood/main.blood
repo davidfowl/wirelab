@@ -143,6 +143,15 @@ impl wire.Handler for App {
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
+        if args.len() == 1 && args[0] == "--server-handoff" { server_probe()?; return 0 }
+        if args.len() == 2 && args[0] == "--server-handoff" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            let options = wire.ServerOptions {
+                port, tunnel_authority: .Some("localhost:$port"), upgrade_protocol: .Some("fixture/1"),
+            }
+            wire.listen(options, SwitchEcho {})?
+            return 0
+        }
         if args.len() == 1 && args[0] == "--window" { window_probe(false)?; return 0 }
         if args.len() == 1 && args[0] == "--handoff" { check_preflight()?; window_probe(true)?; return 0 }
         if args.len() == 3 && args[0] == "--handoff" {

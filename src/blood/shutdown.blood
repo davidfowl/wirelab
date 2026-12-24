@@ -107,7 +107,7 @@ priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acce
         }
         let .Some(peer) = move accepted else { return }
         defer { std.sys.Net.close(move peer) ?? () }
-        serve_application(peer, options, app, budget, .Some(slot), .Some(control)) ?? ()
+        serve_application(peer, options, app, budget, .Some(slot), .Some(control), { => true }) ?? ()
         if !control.is_cancelled() { finish_output(peer, options.drain_timeout_ms) ?? () }
     }
 }

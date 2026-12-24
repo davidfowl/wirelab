@@ -19,7 +19,7 @@ if __name__ == "__main__":
         raise RuntimeError("Rattle handoff adapter differs from the verdict")
     public = [
         ([*CLIENTS[name], "--server-handoff", str(port)], port)
-        for name, port in ((".NET 11", 18093), ("Native Rattle", 18096))
+        for name, port in ((".NET 11", 18093), ("Native Rattle", 18096), ("Blood", 18097))
     ]
     for command, port in [*DIRECT, *public]:
         with server(command, port):

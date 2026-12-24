@@ -17,6 +17,7 @@
     },
     {
       "name": "Blood",
+      "serverHandoff": ["tests/library/blood/checks", "--server-handoff"],
       "handoff": ["tests/library/blood/checks", "--handoff"],
       "controlledReads": ["tests/library/blood/checks", "--window"],
       "adapters": [
