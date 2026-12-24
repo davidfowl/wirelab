@@ -52,6 +52,49 @@ The [portable adapter](../conformance#eof-and-a-second-send) checks three observ
 
 The probe attempts both calls, including after an error. It runs identical vectors against [C#](../tests/library/csharp/EofProbe.cs), [Blood](../tests/library/blood/eof.blood) and [native Rattle](../src/rattle/checks/eof.rs). Six vectors cover 399 byte offsets. Sending each prefix whole and in one-byte writes gives 798 connections per library. TCP may combine those writes into fewer reads.
 
+## When 798 passing tests miss one byte
+
+We changed just one argument in a disposable C# build. The method that decides reuse compiled to **identical instructions** in both builds.
+
+```diff
+- return (result, ClientReuse(close, end - pos));
++ return (result, ClientReuse(close, 0));
+```
+
+All 798 EOF schedules still passed. Each test stops at or before the message boundary. None gives the client a byte beyond it. Even the second GET cannot distinguish these implementations when the caller really has zero unread bytes.
+
+The [controlled transport](../tests/library/csharp/WindowProbe.cs) offered the same 42-byte fixed-length response followed by a single `H`. It varied the amount of data returned per read.
+
+| Read width | Last read | Total fetched | Decoded body in hex | Actual client | Altered caller |
+|---|---|---|---|---|---|
+| 2 | Bytes 41–42 | 42 | `61 00 ff 62` | Ready | Ready |
+| 4 | Bytes 41–43 | 43 | `61 00 ff 62` | Refused | Ready |
+
+The application receives the same four content bytes. What changes is the evidence available to the client. At width 2 the client has never seen the extra byte. At width 4 it has read a byte with no outstanding request to own it. [RFC 9112 §9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) covers response association. Retiring on **any** such buffered byte and requiring reuse at a clean persistent boundary are our policies for this sequential API. A client with two outstanding requests could legitimately have started reading the next response.
+
+```mermaid
+flowchart LR
+    A["Read 40 bytes"] --> B["Read 2 more"]
+    A --> C["Read 3 more"]
+    B --> D["42 consumed, 0 buffered"]
+    C --> E["42 consumed, 1 buffered"]
+    D --> F["Publish and allow another send"]
+    E --> G["Publish and retire"]
+    E -. "Caller supplies 0" .-> F
+```
+
+[ClientWindow](../lean/ClientWindow.lean) proves the accounting rule for a reader that refills an exhausted buffer and advances only within the available bytes.
+
+```text
+total consumed + (end - pos) = sum of bytes returned by reads
+```
+
+Once the parser consumes the exact response, the check on the last buffer accounts for all previous reads too. The [portable adapter](../conformance/ReuseAdapter.lean) connects that check to the outstanding request queue for any number of accepted interim responses. A different buffer design needs its own accounting argument. The test cannot establish what is still in the socket.
+
+The [.NET inspector](../verification/client_reuse.py) checks the subtraction and the construction of the returned tuple in the compiled async method. The Blood check follows `Bytes.len` into the helper and the result bit into the store at the pinned field offset. Both checks reject passing zero. The [Lean proof](../lean/ClientReuseGate.lean) checks the Release helper's instruction sequence, a translation of the matched pre-optimization [Blood IR](../verification/ir/client_reuse.template) and every implementation satisfying the Rattle clauses. It rejects changing either extracted comparison from zero to one.
+
+The immediate call checks are structural. They trust the metadata reader, IR matcher, layout and the interpretation of the selected instructions. They cannot show that every path reaches this code with the right close flag and cursor values. A complete proof still needs to connect the reader's refills, advances and failures to the model. Only the .NET library currently accepts the controlled stream used for these 745 schedules. Blood and Rattle still need equivalent control over returned reads.
+
 ## Which evidence supports each claim?
 
 | Evidence | Claim and assumptions |
@@ -77,6 +120,8 @@ python conformance/run.py --port 0 eof -- tests/library/blood/checks --eof '{por
 python conformance/run.py --port 0 eof -- src/rattle/bazel-bin/handler_checks --eof '{port}'
 python conformance/check.py --lean --tlc ../scratch/tla2tools.jar
 python evidence/check-native-grant.py --outbound
+dotnet build verification/inspect -c Release
+python conformance/window.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --window
 python evidence/check-client-boundary.py
 python comparison/eof/run.py ../comparisons/h11
 ```

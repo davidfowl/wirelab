@@ -36,6 +36,19 @@ if (args is ["capacity", var responseLibrary]) {
     return;
 }
 
+if (args is ["client-reuse", var reuseLibrary])
+{
+    var type = Assembly.LoadFile(Path.GetFullPath(reuseLibrary)).GetType("Wire", true)!;
+    var gate = type.GetMethod("ClientReuse", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var code = gate.GetMethodBody()!;
+    if (gate.IsGenericMethod || code.ExceptionHandlingClauses.Count != 0 || code.LocalVariables.Count != 0 ||
+        !gate.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(bool), typeof(int)}) ||
+        gate.ReturnType != typeof(bool))
+        throw new InvalidDataException("Unexpected client reuse decision");
+    Console.WriteLine(Convert.ToHexString(code.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["stop-upload" or "continue-action", var clientLibrary])
 {
     var type = Assembly.LoadFile(Path.GetFullPath(clientLibrary)).GetType("Wire", true)!;
@@ -158,7 +171,7 @@ bool switching=args is ["switch",_];
 bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
-bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload",_];
+bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync",_];
 var asm=Assembly.LoadFile(Path.GetFullPath(fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;

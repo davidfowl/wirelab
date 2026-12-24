@@ -54,6 +54,10 @@ sealed partial class Wire
 
     static bool StopUpload(int status, bool writing) => writing && status >= 400;
 
+    // RFC 9112 §§9.2–9.3. Only one request is outstanding. Once its
+    // response ends, no buffered byte can belong to a later request.
+    static bool ClientReuse(bool closing, int buffered) => !closing && buffered == 0;
+
     enum ContinueAction { Wait, Send, Deliver, Reject }
 
     static ContinueAction OnContinueHead(int status, int remaining)
@@ -172,7 +176,7 @@ sealed partial class Wire
                 ShutdownSend();
             }
             var result = await CompleteClientReplyAsync(status, mode, size);
-            return (result, !close && pos == end);
+            return (result, ClientReuse(close, end - pos));
         }
     }
 

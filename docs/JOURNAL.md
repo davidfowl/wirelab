@@ -1606,3 +1606,13 @@ We needed a positive check as well. Rattle accepted a function that retired ever
 The [streaming comparison](../comparison/eof) added another distinction. Both Go and h11 made the entire payload available at 19 offsets where the message eventually failed. For a response delimited by connection close, however, a clean EOF immediately after the head was already enough to deliver an empty body. The [walkthrough](../spec/CLIENT-EOF.md) follows both cases. Recording payload length alone loses the framing decision.
 
 Six response examples produced 798 schedules per public API. The large increase in the test count comes from moving one boundary, one byte at a time. It does not mean that 798 new protocol rules were discovered.
+
+## 121 · The same proof, the wrong argument
+
+We changed the .NET client to tell its reuse helper that the buffer was always empty. We checked the built helper byte for byte. It was unchanged. The altered client passed all 798 EOF schedules too. Every test stopped at the exact boundary or earlier.
+
+We then let a [test stream](../tests/library/csharp/WindowProbe.cs) offer 43 bytes for a 42-byte response. With two-byte reads the client consumed exactly 42 bytes. With four-byte reads it fetched the extra byte too. The same body reached the application in both runs. Only the second should retire the connection. The altered caller reported ready in both.
+
+That changed what we ask the next implementation to bring. Along with the event model and the post-framing decision, show **how the reader knows the unread count**. [Lean](../lean/ClientWindow.lean) now proves the accounting invariant for one buffer design. [The adapter](../conformance#control-the-last-read) tests it with exact read widths. The [artifact checks](../verification/client_reuse.py) catch a discarded argument in .NET CIL and Blood IR. We still owe a proof that the actual readers preserve the invariant on every path.
+
+This is a deliberate implementation change in a temporary build. The new check adds no historical CVE coverage. [Walk through byte 43](../spec/CLIENT-EOF.md#when-798-passing-tests-miss-one-byte).

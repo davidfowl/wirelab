@@ -1,5 +1,11 @@
 using Http11;
 
+if (args is ["--window"])
+{
+    await WindowProbe.Run();
+    return;
+}
+
 if (args is ["--eof", var endpoint, var method, var count])
 {
     await EofProbe.Run(int.Parse(endpoint), method, int.Parse(count));

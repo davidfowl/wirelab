@@ -1,4 +1,4 @@
-"""Check the native reuse contract and challenge public client failure observation."""
+"""Check the three reuse decisions and challenge public client failure observation."""
 import json
 import os
 from pathlib import Path
@@ -10,8 +10,9 @@ from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from conformance import run
-from verification.outbound import translate_clauses
+from conformance import run, window
+from verification.client_reuse import blood, cil_caller
+from verification.outbound import csharp, translate_clauses
 
 
 def compile_module(work, name):
@@ -21,7 +22,7 @@ def compile_module(work, name):
 
 
 def check_contract(work):
-    for name in ("Outstanding", "ClientReuse", "ClientBoundary", "ClientReuseGate"):
+    for name in ("Outstanding", "ClientReuse", "ClientBoundary", "ClientWindow", "ClientReuseGate"):
         shutil.copy(root / "lean" / (name + ".lean"), work)
         if name == "ClientReuseGate":
             break
@@ -32,43 +33,125 @@ def check_contract(work):
     positive = "    ensures { closing ≡ false → buffered ≡ 0 → result ≡ 1 }\n"
     if source.count(positive) != 1:
         raise ValueError("missing positive reuse obligation")
-    for weakened in (False, True):
+    assembly = root / "tests/library/csharp/bin/Release/net11.0/Http11.dll"
+    code = csharp(assembly, "client-reuse")
+    print("ClientReuse", code.hex())
+    cil_caller(assembly)
+    ir = work / "ir"
+    subprocess.run(["blood", "build", "--emit", "ir", "-o", ir],
+                   cwd=root / "examples/client/blood", check=True, timeout=180)
+    modules = {p: p.read_text() for p in ir.glob("*.ll")}
+
+    def verify(cil, modules, reject=None):
         contract = work / "reuse.rt"
-        contract.write_text(source.replace(positive, "") if weakened else source)
+        contract.write_text(source.replace(positive, "") if reject == "exact" else source)
         translate_clauses(contract, work / "ReuseClauses.lean",
                           "pub fn client_reuse(closing: bool, buffered: usize) -> u8",
                           r"closing ≡ (?:true|false)|buffered ≡ 0|0 < buffered|result ≡ [0-9]+",
                           "def clientReuseSpec (closing : Bool) (buffered result : Nat) : Prop :=")
+        with (work / "ReuseClauses.lean").open("a") as out:
+            print(f"def ReuseBytes.cil : List Nat := {list(cil)}", file=out)
+            print(f"def ReuseBytes.empty : Nat := {blood(modules)}", file=out)
         result = compile_module(work, "ReuseClauses")
         if result.returncode:
             raise RuntimeError(result.stdout)
         result = compile_module(work, "ClientReuseGate")
-        if weakened:
-            if result.returncode != 1 or "case false.zero" not in result.stdout or "⊢ result = 1" not in result.stdout:
+        claims = ("exact", "agrees", "nativeAgreement", "cilAgreement", "bloodAgreement")
+        if reject:
+            broken = re.findall(r"'ClientReuseGate\.(\w+)' depends on axioms: \[.*?sorryAx", result.stdout)
+            if result.returncode != 1 or reject not in broken or "unsolved goals" not in result.stdout:
                 raise RuntimeError(result.stdout)
-            print("Lean rejected a contract permitting permanent retirement.")
-        else:
-            if result.returncode:
+            print("Lean rejected the control at", reject)
+            return
+        if result.returncode:
+            raise RuntimeError(result.stdout)
+        for claim in claims:
+            match = re.search(rf"'ClientReuseGate\.{claim}' depends on axioms: \[(.*?)\]", result.stdout)
+            if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
                 raise RuntimeError(result.stdout)
-            for claim in ("exact", "agrees"):
-                match = re.search(rf"'ClientReuseGate\.{claim}' depends on axioms: \[(.*?)\]", result.stdout)
-                if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
-                    raise RuntimeError(result.stdout)
-            print(result.stdout, end="")
+        print(result.stdout, end="")
+
+    verify(code, modules)
+    verify(code, modules, "exact")
+    # Compare against one instead of zero in each compiled representation.
+    verify(code[:4] + bytes([0x17]) + code[5:], modules, "cilAgreement")
+    changed = {p: text.replace("icmp eq i64 %r_3, 0", "icmp eq i64 %r_3, 1")
+               for p, text in modules.items()}
+    verify(code, changed, "bloodAgreement")
+
+    # Keep the helper and its contract intact. Substitute zero only at the
+    # Blood call site, the same change made in the temporary C# build below.
+    call = r"(call fastcc i1 @blood\$wire_wire\.client_reuse\$[a-f0-9]+\(i1 %r_\d+, i64 )%r_\d+\)"
+    changed = {p: re.sub(call, r"\g<1>0)", text) for p, text in modules.items()}
+    try:
+        blood(changed)
+    except ValueError as error:
+        if str(error) != "unexpected Blood reuse call":
+            raise
+        print("Blood caller check rejected a discarded buffer count.")
+    else:
+        raise RuntimeError("Blood caller check missed the dropped count")
 
 
-def check_late_send(work):
+def build(work, path):
+    subprocess.run(["dotnet", "build", path, "-c", "Release", "--disable-build-servers",
+                    "-p:UseSharedCompilation=false"], cwd=work, check=True, timeout=180)
+
+
+def copy_client(work):
+    work.mkdir()
     shutil.copy(root / "global.json", work)
     for path in ("src/csharp", "examples/client/csharp", "tests/library/csharp"):
         shutil.copytree(root / path, work / path, ignore=shutil.ignore_patterns("bin", "obj"))
+
+
+def check_lost_byte(work):
+    copy_client(work)
+    source = work / "src/csharp/ClientWire.cs"
+    original = source.read_text()
+    call = "ClientReuse(close, end - pos)"
+    if original.count(call) != 1:
+        raise ValueError("missing reuse call")
+    source.write_text(original.replace(call, "ClientReuse(close, 0)"))
+    build(work, "tests/library/csharp")
+    folder = work / "tests/library/csharp/bin/Release/net11.0"
+    assembly = folder / "Http11.dll"
+    actual = root / "tests/library/csharp/bin/Release/net11.0/Http11.dll"
+    if csharp(assembly, "client-reuse") != csharp(actual, "client-reuse"):
+        raise RuntimeError("the decision itself changed")
+    try:
+        cil_caller(assembly)
+    except ValueError as error:
+        if str(error) != "unexpected CIL reuse call":
+            raise
+    else:
+        raise RuntimeError("caller check missed the dropped count")
+    command = ["dotnet", str(folder / "Checks.dll")]
+    cases = [c for c in json.loads(run.CASES.read_text())["cases"] if c["id"].startswith("eof.")]
+    results = list(run.observe("eof", cases, command + ["--eof", "{port}"], 0))
+    if len(results) != len(cases) or any(not r["passed"] for r in results):
+        raise RuntimeError(results)
+    print("Zero-count caller passed", sum(r["schedules"] for r in results), "EOF schedules.")
+    try:
+        window.check(command + ["--window"])
+    except ValueError as error:
+        expected = "eof.fixed extra=1 width=4: expected '200 6100ff62 43 refused', got '200 6100ff62 43 ready'"
+        if str(error) != expected:
+            raise
+        print("Controlled reads caught the false ready result.", error)
+    else:
+        raise RuntimeError("controlled reads missed the dropped count")
+
+
+def check_late_send(work):
+    copy_client(work)
     source = work / "src/csharp/ClientConnection.cs"
     original = source.read_text()
     if original.count("reusable = false;") != 1:
         raise ValueError("expected a single retirement guard")
     source.write_text(original.replace("reusable = false;", "reusable = true;"))
     for path in ("examples/client/csharp", "tests/library/csharp"):
-        subprocess.run(["dotnet", "build", path, "-c", "Release", "--disable-build-servers",
-                        "-p:UseSharedCompilation=false"], cwd=work, check=True, timeout=180)
+        build(work, path)
     cases = {c["id"]: c for c in json.loads(run.CASES.read_text())["cases"]}
     example = work / "examples/client/csharp/bin/Release/net11.0/ClientExample.dll"
     checks = work / "tests/library/csharp/bin/Release/net11.0/Checks.dll"
@@ -89,4 +172,5 @@ def check_late_send(work):
 if __name__ == "__main__":
     with TemporaryDirectory() as temp:
         check_contract(Path(temp))
-        check_late_send(Path(temp))
+        check_lost_byte(Path(temp) / "lost")
+        check_late_send(Path(temp) / "late")

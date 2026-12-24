@@ -11,6 +11,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 | Initial fields, chunked content and response trailers | [ResponseSections](ResponseSections.lean) · [FieldValue](FieldValue.lean) | [Merge ambiguity, cuts and segmentation](../spec/RESPONSE-TRAILERS.md) |
 | Trailer delivery | [SegmentedTrailers](SegmentedTrailers.lean) · [TrailerObservation](TrailerObservation.lean) | [Blood name conversion and controls](../evidence/check-trailer-observation.py) |
 | Waiting for 100 Continue | [ContinueWait](ContinueWait.lean) · [portable adapter](../conformance/ContinueAdapter.lean) | [ContinueDecision](ContinueDecision.lean) · [artifact checks](../evidence/check-upload-decision.py) |
+| Client reuse after the last byte | [ClientBoundary](ClientBoundary.lean) · [ClientWindow](ClientWindow.lean) | [ClientReuseGate](ClientReuseGate.lean) · [controlled reads](../spec/CLIENT-EOF.md#when-798-passing-tests-miss-one-byte) |
 | Final response ownership | [Outstanding](Outstanding.lean) | [103 counterexample](../evidence/OUTSTANDING.md) |
 | Pipelined PUT and GET | [PipelineEffects](PipelineEffects.lean) · [EmitPipeline](EmitPipeline.lean) | [Two-key histories](../comparison/boundary/histories.py) · [TLA+ schedules](../spec/PIPELINING.md) |
 | Streaming response completion | [StreamLength](StreamLength.lean) · [StreamCommit](StreamCommit.lean) | [Rattle clauses and Blood IR](StreamDecision.lean) · [.NET debit](StreamLengthIL.lean) |

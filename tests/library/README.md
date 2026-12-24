@@ -56,6 +56,12 @@ Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](
 
 ## EOF and client reuse
 
+To separate read-ahead from the bytes still waiting in the transport, run the [controlled read check](../../conformance#control-the-last-read). The [.NET probe](csharp/WindowProbe.cs) observes the published body, fetched count and ability to send. When the client retires it also attempts another send and requires a local refusal.
+
+```sh
+python conformance/window.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --window
+```
+
 Build the three handler targets below. The same test programs expose [C#](csharp/EofProbe.cs), [Blood](blood/eof.blood) and [native Rattle](../../src/rattle/checks/eof.rs) client probes. Each calls the public send method twice on one connection, even after failure. See [what the adapter reports](../../conformance#eof-and-a-second-send) and [how to replay one missing byte](../../spec/CLIENT-EOF.md#reproduce).
 
 ## Handler errors and configured limits

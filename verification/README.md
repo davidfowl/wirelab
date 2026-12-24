@@ -4,6 +4,8 @@ Start with [prove.sh](prove.sh). Run `bash verification/prove.sh` at the reposit
 
 The [inspector](inspect) reads .NET method bodies. The Python extractors check instruction patterns and export selected inputs to [Lean](../lean). [Blood IR templates](ir) describe supported LLVM fragments. [grant_contract.py](grant_contract.py) translates selected Rattle clauses.
 
+For [client reuse](../spec/CLIENT-EOF.md#when-798-passing-tests-miss-one-byte), build the Release inspector and library checks and run `python evidence/check-client-boundary.py`. The [extractor](client_reuse.py) follows the count through each immediate C# and Blood call. The [decision proof](../lean/ClientReuseGate.lean) covers CIL, matched LLVM IR and native clauses. Changing the caller alone leaves the helper proof intact. Replay the [controlled read widths](../conformance#control-the-last-read) to observe the difference.
+
 For [waiting for 100 Continue](../evidence/EXPECT.md#waiting-in-the-public-clients) and stopping an active upload, run `python evidence/check-upload-decision.py` after building the Release library checks. The script compares the translated Rattle clauses, selected CIL methods and matched Blood IR to independent Lean decisions and requires each of six altered inputs to fail its own theorem.
 
 For [streaming response lengths](../spec/OUTBOUND.md#can-a-failed-writer-recover), run `python evidence/check-stream-length.py`. It checks the .NET debit method, the native Rattle fit clauses and the unsigned Blood IR comparison. A separate [event theorem](../lean/StreamCommit.lean) describes failure and completion for any adapter that meets the budget rule.

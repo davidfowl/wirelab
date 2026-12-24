@@ -13,7 +13,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
-           "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "Duplex", "UploadPolicy",
+           "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
@@ -23,7 +23,7 @@ def export(path):
     files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "framing.py", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -32,7 +32,7 @@ def export(path):
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def proofs(work, adapter, client, upload, gate, pressure, shutdown, action):
+def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, action):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
                                 text=True, cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
@@ -41,7 +41,7 @@ def proofs(work, adapter, client, upload, gate, pressure, shutdown, action):
             raise RuntimeError(result.stdout)
         if name in ("Check", "ShutdownDecision", "ClientBoundary"):
             claims = ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
-                          "clientReady", "clientSuffix", "uploadStops", "continueStarts",
+                          "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
             if name == "ShutdownDecision":
                 claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
@@ -65,6 +65,8 @@ def proofs(work, adapter, client, upload, gate, pressure, shutdown, action):
     compile_module("Adapter")
     shutil.copyfile(client, work / "ClientAdapter.lean")
     compile_module("ClientAdapter")
+    shutil.copyfile(reuse, work / "ReuseAdapter.lean")
+    compile_module("ReuseAdapter")
     shutil.copyfile(upload, work / "UploadAdapter.lean")
     compile_module("UploadAdapter")
     shutil.copyfile(gate, work / "ContinueAdapter.lean")
@@ -77,6 +79,7 @@ def proofs(work, adapter, client, upload, gate, pressure, shutdown, action):
 import BodyBudget
 import StreamCommit
 import ClientAdapter
+import ReuseAdapter
 import UploadAdapter
 import ContinueAdapter
 import PressureAdapter
@@ -136,6 +139,27 @@ theorem clientSuffix {α : Type} (method : α) (es : List Outstanding.Event)
   rw [clientReady method]
   exact ClientReuse.suffix method es extra ((clientReady method es).mp ok)
 
+-- Both adapters must agree, even when the last read crosses the boundary.
+open ClientWindow ClientBoundary ClientCandidate in
+theorem clientWindow (m : Mode) (h f : Nat) (reads : List Nat) (interim : Nat) :
+    finish ReuseCandidate.gate m h f reads = true ↔
+      ready ((List.replicate interim Outstanding.Event.info ++
+        [classify m h f (reads.sum - (h + f)) reads]).foldl step begin) = true :=
+  (queue ReuseCandidate.refines m h f reads interim).trans (clientReady 1 _).symm
+
+theorem clientLostByte (h f : Nat) :
+    ReuseCandidate.gate false 0 = true ∧
+      ClientWindow.finish ReuseCandidate.gate .persistent h f [h, f + 1] = false :=
+  ClientWindow.lostByte ReuseCandidate.refines h f
+
+theorem clientCursor {reads pos limit h f}
+    (state : ClientWindow.Cursor reads (h + f) pos limit) (closing : Bool) :
+    ReuseCandidate.gate closing (limit - pos) = true ↔ closing = false ∧ reads.sum = h + f :=
+  ClientWindow.caller ReuseCandidate.refines state closing
+
+#print axioms clientCursor
+#print axioms clientWindow
+#print axioms clientLostByte
 #print axioms clientReady
 #print axioms clientSuffix
 
@@ -218,6 +242,41 @@ def main : IO Unit := do
         if actual != expected:
             raise RuntimeError(f"{name} cut {cut}: observer {expected}, Lean {actual}")
     print(f"Lean and observer agreed on {len(observations)} response cuts, lengths and reuse decisions.")
+
+    # Independently simulate fixed-width reads in Lean. The Python observer
+    # rounds up to the last read instead. Both must agree on count and state.
+    from window import schedules
+    source = """import ReuseAdapter
+open ClientBoundary
+def inputs : List (Mode × Nat × Nat × Nat) := [""" + ", ".join(rows) + """]
+def main : IO Unit := do
+  for (mode, head, framed, _) in inputs do
+    if mode == .eof then continue
+    for extra in [0:2] do
+      let wire := head + framed + extra
+      for width in [1:wire + 1] do
+        let mut reads := []
+        let mut count := 0
+        for _ in [0:wire] do
+          if count ≥ head + framed then break
+          let n := min width (wire - count)
+          reads := n :: reads
+          count := count + n
+        let allow := ClientWindow.finish ReuseCandidate.gate mode head framed reads.reverse
+        let state := if allow then "ready" else "refused"
+        IO.println s!"{count} {state}"
+"""
+    (work / "Window.lean").write_text(source)
+    result = subprocess.run(["lean", "--run", "Window.lean"], cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    if result.returncode:
+        raise RuntimeError(result.stdout)
+    lines = result.stdout.splitlines()
+    for (label, _, output), actual in zip(schedules(), lines, strict=True):
+        expected = output.split(" ", 2)[2]
+        if actual != expected:
+            raise RuntimeError(f"{label}: observer {expected}, Lean {actual}")
+    print(f"Lean and observer agreed on {len(lines)} controlled read counts and reuse decisions.")
 
 
 def client_control(work):
@@ -329,6 +388,7 @@ if __name__ == "__main__":
     parser.add_argument("--lean", action="store_true", help="check portable Lean modules and the sample adapter")
     parser.add_argument("--adapter", type=Path, help="check a local Lean implementation of the adapter contract")
     parser.add_argument("--client-adapter", type=Path, help="check a local Lean model of client reuse")
+    parser.add_argument("--reuse-adapter", type=Path, help="check a local post-framing reuse decision")
     parser.add_argument("--upload-adapter", type=Path, help="check a local Lean model of stopping an upload")
     parser.add_argument("--continue-adapter", type=Path, help="check a local Lean model of Expect decisions")
     parser.add_argument("--pressure-adapter", type=Path, help="check a local model of independent dispatch")
@@ -340,9 +400,10 @@ if __name__ == "__main__":
         parser.error("select a check or --export")
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        if any((args.lean, args.adapter, args.client_adapter, args.upload_adapter,
+        if any((args.lean, args.adapter, args.client_adapter, args.reuse_adapter, args.upload_adapter,
                 args.continue_adapter, args.pressure_adapter, args.shutdown_adapter, args.shutdown_action)):
             proofs(work, args.adapter or HERE / "Adapter.lean", args.client_adapter or HERE / "ClientAdapter.lean",
+                   args.reuse_adapter or HERE / "ReuseAdapter.lean",
                    args.upload_adapter or HERE / "UploadAdapter.lean",
                    args.continue_adapter or HERE / "ContinueAdapter.lean",
                    args.pressure_adapter or HERE / "PressureAdapter.lean",

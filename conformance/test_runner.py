@@ -8,6 +8,7 @@ from unittest.mock import patch
 import framing
 import shutdown
 import suite
+import window
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
 
@@ -16,6 +17,23 @@ class ObserverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
+
+    def test_controlled_reads(self):
+        rows = {label: expected for label, _, expected in window.schedules()}
+        self.assertEqual(rows["eof.fixed extra=1 width=2"], "200 6100ff62 42 ready")
+        self.assertEqual(rows["eof.fixed extra=1 width=4"], "200 6100ff62 43 refused")
+        self.assertEqual(rows["eof.fixed extra=0 width=4"], "200 6100ff62 42 ready")
+        self.assertFalse(any(label.startswith("eof.until-close") for label in rows))
+
+    def test_window_observer(self):
+        answers = [expected for _, _, expected in window.schedules()]
+        with patch("window.subprocess.run") as execute:
+            execute.return_value.stdout = b""
+            with self.assertRaisesRegex(ValueError, "observations"):
+                window.check(["probe"])
+            execute.return_value.stdout = "\n".join(answers).replace("refused", "ready", 1).encode()
+            with self.assertRaisesRegex(ValueError, "eof.fixed extra=1"):
+                window.check(["probe"])
 
     def test_eof_framed(self):
         for case in self.cases.values():

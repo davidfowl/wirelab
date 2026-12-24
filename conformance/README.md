@@ -244,6 +244,25 @@ For each vector the origin sends every prefix, including zero bytes and the enti
 
 The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurate head boundary and encoded length, and an orderly end of input where required. `python conformance/check.py --lean` compares the modeled length and reuse decision to the observer for every offset. This leaves validation of those supplied boundaries and decoding to the implementation. The [worked implementation and mutation](https://github.com/davidfowl/http11/blob/main/spec/CLIENT-EOF.md) show what escapes if the adapter stops after the first error.
 
+### Control the last read
+
+A TCP sender cannot force a client to receive exactly 43 bytes in one read. If your client accepts a scripted transport or an incremental byte feed, use [window.py](window.py) alongside the loopback profiles. This separate check requires control over the exact input width. It is outside the eleven-profile score.
+
+```sh
+python conformance/window.py -- ./my-client --window
+python conformance/check.py --reuse-adapter conformance/ReuseAdapter.lean
+```
+
+The runner starts one process and sends ASCII lines on stdin. Read until EOF and process each line on a fresh client. Keep stdout for one answer per line in the same order.
+
+1. Parse `METHOD WIDTH INPUT_HEX`. Send METHOD to `/1`. Deliver WIDTH bytes per transport read, shortening the last block only at the end of the supplied input. Count the bytes actually handed to the client. Never split at a guessed HTTP boundary. If your API always requests fewer bytes, use a feed interface or report this check as unsupported.
+2. Record the first published status and body. For a client reporting itself closed, attempt GET /2 on the same instance. Require local refusal without any additional writes. Exit nonzero on any error or unexpected send.
+3. Write `STATUS BODY_HEX FETCHED STATE` followed by LF. Use lowercase hex or `-` for an empty body, decimal counts and `ready` or `refused`. The [C# adapter](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/WindowProbe.cs) uses only the public API and a test stream.
+
+The runner uses the five self-delimited EOF vectors, with and without one extra octet, at every width from 1 through the supplied length. Close-delimited content has no unowned suffix before FIN. For the 42-byte fixed reply followed by one byte, width 2 gives `200 6100ff62 42 ready`. Width 4 gives `200 6100ff62 43 refused`. Both results preserve the body. Readiness concerns only bytes already fetched. It says nothing about bytes waiting in the kernel or a future read.
+
+Replace [ReuseCandidate.gate](ReuseAdapter.lean) with your decision after successful framing. Prove both directions of [Refines](../lean/ClientWindow.lean), including the positive obligation to allow a clean persistent connection. This is a single-outstanding-request policy. A pipelined client must first establish who owns the next bytes. The checker connects the decision to [ClientAdapter](ClientAdapter.lean) across arbitrary read sizes and any number of accepted informational responses. `--lean` also simulates every read width and checks the observer against your gate. For a reader that replaces an exhausted buffer on refill, map each advance and refill to [Cursor](../lean/ClientWindow.lean). The derived `clientCursor` theorem uses the unread count in the current buffer to account for every byte across all preceding reads. It assumes that advances fit and the parser consumed exactly the framed reply. Try passing zero from the caller on every response. The helper proof can still succeed. The first extra byte must break the transport test.
+
 ### Uploads with simultaneous responses
 
 The `duplex` profile calls the same adapter with `duplex POST`. Send one ordinary POST to /1 with Host, Content-Length and 8 MiB of content. Octet `i` is `i mod 251`, counting from zero. Omit Expect, Connection and Transfer-Encoding. Use the library's ordinary send API. After its normal stdout response record, append `ready\n` or `closed\n` based on the library's permission to send again. A failed exchange must exit 1 with empty stdout.
@@ -341,7 +360,7 @@ python conformance/framing.py dotnet.txt blood.txt rattle.txt
 ```sh
 python conformance/check.py --lean
 python conformance/check.py --adapter conformance/Adapter.lean
-python conformance/check.py --client-adapter conformance/ClientAdapter.lean
+python conformance/check.py --client-adapter conformance/ClientAdapter.lean --reuse-adapter conformance/ReuseAdapter.lean
 python conformance/check.py --upload-adapter conformance/UploadAdapter.lean
 python conformance/check.py --continue-adapter conformance/ContinueAdapter.lean
 python conformance/check.py --pressure-adapter conformance/PressureAdapter.lean
