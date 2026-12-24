@@ -531,6 +531,32 @@ class ObserverTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 equal(reader.read(1), b"", "EOF")
 
+    def test_slot_recovery_orders(self):
+        for slots in (None, 2):
+            self.assertEqual(list(suite.run.recovery_schedules(slots)), [])
+        for slots in (3, 8, 128, 256):
+            orders = list(suite.run.recovery_schedules(slots))
+            self.assertEqual(len(orders), 8)
+            self.assertEqual(set(orders), {(i, (a, b)) for i in range(2)
+                                          for a in (True, False) for b in (True, False)})
+
+    def test_release_observer(self):
+        # A single slot may go to either queued peer. Readability alone
+        # selects a candidate, which still needs a complete response.
+        a, b = socket.socketpair()
+        with a, b:
+            peers = [a, b]
+            suite.run.waiting(peers, 0, 0)
+            with self.assertRaisesRegex(ValueError, "readable queued"):
+                suite.run.waiting(peers, 0, 1)
+            a.sendall(b"b")
+            self.assertIs(suite.run.waiting(peers, 1, 1), b)
+            with self.assertRaisesRegex(ValueError, "readable queued"):
+                suite.run.waiting(peers, 0, 0)
+            b.sendall(b"a")
+            with self.assertRaisesRegex(ValueError, "readable queued"):
+                suite.run.waiting(peers, 1, 1)
+
     def test_paused_output(self):
         def message(body):
             return b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body

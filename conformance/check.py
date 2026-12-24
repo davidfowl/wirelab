@@ -21,7 +21,7 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "forward.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
@@ -57,10 +57,13 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("VectoredWrite", "RequestLineSplit", "Forward", "Check", "ConnectPolicy", "EchoRelay", "SwitchDeadline", "Retirement", "DelayedDelivery", "PipelineWrite", "ClientPipeline", "ReadShutdown", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
+        if name in ("Pressure", "VectoredWrite", "RequestLineSplit", "Forward", "Check", "ConnectPolicy", "EchoRelay", "SwitchDeadline", "Retirement", "DelayedDelivery", "PipelineWrite", "ClientPipeline", "ReadShutdown", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
             claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
+            if name == "Pressure":
+                claims = tuple("Pressure.Recovery." + theorem for theorem in
+                               ("prefixCounts", "refill", "stuck", "noDoubleRelease"))
             if name == "VectoredWrite":
                 claims = tuple("VectoredWrite." + theorem for theorem in
                                ("suffix", "drained", "conservation", "exactOutput", "decreases", "headOnly", "emptySlice"))
@@ -507,6 +510,9 @@ def model(work, jar):
     check_model(work, jar, "Pressure", {"serial": "deadlock", "leak": "deadlock",
                                         "short": "Ordered", "overbook": "Capacity"})
     check_model(work, jar, "Pressure", {"overbook": None}, omit="Capacity")
+    check_model(work, jar, "Recovery", {"early": "Held", "overbook": "Bound",
+                                        "serial": "Independent", "leak": "deadlock"})
+    check_model(work, jar, "Recovery", {"early": None}, omit="Held")
 
     check_model(work, jar, "Dispatch", {"inline": "deadlock", "zero": "deadlock",
                                         "early": "NoExtraGrant", "double": "NoExtraGrant", "leak": "Returned"})
@@ -733,6 +739,17 @@ def check_model(work, jar, name, faults, omit=None):
                 phase, free = ('"probe"', "1") if fault == "inline" else ('"waiting"', "0")
                 valid = (last.get("phase") == phase and last.get("free") == free
                          and last.get("far") == "TRUE" and last.get("released") == "FALSE")
+            elif name == "Recovery":
+                from run import recovery_schedules
+                # TLC chooses either writer. Both orders must be replayable with
+                # two disconnects and no resumed read on the other connection.
+                slots = int(last["limit"])
+                first = {"{1}": 0, "{2}": 1}.get(last["dropped"])
+                valid = (last["cleaned"] == last["dropped"] and last["probes"] == "1"
+                         and last["released"] == last["admitted"] == last["replied"] == "{}"
+                         and (first, (False, False)) in recovery_schedules(slots))
+                if valid:
+                    print("Recovery leak maps to pressure.progress, first disconnect", first + 1)
             elif name == "Pressure":
                 witness = ({"slow": '"paused"', "fast": "0", "sent": "1", "taken": "0"} if fault == "serial"
                            else {"slow": '"aborted"', "fast": "2", "free": "FALSE", "fresh": "FALSE"})

@@ -93,3 +93,73 @@ end Pressure
 #print axioms Pressure.enabledIff
 #print axioms Pressure.progress
 #print axioms Pressure.stalled
+
+namespace Pressure.Recovery
+
+-- Each list position is one listener slot. Closing a paused reader leaves
+-- the worker responsible for teardown. Only release permits a new admission.
+inductive Slot where
+  | paused | closed | free | active
+  deriving DecidableEq
+
+-- A finite prefix of one recovery interval. The counters are closes,
+-- releases and new admissions, in arbitrary order across distinct slots.
+inductive Run : List Slot → Nat → Nat → Nat → List Slot → Prop where
+  | stop (s) : Run s 0 0 0 s
+  | close {l r c f a t} : Run (l ++ .closed :: r) c f a t →
+      Run (l ++ .paused :: r) (c + 1) f a t
+  | release {l r c f a t} : Run (l ++ .free :: r) c f a t →
+      Run (l ++ .closed :: r) c (f + 1) a t
+  | admit {l r c f a t} : Run (l ++ .active :: r) c f a t →
+      Run (l ++ .free :: r) c f (a + 1) t
+
+theorem prefixCounts {s c f a t} (run : Run s c f a t) :
+    t.count .closed + f = s.count .closed + c ∧
+    t.count .free + a = s.count .free + f ∧
+    t.count .active = s.count .active + a ∧
+    t.count .paused + c = s.count .paused := by
+  induction run <;> simp [List.count_cons] at * <;> omega
+
+def reuse : Slot → Slot
+  | .free | .closed => .active
+  | slot => slot
+
+-- A constructive schedule, assuming waiting clients and successful cleanup.
+-- Existing active and still-paused connections keep their exact positions.
+theorem refill (s : List Slot) :
+    Run s 0 (s.count .closed) (s.count .free + s.count .closed) (s.map reuse) := by
+  suffices ∀ l : List Slot, Run (l ++ s) 0 (s.count .closed)
+      (s.count .free + s.count .closed) (l ++ s.map reuse) by simpa using this []
+  induction s with
+  | nil => intro l; simpa using Run.stop l
+  | cons x xs ih =>
+    intro l
+    have advance (slot : Slot) : Run (l ++ slot :: xs) 0 (xs.count .closed)
+        (xs.count .free + xs.count .closed) (l ++ slot :: xs.map reuse) := by
+      simpa [List.append_assoc] using ih (l ++ [slot])
+    cases x <;> simp [List.count_cons, reuse, Nat.add_assoc]
+    · exact advance .paused
+    · exact .release (.admit (advance .active))
+    · rw [← Nat.add_assoc, Nat.add_right_comm]
+      exact .admit (advance .active)
+    · exact advance .active
+
+-- A full listener can close a peer and still admit nobody if it skips release.
+theorem stuck (others : List Slot) (full : others.count .free = 0) :
+    Run (.paused :: others) 1 0 0 (.closed :: others) ∧
+    ¬ ∃ c a t, Run (.closed :: others) c 0 (a + 1) t := by
+  refine ⟨Run.close (l := []) (.stop _), ?_⟩
+  rintro ⟨c, a, t, run⟩
+  have h := (prefixCounts run).2.1
+  simp [List.count_cons, full] at h
+
+theorem noDoubleRelease {s c f a t} (run : Run s c f a t) :
+    f ≤ s.count .closed + c := by
+  have h := (prefixCounts run).1
+  omega
+
+end Pressure.Recovery
+#print axioms Pressure.Recovery.prefixCounts
+#print axioms Pressure.Recovery.refill
+#print axioms Pressure.Recovery.stuck
+#print axioms Pressure.Recovery.noDoubleRelease

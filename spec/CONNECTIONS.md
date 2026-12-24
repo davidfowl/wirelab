@@ -81,6 +81,33 @@ sequenceDiagram
 
 The [portable test](../conformance#output-pressure-adapter) holds all other slots open and reuses them after C finishes. It passed at 128 slots for .NET 11 and eight each for Blood and native Rattle. The [seven-server experiment](../bench/PRESSURE.md) separately measured sender queues, CPU, memory and latency at lower occupancy. Neither observation proves fairness under sustained arrivals or after an arbitrary number of cancellations.
 
+## When can a listener reuse a slot?
+
+A client can disconnect while its server worker still owns a socket, buffers and a pending write. Counting the disconnect as a free slot can admit a replacement before the old worker finishes cleanup. Counting only successful writes can strand the slot forever. RFC 9112 leaves worker ownership to the implementation. Our policy requires cleanup before release and independent progress as each slot becomes available.
+
+Take a full listener with three owners. A and B are paused writers. C stays open. D and E are waiting. No particular order between D and E is required.
+
+| Event | Who still owns a slot? | Observable check |
+| --- | --- | --- |
+| C gets a response | A, B, C | Both waiters stay quiet |
+| A disconnects | A until cleanup, B, C | No wire event proves cleanup |
+| A finishes cleanup and releases | B, C and then one waiter, say E | C and E answer again while D waits |
+| B disconnects, cleans up and releases | C, E and then D | All three answer again before any closes |
+
+[Lean](../lean/Pressure.lean) proves that for any finite prefix of this recovery model, **free slots at the end + admissions = free slots at the start + releases**. It separately counts closed slots awaiting release. With zero free slots and zero releases even a hundred disconnects cannot admit anyone. The refill theorem constructs a schedule preserving the positions of active and paused owners. It assumes cleanup can succeed and waiters are available. It does not force a runtime to execute the schedule.
+
+[TLC](../tla/Recovery.tla) checks limits 3, 8 and 128 with all but three owners held fixed. Weak fairness applies separately to driver disconnects and to enabled server work as a group. With two disconnects and finite monotone work, the check reached 120 distinct states in 153 generated states at depth 16. Waiting for both disconnects before admitting either waiter violates independent admission. Overbooking violates the bound. Missing release deadlocks. Allowing release before cleanup violates `Held`. **Delete just that invariant and the same early release passes all remaining checks in 294 distinct states.**
+
+Run `python conformance/check.py --lean --tlc ../scratch/tla2tools.jar`. The [portable observer](../conformance#output-pressure-adapter) replays both disconnect orders and adds cases where a writer drains normally. It checks exact bytes, silence and continued service. Here is where the ordinary listener returns its capacity. These are source-level correspondences. We have no refinement proof for the code or operating system.
+
+| Listener | What ends before the next accept? |
+| --- | --- |
+| [C#](../src/csharp/Server.cs) | Each `ConnectionSlot` iteration scopes the accepted socket with `using`. Disposal follows successful drain or the error path as the iteration exits. |
+| [Blood](../src/blood/listener.blood) | Each `accept_loop` calls `serve`, attempts `finish_output` and consumes the descriptor with `close` before looping. |
+| [Rattle](../src/rattle/src/phase.rs) | The worker passes the socket by value to the [server](../src/rattle/src/lib.rs). The session's buffered reader owns it through the output shutdown attempt and drops before the handler returns to the worker. |
+
+This correspondence concerns the end of a connection owner's work. It gives no bound on kernel retention, unrelated application tasks or bytes kept in a store.
+
 ## How much body data may a listener admit?
 
 A connection slot and a body reservation answer different questions. With 128 slots and a 16 MiB per-request limit, the old C# listener could accept **2 GiB** of request content. The default shared budget is now **128 MiB per public listener** in all three libraries. It can be set lower or higher, independently of slot count, but must accommodate at least one maximum-size request.

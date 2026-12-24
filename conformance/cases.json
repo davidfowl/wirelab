@@ -104,7 +104,7 @@
     {
       "id": "pressure.progress",
       "rfc": ["9112#6.3", "9112#9.3.2", "9112#9.4"],
-      "rule": "While one client withholds reads, serve a second. After resumption check every pipelined response. After either completion or disconnect, serve a fresh connection and reuse the second.",
+      "rule": "While one client withholds reads, serve a second. After resumption check every pipelined response. After either completion or disconnect, serve a fresh connection and reuse the second. At three or more declared slots, release two paused writers one at a time. Admit exactly one replacement per release and reuse every remaining connection.",
       "size": 524288, "pairs": 16, "quietMs": 100, "marker": "x\u0000\u00ff"
     },
     {

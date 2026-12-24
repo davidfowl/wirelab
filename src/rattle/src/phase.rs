@@ -144,12 +144,52 @@ pub fn serve(
     retry_delay: Duration,
     handler: impl Fn(TcpStream) -> Option<()> + Sync,
 ) -> io::Result<()> {
+    start_workers(workers, || Ok(std::thread::Builder::new()), || worker(listener, retry_delay, &handler))
+}
+
+fn start_workers(
+    workers: usize,
+    mut builder: impl FnMut() -> io::Result<std::thread::Builder>,
+    run: impl Fn() -> io::Result<()> + Sync,
+) -> io::Result<()> {
+    // A scoped thread cannot be joined while it waits in accept. Publish
+    // readiness only after every spawn succeeds. An early error releases
+    // the guard with false before the scope joins the threads already started.
+    let ready = std::sync::Mutex::new(false);
     std::thread::scope(|scope| {
-        for _ in 1..workers {
-            scope.spawn(|| worker(listener, retry_delay, &handler));
+        {
+            let mut started = ready.lock().unwrap();
+            for _ in 1..workers {
+                builder()?.spawn_scoped(scope, || {
+                    let admitted = *ready.lock().unwrap();
+                    if admitted { run() } else { Ok(()) }
+                })?;
+            }
+            *started = true;
         }
-        worker(listener, retry_delay, &handler)
+        run()
     })
+}
+
+#[cfg(test)]
+#[test]
+fn worker_startup_is_atomic() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = AtomicUsize::new(0);
+    let run = || {
+        calls.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    };
+    let mut attempts = 0;
+    let error = start_workers(3, || {
+        attempts += 1;
+        if attempts == 2 { return Err(io::Error::other("second worker")); }
+        Ok(std::thread::Builder::new())
+    }, run).unwrap_err();
+    assert_eq!(error.to_string(), "second worker");
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    start_workers(3, || Ok(std::thread::Builder::new()), run).unwrap();
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
 }
 
 fn worker(

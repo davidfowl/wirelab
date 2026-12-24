@@ -14,6 +14,7 @@ case "${1:-native}" in
   compat) echo "Compatibility run using rustc. No native Rattle verdict." ;;
   *) exit 2 ;;
 esac
+python evidence/check-rattle-startup.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh

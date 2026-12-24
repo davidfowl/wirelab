@@ -281,6 +281,65 @@ def paused(address, large, small, count, *, drain):
                 finish_pipeline(reader, large, small, count)
 
 
+def waiting(peers, seconds, expected):
+    # These peers have each sent one request. No reader has prefetched input.
+    ready, _, _ = select.select(list(peers), [], [], seconds)
+    equal(len(ready), expected, "readable queued connections")
+    if ready:
+        return ready[0]
+
+
+def recover(case, address, large, small, first, drains):
+    """Two occupied writers give up one slot at a time. No FIFO assumption."""
+    quiet_time = case["quietMs"] / 1000
+    with ExitStack() as owners:
+        def connect():
+            peer = owners.enter_context(socket.create_connection(address, TIMEOUT))
+            return peer, owners.enter_context(peer.makefile("rb"))
+
+        # Hold all other slots through the last replacement, including one
+        # reusable observer. A handshake alone never establishes ownership.
+        live = []
+        for _ in range(case["slots"] - 2):
+            pair = connect()
+            quick(*pair, small)
+            live.append(pair)
+        stalled = []
+        for drain in drains:
+            stack = owners.enter_context(ExitStack())
+            stack.enter_context(paused(address, large, small, case["pairs"], drain=drain))
+            stalled.append(stack)
+        queued = {}
+        for _ in stalled:
+            peer, reader = connect()
+            peer.sendall(fetch(b"/small"))
+            queued[peer] = reader
+
+        for index in (first, 1 - first):
+            quick(*live[0], small)
+            waiting(queued, quiet_time, 0)
+            # On resume, close() completes and checks the entire pipeline.
+            # Otherwise it closes the connection with unread response bytes.
+            stalled[index].close()
+            peer = waiting(queued, TIMEOUT, 1)
+            reader = queued.pop(peer)
+            fixed(reader, small)
+            quick(peer, reader, small)
+            live.append((peer, reader))
+        # Verify every old owner and both new ones before freeing any slot.
+        for pair in live:
+            quick(*pair, small)
+        for pair in live:
+            quick(*pair, small, close=True)
+
+
+def recovery_schedules(slots):
+    if slots is not None and slots >= 3:
+        for first in (0, 1):
+            for drains in ((False, False), (True, False), (False, True), (True, True)):
+                yield first, drains
+
+
 def pressure(case, address):
     slots = case.get("slots")
     if slots is not None and (type(slots) is not int or not 2 <= slots <= 256):
@@ -316,6 +375,15 @@ def pressure(case, address):
                 quick(*other, small, close=True)
                 for guard in guards:
                     quick(*guard, small, close=True)
+        except Exception as exc:
+            raise ValueError(f"{label}: {exc}") from exc
+        yield label
+
+    for first, drains in recovery_schedules(slots):
+        actions = ["resume" if d else "disconnect" for d in drains]
+        label = f"release writer {first + 1} first, writers {actions}"
+        try:
+            recover(case, address, large, small, first, drains)
         except Exception as exc:
             raise ValueError(f"{label}: {exc}") from exc
         yield label
