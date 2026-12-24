@@ -64,12 +64,12 @@ priv fn accept_switch(peer: std.os.Fd, mut rx: std.bytes.Bytes, tunnel: bool, un
         let status = status_code(buf.view_of())
         if status == 0 { return false }
         let msg = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-        let budget = 65536u64-buf.len()-2
-        for count in 0..101 {
+        let budget = MAX_SECTION_BYTES-buf.len()-2
+        for count in 0..(MAX_FIELDS + 1) {
             if line(peer, mut rx, mut buf, until)? != 0 || buf.len()+2 > budget { return false }
             budget -= buf.len()+2
             if buf.len() == 0 { break }
-            if count == 100 || !switch_field(buf.view_of(), status, mut msg) { return false }
+            if count == MAX_FIELDS || !switch_field(buf.view_of(), status, mut msg) { return false }
         }
         if msg.close { return false }
         if tunnel && status >= 200 && status < 300 { return true }
@@ -83,7 +83,7 @@ priv fn send_opaque(peer: std.os.Fd, until: u64) -> bool needs { std.sys.Stdio, 
     let tx = std.bytes.Bytes.new()
     loop {
         tx.clear()
-        if std.sys.Stdio.read_in_max(mut tx, 8192)? == 0 { break }
+        if std.sys.Stdio.read_in_max(mut tx, IO_BLOCK_BYTES)? == 0 { break }
         transmit(peer, tx, until)?
     }
     std.sys.Net.shutdown_write(peer)?

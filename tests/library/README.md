@@ -123,3 +123,12 @@ The checker compares the supplied executable with its adjacent verdict before ru
 python -m tests.library.boundaries
 python -m tests.library.deadlines
 ```
+
+## Retaining a C# request body
+
+[BodyLifetime.cs](csharp/BodyLifetime.cs) sends two POST requests with different binary payloads on one connection. It retains the first body without copying, then checks those bytes in the second handler and after the connection completes. A 4 KiB read window forces refills. The allocation counter includes parsing, handling and writing both 204 responses. Setup and warmup are outside the measurement.
+
+```sh
+dotnet build tests/library/csharp -c Release
+DOTNET_TieredCompilation=0 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
+```

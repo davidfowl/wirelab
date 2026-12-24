@@ -36,7 +36,7 @@ sealed partial class Wire
         // zero-length check but leaves the last chunk unread (evidence/RESET.md).
         bool empty = headOnly || status is < 200 or 204 or 304;
         var negotiation = new Negotiation();
-        int budget = 65536 - start.Length - 2;
+        int budget = Limits.SectionBytes - start.Length - 2;
         string? length = null;
         var chain = new TransferChain();
         for (int fields = 0; ; fields++)
@@ -45,7 +45,7 @@ sealed partial class Wire
             budget -= line.Length + 2;
             if (budget < 0) throw new InvalidDataException("Head too large");
             if (line.Length == 0) break;
-            if (fields >= 100) throw new InvalidDataException("Too many fields");
+            if (fields >= Limits.Fields) throw new InvalidDataException("Too many fields");
             var (name, value) = Field(line);
             if (status >= 200) responseFields?.Add(new(name, value));
             switch (name)
@@ -106,7 +106,7 @@ sealed partial class Wire
             // 200 look like a GET response. See evidence/OUTSTANDING.md.
             if (status < 200) continue;
             if (live && status != 200) throw new InvalidDataException("Expected 200");
-            using var stage = live ? null : new MemoryStream();
+            using var stage = live ? null : new BodyBuffer();
             var trailers = await Pump(mode, size, stage, live ? output : null);
             if (stage != null)
             {
@@ -114,8 +114,8 @@ sealed partial class Wire
                 if (responseFields != null) await output.WriteAsync(FieldBlock(responseFields), token);
                 // RFC 9110 §6.5.1. Keep trailers distinct even for a shared name.
                 if (includeTrailers) await output.WriteAsync(TrailerBlock(trailers, false), token);
-                await output.WriteAsync(Encoding.ASCII.GetBytes($"{status} {stage.Length}\n"), token);
-                await output.WriteAsync(stage.GetBuffer().AsMemory(0, (int)stage.Length), token);
+                await WriteSummaryAsync(output, token, stage.Length, status);
+                await output.WriteAsync(stage.Written, token);
             }
             return close;
         }

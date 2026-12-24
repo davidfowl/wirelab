@@ -17,13 +17,10 @@ sealed partial class FixtureApplication
     // after the complete request, including its trailer section, has arrived.
     sealed class ChunkedEcho(Wire wire) : Stream
     {
-        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
         {
             token.ThrowIfCancellationRequested();
-            if (bytes.IsEmpty) return;
-            await wire.Write($"{bytes.Length:x}\r\n");
-            await wire.WriteBytes(bytes);
-            await wire.Write("\r\n");
+            return wire.WriteChunkAsync(bytes);
         }
 
         public override Task FlushAsync(CancellationToken token) => Task.CompletedTask;

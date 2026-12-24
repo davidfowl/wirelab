@@ -90,7 +90,7 @@ priv fn body_in(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
         remaining -= left
         while left > 0 {
             if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 400 }
-            let available = if rx.len() > 8192 { 8192u64 } else { rx.len() }
+            let available = if rx.len() > IO_BLOCK_BYTES { IO_BLOCK_BYTES } else { rx.len() }
             let take = if available < left { available } else { left }
             if req.capture { staged.push_bytes(rx.view_range(0, take)) } else if req.route == .Download {
                 std.sys.Stdio.write_out(rx.view_range(0, take))?

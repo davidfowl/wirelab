@@ -15,13 +15,11 @@ sealed partial class Wire
             if (n > left) throw new InvalidDataException("Body too large");
             if (n == 0)
             {
-                await Write(trace ? "0\r\nX-Trace: client\r\nX-Trace: done\r\n\r\n" : "0\r\n\r\n");
+                await EndChunksAsync(trace);
                 return;
             }
             left -= n;
-            await Write($"{n:x}\r\n");
-            await transport.WriteAsync(buf.AsMemory(0, n), token);
-            await Write("\r\n");
+            await WriteChunkAsync(buf.AsMemory(0, n));
             // Console input may block its calling thread. Keep the response
             // reader independent even if the producer does not close stdin.
             n = await Task.Run(() => source.Read(buf, 0, buf.Length), token).WaitAsync(token);
@@ -50,7 +48,7 @@ sealed partial class Wire
     public async Task Upload(string port, bool trace, Stream source, Stream output)
     {
         Task? writer = null;
-        var buf = new byte[8192];
+        var buf = new byte[Http11.Limits.ReadBufferBytes];
         int first = await source.ReadAsync(buf, token);
         bool sent = first == 0;
         string framing = sent ? "Content-Length: 0" : "Expect: 100-continue\r\nTransfer-Encoding: chunked";
@@ -72,11 +70,11 @@ sealed partial class Wire
             }
             if (action != 2) continue;
             if (status != 200 || !sent) throw new InvalidDataException("Upload refused");
-            using var stage = new MemoryStream();
+            using var stage = new BodyBuffer();
             var trailers = await WhileSending(Pump(mode, size, stage), writer);
             if (writer != null) await writer;
-            if (trace) await output.WriteAsync(Encoding.ASCII.GetBytes($"{stage.Length}\n"), token);
-            await output.WriteAsync(stage.GetBuffer().AsMemory(0, (int)stage.Length), token);
+            if (trace) await WriteSummaryAsync(output, token, stage.Length);
+            await output.WriteAsync(stage.Written, token);
             if (trace) await output.WriteAsync(TrailerBlock(trailers, false), token);
             return;
         }

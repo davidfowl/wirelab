@@ -25,7 +25,7 @@ internal abstract class ServerApplication
     public virtual Task HandoffAsync(Wire wire, Stream transport) => throw new NotSupportedException();
 
     public abstract Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
-        MemoryStream? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime);
+        BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime);
 }
 
 internal sealed class BufferedApplication(RequestHandler handler) : ServerApplication
@@ -33,10 +33,10 @@ internal sealed class BufferedApplication(RequestHandler handler) : ServerApplic
     public override bool CaptureHeaders => true;
 
     public override Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
-        MemoryStream? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
+        BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
     {
         var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,
-            body == null ? ReadOnlyMemory<byte>.Empty : body.GetBuffer().AsMemory(0, (int)body.Length),
+            body?.Retain() ?? ReadOnlyMemory<byte>.Empty,
             Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
         return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, lifetime);
     }

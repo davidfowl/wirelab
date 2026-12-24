@@ -12,9 +12,9 @@ sealed partial class Wire(Stream transport, CancellationToken token) : IDisposab
     const int Limit = Http11.Limits.BodyBytes;
     // Only the connection owns these buffers. Handler-visible bodies must
     // survive independently, even if an asynchronous handler is cancelled.
-    byte[] input = ArrayPool<byte>.Shared.Rent(Http11.Limits.LineBytes);
+    byte[] input = ArrayPool<byte>.Shared.Rent(Http11.Limits.ReadBufferBytes);
     byte[]? splitLine;
-    Memory<byte> ReadWindow => input.AsMemory(0, Http11.Limits.LineBytes);
+    Memory<byte> ReadWindow => input.AsMemory(0, Http11.Limits.ReadBufferBytes);
 
     public void Dispose()
     {
@@ -101,10 +101,10 @@ sealed partial class Wire(Stream transport, CancellationToken token) : IDisposab
     {
         // A duplex upload can outlive the response reader. The write owns
         // this lease until the stream completes, even on cancellation.
-        byte[] bytes = ArrayPool<byte>.Shared.Rent(s.Length);
+        byte[] bytes = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(s));
         try
         {
-            int count = Encoding.ASCII.GetBytes(s, bytes);
+            int count = Encoding.UTF8.GetBytes(s, bytes);
             await transport.WriteAsync(bytes.AsMemory(0, count), token);
         }
         finally { ArrayPool<byte>.Shared.Return(bytes, clearArray: true); }

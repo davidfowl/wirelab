@@ -19,27 +19,27 @@ sealed partial class Wire
         foreach (char c in method) if (!Token(c)) return 2;
         if (!(target == "*" && method == "OPTIONS") && !(target.StartsWith('/') && Component(target, true))) return 2;
         var head = new StringBuilder($"{method} {target} HTTP/1.1");
-        if (head.Length > 8192) return 2;
+        if (head.Length > Http11.Limits.LineBytes) return 2;
         head.Append($"\r\nHost: 127.0.0.1:{authority}\r\nConnection: close\r\n");
         for (int i = 4; i < args.Length; i += 2)
         {
             string name = args[i], value = args[i + 1];
-            if (name.Length == 0 || name.Length + 2 + value.Length > 8192) return 2;
+            if (name.Length == 0 || name.Length + 2 + value.Length > Http11.Limits.LineBytes) return 2;
             foreach (char c in name) if (!Token(c)) return 2;
             if (name.ToLowerInvariant() is "host" or "connection" or "content-length" or "transfer-encoding"
                 or "te" or "trailer" or "upgrade" or "expect" or "keep-alive" or "proxy-connection") return 2;
             foreach (char c in value) if (c != '\t' && (c < ' ' || c > '~')) return 2;
             head.Append($"{name}: {value}\r\n");
-            if (head.Length > 65534) return 2;
+            if (head.Length > Http11.Limits.SectionBytes - 2) return 2;
         }
         using var source = Console.OpenStandardInput();
-        using var body = new MemoryStream();
-        byte[] buf = new byte[8192];
+        using var body = new BodyBuffer();
+        byte[] buf = new byte[Http11.Limits.ReadBufferBytes];
         int n;
         while ((n = await source.ReadAsync(buf)) != 0)
         {
             if (body.Length + n > Limit || method is "GET" or "HEAD" or "DELETE" or "OPTIONS") return 2;
-            body.Write(buf, 0, n);
+            body.Append(buf.AsSpan(0, n));
         }
         bool length = body.Length > 0 || method is "POST" or "PUT" or "PATCH";
         if (!RequestFields((uint)((args.Length - 4) / 2), length)) return 2;
@@ -48,13 +48,12 @@ sealed partial class Wire
             head.Append($"Content-Length: {body.Length}\r\n");
         }
         head.Append("\r\n");
-        if (head.Length > 65536) return 2;
+        if (head.Length > Http11.Limits.SectionBytes) return 2;
         using var timeout = new CancellationTokenSource(FixtureOptions.ExchangeTimeout);
         using var socket = new TcpClient { NoDelay = true };
         await socket.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
         using var wire = new Wire(socket.GetStream(), timeout.Token);
         await wire.Write(head.ToString());
-        body.Position = 0;
         return await wire.Duplex(socket.Client, method, body, Console.OpenStandardOutput());
     }
 
@@ -64,10 +63,10 @@ sealed partial class Wire
         catch (SocketException) { } // The peer may already have closed.
     }
 
-    async Task<int> Duplex(Socket socket, string method, MemoryStream body, Stream output)
+    async Task<int> Duplex(Socket socket, string method, BodyBuffer body, Stream output)
     {
-        using var stage = new MemoryStream();
-        var writer = body.CopyToAsync(transport, token);
+        using var stage = new BodyBuffer();
+        var writer = transport.WriteAsync(body.Written, token);
         int final = 0;
         bool complete = false;
         try
@@ -91,8 +90,8 @@ sealed partial class Wire
             try { await writer; }
             catch (IOException) when (!complete || final >= 400) { }
         }
-        await output.WriteAsync(Encoding.ASCII.GetBytes($"{final} {stage.Length}\n"), token);
-        await output.WriteAsync(stage.GetBuffer().AsMemory(0, (int)stage.Length), token);
+        await WriteSummaryAsync(output, token, stage.Length, final);
+        await output.WriteAsync(stage.Written, token);
         return 0;
     }
 }

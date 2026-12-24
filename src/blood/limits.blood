@@ -9,4 +9,8 @@ priv const MAX_BODY_BYTES: u64 = 16777216
 priv const MAX_CHUNK_OVERHEAD: u64 = 1048576
 priv const MAX_WORKERS: u64 = 1024
 priv const MAX_TIMEOUT_MS: u64 = 2147483647
+
+// A single transport operation can transfer at most this many bytes.
+// Line, section and decoded payload limits are independent of read size.
+priv const IO_BLOCK_BYTES: u64 = 8192
 priv const DRAIN_READS: u64 = 8

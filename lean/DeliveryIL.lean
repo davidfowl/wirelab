@@ -5,7 +5,7 @@ namespace DeliveryIL
 open ByteRanges DeliveryBytes
 
 -- The parsed operands and successfully observed stage length are nonnegative.
--- This bound admits the parser's sentinel (limit + 1). Stream.Length is Int64.
+-- This bound admits the parser's sentinel (limit + 1). BodyBuffer.Length is Int64.
 def cap := 16777216
 
 structure Input where

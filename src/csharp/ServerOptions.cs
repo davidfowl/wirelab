@@ -51,6 +51,7 @@ internal static class Limits
     internal const int Requests = 100;
     internal const int Fields = 100;
     internal const int SectionBytes = 64 * 1024;
+    internal const int ReadBufferBytes = 8 * 1024;
     internal const int LineBytes = 8 * 1024;
     internal const int ChunkOverhead = 1024 * 1024;
     internal const int BodyBytes = 16 * 1024 * 1024;

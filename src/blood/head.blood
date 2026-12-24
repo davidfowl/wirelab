@@ -11,7 +11,7 @@ priv fn number(d: [u8]) -> Option<u64> {
     for b in d {
         if b < 48 || b > 57 { return .None }
         n = n * 10 + b.to_u64() - 48
-        if n > 16777216 { return .None }
+        if n > MAX_BODY_BYTES { return .None }
     }
     .Some(n)
 }
@@ -97,13 +97,13 @@ priv fn response_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incomin
     if status == 0 || status == 101 { return 0 }
     if status < 200 { msg.collect_reply = false }
     let digits = std.bytes.Bytes.new()
-    let budget = 65536u64 - buf.len() - 2
-    for count in 0..101 {
+    let budget = MAX_SECTION_BYTES - buf.len() - 2
+    for count in 0..(MAX_FIELDS + 1) {
         if line(peer, mut rx, mut buf, until)? != 0 { return 0 }
         if buf.len()+2 > budget { return 0 }
         budget -= buf.len()+2
         if buf.len() == 0 { break }
-        if count == 100 || !reply_field(buf.view_of(), mut msg, mut digits) { return 0 }
+        if count == MAX_FIELDS || !reply_field(buf.view_of(), mut msg, mut digits) { return 0 }
     }
     // RFC 9112 section 9.6. A 1xx ends at the blank line.
     if status < 200 && msg.close { return 0 }

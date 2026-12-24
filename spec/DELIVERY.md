@@ -45,7 +45,7 @@ every remaining digit after reaching the sentinel.
 
 The [C# client](../src/csharp/RangeClient.cs) stages the body and parses
 the field before calling PublishPartial. The synchronous method reads
-MemoryStream.Length, calls Fits and either throws or calls Emit with the
+[BodyBuffer.Length](../src/csharp/BodyBuffer.cs), calls Fits and either throws or calls Emit with the
 same output, body, cancellation token and the two returned positions.
 There is no await between measuring the body and this call.
 
@@ -55,7 +55,7 @@ copies bytes and resolved tokens from the Release assembly. [DeliveryIL](../lean
 recognizes two restricted instruction sequences. Their symbolic semantics
 model the comparison, immediate, branch polarity and output argument slots.
 An unsupported sequence fails the check. The model assumes a successful
-length read on the staged stream, bounded parsed positions and a canonical
+length read on the staged body, bounded parsed positions and a canonical
 Boolean. It trusts reflection, token resolution, this instruction model,
 Lean's kernel and the runtime.
 

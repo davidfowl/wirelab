@@ -66,12 +66,12 @@ internal sealed partial class FixtureApplication : ServerApplication
     }
 
     public override async Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
-        MemoryStream? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
+        BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
     {
         if (routing != 0)
             await MethodReply(wire, routing, resource, head.Close, tagged);
         else if (head.Method == "POST" && head.Path == "/stream")
-            await wire.Write("0\r\n\r\n");
+            await wire.EndChunksAsync();
         else if (head.Method == "POST" && head.Path == FixtureOptions.TrailerPath)
             await TraceReply(wire, body, trailers, head.Te && head.Willing && !localTrace, head.Close);
         else
@@ -79,7 +79,7 @@ internal sealed partial class FixtureApplication : ServerApplication
         return !head.Close;
     }
 
-    async Task ReplyAsync(Wire wire, RequestHead head, MemoryStream? body)
+    async Task ReplyAsync(Wire wire, RequestHead head, BodyBuffer? body)
     {
         int status = 200;
         ReadOnlyMemory<byte> data = default;
@@ -87,11 +87,11 @@ internal sealed partial class FixtureApplication : ServerApplication
         {
             case ("OPTIONS", "*"): status = 204; break;
             case ("GET" or "HEAD", FixtureOptions.HealthPath or "/status/304"): data = Health; break;
-            case ("GET" or "HEAD", "/authority"): data = Encoding.ASCII.GetBytes(head.Authority); break;
+            case ("GET" or "HEAD", "/authority"): data = Encoding.UTF8.GetBytes(head.Authority); break;
             case ("GET" or "HEAD", "/status/204"): status = 204; break;
             case ("GET" or "HEAD", "/status/205"): status = 205; break;
             case ("POST", FixtureOptions.EchoPath):
-                if (body != null) data = body.GetBuffer().AsMemory(0, (int)body.Length);
+                if (body != null) data = body.Written;
                 break;
             default: status = 404; break;
         }

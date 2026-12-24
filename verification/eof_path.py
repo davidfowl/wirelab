@@ -23,7 +23,7 @@ def extract(assembly,path):
     i,j=a['FilterOffset'],a['HandlerOffset']
     k,l=b['FilterOffset'],b['HandlerOffset']
     end=j+a['HandlerLength']
-    pump=find('Wire::System.Threading.Tasks.Task`1[Wire+Trailer[]] Pump(Mode, Int32, System.IO.MemoryStream, System.IO.Stream)')
+    pump=find('Wire::System.Threading.Tasks.Task`1[Wire+Trailer[]] Pump(Mode, Int32, BodyBuffer, System.IO.Stream)')
     result=find('System.Runtime.CompilerServices.TaskAwaiter`1[Wire+Trailer[]]::Trailer[] GetResult()')
     if not (b['TryOffset']<a['TryOffset']<=pump<result<i<j<end<=k<l and
             i==a['TryOffset']+a['TryLength'] and k==b['TryOffset']+b['TryLength'] and

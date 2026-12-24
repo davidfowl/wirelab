@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,19 +21,18 @@ sealed partial class Wire {
 
     // Keep the guard synchronous. There is no async resumption point between
     // measuring the completed body, checking the interval and authorizing output.
-    static Task PublishPartial(Stream output,MemoryStream stage,int first,int last,
+    static Task PublishPartial(Stream output,BodyBuffer stage,int first,int last,
                                int a,int b,int total,bool multipart,CancellationToken token) {
         if (!Fits(first,last,a,b,stage.Length,total,multipart)) throw new InvalidDataException();
         return Emit(output,stage,206,a,b,token);
     }
 
-    static async Task Emit(Stream output,MemoryStream stage,int status,int a,int b,CancellationToken token) {
-        string interval=status==206?$" {a}-{b}":"";
-        await output.WriteAsync(Encoding.ASCII.GetBytes($"{status} {stage.Length}{interval}\n"),token);
-        await output.WriteAsync(stage.GetBuffer().AsMemory(0,(int)stage.Length),token);
+    static async Task Emit(Stream output,BodyBuffer stage,int status,int a,int b,CancellationToken token) {
+        await WriteSummaryAsync(output, token, stage.Length, status, status == 206 ? a : null, b);
+        await output.WriteAsync(stage.Written,token);
     }
 
-    Task PublishRange(int status,int first,int last,MemoryStream stage,Stream output) {
+    Task PublishRange(int status,int first,int last,BodyBuffer stage,Stream output) {
         if (status==200 || (status==416 && rangeValue is null)) return Emit(output,stage,status,0,0,token);
         if (repeatedRange || rangeValue is null || !rangeValue.StartsWith("bytes ",StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException();
@@ -61,7 +59,7 @@ sealed partial class Wire {
             var (status,mode,size,_)=await Head(false);
             if (status<200) continue;
             if (status is not (200 or 206 or 416)) throw new InvalidDataException();
-            using var stage=new MemoryStream();
+            using var stage=new BodyBuffer();
             await Pump(mode,size,stage,null);
             await PublishRange(status,first,last,stage,output);
             return;

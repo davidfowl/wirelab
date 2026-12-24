@@ -32,7 +32,7 @@ def inspect_caller(path):
         raise ValueError('length branch')
     if [r['symbol'] for r in yes if r['name']=='ldstr']!=['Content-Length: ','\r\n']:
         raise ValueError('length literals')
-    if not any(r['symbol']=='System.IO.Stream::Int64 get_Length()' for r in yes):
+    if sum(r['name']=='callvirt' and r['symbol']=='BodyBuffer::Int64 get_Length()' for r in yes)!=1:
         raise ValueError('missing size read')
     inbound=[(r['start'],t) for r in rows for t in r['targets'] if span[0]['start']<t<end]
     if inbound!=[(span[11]['start'],span[15]['start'])] or any(span[0]['start']<t<end for t in report['roots']):

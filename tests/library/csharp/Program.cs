@@ -6,6 +6,12 @@ if (args is ["write-lifetime"])
     return;
 }
 
+if (args is ["body-lifetime"])
+{
+    BodyLifetime.Check();
+    return;
+}
+
 var options = new ServerOptions { Port = int.Parse(args[0]), MaxRequests = 2, MaxBodyBytes = 3 };
 await HttpServer.ListenAsync(options, (request, _) =>
 {

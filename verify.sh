@@ -102,6 +102,7 @@ if [[ ${1:-native} == native ]]; then
   python -u tla/check-trailer-relay.py --replay
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   python -u -m tests.library.handlers
   python -u -m tests.library.response_limits --replay-clients
   python -u -m tests.library.response_fields --all-splits

@@ -35,10 +35,10 @@ sealed partial class Wire
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Client.Shutdown(SocketShutdown.Send);
                     using var closing = new CancellationTokenSource(settings.DrainTimeout);
-                    byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.LineBytes);
+                    byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
                     try
                     {
-                        var window = discard.AsMemory(0, Limits.LineBytes);
+                        var window = discard.AsMemory(0, Limits.ReadBufferBytes);
                         for (int i = 0; i < Limits.DrainReads; i++)
                         {
                             closing.Token.ThrowIfCancellationRequested();
@@ -99,10 +99,11 @@ sealed partial class Wire
         return n;
     }
 
-    async Task<Trailer[]> Pump(Mode mode, int size, MemoryStream? stage, Stream? destination = null)
+    async Task<Trailer[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
     {
         if (mode == Mode.Empty) return [];
         if (mode is not (Mode.Fixed or Mode.Chunks or Mode.Eof)) throw new InvalidDataException();
+        int fixedLength = mode == Mode.Fixed ? size : 0;
         int remaining = options.MaxBodyBytes, overhead = Limits.ChunkOverhead;
         while (true)
         {
@@ -141,7 +142,7 @@ sealed partial class Wire
                     await destination.WriteAsync(input.AsMemory(pos, n), token);
                     await destination.FlushAsync(token);
                 }
-                else if (stage != null) stage.Write(input, pos, n);
+                else if (stage != null) stage.Append(input.AsSpan(pos, n), fixedLength);
                 else throw new InvalidOperationException("Missing body destination");
                 pos += n;
                 size -= n;
@@ -289,7 +290,7 @@ sealed partial class Wire
                 if (expect) await Write("HTTP/1.1 100 Continue\r\n\r\n");
                 bool buffer = handling == BodyHandling.Buffer;
                 bool hasPayload = mode == Mode.Chunks || length > 0;
-                using var stage = buffer && hasPayload ? new MemoryStream() : null;
+                using var stage = buffer && hasPayload ? new BodyBuffer() : null;
                 Stream? destination = buffer ? null : Stream.Null;
                 if (handling == BodyHandling.Stream)
                 {

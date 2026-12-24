@@ -226,7 +226,11 @@ if (delivery) {
     var fits=wire.GetMethod("Fits",BindingFlags.NonPublic|BindingFlags.Static)!;
     var emit=wire.GetMethod("Emit",BindingFlags.NonPublic|BindingFlags.Static)!;
     Type i=typeof(int), flag=typeof(bool), cancel=typeof(System.Threading.CancellationToken);
-    Type stream=typeof(Stream), stage=typeof(MemoryStream), task=typeof(System.Threading.Tasks.Task);
+    Type stream=typeof(Stream), stage=asm.GetType("BodyBuffer",true)!, task=typeof(System.Threading.Tasks.Task);
+    var lengthGetter=stage.GetProperty("Length",BindingFlags.Public|BindingFlags.Instance|BindingFlags.DeclaredOnly)?.GetGetMethod();
+    if (!stage.IsClass || !stage.IsSealed || stage.Module!=method.Module || lengthGetter is null ||
+        lengthGetter.ReturnType!=typeof(long) || lengthGetter.GetParameters().Length!=0)
+        throw new InvalidDataException("Unexpected body buffer length getter");
     void Signature(MethodInfo m,Type result,params Type[] args) {
         if (!m.IsStatic || m.IsGenericMethod || m.Module!=method.Module || m.ReturnType!=result ||
             !m.GetParameters().Select(p=>p.ParameterType).SequenceEqual(args))
@@ -248,7 +252,7 @@ if (delivery) {
     Console.WriteLine(JsonSerializer.Serialize(new {
         caller=Convert.ToHexString(bytes),
         check=Convert.ToHexString(check.GetILAsByteArray()!),
-        length=Reference(8,stream.GetProperty("Length")!.GetMethod!),
+        length=Reference(8,lengthGetter),
         fits=Reference(17,fits),
         error=Reference(24,typeof(InvalidDataException).GetConstructor(Type.EmptyTypes)!),
         emit=Reference(43,emit)

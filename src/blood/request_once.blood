@@ -12,7 +12,11 @@ priv fn custom_name(d: [u8]) -> bool {
 }
 
 priv fn request_once(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    if args.len() < 4 || args.len() > 200 || args.len()%2 != 0 { return 2 }
+    if args.len() < 4 || args.len()%2 != 0 { return 2 }
+    // Two fields belong to the writer (Host and Connection). A framed
+    // request also needs room for Content-Length, including a zero length.
+    let fields = (args.len() - 4) / 2
+    if fields > MAX_FIELDS - 2 { return 2 }
     let port = args[1]
     let method = args[2]
     let target = args[3]
@@ -30,7 +34,7 @@ priv fn request_once(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, st
     } else if scratch.len() == 0 || scratch.view_of()[0] != 47 || !component(scratch.view_of(), true) { return 2 }
     let tx = std.bytes.Bytes.new()
     tx.push_str("$method $target HTTP/1.1")
-    if tx.len() > 8192 { return 2 }
+    if tx.len() > MAX_LINE_BYTES { return 2 }
     tx.push_str("\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n")
     let i: u64 = 4
     while i < args.len() {
@@ -46,25 +50,25 @@ priv fn request_once(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, st
             if c != 9 && (c < 32 || c > 126) { return 2 }
         }
         tx.push_str(args[i+1])
-        if tx.len()-before > 8192 { return 2 }
+        if tx.len()-before > MAX_LINE_BYTES { return 2 }
         tx.push_str("\r\n")
-        if tx.len() > 65534 { return 2 }
+        if tx.len() > MAX_SECTION_BYTES - 2 { return 2 }
         i += 2
     }
     let body = std.bytes.Bytes.new()
     loop {
         scratch.clear()
-        if std.sys.Stdio.read_in_max(mut scratch, 8192)? == 0 { break }
-        if body.len()+scratch.len() > 16777216 || method == "GET" || method == "HEAD" || method == "OPTIONS" || method == "DELETE" { return 2 }
+        if std.sys.Stdio.read_in_max(mut scratch, IO_BLOCK_BYTES)? == 0 { break }
+        if body.len()+scratch.len() > MAX_BODY_BYTES || method == "GET" || method == "HEAD" || method == "OPTIONS" || method == "DELETE" { return 2 }
         body.push_bytes(scratch.view_of())
     }
     if body.len() > 0 || method == "POST" || method == "PUT" || method == "PATCH" {
-        if args.len() == 200 { return 2 }
+        if fields == MAX_FIELDS - 2 { return 2 }
         let size = body.len()
         tx.push_str("Content-Length: $size\r\n")
     }
     tx.push_str("\r\n")
-    if tx.len() > 65536 { return 2 }
+    if tx.len() > MAX_SECTION_BYTES { return 2 }
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(p.to_u16()), .None)?
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?

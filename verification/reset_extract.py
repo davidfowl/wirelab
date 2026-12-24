@@ -19,8 +19,8 @@ def cil(folder,callers=True):
                                               'brtrue.s','ldstr','newobj','throw']
                 or block[6]['targets']!=[rows[i+5]['start']]
                 or not re.fullmatch(r'Wire\+<'+name+r'>d__\d+::Int32 <status>5__\d+',block[1]['symbol'])
-                or not re.fullmatch(r'Wire\+<'+name+r'>d__\d+::System.IO.MemoryStream <stage>5__\d+',block[3]['symbol'])
-                or block[4]['symbol']!='System.IO.Stream::Int64 get_Length()'
+                or not re.fullmatch(r'Wire\+<'+name+r'>d__\d+::BodyBuffer <stage>5__\d+',block[3]['symbol'])
+                or block[4]['symbol']!='BodyBuffer::Int64 get_Length()'
                 or block[8]['symbol']!='System.IO.InvalidDataException::Void .ctor(System.String)'):
                 raise ValueError(name+' changed publication guard')
             if any(block[0]['start']<t<block[-1]['end'] for r in rows for t in r['targets']):

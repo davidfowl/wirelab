@@ -9,7 +9,7 @@ def extract(dll,out):
     fields={'writer':m.field('System.Threading.Tasks.Task <writer>5__\\d+')}
     for name,value,short,reader in [
         ('head','System.ValueTuple`4[System.Int32,Mode,System.Int32,System.Boolean]','ValueTuple`4','Head(Boolean)'),
-        ('body','Wire+Trailer[]','Trailer[]','Pump(Mode, Int32, System.IO.MemoryStream, System.IO.Stream)')]:
+        ('body','Wire+Trailer[]','Trailer[]','Pump(Mode, Int32, BodyBuffer, System.IO.Stream)')]:
         task=f'System.Threading.Tasks.Task`1[{value}]'
         start='Wire::'+task+' '+reader
         wrap=f'Wire::{task} WhileSending[{short}]({task}, System.Threading.Tasks.Task)'
