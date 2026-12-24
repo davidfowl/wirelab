@@ -1,3 +1,4 @@
+mod shutdown;
 use http11::{Request, Response, Server, ServerOptions};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -124,7 +125,11 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
 }
 
 fn main() -> std::io::Result<()> {
-    let port = std::env::args().nth(1).unwrap();
+    let mut args = std::env::args().skip(1);
+    let port = args.next().unwrap();
+    if port == "--shutdown" {
+        return shutdown::run(&args.next().unwrap(), args.next().unwrap().parse().unwrap());
+    }
     let options = ServerOptions { max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4, ..ServerOptions::default() };
     let gate = Arc::new(Gate { open: Mutex::new(false), changed: Condvar::new() });
     Server::bind(&format!("127.0.0.1:{port}"), options)?.serve(|request| handle(request, &gate))

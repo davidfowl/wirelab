@@ -48,7 +48,7 @@ priv fn workers<H: ?Discard + Handler + std.Shareable>(listener: std.os.Fd, opti
         }
         return
     }
-    accept_loop(listener, options) { peer => serve_application(peer, options, app, budget) ?? () }
+    accept_loop(listener, options) { peer => serve_application(peer, options, app, budget, .None, .None) ?? () }
 }
 
 // Only a worker that already owns a slot may accept a connection. Each

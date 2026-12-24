@@ -91,7 +91,20 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted a never-stop client under the weakened contract', digest(out))
+        clause = '    ensures { expired ≡ false → active ≡ true → result ≡ 1 }\n'
+        keep = 'else if active { 1 }'
+        if source.count(clause) != 1 or source.count(keep) != 1:
+            raise ValueError("missing graceful completion clause")
+        weak.write_text(source.replace(clause, '').replace(keep, 'else if active { 2 }'))
+        out = work / 'abort_active.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted immediate abort under the weakened stop contract', digest(out))
         controls=[
+            ('abort_active',keep,'else if active { 2 }',
+             ['expired ≡ false → active ≡ true → result ≡ 1']),
+            ('ignore_expiry','if expired { 2 }','if expired { 1 }',
+             ['expired ≡ true → result ≡ 2']),
             ('reject_exact_segment','if count > left { 0 }','if count >= left { 0 }',
              ['count ≤ left → result ≡ 1']),
             ('send_oversized_segment','if count > left { 0 }','if count > left { 1 }',

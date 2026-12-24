@@ -143,6 +143,10 @@ impl wire.Handler for App {
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
+        if args.len() == 3 && args[0] == "--shutdown" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            return shutdown_probe(port, std.num.parse_u64(args[2]) ?? 0)
+        }
         let .Some(port) = wire.port_number(args[0]) else { return 2 }
         let app = App { release: std.sync.Semaphore.new(0) }
         wire.listen(wire.ServerOptions { port, max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4 }, app)?

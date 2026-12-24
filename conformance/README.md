@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 45 behaviors across nine profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 56 behaviors across ten profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -17,6 +17,7 @@ python conformance/run.py storage -- ./my-echo-server
 python conformance/run.py stream -- ./my-streaming-server
 python conformance/run.py admission -- ./my-buffered-server
 python conformance/run.py pressure -- ./my-store
+python conformance/run.py shutdown -- ./my-lifecycle-adapter
 python conformance/run.py client -- ./my-client
 python conformance/run.py --port 0 client-api -- ./my-client '{port}'
 python conformance/run.py --port 0 duplex -- ./my-client '{port}'
@@ -31,14 +32,22 @@ python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-
 
 ### Graceful shutdown adapter
 
-Run this separate lifecycle check from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.
+Run the shutdown profile from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.
 
 ```sh
-python conformance/shutdown.py -- ./my-lifecycle-adapter
-python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean
+python conformance/run.py --case shutdown.full.expire shutdown -- ./my-lifecycle-adapter
+python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean --shutdown-action conformance/ShutdownAction.lean
 ```
 
-The observer warms an idle connection and one with a partial next head. It pauses the third connection at each of four boundaries. Implement the following fixture behavior on top of the public server API. Return 200 for each successful response. Use fixed lengths except for the chunked stream.
+Start with an empty listener. Once the adapter can stop and restart it, exercise a busy listener. The eleven schedules share the same control protocol.
+
+| Cases | State at stop | Expected outcome |
+|---|---|---|
+| `shutdown.empty.finish` | No connections | Drain immediately and restart. |
+| `held`, `stream`, `continue`, `write` | Two clients complete a probe. One stays idle, one starts a partial next head. A third pauses in the named phase. | Close the first two. Let the third finish on release or cancel it on expiry. |
+| `shutdown.full.finish` and `shutdown.full.expire` | Three clients each receive the first chunk. | Release all producers together or expire all three under a single deadline. |
+
+Implement the following fixture behavior on top of the public server API. Return 200 for each successful response. Use fixed lengths except for the chunked stream.
 
 | Request | Adapter behavior |
 |---|---|
@@ -46,16 +55,24 @@ The observer warms an idle connection and one with a partial next head. It pause
 | GET /held | Print `entered` from the handler. Wait for release before returning `done`. |
 | GET /stream | Write one chunk containing `d`. Wait for release before writing a chunk containing `one` and ending normally. |
 | POST /echo | Accept a four-byte upload with Expect. The client waits for 100 Continue before asking the host to stop. Echo the bytes when received. |
-| GET /write | Start an asynchronous write of 16 MiB of lowercase `w`. Print `writing`. Check that the write is still pending at stop and that its final result agrees with the shutdown outcome. |
+| GET /write | Write 16 MiB of lowercase `w` while host control remains responsive. Print `writing` when starting the write. Check that the write is still pending at stop and that its final result agrees with the shutdown outcome. |
 | GET /next | Count every invocation, including when writing the response fails. |
 
 1. Print `ready` after binding. When stdin says `stop`, close admission and the listener, initiate draining, then print `draining`. Leave the host control pipe operational.
 2. Read `release` or `wait`. Release permits the paused handler or producer to proceed. Wait leaves it paused for the grace period. The client controls upload and socket progress. Run both variants with a five-second grace for release and one second for expiry.
 3. After every slot exits, print `stopped Drained 0` or `stopped TimedOut 0`. The number is the actual successor count. On `restart`, rebind in the same process, print `ready` and serve the new probe. The last `stop` needs only the final drained report. Exit successfully.
 
-A newly serialized final head signals closure. An already committed head stays unchanged. An expired stream must end without a zero chunk. For the fixed write, the observer keeps the receive window small, waits for the shutdown report before reading on expiry and requires a nonempty proper prefix. A platform that buffers the entire write cannot establish this precondition. The timing checks allow 50 ms for early timer granularity and one second for scheduling after the deadline. These are test tolerances. The eight schedules report individually, separately from the nine-profile manifest.
+A newly serialized final head signals closure. An already committed head stays unchanged. An expired stream must end without a zero chunk. For the fixed write, the observer keeps the receive window small, waits for the shutdown report before reading on expiry and requires a nonempty proper prefix. A platform that buffers the entire write cannot establish this precondition. The timing checks allow 50 ms for early timer granularity and one second for scheduling after the deadline. These are test tolerances. For expiry, the observer watches all paused non-writing peers together for early completion. It relies on the adapter to witness a pending fixed write because the peer already has readable data.
+
+On Linux, optionally run `python conformance/shutdown.py --sockets -- ./my-lifecycle-adapter`. This samples socket descriptors in the adapter process at readiness, at the pause and after the stopped report. For nonempty runs it requires three additional distinct sockets at the pause and checks that all three disappear before restart. Use a single process without other socket activity. This diagnostic excludes pollers and other non-socket resources.
 
 [Shutdown.lean](../lean/Shutdown.lean) takes a model of remaining grace and live exchange IDs. Implement the clock and membership laws for one event in [ShutdownAdapter.lean](ShutdownAdapter.lean). The checker derives the exact surviving set over arbitrary finite histories. Map the stop gate and each retirement to your own code. The proof assumes fresh IDs and a trustworthy elapsed clock. [Shutdown.cfg](../tla/Shutdown.cfg) checks a different abstraction with one active exchange, one idle slot, a queued successor, two ticks and weak fairness for work as a whole. Six controls change admission, output completion, expiry, the deadline, restart or the close field. Removing `NoSuccessor` makes the late dispatch pass. Neither model checks wall-clock scheduling or compiles your server.
+
+#### Does the stop decision implement that rule?
+
+Model your operation in [ShutdownAction.lean](ShutdownAction.lean). For an occupied slot the inputs are whether the exchange is active and whether grace has expired. Map your API to 0 for interrupting reads, 1 for preserving the exchange and 2 for canceling both directions. The [decision proof](../lean/ShutdownDecision.lean) checks every result your relation permits, including whether it rules out the correct result. It then connects preservation to the live set over a finite history. This requires faithful slot ownership and expiry observations.
+
+Try deleting the active case by returning 0 whenever time remains. The proof should fail for `active = true` and `expired = false`. For a contract with implications, try dropping the obligation to preserve that exchange. A correct implementation could still satisfy that weaker contract, but the proof must fail again. The [native Rattle example](https://github.com/davidfowl/http11/blob/main/evidence/check-shutdown-action.py) generates the relation from source clauses. Use only trusted Lean files.
 
 ### Replay a project in CI
 
@@ -83,7 +100,7 @@ python conformance/suite.py adapters.json --require server --require client > co
 
 Each `--require` applies to **every** candidate. Use `--require-all-for NAME` to require a particular candidate and every profile on it. Removing that candidate or one of its profiles then fails the check even if other candidates pass. The checker validates the whole manifest before starting a process. A candidate can assign each profile to one command. Commands run in the current working directory. Use separate arguments without shell quoting inside the JSON. Ports default to ephemeral. For a fixed port, add a numeric `port` beside `command`. The report includes command arguments, so keep secrets out of them.
 
-The suite prints a summary to stderr. The JSON records the hashes of the manifest, vectors and both Python runners. Each candidate has one row per profile. A failure ends that profile, preserves the failing case and lists unrun cases under `untested`. The next profile can still run. A missing adapter leaves an entire profile untested. Exit 0 means every configured profile passed. Exit 1 means a test or launch failed. Invalid configuration or a missing required profile returns 2. Save the report alongside your candidate revision and binary hashes. Run [the proof checks](#3-connect-an-implementation-to-a-proof) separately.
+The suite prints a summary to stderr. The JSON records the hashes of the manifest, vectors, observer, shutdown helper and suite runner. Each candidate has one row per profile. A failure ends that profile, preserves the failing case and lists unrun cases under `untested`. The next profile can still run. A missing adapter leaves an entire profile untested. Exit 0 means every configured profile passed. Exit 1 means a test or launch failed. Invalid configuration or a missing required profile returns 2. Save the report alongside your candidate revision and binary hashes. Run [the proof checks](#3-connect-an-implementation-to-a-proof) separately.
 
 The [project manifest](project.json) is a worked example. Its programs come from the [HTTP/1.1 checkout](https://github.com/davidfowl/http11), outside the source kit. With those programs built, run the following from that checkout.
 
@@ -92,7 +109,7 @@ python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 139 schedules, including eleven for streaming output, four for admission and two for output pressure. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 150 schedules, including eleven for streaming output, four for admission, two for output pressure and eleven for shutdown. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -238,6 +255,7 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 | client.close-delimited, client-api.close | [RFC 9112 §§9.3 and 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) govern persistence and closure. A delivered reply can still end the connection. | [ClientReuse.exactly](../lean/ClientReuse.lean) characterizes reuse after one outstanding request. |
 | duplex.stall, duplex.stop, duplex.short, duplex.hint, duplex.early-ok | [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) recommends monitoring for errors. Stopping on every concurrent 4xx and 5xx is a stricter local policy. | [UploadPolicy](../lean/UploadPolicy.lean) separates delivery from reuse. [Duplex](../tla/Duplex.tla) checks bounded interleavings. The early 200 case goes beyond this model. |
 | expect.* | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits a finite wait. [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) controls closure. | [ContinueWait.exactly](../lean/ContinueWait.lean) characterizes permission to start. [TimedContinue](../tla/TimedContinue.tla) checks races with the timer. |
+| shutdown.* | [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) governs closure after signaling close. The stop gate and single deadline are host policy. | [Shutdown.lean](../lean/Shutdown.lean) characterizes the surviving exchanges. Count dispatches at handler entry because even a perfect EOF can hide extra work. |
 | pressure.progress | [RFC 9112 §§9.3.2 and 9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2) cover response order and concurrency. Independent progress, the slot bound and queueing at capacity are local policies. | [Pressure](../lean/Pressure.lean) covers the paused interval. [TLC](../tla/Pressure.tla) explores recovery and disconnect. Real-time scheduling remains open. |
 | admission.producer, admission.producer-abort | [RFC 9112 §§6.3 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-8) distinguish completed from truncated output. Holding a charge until the producer finishes or fails is a local policy. | [BodyBudget.probes](../lean/BodyBudget.lean) characterizes the balance seen by consecutive probes. [Dispatch](../tla/Dispatch.tla) tests whether a release request can run. |
 | admission.overlap, admission.release | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits an immediate final response. [§15.6.4](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) describes temporary overload. Exact charging is local policy. | [BodyBudget.fits](../lean/BodyBudget.lean) assumes atomic debits and one release per live charge. [Admission](../tla/Admission.tla) tests what happens if a caller breaks those assumptions. |

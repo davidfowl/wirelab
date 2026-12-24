@@ -17,6 +17,39 @@ class ObserverTests(unittest.TestCase):
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
 
+    def test_shutdown_control(self):
+        cases = [c for c in self.cases.values() if c["id"].startswith("shutdown.")]
+        self.assertEqual(len(cases), 11)
+        with patch("shutdown.schedule", return_value={"stop_ms": 1, "restart": True}) as schedule:
+            events = list(suite.run.observe("shutdown", cases, ["host"], 0))
+            self.assertTrue(all(e["passed"] for e in events))
+            self.assertEqual(schedule.call_count, 11)
+            schedule.reset_mock()
+            wrong = dict(cases[0], expire=True)
+            [failure] = suite.run.observe("shutdown", [wrong], ["host"], 0)
+            self.assertFalse(failure["passed"])
+            schedule.assert_not_called()
+
+    def test_shutdown_one_peer_expires_early(self):
+        first, a = socket.socketpair()
+        second, b = socket.socketpair()
+        status, host = socket.socketpair()
+        with first, a, second, b, status, host:
+            shutdown.check_grace([first, second], status, 0)
+            b.shutdown(socket.SHUT_WR)
+            with self.assertRaisesRegex(ValueError, "before release"):
+                shutdown.check_grace([first, second], status, 1)
+
+    def test_shutdown_descriptors(self):
+        samples = {"ready": ["runtime", "listener"],
+                   "paused": ["runtime", "listener", "a", "a", "b", "c"],
+                   "stopped": ["runtime"]}
+        report = shutdown.socket_report(samples)
+        self.assertEqual(report["paused"], {"descriptors": 6, "distinct": 5})
+        samples["stopped"].append("a")
+        with self.assertRaisesRegex(ValueError, "survived"):
+            shutdown.socket_report(samples)
+
     def test_shutdown_write_boundary(self):
         with patch.object(shutdown, "LENGTH", 4):
             self.assertEqual(shutdown.body_prefix(io.BytesIO(b"wwww"), False), 4)

@@ -35,6 +35,24 @@ For an unknown length use `wire.Stream {}`. Leave `res.body` empty. The server v
 
 The [writer](response_stream.blood) borrows the bytes until the call returns. It uses a nonblocking descriptor and waits on poll for capacity. All writes share one deadline. The callback is sequential, and the deadline cannot interrupt computation inside the handler. Return false on failure. Ignoring a failed write still suppresses the last chunk and prevents reuse. The default producer returns false. See the [test application](../../tests/library/blood/main.blood) and [completion proof](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
+## Stopping the listener
+
+Create one `wire.Shutdown.new()` per generation. With `std.tasks.PoolTasks` installed, run the listener in a scoped task. The host can then wait for a signal and request a drain.
+
+```blood
+let control = wire.Shutdown.new()
+scope {
+    let server = fork { try wire.listen_gracefully(options, app, control, grace_ms) }
+    if control.wait_bound() {
+        wait_for_stop_signal()
+        control.stop()
+    }
+    std.tasks.Task.join_ok(move server)
+}
+```
+
+Supply the host's `wait_for_stop_signal` and handle the returned result, including bind failure. `stop()` signals the request. Use `wait_draining()` to observe listener closure. At grace expiry, the listener cancels its worker scope. Application waits must cooperate with cancellation. See the [runnable adapter](../../tests/library/blood/shutdown.blood) and [shutdown rules](../../spec/SHUTDOWN.md).
+
 ## Protocol fixture
 
 [main.blood](main.blood) starts the listener on `127.0.0.1:18095` or dispatches a client command. Build with `blood build -o wire` in this directory and run `./wire serve`.

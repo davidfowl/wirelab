@@ -29,18 +29,21 @@ pub struct Phase<'a> {
 impl<'a> Phase<'a> {
     pub fn new(reader: &'a mut BufReader<TcpStream>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        let limit = u64::try_from(timeout.as_nanos()).unwrap_or(0);
-        Self { reader, budget: Budget { start: Instant::now(), limit }, timed_out: false }
+        Self { reader, budget: Budget::start(timeout), timed_out: false }
     }
 }
 
-struct Budget {
+pub(super) struct Budget {
     start: Instant,
     limit: u64,
 }
 
 impl Budget {
-    fn remaining(&self) -> u64 {
+    pub(super) fn start(timeout: Duration) -> Self {
+        Self { start: Instant::now(), limit: u64::try_from(timeout.as_nanos()).unwrap_or(0) }
+    }
+
+    pub(super) fn remaining(&self) -> u64 {
         // A gap beyond u64 nanoseconds has exhausted every valid budget.
         let elapsed = u64::try_from(self.start.elapsed().as_nanos()).unwrap_or(u64::MAX);
         clock::remaining(self.limit, elapsed)

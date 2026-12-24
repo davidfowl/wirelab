@@ -8,11 +8,13 @@ Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independen
 
 ## Test a new HTTP implementation
 
-Start with the [portable conformance kit](conformance). Start with [48 framing decisions](conformance#check-a-framing-decision-before-opening-a-socket) or supply a small server or client adapter. Run the same wire cases, check the independent Lean contracts and replay the TLA+ models. The kit explains how to add a rule and how to show that a test or proof actually detects a broken decision.
+Use the [portable conformance kit](conformance) to check [48 framing decisions](conformance#check-a-framing-decision-before-opening-a-socket) or supply a small server or client adapter. Run the same wire cases, check the independent Lean contracts and replay the TLA+ models. The kit explains how to add a rule and how to show that a test or proof actually detects a broken decision.
 
 ```sh
 python conformance/check.py --export http11-kit.zip
 ```
+
+The [shutdown example](spec/SHUTDOWN.md) shows why a new server should expose application events alongside the bytes it sends. A queued request ran after stop even though the response and EOF looked correct. Follow the example from the host counter to a Lean theorem, a native Rattle contract and a bounded multi-actor model.
 
 For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report lists every untested profile and any cases left after a failure. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
 

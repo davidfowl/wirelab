@@ -88,7 +88,7 @@ priv fn session(peer: std.os.Fd, options: ServerOptions) needs { std.sys.Stdio, 
         let req = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), close: index+1 == options.max_requests }
         let staged = std.bytes.Bytes.new()
         let head_deadline = deadline(options.header_timeout_ms)
-        let status = fields(Fixture { now: std.sys.Clock.wall() }, peer, mut rx, mut req, false, head_deadline)?
+        let status = fields(Fixture { now: std.sys.Clock.wall() }, peer, mut rx, mut req, false, head_deadline, .None)?
         if status == 1 { return }
         // Validate Host before applying the destination allowlist (spec/TARGETS.md).
         if status == 0 && req.connect && !req.tunnel_allowed { status = 403 }

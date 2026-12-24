@@ -126,3 +126,14 @@ pub fn stream_fits(left: usize, count: usize) -> u8
 {
     if count > left { 0 } else { 1 }
 }
+
+// Local shutdown policy (spec/SHUTDOWN.md). Interrupt a waiting head (0),
+// keep an admitted exchange (1), or interrupt both directions on expiry (2).
+#[total]
+pub fn shutdown_action(active: bool, expired: bool) -> u8
+    ensures { expired ≡ true → result ≡ 2 }
+    ensures { expired ≡ false → active ≡ false → result ≡ 0 }
+    ensures { expired ≡ false → active ≡ true → result ≡ 1 }
+{
+    if expired { 2 } else if active { 1 } else { 0 }
+}

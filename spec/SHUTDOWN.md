@@ -34,17 +34,39 @@ We serialize exchanges on a connection. A request crosses the shutdown gate afte
 
 The [C# listener](../src/csharp/Server.cs) registers cancellation while reading each head. It removes the callback before the final admission check. A concurrent stop either wins that check or permits the current exchange to finish. The session loop checks again before reading a successor. [Serialization](../src/csharp/Application.cs) samples the stop flag before preparing a new final head. A stop racing after that sample can leave the original head on the wire. The client must handle closure even without an explicit close field.
 
+The [Blood listener](../src/blood/shutdown.blood) checks the stop flag before reservation. Stop wakes tasks blocked on accept or an incomplete head. The coordinator starts the grace clock when it observes the request, closes the listener and acknowledges draining. Expiry cancels the worker scope. The [native Rattle listener](../src/rattle/src/shutdown.rs) uses the same lock for stop and admission. It duplicates socket handles so a different thread can interrupt I/O without taking ownership from the worker. The Linux listener uses read shutdown to wake blocked accepts.
+
 The public result describes **connection slots**. A normal drain can include an ordinary request error. A timeout requests cancellation and waits for slots to exit. A synchronous callback can prevent exit. A handler ignoring cancellation can continue application work after its connection closes. A closed socket cannot undo side effects. The shorter [TCP teardown budget](TEARDOWN.md) runs after FIN and also observes the shared deadline.
 
-## Three different checks
+## Evidence for the stop rule
 
 | Check | What would falsify it? |
 |---|---|
 | [Lean](../lean/Shutdown.lean) | Over any finite post-stop history, an exchange remains live exactly when it started live, has no retirement and elapsed time is less than the original grace. A step that grants a new ID or renews time violates the adapter laws. |
 | [TLA+](../tla/Shutdown.tla) | One active exchange, one idle slot, one queued successor, two ticks and a new generation. Weak fairness applies to work as a whole. TLC visits 45 states and checks progress and deadlock. Late dispatch, a fabricated terminator, immediate abort, renewed grace, early restart and missing close each fail a separate property. Remove `NoSuccessor` and the late dispatch passes in 45 states. |
-| [Loopback](../conformance/shutdown.py) | Three occupied slots, including idle and partial heads. Release or expire each of four active phases. Check response boundaries, the application counter, a refused new connection and same-process restart on the same address. In the blocked write case the fixture checks a real asynchronous write is pending across stop. |
+| [Loopback](../conformance/shutdown.py) | Eleven schedules per public listener. Stop an empty listener, release or expire one of four active phases alongside two waiting slots, then release or expire three paused producers together. Check response boundaries, the application counter, connection refusal and same-process restart on the same address. |
 
-The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. The eight schedules cover the public .NET listener. Blood and native Rattle still need lifecycle APIs and equivalent evidence. A restart on the same binary leaves rollout, rollback and external resource ownership open.
+The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
+
+## What did the native proof miss?
+
+The [Rattle function](../src/rattle/outbound/src/lib.rt) selects read shutdown for a waiting slot, preservation for an active exchange during grace, or cancellation of both directions at expiry. With the complete contract, Rattle rejected both premature cancellation and ignored expiry. We removed just the preservation clause and tried the premature cancellation again. Rattle accepted it. Both remaining obligations were true.
+
+The [independent check](../evidence/check-shutdown-action.py) translates the actual postconditions to Lean. [ShutdownDecision](../lean/ShutdownDecision.lean) relates **every allowed result** to the operation table and proves that preservation agrees with the live set after any finite history. The weakened contract fails for an active exchange before expiry. The caller must still supply an accurate admission and retirement history and an accurate expiry bit. This leaves the synchronization, clock sampling, mapping to OS calls and effect of cancellation outside the proof.
+
+## What did the host retain?
+
+On Linux we sampled the adapter process before connecting, once three clients were paused and after the stopped report, before rebinding. All ten occupied schedules per adapter gave the same counts. Cells show socket descriptors followed by distinct sockets in parentheses.
+
+| Public listener | Ready | Paused | Stopped |
+|---|---:|---:|---:|
+| Blood | 1 (1) | 4 (4) | 0 (0) |
+| Native Rattle | 2 (1) | 8 (4) | 0 (0) |
+| .NET 11 | 2 (2) | 5 (5) | 1 (1) |
+
+All three additional socket identities disappeared in every occupied run. Rattle's duplicates explain its extra descriptors. One socket remained in the .NET process. These counts cannot establish its purpose or account for non-socket resources.
+
+In the 16 MiB write case the peer withholds reads. The .NET adapter checks a pending asynchronous operation. Blood and Rattle mark entry and completion around a worker write. The host checks the operation spans stop and checks its outcome. The expiry case requires a nonempty incomplete prefix. The three-producer case pauses between writes, so simultaneous kernel write stalls remain a separate test.
 
 ## Does the existing Continue proof still hold?
 
@@ -55,7 +77,13 @@ We reran [the compiled admission check](../lean/CallerIL.lean) after changing th
 ```sh
 source env.sh
 dotnet build tests/library/csharp -c Release
-python conformance/shutdown.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --shutdown
+(cd tests/library/blood && blood build -o checks)
+(cd src/rattle && bazel build :handler_checks)
+python conformance/shutdown.py --sockets -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --shutdown
+python conformance/shutdown.py --sockets -- tests/library/blood/checks --shutdown
+python conformance/shutdown.py --sockets -- src/rattle/bazel-bin/handler_checks --shutdown
+python evidence/check-native-grant.py --outbound
+python evidence/check-shutdown-action.py
 python evidence/check-shutdown.py
 python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean --tlc ../scratch/tla2tools.jar
 ```

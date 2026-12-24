@@ -1,0 +1,95 @@
+namespace checks
+
+priv const LARGE: u64 = 16777216
+
+priv struct Probe {
+    fresh: bool,
+    event: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    release: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    successors: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    writing: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+}
+
+impl wire.Handler for Probe {
+    fn handle(app: Probe, req: wire.Request, mut res: wire.Response) {
+        let path = req.path.view_of()
+        if std.bytes.eq(path, b"/probe") {
+            res.body.push_str(if app.fresh { "new" } else { "ok" })
+        } else if std.bytes.eq(path, b"/held") {
+            app.event.notify_all()
+            if app.release.wait_cancel(.None) { res.body.push_str("done") }
+        } else if std.bytes.eq(path, b"/stream") {
+            res.stream = .Some(wire.Stream {})
+        } else if std.bytes.eq(path, b"/write") {
+            res.stream = .Some(wire.Stream { length: .Some(LARGE) })
+        } else if std.bytes.eq(path, b"/echo") {
+            res.body.push_bytes(req.body.view_of())
+        } else {
+            let _ = app.successors.fetch_add(1, std.sync.Ordering.Relaxed)
+            res.status = 404
+        }
+    }
+
+    fn produce(app: Probe, req: wire.Request, write: [u8] -> bool) -> bool {
+        if std.bytes.eq(req.path.view_of(), b"/stream") {
+            return write(b"d") && app.release.wait_cancel(.None) && write(b"one")
+        }
+        let bytes = std.bytes.Bytes.new()
+        bytes.resize(LARGE, 119)
+        app.writing.store(1, std.sync.Ordering.Release)
+        app.event.notify_all()
+        let success = write(bytes.view_of())
+        app.writing.store(if success { 2 } else { 3 }, std.sync.Ordering.Release)
+        success
+    }
+}
+
+priv fn command() -> str needs { std.sys.Stdio } {
+    let input = std.bytes.Bytes.new()
+    let _ = std.sys.Stdio.read_in(mut input) ?? 0
+    input.to_str_ascii() ?? ""
+}
+
+priv fn generation(options: wire.ServerOptions, grace: u64, fresh: bool) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let app = Probe { fresh }
+    let control = wire.Shutdown.new()
+    scope {
+        let server = fork { try wire.listen_gracefully(options, app, control, grace) }
+        let announce = fork {
+            if app.event.wait_cancel(.None) {
+                let event = if app.writing.load(std.sync.Ordering.Acquire) == 1 { "writing" } else { "entered" }
+                std.sys.Stdio.write_out("$event\n") ?? ()
+            }
+        }
+        let ok = control.wait_bound()
+        if ok { std.sys.Stdio.write_out("ready\n") ?? () }
+        ok = ok && command() == "stop\n"
+        let pending = app.writing.load(std.sync.Ordering.Acquire)
+        control.stop()
+        control.stop()
+        ok = ok && control.wait_draining() && pending <= 1 && app.writing.load(std.sync.Ordering.Acquire) == pending
+        if !fresh && ok {
+            std.sys.Stdio.write_out("draining\n") ?? ()
+            let action = command()
+            if action == "release\n" { app.release.notify_all() }
+            else if action != "wait\n" { ok = false }
+        }
+        let outcome = std.tasks.Task.join_ok(move server)
+        let .Ok(status) = outcome else { app.event.notify_all(); std.tasks.Task.join_ok(move announce); return false }
+        let result = if status is .Drained { "Drained" } else { "TimedOut" }
+        let successors = app.successors.load(std.sync.Ordering.Relaxed)
+        if pending == 1 {
+            let expected: u64 = if status is .Drained { 2 } else { 3 }
+            ok = ok && app.writing.load(std.sync.Ordering.Acquire) == expected
+        }
+        std.tasks.Task.cancel(move announce)
+        if ok { std.sys.Stdio.write_out("stopped $result $successors\n") ?? () }
+        ok
+    }
+}
+
+priv fn shutdown_probe(port: u16, grace: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let options = wire.ServerOptions { port, workers: 3 }
+    if !generation(options, grace, false) || command() != "restart\n" { return 1 }
+    if generation(options, grace, true) { 0 } else { 1 }
+}

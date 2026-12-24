@@ -104,6 +104,7 @@ def report(manifest, vectors, required, full=()):
     results = {name: replay(plan, spec["cases"]) for name, plan in candidates.items()}
     rows = [row for candidate in results.values() for row in candidate]
     return dict(version=1, manifestSha256=digest(manifest), vectorsSha256=digest(vectors),
+                shutdownSha256=digest(Path(run.__file__).with_name("shutdown.py").read_bytes()),
                 observerSha256=digest(Path(run.__file__).read_bytes()), suiteSha256=digest(Path(__file__).read_bytes()),
                 required=sorted(set(required)), requireAllFor=sorted(set(full)), candidates=results,
                 passedSchedules=sum(row["passedSchedules"] for row in rows),

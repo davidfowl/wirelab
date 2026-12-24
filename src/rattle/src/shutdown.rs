@@ -1,0 +1,215 @@
+//! Graceful stop on Linux. See spec/SHUTDOWN.md for admission and expiry.
+#[cfg(not(feature = "contracts"))]
+use super::outbound;
+use super::{phase::Budget, Request, Response, Server};
+use std::io;
+use std::net::{Shutdown, TcpStream};
+use std::os::fd::OwnedFd;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ShutdownResult { Drained, TimedOut }
+
+pub struct GracefulServer {
+    server: Server,
+    control: ShutdownHandle,
+}
+
+#[derive(Clone)]
+pub struct ShutdownHandle {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+struct State {
+    listener: Option<TcpStream>,
+    slots: Vec<Option<Peer>>,
+    workers: usize,
+    grace: Duration,
+    stopped: Option<Budget>,
+    expired: bool,
+}
+
+struct Peer {
+    socket: TcpStream,
+    active: bool,
+}
+
+impl State {
+    fn interrupt(&self) {
+        for peer in self.slots.iter().flatten() {
+            let how = match outbound::shutdown_action(peer.active, self.expired) {
+                0 => Shutdown::Read,
+                1 => continue,
+                _ => Shutdown::Both,
+            };
+            let _ = peer.socket.shutdown(how);
+        }
+    }
+}
+
+impl Server {
+    /// Consume the listener. Each occupied slot needs one extra socket
+    /// descriptor so the coordinator can interrupt a blocked read or write.
+    pub fn graceful(self, grace: Duration) -> io::Result<GracefulServer> {
+        if grace.is_zero() || grace.as_nanos() > u64::MAX as u128 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // Linux shutdown(SHUT_RD) wakes every blocked accept and closes
+        // the backlog. Only use the duplicate for shutdown, never for I/O.
+        let listener = TcpStream::from(OwnedFd::from(self.listener.try_clone()?));
+        let mut slots = Vec::new();
+        for _ in 0..self.options.workers { slots.push(None); }
+        let state = State {
+            listener: Some(listener), slots, workers: self.options.workers,
+            grace, stopped: None, expired: false,
+        };
+        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new() });
+        Ok(GracefulServer { server: self, control: ShutdownHandle { shared } })
+    }
+}
+
+impl ShutdownHandle {
+    /// Close admission once. Repeated calls cannot renew the grace period.
+    pub fn stop(&self) -> io::Result<()> {
+        let mut state = self.shared.state.lock().unwrap();
+        if let Some(listener) = &state.listener {
+            let start = Budget::start(state.grace);
+            listener.shutdown(Shutdown::Read)?;
+            state.listener = None;
+            state.stopped = Some(start);
+            state.interrupt();
+            self.shared.changed.notify_all();
+        }
+        Ok(())
+    }
+
+    pub fn is_stopping(&self) -> bool {
+        self.shared.state.lock().unwrap().stopped.is_some()
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.shared.state.lock().unwrap().expired
+    }
+
+    /// A cooperative application can wait for expiry on a blocked operation.
+    /// Returns false if all workers have already finished.
+    pub fn wait_cancelled(&self) -> bool {
+        let state = self.shared.state.lock().unwrap();
+        let state = self.shared.changed.wait_while(state, |s| !s.expired && s.workers != 0).unwrap();
+        state.expired
+    }
+}
+
+pub(super) struct Worker<'a> {
+    control: &'a ShutdownHandle,
+    index: usize,
+}
+
+impl Worker<'_> {
+    pub(super) fn stopping(&self) -> bool { self.control.is_stopping() }
+
+    pub(super) fn cancelled(&self) -> bool { self.control.is_cancelled() }
+
+    // Stop and head admission must agree on which side of the gate this
+    // exchange belongs to, even when its whole head is already buffered.
+    pub(super) fn phase(&self, active: bool) -> Option<()> {
+        let mut state = self.control.shared.state.lock().unwrap();
+        if state.stopped.is_some() { return None; }
+        state.slots[self.index].as_mut()?.active = active;
+        Some(())
+    }
+
+    fn run(&self, server: &Server, handler: &impl Fn(Request) -> Response) {
+        let shared = &self.control.shared;
+        while !self.stopping() {
+            let accepted = server.listener.accept().and_then(|(socket, _)| {
+                let duplicate = socket.try_clone()?;
+                Ok((socket, duplicate))
+            });
+            match accepted {
+                Ok((socket, duplicate)) => {
+                    {
+                        let mut state = shared.state.lock().unwrap();
+                        if state.stopped.is_some() { break; }
+                        state.slots[self.index] = Some(Peer { socket: duplicate, active: false });
+                    }
+                    let _ = server.drive(socket, handler, Some(self));
+                    shared.state.lock().unwrap().slots[self.index] = None;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    let state = shared.state.lock().unwrap();
+                    let _ = shared.changed.wait_timeout_while(state, server.options.accept_retry_delay,
+                        |s| s.stopped.is_none()).unwrap();
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Worker<'_> {
+    fn drop(&mut self) {
+        let shared = &self.control.shared;
+        let mut state = shared.state.lock().unwrap();
+        state.slots[self.index] = None;
+        state.workers -= 1;
+        shared.changed.notify_all();
+    }
+}
+
+impl GracefulServer {
+    pub fn shutdown_handle(&self) -> ShutdownHandle { self.control.clone() }
+
+    pub fn serve(self, handler: impl Fn(Request) -> Response + Sync) -> io::Result<ShutdownResult> {
+        let server = &self.server;
+        let handler = &handler;
+        std::thread::scope(|scope| {
+            for index in 0..server.options.workers {
+                let worker = Worker { control: &self.control, index };
+                if let Err(e) = std::thread::Builder::new().spawn_scoped(scope, move || worker.run(server, handler)) {
+                    // The failed spawn drops its worker. Exclude the remaining
+                    // unstarted slots and bound any operations already in flight.
+                    self.control.shared.state.lock().unwrap().workers -= server.options.workers - index - 1;
+                    self.control.stop()?;
+                    self.monitor();
+                    return Err(e);
+                }
+            }
+            Ok(self.monitor())
+        })
+    }
+
+    fn monitor(&self) -> ShutdownResult {
+        let shared = &self.control.shared;
+        let state = shared.state.lock().unwrap();
+        let mut state = shared.changed.wait_while(state, |s| s.stopped.is_none() && s.workers != 0).unwrap();
+        while state.workers != 0 {
+            let left = Duration::from_nanos(state.stopped.as_ref().unwrap().remaining());
+            if left.is_zero() {
+                state.expired = true;
+                state.interrupt();
+                shared.changed.notify_all();
+                // The surrounding thread scope still joins every owner.
+                return ShutdownResult::TimedOut;
+            }
+            state = shared.changed.wait_timeout(state, left).unwrap().0;
+        }
+        ShutdownResult::Drained
+    }
+}
+
+// A retained handle must not keep an unused listener bound after drop.
+impl Drop for GracefulServer {
+    fn drop(&mut self) {
+        let mut state = self.control.shared.state.lock().unwrap();
+        state.listener = None;
+        state.workers = 0;
+        self.control.shared.changed.notify_all();
+    }
+}

@@ -1,0 +1,188 @@
+namespace wire
+
+/// One control per listener generation. Stop requests are idempotent.
+pub struct Shutdown {
+    priv once: std.sync.Semaphore,
+    priv failed: std.sync.WaitFlag,
+    priv bound: std.sync.WaitFlag,
+    priv requested: std.sync.WaitFlag,
+    priv draining: std.sync.WaitFlag,
+    priv expired: std.sync.WaitFlag,
+    priv done: std.sync.WaitFlag,
+}
+
+pub fn Shutdown.new() -> Shutdown {
+    Shutdown {
+        once: std.sync.Semaphore.new(1),
+        failed: std.sync.WaitFlag.new(), bound: std.sync.WaitFlag.new(), requested: std.sync.WaitFlag.new(),
+        draining: std.sync.WaitFlag.new(), expired: std.sync.WaitFlag.new(),
+        done: std.sync.WaitFlag.new(),
+    }
+}
+
+pub fn Shutdown.stop(control: view Shutdown) { control.requested.notify_all() }
+pub fn Shutdown.is_stopping(control: view Shutdown) -> bool { control.requested.is_set() }
+pub fn Shutdown.is_cancelled(control: view Shutdown) -> bool { control.expired.is_set() }
+pub fn Shutdown.wait_bound(control: view Shutdown) -> bool { control.bound.wait_cancel(.None) && !control.failed.is_set() }
+pub fn Shutdown.wait_draining(control: view Shutdown) -> bool { control.draining.wait_cancel(.None) && !control.failed.is_set() }
+
+@derive(Copy)
+pub enum ShutdownResult { Drained, TimedOut }
+
+// A worker only needs a wake handle while waiting for accept or head bytes.
+// Stop closes the listener under the same mutex used for nonblocking accept.
+// No descriptor numbers survive a close.
+priv struct HeadWait {
+    stopping: std.sync.WaitFlag,
+    wake: std.sync.Mutex<Option<std.sys.Waker>>,
+}
+
+priv fn HeadWait.interrupt(slot: view HeadWait) {
+    slot.stopping.notify_all()
+    slot.wake.with { w => if w is .Some(handle) { handle.wake() } }
+}
+
+priv fn clear_wait(slot: view HeadWait) {
+    let previous = slot.wake.with { w => std.mem.replace(mut w, .None) }
+    if move previous is .Some(handle) { handle.release() }
+}
+
+priv fn arm_wait(slot: view HeadWait, mut poll: std.sys.Poller) fails { std.sys.IoError } {
+    let handle = poll.waker(std.sys.WAKE_TOKEN)?
+    slot.wake.with { w =>
+        let previous = std.mem.replace(mut w, .Some(handle.share()))
+        if move previous is .Some(old) { old.release() }
+    }
+    handle.release()
+}
+
+priv fn interrupted(slot: Option<view HeadWait>) -> bool {
+    if slot is .Some(gate) { return gate.stopping.is_set() }
+    false
+}
+
+priv struct Acceptor {
+    socket: std.sync.Mutex<Option<std.os.Fd>>,
+    slots: Vec<HeadWait>,
+}
+
+priv fn next_peer(listener: Acceptor, slot: view HeadWait) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    arm_wait(slot, mut poll)?
+    defer { clear_wait(slot) }
+    let registered = false
+    let events: Vec<std.sys.PollEvent> = []
+    while !slot.stopping.is_set() && !std.tasks.scope_cancelled() {
+        let result = listener.socket.with { current =>
+            try accept_ready(current, mut poll, mut registered)
+        }
+        match move result {
+            .Ok(accepted) => if move accepted is .Some(peer) { return .Some(move peer) },
+            .Err(error) => fail error,
+        }
+        if slot.stopping.is_set() { break }
+        let _ = std.sys.Poll.wait(mut poll, mut events, .None)?
+    }
+    .None
+}
+
+priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, index: u64, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    if count > 1 {
+        scope {
+            let other = fork { controlled_workers(listener, options, app, control, budget, index, count / 2) }
+            controlled_workers(listener, options, app, control, budget, index + count / 2, count - count / 2)
+            std.tasks.Task.join_ok(move other)
+        }
+        return
+    }
+    let slots = listener.slots.view_linear()
+    let slot: view HeadWait = slots[index]
+    while !control.is_stopping() && !std.tasks.scope_cancelled() {
+        let accepted = next_peer(listener, slot) catch {
+            std.sys.IoError { .. } => {
+                let _ = control.requested.wait_cancel(.Some(options.accept_retry_ms * 1000000))
+                continue
+            }
+        }
+        let .Some(peer) = move accepted else { return }
+        defer { std.sys.Net.close(move peer) ?? () }
+        serve_application(peer, options, app, budget, .Some(slot), .Some(control)) ?? ()
+        if !control.is_cancelled() { finish_output(peer, options.drain_timeout_ms) ?? () }
+    }
+}
+
+priv fn Acceptor.close(listener: Acceptor) needs { std.sys.Net } {
+    let current = listener.socket.with { fd => std.mem.replace(mut fd, .None) }
+    if move current is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+    let slots = listener.slots.view_linear()
+    for i in 0..slots.len {
+        let slot: view HeadWait = slots[i]
+        HeadWait.interrupt(slot)
+    }
+}
+
+priv fn Acceptor.release(move listener: Acceptor) needs { std.sys.Net } {
+    let socket = std.sync.Mutex.into_inner(move listener.socket)
+    if move socket is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+    listener.slots.drain_with { move slot =>
+        let pending = std.sync.Mutex.into_inner(move slot.wake)
+        if move pending is .Some(waker) { waker.release() }
+    }
+}
+
+/// One absolute grace interval covers all outstanding transactions. Application
+/// waits must cooperate with task cancellation. See spec/SHUTDOWN.md.
+pub fn listen_gracefully<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    if !control.once.try_acquire(1) { fail std.sys.io_of(std.os.EINVAL, "") }
+    errdefer { control.failed.notify_all(); control.bound.notify_all(); control.draining.notify_all() }
+    if grace_ms == 0 || grace_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
+    let fd = bind_listener(options)?
+    std.sys.Net.set_nonblocking(fd, true) catch {
+        std.sys.IoError { kind, path } => {
+            std.sys.Net.close(move fd) ?? ()
+            fail std.sys.IoError { kind, path }
+        }
+    }
+    let slots = Vec.new_linear<HeadWait>()
+    for _ in 0..options.workers.to_u64() {
+        slots.push_linear(HeadWait { stopping: std.sync.WaitFlag.new(), wake: std.sync.Mutex.new<Option<std.sys.Waker>>(.None) })
+    }
+    let listener = Acceptor { socket: std.sync.Mutex.new<Option<std.os.Fd>>(.Some(move fd)), slots: move slots }
+    defer { listener.release() }
+    let budget = std.sync.Semaphore.new(options.max_buffered_body_bytes)
+    scope {
+        let token = std.tasks.scope_token()
+        let serving = fork {
+            controlled_workers(listener, options, app, control, budget, 0, options.workers.to_u64())
+            control.done.notify_all()
+        }
+        control.bound.notify_all()
+        let _ = control.requested.wait_cancel(.None)
+        let until = deadline(grace_ms)
+        listener.close()
+        control.draining.notify_all()
+        let now = std.sys.Clock.now()
+        if !control.done.is_set() && (now >= until || !control.done.wait_cancel(.Some(until - now))) {
+            control.expired.notify_all()
+            token.cancel()
+        }
+        std.tasks.Task.join_ok(move serving)
+    }
+    if control.is_cancelled() { .TimedOut } else { .Drained }
+}
+
+priv fn accept_ready(current: Option<std.os.Fd>, mut poll: std.sys.Poller, mut registered: bool) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let .Some(fd) = current else { return .None }
+    if !registered {
+        std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        registered = true
+    }
+    let peer = std.sys.Net.accept_nonblocking(fd) catch {
+        std.sys.IoError { kind, path } => {
+            if kind is .WouldBlock { return .None }
+            fail std.sys.IoError { kind, path }
+        }
+    }
+    .Some(move peer)
+}

@@ -200,10 +200,11 @@ pub trait Handler {
     fn produce(_app: Self, _req: Request, _write: [u8] -> bool) -> bool { false }
 }
 
-priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
+        if control is .Some(stop) && stop.is_stopping() { return }
         let req = Incoming {
             capture: true,
             max_body: options.max_body_bytes,
@@ -214,7 +215,10 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
         // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
         // whole head so each byte cannot restart the clock (CVE-2018-12122,
         // lean/PhaseClock.lean).
-        let status = fields(Buffered {}, peer, mut rx, mut req, false, deadline(options.header_timeout_ms))?
+        let status = fields(Buffered {}, peer, mut rx, mut req, false, deadline(options.header_timeout_ms), slot)?
+        // The last stop observation before reservation and 100 Continue
+        // admits this exchange, including a later body and handler.
+        if control is .Some(stop) && stop.is_stopping() { return }
         if status == 1 { return }
         if status == 0 && req.connect { status = 501 }
         if status == 0 && req.length > options.max_body_bytes { status = 413 }
@@ -237,12 +241,15 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
             status = body_in(peer, mut rx, mut req, mut data, deadline(options.body_timeout_ms))?
         }
         if status == 0 {
+            if std.tasks.scope_cancelled() { return }
             req.request.authority.push_bytes(req.host.view_of())
             req.request.body = move data
             let res = Response {}
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             Handler.handle(app, req.request, mut res)
+            if std.tasks.scope_cancelled() { return }
+            if control is .Some(stop) && stop.is_stopping() { req.close = true }
             let tail = std.bytes.Bytes.new()
             match encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing) {
                 .Invalid => { status = 500 },

@@ -101,7 +101,7 @@ def audit(graph,project):
         require(not {'--axiom', '--unproved', '--trial'}.intersection(step['arguments']),
                 'Unexpected proof option for declaration')
     library = stage('//:http11', 'Theorem')
-    require({'src/lib.rs', 'src/phase.rs', 'src/connection.rs'} <= inputs(library), 'Missing shared library reader')
+    require({'src/lib.rs', 'src/phase.rs', 'src/connection.rs', 'src/shutdown.rs'} <= inputs(library), 'Missing shared library reader')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
                          ('client_example', 'examples/client_example.rs'), ('handler_checks', 'checks/handler.rs')):
@@ -109,6 +109,8 @@ def audit(graph,project):
         linked = stage('//:' + name, 'Verdict')
         published = stage('//:' + name, 'Publish')
         require(source in inputs(example), 'Missing application ' + name)
+        if name == 'handler_checks':
+            require('checks/shutdown.rs' in inputs(example), 'Missing shutdown adapter')
         for step in (library, example, linked):
             require(not {'--axiom','--unproved','--trial'}.intersection(step['arguments']), 'Unexpected option ' + name)
         for producer, suffix, consumer in [

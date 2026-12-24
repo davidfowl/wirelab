@@ -7,6 +7,7 @@
         {"profiles": ["server", "storage"], "command": ["dotnet", "examples/csharp/bin/Release/net11.0/Example.dll"]},
         {"profiles": ["pressure"], "slots": 128, "command": ["dotnet", "comparison/boundary/csharp/bin/Release/net11.0/Store.dll"]},
         {"profiles": ["stream", "admission"], "command": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll"]},
+        {"profiles": ["shutdown"], "command": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--shutdown"]},
         {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["dotnet", "examples/client/csharp/bin/Release/net11.0/ClientExample.dll", "{port}"]}
       ]
     },
@@ -16,6 +17,7 @@
         {"profiles": ["server", "storage"], "command": ["examples/blood/hello"]},
         {"profiles": ["pressure"], "slots": 8, "command": ["comparison/boundary/blood/store"]},
         {"profiles": ["stream", "admission"], "command": ["tests/library/blood/checks"]},
+        {"profiles": ["shutdown"], "command": ["tests/library/blood/checks", "--shutdown"]},
         {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["examples/client/blood/client", "{port}"]}
       ]
     },
@@ -25,6 +27,7 @@
         {"profiles": ["server", "storage"], "command": ["src/rattle/bazel-bin/hello"]},
         {"profiles": ["pressure"], "slots": 8, "command": ["src/rattle/bazel-bin/store"]},
         {"profiles": ["stream", "admission"], "command": ["src/rattle/bazel-bin/handler_checks"]},
+        {"profiles": ["shutdown"], "command": ["src/rattle/bazel-bin/handler_checks", "--shutdown"]},
         {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["src/rattle/bazel-bin/client_example", "{port}"]}
       ]
     },

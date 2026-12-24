@@ -20,6 +20,7 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
     files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown") for ext in ("tla", "cfg")]
+    files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "framing.py", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
@@ -30,18 +31,21 @@ def export(path):
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def proofs(work, adapter, client, upload, gate, pressure, shutdown):
+def proofs(work, adapter, client, upload, gate, pressure, shutdown, action):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
                                 text=True, cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name == "Check":
-            for claim in ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
+        if name in ("Check", "ShutdownDecision"):
+            claims = ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "uploadStops", "continueStarts",
-                          "shutdownLive", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff"):
-                match = re.search(rf"'{claim}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
+                          "shutdownLive", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
+            if name == "ShutdownDecision":
+                claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
+            for claim in claims:
+                match = re.search(rf"'{re.escape(claim)}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
                 if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
                     raise RuntimeError("Unexpected assumptions for " + claim + "\n" + result.stdout)
         print(result.stdout, end="")
@@ -49,6 +53,10 @@ def proofs(work, adapter, client, upload, gate, pressure, shutdown):
     for name in MODULES:
         shutil.copyfile(ROOT / "lean" / (name + ".lean"), work / (name + ".lean"))
         compile_module(name)
+    shutil.copyfile(action, work / "ShutdownAction.lean")
+    compile_module("ShutdownAction")
+    shutil.copyfile(ROOT / "lean/ShutdownDecision.lean", work / "ShutdownDecision.lean")
+    compile_module("ShutdownDecision")
     shutil.copyfile(adapter, work / "Adapter.lean")
     compile_module("Adapter")
     shutil.copyfile(client, work / "ClientAdapter.lean")
@@ -244,6 +252,7 @@ if __name__ == "__main__":
     parser.add_argument("--continue-adapter", type=Path, help="check a local Lean model of Expect decisions")
     parser.add_argument("--pressure-adapter", type=Path, help="check a local model of independent dispatch")
     parser.add_argument("--shutdown-adapter", type=Path, help="check a local model of graceful stop")
+    parser.add_argument("--shutdown-action", type=Path, help="check a local model of the per-slot stop decision")
     parser.add_argument("--tlc", type=Path, help="run the models and their controls with this tla2tools.jar")
     args = parser.parse_args()
     if not any(vars(args).values()):
@@ -251,12 +260,13 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         if any((args.lean, args.adapter, args.client_adapter, args.upload_adapter,
-                args.continue_adapter, args.pressure_adapter, args.shutdown_adapter)):
+                args.continue_adapter, args.pressure_adapter, args.shutdown_adapter, args.shutdown_action)):
             proofs(work, args.adapter or HERE / "Adapter.lean", args.client_adapter or HERE / "ClientAdapter.lean",
                    args.upload_adapter or HERE / "UploadAdapter.lean",
                    args.continue_adapter or HERE / "ContinueAdapter.lean",
                    args.pressure_adapter or HERE / "PressureAdapter.lean",
-                   args.shutdown_adapter or HERE / "ShutdownAdapter.lean")
+                   args.shutdown_adapter or HERE / "ShutdownAdapter.lean",
+                   args.shutdown_action or HERE / "ShutdownAction.lean")
         if args.lean:
             client_control(work)
         if args.tlc:

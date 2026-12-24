@@ -13,7 +13,7 @@ import time
 HOST = "127.0.0.1"
 TIMEOUT = 8
 CLIENTS = ("client", "client-api", "duplex", "expect")
-PROFILES = ("server", "storage", "stream", "admission", "pressure", *CLIENTS)
+PROFILES = ("server", "storage", "stream", "admission", "pressure", "shutdown", *CLIENTS)
 CASES = Path(__file__).with_name("cases.json")
 
 
@@ -499,6 +499,10 @@ def expect(case, listener, command):
 
 
 def observe(profile, cases, command, port):
+    if profile == "shutdown":
+        from shutdown import observe_cases
+        yield from observe_cases(cases, command, port or 0)
+        return
     is_client = profile in CLIENTS
     port = port if port is not None else (18093 if is_client else 0)
     context = socket.create_server((HOST, port)) if is_client else endpoint(command, port)

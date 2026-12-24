@@ -60,6 +60,24 @@ Callers constructing every field explicitly must supply the new shared limit. Yo
 
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 
+## Stopping the listener on Linux
+
+Choose a nonzero grace duration at startup. Give the control handle to your signal or management thread before calling `serve`.
+
+```rust
+let server = Server::bind(address, options)?.graceful(grace)?;
+let stop = server.shutdown_handle();
+std::thread::scope(|scope| {
+    scope.spawn(move || {
+        wait_for_stop_signal();
+        stop.stop().expect("stop listener");
+    });
+    server.serve(handler)
+})
+```
+
+Supply the signal source and handler. The result distinguishes `Drained` from `TimedOut`. Repeated stop calls share one deadline. Blocking application code must cooperate with cancellation, for example through a cloned handle's `is_cancelled()` or `wait_cancelled()`. Budget one additional descriptor for the listener and one for every occupied slot. See the [runnable adapter](checks/shutdown.rs) and [shutdown rules](../../spec/SHUTDOWN.md).
+
 ## Protocol fixture
 
 The [native build](BUILD.bazel) compiles Rattle’s Rust dialect with the `contracts` feature. The `.rs` files contain the socket and protocol implementation. The `.rt` files define the verified components. A separate rustc compatibility build skips native verification.
@@ -68,6 +86,6 @@ The [native build](BUILD.bazel) compiles Rattle’s Rust dialect with the `contr
 - [message.rs](src/message.rs) parses message heads and bodies. [client.rs](src/client.rs) handles requests, uploads and pipelined responses.
 - [handoff.rs](src/handoff.rs) handles CONNECT and Upgrade.
 
-The eight native components cover [read budgets](clock/src/lib.rt), [line endings](lines/src/lib.rt), [transfer codings](chain/src/lib.rt), [framing](framing/src/lib.rt), [upload permission](grant/src/lib.rt), [205 content](reset/src/lib.rt), [buffered response writing](outbound/src/lib.rt) and [trailer name appends](declaration/src/lib.rt). The outbound component checks the [body plan](../../spec/OUTBOUND.md), [space reserved for generated fields](../../spec/SECTIONS.md#how-many-fields-can-a-handler-return), [serialized line widths](../../spec/RESPONSE-FIELDS.md) and [trailer selection](../../spec/RESPONSE-TRAILERS.md#what-did-we-prove-about-sending). Their proofs cover individual decisions. See the [build instructions and proof limits](../../evidence/NATIVE.md).
+The eight native components cover [read budgets](clock/src/lib.rt), [line endings](lines/src/lib.rt), [transfer codings](chain/src/lib.rt), [framing](framing/src/lib.rt), [upload permission](grant/src/lib.rt), [205 content](reset/src/lib.rt), [buffered response writing](outbound/src/lib.rt) and [trailer name appends](declaration/src/lib.rt). The outbound component checks the [body plan](../../spec/OUTBOUND.md), [space reserved for generated fields](../../spec/SECTIONS.md#how-many-fields-can-a-handler-return), [serialized line widths](../../spec/RESPONSE-FIELDS.md), [trailer selection](../../spec/RESPONSE-TRAILERS.md#what-did-we-prove-about-sending) and [shutdown actions](../../spec/SHUTDOWN.md#what-did-the-native-proof-miss). Their proofs cover individual decisions. See the [build instructions and proof limits](../../evidence/NATIVE.md).
 
 From the repository root in the provisioned workspace, run `./demo.sh --build` and then `./demo.sh serve rattle`.

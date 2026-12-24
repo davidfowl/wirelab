@@ -2,6 +2,61 @@
   "version": 1,
   "cases": [
     {
+      "id": "shutdown.empty.finish", "rfc": ["9112#9.6"],
+      "rule": "Stop with no connections and restart on the same port.",
+      "phase": "empty", "expire": false
+    },
+    {
+      "id": "shutdown.held.finish", "rfc": ["9112#9.6"],
+      "rule": "Suspend a handler before it returns a response. Finish admitted work. Never dispatch a successor.",
+      "phase": "held", "expire": false
+    },
+    {
+      "id": "shutdown.held.expire", "rfc": ["9112#9.6"],
+      "rule": "Suspend a handler before it returns a response. Cancel at the shared deadline. Never dispatch a successor.",
+      "phase": "held", "expire": true
+    },
+    {
+      "id": "shutdown.stream.finish", "rfc": ["9112#7.1"],
+      "rule": "Pause a producer after one chunk. Finish admitted work. Never dispatch a successor.",
+      "phase": "stream", "expire": false
+    },
+    {
+      "id": "shutdown.stream.expire", "rfc": ["9112#7.1"],
+      "rule": "Pause a producer after one chunk. Cancel at the shared deadline. Never dispatch a successor.",
+      "phase": "stream", "expire": true
+    },
+    {
+      "id": "shutdown.continue.finish", "rfc": ["9112#9.3"],
+      "rule": "Stop after 100 Continue before the upload arrives. Finish admitted work. Never dispatch a successor.",
+      "phase": "continue", "expire": false
+    },
+    {
+      "id": "shutdown.continue.expire", "rfc": ["9112#9.3"],
+      "rule": "Stop after 100 Continue before the upload arrives. Cancel at the shared deadline. Never dispatch a successor.",
+      "phase": "continue", "expire": true
+    },
+    {
+      "id": "shutdown.write.finish", "rfc": ["9112#8"],
+      "rule": "Stop during a fixed-length write against a closed receive window. Finish admitted work. Never dispatch a successor.",
+      "phase": "write", "expire": false
+    },
+    {
+      "id": "shutdown.write.expire", "rfc": ["9112#8"],
+      "rule": "Stop during a fixed-length write against a closed receive window. Cancel at the shared deadline. Never dispatch a successor.",
+      "phase": "write", "expire": true
+    },
+    {
+      "id": "shutdown.full.finish", "rfc": ["9112#9.3.2"],
+      "rule": "Pause three producers with all workers occupied. Finish admitted work. Never dispatch a successor.",
+      "phase": "full", "expire": false
+    },
+    {
+      "id": "shutdown.full.expire", "rfc": ["9112#9.3.2"],
+      "rule": "Pause three producers with all workers occupied. Cancel at the shared deadline. Never dispatch a successor.",
+      "phase": "full", "expire": true
+    },
+    {
       "id": "pressure.progress",
       "rfc": ["9112#6.3", "9112#9.3.2", "9112#9.4"],
       "rule": "While one client withholds reads, serve a second. After resumption check every pipelined response. After either completion or disconnect, serve a fresh connection and reuse the second.",

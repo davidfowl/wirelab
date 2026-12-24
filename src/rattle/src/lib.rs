@@ -12,6 +12,8 @@ mod invitation_table;
 mod literal_table;
 mod message;
 mod phase;
+mod shutdown;
+pub use shutdown::{GracefulServer, ShutdownHandle, ShutdownResult};
 use phase::{Phase, MAX_REQUESTS};
 mod policy;
 mod target;
@@ -33,6 +35,10 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn shutdown_action(active: bool, expired: bool) -> u8 {
+        if expired { 2 } else { active as u8 }
+    }
+
     pub fn stream_fits(left: usize, count: usize) -> u8 {
         (count <= left) as u8
     }
@@ -419,25 +425,32 @@ impl Server {
         )
     }
 
-    pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
+    pub fn serve_connection(&self, socket: TcpStream, handler: impl FnMut(Request) -> Response) -> Option<()> {
+        self.drive(socket, handler, None)
+    }
+
+    fn drive(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response,
+             worker: Option<&shutdown::Worker<'_>>) -> Option<()> {
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
         socket.set_nodelay(true).ok()?;
         socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
         // Both normal completion and early error replies own the same teardown.
-        let outcome = self.session(&mut reader, &mut handler);
+        let outcome = self.session(&mut reader, &mut handler, worker);
         phase::finish_output(reader.get_mut(), self.options.drain_timeout);
         outcome
     }
 
-    fn session(&self, reader: &mut BufReader<TcpStream>, handler: &mut impl FnMut(Request) -> Response) -> Option<()> {
+    fn session(&self, reader: &mut BufReader<TcpStream>, handler: &mut impl FnMut(Request) -> Response,
+               worker: Option<&shutdown::Worker<'_>>) -> Option<()> {
         let mut line = Vec::new();
         for index in 0..self.options.max_requests {
+            if let Some(slot) = worker { slot.phase(false)?; }
             let mut head = Phase::new(reader, self.options.header_timeout);
             match message::line(&mut head, &mut line, message::LINE_WIRE) {
                 Some(false) => return Some(()),
-                None if head.timed_out => return None,
+                None if head.timed_out || worker.is_some_and(|slot| slot.stopping()) => return None,
                 None => return date::reject(reader.get_mut(), "400 Bad Request"),
                 Some(true) => {}
             }
@@ -445,7 +458,7 @@ impl Server {
                 return date::reject(reader.get_mut(), "505 HTTP Version Not Supported");
             }
             let Some(h) = message::read_head(&mut head, &line, None) else {
-                if head.timed_out { return None; }
+                if head.timed_out || worker.is_some_and(|slot| slot.stopping()) { return None; }
                 return date::reject(reader.get_mut(), "400 Bad Request");
             };
             let limit = self.options.max_body_bytes;
@@ -463,6 +476,8 @@ impl Server {
             if h.method == "CONNECT" {
                 return date::reject(reader.get_mut(), "501 Not Implemented");
             }
+            // Stop must honor any 100 Continue granted beyond this point.
+            if let Some(slot) = worker { slot.phase(true)?; }
             // Local admission policy before RFC 9110 §10.1.1 Continue. Chunk
             // sizes are unknown until decoding. Hold capacity through output.
             let bytes = if h.mode == policy::Mode::Chunks { limit } else { h.size };
@@ -481,6 +496,7 @@ impl Server {
                 if payload.timed_out { return None; }
                 return date::reject(reader.get_mut(), "400 Bad Request");
             };
+            if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             let close = h.close || index + 1 == self.options.max_requests;
             let head_only = h.method == "HEAD";
             let nominated = h.nominates(b"te");
@@ -490,6 +506,8 @@ impl Server {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
             });
+            // RFC 9112 §9.6. Announce closure if the head is still ours.
+            let close = close || worker.is_some_and(|slot| slot.stopping());
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
                 return date::reject(reader.get_mut(), "500 Internal Server Error");
             };
