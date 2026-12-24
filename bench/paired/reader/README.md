@@ -45,7 +45,7 @@ The [inline probe](../../csharp/Program.cs) supplies validated GETs without susp
 | 50 extra fields | 9,104 → 6,024 | 14.19 → 12.83 |
 | Short GET, one byte per read | 664 → 408 | 4.55 → 3.32 |
 
-The inline handler allocated 256 B/GET on both builds, the send interval allocated zero and the remaining work averaged 8.75 B/GET. This handler creates the response body for every GET. The socket handler shares a precomputed array. The difference between the two experiments cannot tell us how many bytes were saved by pooling suspended reads. That requires a separate comparison changing only pooling and counting actual suspensions.
+The inline handler allocated 256 B/GET on both builds, the send interval allocated zero and the remaining work averaged 8.75 B/GET. This handler creates the response body for every GET. The socket handler shares a precomputed array. The difference between the two experiments cannot tell us how many bytes were saved by pooling suspended reads. The [suspension experiment](#what-does-pooling-save-when-reads-suspend) changes only pooling and counts actual suspensions.
 
 ## Reproduce the comparison
 
@@ -86,3 +86,51 @@ python -m bench.paired.report "$out/matched.csv"
 | Before Http11.dll | `c87287ef114832f09c3f80f0266e183c6bceb3d0416e90d577cb7ea453b3ee9d` |
 | After Http11.dll | `88c1be3f1e1e195a532b51fc850f00f546a1fc9433e24c77d36ea15e8b779405` |
 | Shared Paired.dll | `00192cf988e8040564b4bfd8035dbc62108a6a6a55ca95a0b393e241657a1ff0` |
+
+## Does the 64 KiB latency increase repeat?
+
+**It reversed in the next run.** We used the same two assemblies and benchmark executable as above. We also ran two copies of the current build against each other. The table gives median within-pair changes in p99 round-trip time in microseconds. Each cell summarizes six pairs. Negative means lower latency for the build labeled after.
+
+| Lanes | Body | [First comparison](repeat.csv) | [Repeat](ab.csv) | [Identical builds](aa.csv) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 B | −169.8 | −64.1 | −69.3 |
+| 4 | 3 B | +44.0 | −259.5 | +16.8 |
+| 1 | 64 KiB | +314.9 | −175.2 | −3.8 |
+| 4 | 64 KiB | +264.1 | −192.0 | −258.3 |
+
+In the four-lane 64 KiB repeat, the median change was +1,287 µs when the previous revision ran first and −1,991 µs when it ran second. Even identical copies showed a change of −258 µs across all six pairs. These results leave the cause unresolved. We need machines with separate driver and server capacity and a longer run with controlled arrival rates. Each column comes from a separate run. The identical-build column cannot be subtracted as a correction.
+
+The first table on this page reports the median for each build separately. This table computes differences inside pairs before taking their median. For the earlier four-lane small GET, the column medians improved while four of six pairs got worse. The [analysis](../tail.py) exposes both statistics and the individual pairs.
+
+Run after preparing the two hosts in the preceding section.
+
+```sh
+cp -R "$after" "$out/identical"
+cmp "$out/identical/Http11.dll" "$after/Http11.dll"
+taskset -c 3,4 python -m bench.paired.run --trials 6 --warmup 32 --rounds 128 \
+    --before "$out/before/Paired.dll" --after "$after/Paired.dll" > "$out/ab.csv"
+taskset -c 3,4 python -m bench.paired.run --trials 6 --warmup 32 --rounds 128 \
+    --before "$out/identical/Paired.dll" --after "$after/Paired.dll" > "$out/aa.csv"
+python -m bench.paired.tail "$out/ab.csv" --control "$out/aa.csv" --pairs
+```
+
+## What does pooling save when reads suspend?
+
+The [controlled transport](../../csharp/SuspendedReadProbe.cs) always splits each GET inside Host. It can finish both reads inline, delay the first, delay the field continuation or delay both. Before releasing each fragment it checks that the server task is incomplete and exactly one read continuation is registered. It resumes on the measuring thread, alternates the target on each request and validates the response through closure on request 64.
+
+[Managed bytes per GET](suspensions.csv) include application and connection setup amortized over those 64 requests. Each cell reproduced exactly across four process launches, each with 2,048 warmup and 8,192 measured requests per schedule. Only the specified async method builder attributes were removed from temporary copies.
+
+| Pooling removed from | Inline | First read pending | Field read pending | Both pending |
+| --- | ---: | ---: | ---: | ---: |
+| None | 528.750 | 538.125 | 538.125 | 538.125 |
+| Fill | 528.750 | 650.125 | 650.125 | 762.125 |
+| ReadLineBytes | 528.750 | 538.125 | 682.125 | 682.125 |
+| RequestLine | 528.750 | 706.125 | 706.125 | 874.125 |
+| All three | 528.750 | 818.125 | 962.125 | 1,242.125 |
+
+Why does the split matter? On the first read, RequestLine waits for Fill before entering ReadLineBytes. On the second, ReadLineBytes itself needs to wait for Fill. Removing its pool therefore costs 144 B only when that second read waits. The combined saving is 280 B, 424 B or 704 B depending on the suspension schedule. These numbers measure a warm, single-threaded stream with inline writes. Actual socket reads can resume on another thread and pool hit rates can differ.
+
+```sh
+python -m bench.suspended_reads > /tmp/suspensions.csv
+python -m unittest bench.test_library bench.paired.test_report bench.paired.test_tail
+```

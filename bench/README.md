@@ -1,6 +1,6 @@
 # HTTP/1.1 performance experiments
 
-[Matched server comparison](paired) runs the same two GET handlers against C# and Kestrel on .NET 11. It records server CPU, managed allocations, peak RSS, throughput and latency. The [byte reader comparison](paired/reader) found lower C# CPU in all 24 pairs with Kestrel. C# still allocated about three times as much per small reply. Large-response p99 rose against our previous revision.
+[Matched server comparison](paired) runs the same two GET handlers against C# and Kestrel on .NET 11. It records server CPU, managed allocations, peak RSS, throughput and latency. The [byte reader comparison](paired/reader) found lower C# CPU in all 24 pairs with Kestrel. C# still allocated about three times as much per small reply. The increase in large-response p99 against the previous revision [reversed on a repeat run](paired/reader#does-the-64-kib-latency-increase-repeat).
 
 [Client proxy traffic](csharp/forward) compares .NET 11 allocations, CPU time, elapsed time and peak RSS against SocketsHttpHandler.
 

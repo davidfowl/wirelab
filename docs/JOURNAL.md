@@ -1916,3 +1916,11 @@ Parsing borrowed bytes saved 280 managed bytes on a short GET when every read co
 The first socket trials had lower allocation and usually higher CPU. We [repeated them](../bench/paired/reader) with one copy of the benchmark executable, longer batches and no concurrent proof jobs. Allocation fell in all 24 pairs. Small replies used less CPU in 10 of 12 pairs. For large replies the median p99 rose with both one and four outstanding requests.
 
 In a separate run against Kestrel the same library used less CPU in every pair. That result coexists with a small-response allocation cost about three times Kestrel's. The measurements answer different questions. Before changing the writer, we should repeat the large transfer on dedicated machines and separate the cost of suspending a read from the cost of decoding fields.
+
+## 156 · What would we see if the code never changed?
+
+The earlier 64 KiB p99 increase [reversed when we repeated the comparison](../bench/paired/reader#does-the-64-kib-latency-increase-repeat). Then we copied the same server into both directories. With four lanes and a 64 KiB response, the median within-pair difference was still 258 µs in magnitude. We can reproduce the workload. We cannot yet attribute the earlier change in latency to the reader.
+
+Allocation was easier to isolate. We split Host after its first two bytes in every request. The [test transport](../bench/csharp/SuspendedReadProbe.cs) can return a fragment inline or wait for the server to register its continuation. Removing the pool from ReadLineBytes cost nothing when only the first read suspended. It cost 144 B per GET when the second read suspended. The first wait happens before entering that method. The [other controls](../bench/paired/reader#what-does-pooling-save-when-reads-suspend) account for the rest of the 704 B difference when both reads wait.
+
+The experiment relies on a single thread and a warm pool. It gives us a reproducible cost per path. It leaves open how often a real socket takes each path and which thread resumes it.

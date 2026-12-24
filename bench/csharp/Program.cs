@@ -3,6 +3,12 @@ using System.Diagnostics;
 using System.Text;
 using Http11;
 
+if (args is ["--suspended-reads"])
+{
+    SuspendedReadProbe.Run();
+    return;
+}
+
 if (args is ["--forward", var engine, var peerPort, var warmup, var requests])
 {
     await ForwardProbe.Run(engine, int.Parse(peerPort), int.Parse(warmup), int.Parse(requests));

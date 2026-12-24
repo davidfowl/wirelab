@@ -2,6 +2,8 @@
 
 # How much does reading a line cost?
 
+[Suspended server reads](../paired/reader#what-does-pooling-save-when-reads-suspend) isolates the cost of awaiting the first fragment and finishing a split field.
+
 [Proxy client](forward) compares the public HTTP/1.1 client with SocketsHttpHandler on identical loopback traffic.
 
 [Field names](fields) measures the cost of normalizing Host and repeated names and includes a new comparison with six other servers.
