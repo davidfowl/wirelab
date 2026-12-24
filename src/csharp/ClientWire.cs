@@ -14,7 +14,7 @@ sealed partial class Wire
     internal static bool ClientAuthority(string authority) =>
         authority.Length <= Limits.LineBytes - "Host: ".Length && Host(authority);
 
-    internal void PrepareRequest(string authority, ClientRequest request)
+    internal void PrepareRequest(string authority, ClientRequest request, int requestLimit)
     {
         var method = request.Method;
         var path = request.Target;
@@ -23,12 +23,18 @@ sealed partial class Wire
             !(path.StartsWith('/') && Component(path, true) || path == "*" && method == "OPTIONS"))
             throw new InvalidDataException("Invalid or unsupported request line");
         foreach (char c in method) if (!Token(c)) throw new InvalidDataException("Invalid method");
-        int length = request.Body.Length;
-        if (length > Limit || length > 0 && method is "GET" or "HEAD" or "TRACE" or "DELETE" or "OPTIONS")
+        if (request.Upload is { } upload &&
+            (!request.Body.IsEmpty || upload.Source is not { CanRead: true } ||
+             ReferenceEquals(upload.Source, transport) || ReferenceEquals(upload.Source, DownloadDestination)))
+            throw new ArgumentException("Expected a separate readable upload source and an empty Body", nameof(request));
+        bool chunked = request.Upload is { Length: null };
+        int length = request.Upload?.Length ?? request.Body.Length;
+        if (length < 0 || length > requestLimit ||
+            (chunked || length > 0) && method is "GET" or "HEAD" or "TRACE" or "DELETE" or "OPTIONS")
             throw new InvalidDataException("Unsupported request body");
-        if (request.ExpectContinue && length == 0)
+        if (request.ExpectContinue && !chunked && length == 0)
             throw new InvalidDataException("100-continue requires request content");
-        bool sized = length != 0 || method is "POST" or "PUT" or "PATCH";
+        bool sized = request.Upload != null || length != 0 || method is "POST" or "PUT" or "PATCH";
         if (request.Headers.Count > Limits.Fields - (sized ? 2 : 1) - (request.ExpectContinue ? 1 : 0))
             throw new InvalidDataException("Too many fields");
 
@@ -46,7 +52,8 @@ sealed partial class Wire
             output.Field(name, value, 0);
         }
         if (request.ExpectContinue) output.Append("Expect: 100-continue\r\n"u8);
-        if (sized)
+        if (chunked) output.Append("Transfer-Encoding: chunked\r\n"u8);
+        else if (sized)
         {
             output.Append("Content-Length: "u8);
             output.Number(length);
@@ -92,7 +99,8 @@ sealed partial class Wire
         }
     }
 
-    internal async Task<(ClientResponse Response, bool Reusable)> ExchangeAsync(ClientRequest request, ClientOptions options)
+    internal async Task<(ClientResponse Response, bool Reusable)> ExchangeAsync(
+        ClientRequest request, ClientOptions options, CancellationTokenSource exchange)
     {
         int remaining = options.MaxInterim;
         clientBodyLimit = options.MaxResponseBodyBytes;
@@ -119,14 +127,19 @@ sealed partial class Wire
             }
             token.ThrowIfCancellationRequested();
         }
-        if (request.Body.IsEmpty)
+        if (request.Body.IsEmpty && (request.Upload == null || request.Upload.Length == 0))
         {
             await transport.FlushAsync(token);
             return await ReadClientReplyAsync(request.Method, remaining, null);
         }
 
         using var upload = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var writer = WriteClientBodyAsync(request.Body, upload.Token);
+        // Flush the request head before asking an application for bytes. A
+        // producer can depend on the remote endpoint seeing that head.
+        if (request.Upload != null && !request.ExpectContinue) await transport.FlushAsync(token);
+        var writer = request.Upload is { } source
+            ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue, exchange, upload.Token)
+            : WriteClientBodyAsync(request.Body, upload.Token);
         if (writer.IsCompleted)
         {
             await writer;
@@ -146,7 +159,7 @@ sealed partial class Wire
         {
             if (abandon && !writer.IsCompleted) upload.Cancel();
             try { await writer; }
-            catch (Exception e) when (abandon && e is IOException or OperationCanceledException or ObjectDisposedException)
+            catch (Exception e) when (abandon && !token.IsCancellationRequested && e is IOException or OperationCanceledException or ObjectDisposedException)
             {
                 // A refusal or read failure takes precedence over an abandoned
                 // send. No successful upload can escape a failed write.

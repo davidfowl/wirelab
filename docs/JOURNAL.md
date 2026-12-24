@@ -1718,3 +1718,11 @@ We [removed the early guard](../evidence/check-download.py) in a temporary .NET 
 [Lean](../lean/Download.lean) separates ordered delivery, the completed response and reuse. We reused the Rattle content predicate to choose a budget before delivery. The proof assumes correct byte classification. The tests observe actual calls. Proving the decoder and the lifetime of each borrowed slice remains open.
 
 For a 1 MiB fixed response, the [.NET allocation probe](../bench/csharp#client-downloads) measured 1,376 managed bytes for a download versus 1,050,200 for a buffered send. The next measurement needs delayed destinations and real I/O. The Blood callback and Rattle writer still block their calling thread.
+
+## 133 · Same request, different source cursor
+
+We borrowed a stream containing `abcd` and limited an unknown-length upload to two bytes. The .NET client sent a chunk containing `ab`. It needed to read `c` to learn that the source exceeded the budget. Who owns `d`?
+
+Changing one literal in the [compiled read decision](../evidence/check-source-read.py) consumed it. Both builds sent exactly the same bytes, rejected the upload and retired the connection. Monitoring the wire alone missed the difference. We now check the [application cursor](../spec/UPLOAD-SOURCE.md) as well. A fixed-length upload of two bytes has a different contract again. It can stop at `b` without checking EOF.
+
+The [Lean argument](../lean/SourceRead.lean) applies to arbitrary finite sequences of successful writes followed by at most one overflow read. A pending read can consume a larger slice when a write fails or the caller cancels. The .NET checks exercise those ownership boundaries. We still need to verify the loop and bring the public source API to Blood and Rattle.

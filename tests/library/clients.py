@@ -49,6 +49,9 @@ if __name__ == "__main__":
         print(name, "seven invalid requests rejected before any output")
     for origin, (program, port) in EXAMPLES.items():
         with server([*program, str(port)], port):
+            echo = subprocess.run(["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll",
+                                   "--upload-echo", str(port)], check=True, capture_output=True, timeout=40)
+            print("C# to", origin, echo.stdout.decode().strip())
             for name, command in CLIENTS.items():
                 result = run_client(command, port, REQUESTS)
                 assert result.returncode == 0 and result.stdout == EXPECTED, (

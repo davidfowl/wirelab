@@ -66,6 +66,19 @@ if (args is ["capacity", var responseLibrary]) {
     return;
 }
 
+if (args is ["source-window", var sourceLibrary])
+{
+    var type = Assembly.LoadFile(Path.GetFullPath(sourceLibrary)).GetType("Wire", true)!;
+    var gate = type.GetMethod("SourceWindow", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var code = gate.GetMethodBody()!;
+    if (gate.IsGenericMethod || code.ExceptionHandlingClauses.Count != 0 || code.LocalVariables.Count != 0 ||
+        !gate.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(bool), typeof(int), typeof(int)}) ||
+        gate.ReturnType != typeof(int))
+        throw new InvalidDataException("Unexpected source read decision");
+    Console.WriteLine(Convert.ToHexString(code.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["client-reuse", var reuseLibrary])
 {
     var type = Assembly.LoadFile(Path.GetFullPath(reuseLibrary)).GetType("Wire", true)!;

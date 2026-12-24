@@ -11,11 +11,18 @@ public sealed record ClientOptions
     public TimeSpan ExchangeTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan ContinueTimeout { get; init; } = TimeSpan.FromSeconds(1);
     public int MaxInterim { get; init; } = 16;
+    public int MaxRequestBodyBytes { get; init; } = Limits.BodyBytes;
     public int MaxResponseBodyBytes { get; init; } = Limits.BodyBytes;
 }
 
+/// <summary>Borrow a readable stream for one exchange. With a length, send that
+/// exact prefix. Without a length, send chunks through EOF. The caller owns Source.</summary>
+public sealed record ClientUpload(Stream Source, int? Length = null);
+
 public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<byte> Body = default)
 {
+    /// <summary>Supply either Upload or a nonempty Body. Keep the source exclusive until completion.</summary>
+    public ClientUpload? Upload { get; init; }
     public bool ExpectContinue { get; init; }
     public List<HttpField> Headers { get; } = [];
 }
@@ -45,6 +52,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
         this.options = options ?? new();
         if (this.options.ExchangeTimeout.TotalMilliseconds is < 1 or > int.MaxValue ||
             this.options.ContinueTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0 ||
+            this.options.MaxRequestBodyBytes is < 0 or > Limits.BodyBytes ||
             this.options.MaxResponseBodyBytes is < 0 or > Limits.BodyBytes)
             throw new ArgumentOutOfRangeException(nameof(options));
         this.transport = transport;
@@ -80,12 +88,13 @@ public sealed partial class ClientConnection : IAsyncDisposable
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(options.ExchangeTimeout);
             using var wire = new Wire(transport, timeout.Token) { DownloadDestination = destination };
-            wire.PrepareRequest(authority, request);
+            wire.PrepareRequest(authority, request, options.MaxRequestBodyBytes);
             timeout.Token.ThrowIfCancellationRequested();
             // From the first attempted write through complete framing, every
             // failure is terminal. Never replay a request on an uncertain stream.
             reusable = false;
-            var (response, keep) = await wire.ExchangeAsync(request, options);
+            var (response, keep) = await wire.ExchangeAsync(request, options, timeout);
+            timeout.Token.ThrowIfCancellationRequested();
             reusable = keep;
             return response;
         }

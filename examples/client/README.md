@@ -39,6 +39,23 @@ Console.WriteLine($"{reply.StatusCode} {reply.Body.Length}");
 
 [ClientConnection](../../src/csharp/ClientConnection.cs) accepts a readable, writable stream. Pass a cancellation token to `SendAsync`. An overlapping call fails. Cancellation during transport I/O retires the connection. [ClientWire](../../src/csharp/ClientWire.cs) writes the request head and body separately. The [complete application](csharp/Program.cs) also handles binary POST data.
 
+### Stream a request in C#
+
+Supply a readable stream instead of an in-memory body. The client leaves it open. This example also streams the response into a separate destination.
+
+```csharp
+var post = new ClientRequest("POST", "/echo")
+{
+    Upload = new ClientUpload(source),
+    ExpectContinue = true
+};
+ClientResponse result = await client.DownloadAsync(post, destination, cancellationToken);
+```
+
+Omit the length to send chunks through EOF. Use `new ClientUpload(source, 1024)` to send exactly the next 1,024 bytes with Content-Length. An early EOF fails that exchange. You can also use `SendAsync` to buffer the response. Use Expect only when you know the source has content. A final reply during the wait leaves the source untouched.
+
+Set `ClientOptions.MaxRequestBodyBytes` to lower the 16 MiB limit. At that limit an unknown-length upload [reads one extra byte](../../spec/UPLOAD-SOURCE.md) to distinguish EOF from overflow. Wait for the call to complete before using the source again. Cancellation relies on cooperation from the source, destination and transport. An error can leave the source ahead of the bytes actually sent.
+
 ### Taking ownership of a stream
 
 Supply a connected stream to the peer handling CONNECT. The authority identifies the **destination** and must include a port. For example, given a stream named `proxy` that is already connected to your chosen peer,
@@ -162,7 +179,7 @@ The library starts reading while a body write is pending. A 103 or an early 200 
 - Blood needs the Tasks effect and a task provider. Its first vectored send can include content. A scoped writer resumes at the first unsent byte.
 - Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
 
-The request head must be written before this monitoring starts. Request bodies are still buffered. Streaming upload producers and pipelining remain outside these public clients. Both public roles support [scoped protocol switches](../../spec/HANDOFF.md). The public connection performs no DNS selection, TLS negotiation or pooling.
+The request head must be written before this monitoring starts. Blood and Rattle still require buffered request bodies. All three public clients allow one outstanding request. Both public roles support [scoped protocol switches](../../spec/HANDOFF.md). The public connection performs no DNS selection, TLS negotiation or pooling.
 
 ## Repeat the checks
 

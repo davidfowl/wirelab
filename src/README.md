@@ -6,7 +6,7 @@ Start with a [consumer](../examples) and follow its callback into [C#](csharp/Ht
 
 For streaming server output, start with [C#](csharp/Http11#streaming-a-response), [Blood](blood#streaming-a-response) or [Rattle](rattle#streaming-a-response). Each producer writes application bytes. The library owns framing and [the final decision to reuse or close](../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
-For a [client application](../examples/client), open a transport and pass it to [C# ClientConnection](csharp/ClientConnection.cs), [Blood ClientConnection](blood/connection.blood) or [Rattle ClientConnection](rattle/src/connection.rs). These entry points take typed requests and return buffered responses.
+For a [client application](../examples/client), open a transport and pass it to [C# ClientConnection](csharp/ClientConnection.cs), [Blood ClientConnection](blood/connection.blood) or [Rattle ClientConnection](rattle/src/connection.rs). Each client takes typed requests and supports buffered replies or [streaming downloads](../examples/client#download-into-a-destination). C# can also [stream a request](../examples/client#stream-a-request-in-c).
 
 The application owns the routes. [One regression test](../tests/library/separation.py) requests eight fixture paths on each public example, including a real Upgrade offer and two POST bodies. The examples must return their own 404s and then handle a normal GET on the same connection.
 

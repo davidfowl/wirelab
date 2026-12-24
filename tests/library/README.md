@@ -23,11 +23,14 @@ With the servers above built, run the [public client applications](../../example
 
 ```sh
 dotnet build examples/client/csharp -c Release
+dotnet build tests/library/csharp -c Release
 (cd examples/client/blood && blood build -o client)
 (cd src/rattle && bazel build :client_example)
 python -m tests.library.clients
 dotnet run --project tests/library/csharp -c Release -- client
 ```
+
+[SourceChecks](csharp/SourceChecks.cs) checks 200 .NET request wire images, the [cursor on error](../../spec/UPLOAD-SOURCE.md), pending reads, refusal and cancellation. The loopback test also streams four C# requests to each server and checks a subsequent GET on the same connection.
 
 [clients.py](clients.py) verifies both Rattle binaries against their verdicts. Each client must reject seven invalid requests before sending a byte. One requests Expect with an empty body. Each of nine pairs then runs GET, HEAD, binary POST, GET and a missing resource on one connection. On a fresh connection it runs a binary POST with Expect followed by a GET. Both must permit reuse. The exact response record checks for lost bytes, a HEAD body and accidental route sharing. The [C# stream checks](csharp/ClientChecks.cs) force read-ahead, a pending operation, concurrent access, preflight failure, a final at zero interim budget and cancellation while waiting for 100. [ClientUploadChecks](csharp/ClientUploadChecks.cs) suspends the write while delivering a complete reply one byte at a time or in one block. It tests both sides of the 400 cutoff and holds the request buffer beyond cancellation. For an independently scripted origin, run the [portable client profiles](../../conformance#client-adapter) including [blocked uploads](../../conformance#uploads-with-simultaneous-responses).
 

@@ -9,6 +9,12 @@ if (args is ["--uploads", var port])
     return;
 }
 
+if (args is ["--sources"])
+{
+    await SourceProbe.Run();
+    return;
+}
+
 if (args is ["--downloads"])
 {
     await DownloadProbe.Run();

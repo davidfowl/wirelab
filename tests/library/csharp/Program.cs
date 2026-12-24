@@ -54,12 +54,26 @@ if (args is [var port, "--dispatch", var mode])
     return;
 }
 
+if (args is ["--source-probe"])
+{
+    try { await SourceChecks.CheckProbe(); }
+    catch (InvalidDataException e) when (e.Message == "Oversized EOF probe") { Environment.ExitCode = 1; }
+    return;
+}
+
+if (args is ["--upload-echo", var targetPort])
+{
+    await SourceChecks.Echo(int.Parse(targetPort));
+    return;
+}
+
 if (args is ["client"])
 {
     await ClientChecks.Check();
     await DownloadChecks.Check();
     await HandoffProbe.Check();
     await ClientUploadChecks.Check();
+    await SourceChecks.Check();
     return;
 }
 

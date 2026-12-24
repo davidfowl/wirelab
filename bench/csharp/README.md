@@ -94,3 +94,14 @@ For a 1 MiB fixed-length response, managed allocations fell from 1,050,200 bytes
 dotnet build bench/csharp -c Release
 DOTNET_TieredCompilation=0 dotnet bench/csharp/bin/Release/net11.0/AllocationProbe.dll --downloads
 ```
+
+## Client upload sources
+
+[SourceProbe](SourceProbe.cs) measured **1,272 managed bytes per exchange** for both fixed and chunked uploads at 1 KiB, 128 KiB and 1 MiB. [Raw data](sources.csv) covers three trials of 64 exchanges after eight warmups for each combination. The peer checks the payload, chunk sizes, terminator and completion before returning a 204. Both streams complete inline. The client reuses pooled storage.
+
+The counter covers allocations on the calling thread on Linux with .NET SDK 11.0.101. Setup, retained pool capacity and pending I/O are outside it. These results say nothing about throughput or CPU on sockets.
+
+```sh
+dotnet build bench/csharp -c Release
+DOTNET_TieredCompilation=0 dotnet bench/csharp/bin/Release/net11.0/AllocationProbe.dll --sources
+```

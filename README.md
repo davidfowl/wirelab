@@ -1,6 +1,6 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP share one [specification](spec), [proof obligations](spec/PROOFS.md) and [conformance kit](conformance). The servers handle [independent connections concurrently](spec/CONNECTIONS.md), preserve request order on each connection and buffer incoming requests. The [public clients](examples/client) send one request at a time, [stream or buffer replies](examples/client#download-into-a-destination) and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The fixtures also exercise pipelining.
+Three HTTP/1.1 libraries built from scratch over TCP share one [specification](spec), [proof obligations](spec/PROOFS.md) and [conformance kit](conformance). The servers handle [independent connections concurrently](spec/CONNECTIONS.md), preserve request order on each connection and buffer incoming requests. The [public clients](examples/client) send one request at a time, [stream or buffer replies](examples/client#download-into-a-destination) and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The [.NET client](examples/client#stream-a-request-in-c) also streams request bodies. The fixtures exercise pipelining.
 
 | Library | Stream a response | Accept CONNECT or Upgrade | Take over the stream as a client |
 |---|---|---|---|
@@ -24,6 +24,7 @@ Start with one decision. Write down the expected outcome before running the libr
 
 | Question | Observation to expose | Worked example |
 |---|---|---|
+| Can identical uploads leave different source bytes? | Record the source cursor on overflow. | [Who consumed the fourth byte?](spec/UPLOAD-SOURCE.md) |
 | Can two failed downloads leave different files? | Check the prefix written before rejection. | [Five bytes the final status missed](spec/DOWNLOAD.md) |
 | Can moving Connection change the outcome? | Record whether the new protocol takes ownership in each field order. | [The state a different field can erase](spec/HANDOFF.md#does-the-order-of-connection-and-upgrade-matter) |
 | Can joining two field lines change the outcome? | Count empty list members across the whole head. | [How a seven-byte change passed 3,363 handoff tests](spec/HANDOFF.md#can-a-line-break-change-the-decision) |

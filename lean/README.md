@@ -4,6 +4,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 
 | Topic | Start here | Connection to executable code |
 | --- | --- | --- |
+| [Source cursor](../spec/UPLOAD-SOURCE.md) | [SourceRead](SourceRead.lean) | [SourceReadIL](SourceReadIL.lean) · [compiled .NET control](../evidence/check-source-read.py) |
 | [Streaming downloads](../spec/DOWNLOAD.md) | [Download](Download.lean) | [ResetContent](ResetContent.lean) · [Late guard control](../evidence/check-download.py) |
 | Line endings | [StrictLine](StrictLine.lean) | [LineBridge](LineBridge.lean) · [StrictLineIL](StrictLineIL.lean) |
 | Ordered transfer codings | [Codings](Codings.lean) | [ChainBridge](ChainBridge.lean) · [CodingIL](CodingIL.lean) |

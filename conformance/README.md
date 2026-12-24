@@ -267,6 +267,12 @@ For each vector the origin sends every prefix, including zero bytes and the enti
 
 The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurate head boundary and encoded length, and an orderly end of input where required. `python conformance/check.py --lean` compares the modeled length and reuse decision to the observer for every offset. This leaves validation of those supplied boundaries and decoding to the implementation. The [worked implementation and mutation](https://github.com/davidfowl/http11/blob/main/spec/CLIENT-EOF.md) show what escapes if the adapter stops after the first error.
 
+### How far can a client read from an upload?
+
+[SourceRead.lean](../lean/SourceRead.lean) supplies a read-window contract and a counterexample for clients borrowing a stream. For a known length, stop at the end of the prefix. For an unknown length with a decoded size limit, request at most one byte at the limit to distinguish EOF from overflow. Reject any overflow without writing the extra byte or a zero chunk. These source ownership rules are library policy.
+
+Try a stream containing `abcd` with a two-byte limit. A fixed upload of length two consumes `ab` and leaves `cd`. An unknown length upload consumes `abc` and fails, leaving `d`. Record the source cursor in addition to the outgoing bytes. A client that also reads `d` can send the same bytes and report the same error. The proof assumes a conforming source, successful frame writes and a stop at the first excess read. It excludes pending operations and failed writes. The network profiles do not observe the source cursor.
+
 ### Stream a reply
 
 A download can fail after every decoded byte has arrived. The last chunk, trailers or a destination operation can still be incomplete. [download.py](download.py) tests which **prefix** reached the application, when the first write occurred, whether the operation succeeded and whether the connection accepted another request.
