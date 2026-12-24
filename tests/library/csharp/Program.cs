@@ -1,5 +1,17 @@
 using Http11;
 
+if (args is ["request-body"])
+{
+    await RequestBodyChecks.Check();
+    return;
+}
+
+if (args is ["--request-body", var action])
+{
+    await RequestBodyChecks.Serve(action);
+    return;
+}
+
 if (args is ["server-handoff-lifetime"])
 {
     await ServerHandoffLifetime.Check();

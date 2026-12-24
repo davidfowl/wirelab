@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Http11;
+
+/// <summary>One handler owns the decoded request until it returns. Await each operation.</summary>
+public sealed class HttpRequestBody
+{
+    readonly Lock gate = new();
+    Wire? owner;
+    bool reading;
+    HttpField[]? trailers;
+    ReadFailure? failure;
+    TaskCompletionSource? pending;
+
+    internal HttpRequestBody(Wire wire)
+    {
+        owner = wire;
+        ContentLength = wire.RequestLength;
+        trailers = wire.RequestTrailers;
+    }
+
+    /// <summary>The declared length, zero for no body, or null for chunked framing.</summary>
+    public int? ContentLength { get; }
+    /// <summary>True only after consuming all framing, including any trailer section.</summary>
+    public bool IsComplete => trailers != null;
+    public IReadOnlyList<HttpField> Trailers => trailers ??
+        throw new InvalidOperationException("Read or drain the complete request before accessing trailers.");
+
+    /// <summary>Read into a nonempty destination. Zero means the verified end of this request.</summary>
+    public ValueTask<int> ReadAsync(Memory<byte> destination)
+    {
+        if (destination.IsEmpty) throw new ArgumentException("Expected a nonempty destination.", nameof(destination));
+        return ConsumeAsync(destination, false);
+    }
+
+    /// <summary>Validate and discard the remaining content under the original deadline.</summary>
+    public async ValueTask DrainAsync() => await ConsumeAsync(default, true);
+
+    internal sealed class ReadFailure(int status, Exception cause) : IOException("Request read failed.", cause)
+    {
+        internal int Status => status;
+    }
+
+    async ValueTask<int> ConsumeAsync(Memory<byte> destination, bool discard)
+    {
+        Wire wire;
+        lock (gate)
+        {
+            wire = owner ?? throw new ObjectDisposedException(nameof(HttpRequestBody));
+            if (reading) throw new InvalidOperationException("Overlapping request reads.");
+            if (failure != null) throw failure;
+            if (IsComplete) return 0;
+            reading = true;
+        }
+
+        try
+        {
+            int n = await wire.ReadRequestAsync(destination, discard);
+            trailers = wire.RequestTrailers;
+            return n;
+        }
+        catch (Exception error)
+        {
+            // A handler may catch a read error. It cannot override that
+            // error with a success response or retry from a damaged cursor.
+            int status = error switch
+            {
+                Wire.Rejection rejection => rejection.Status,
+                EndOfStreamException or InvalidDataException => 400,
+                _ => 500
+            };
+            failure = new ReadFailure(status, error);
+            if (error is OperationCanceledException) throw;
+            throw failure;
+        }
+        finally
+        {
+            lock (gate)
+            {
+                reading = false;
+                pending?.TrySetResult();
+            }
+        }
+    }
+
+    internal async ValueTask EndAsync(CancellationTokenSource lifetime)
+    {
+        Task? join = null;
+        lock (gate)
+        {
+            owner = null;
+            if (reading)
+            {
+                pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                join = pending.Task;
+            }
+        }
+        if (join != null)
+        {
+            // Never return the pooled input to another connection while
+            // an abandoned read can still write into it.
+            try { lifetime.Cancel(); }
+            finally { await join; }
+        }
+        lifetime.Token.ThrowIfCancellationRequested();
+        if (failure != null) throw failure;
+    }
+}

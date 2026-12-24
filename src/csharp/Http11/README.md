@@ -26,6 +26,37 @@ Timeouts are independent. The header budget covers the request line and all fiel
 
 Add optional response metadata to `HttpResponse.Trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../../examples#optional-response-trailers) and [delivery rules](../../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 
+## Reading a request as it arrives
+
+Use the three-argument handler overload on `ListenAsync`, `ListenGracefullyAsync` or `ServeConnectionAsync`. The request contains the validated head. The [reader](../HttpRequestBody.cs) owns all content and trailer access. The buffered `request.Body` and `request.Trailers` stay empty.
+
+```csharp
+using System.Buffers;
+using Http11;
+
+await HttpServer.ListenAsync(new ServerOptions(), async (request, body, cancellation) =>
+{
+    if (request.Path != "/count") return new HttpResponse(404);
+    byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
+    try
+    {
+        int count = 0, n;
+        while ((n = await body.ReadAsync(buffer)) != 0)
+        {
+            count += n;
+        }
+        return HttpResponse.Text($"Received {count} bytes and {body.Trailers.Count} trailers");
+    }
+    finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+});
+```
+
+Pass a nonempty destination. Read sequentially until zero, or call `await body.DrainAsync()` to validate and discard any remaining content. Only a completed reader exposes trailers. Returning with unread content causes the server to signal close. A handler cannot suppress a framing error by catching an exception. Do not use the reader after returning, including from a response producer. The server cancels and joins a read left in progress.
+
+The streaming handler and its reads share the shorter of BodyTimeout and HandlerTimeout, starting before any 100 Continue. A cancellation token cannot preempt synchronous application work. The server enforces MaxBodyBytes and its framing limits. It does not reserve MaxBufferedBodyBytes for this path. The application must bound any retained data and handle incomplete input before publishing side effects.
+
+[Why an early return closes](../../../spec/REQUEST-END.md) · [Compare allocation and CPU](../../../bench/csharp#reading-a-request-body)
+
 ## Stopping a listener
 
 Cancel the token passed to `ListenAsync` for immediate cancellation. To finish admitted exchanges under a shared deadline, use the [graceful shutdown policy](../../../spec/SHUTDOWN.md).

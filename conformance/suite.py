@@ -9,6 +9,7 @@ import sys
 
 import download
 import source
+import request_body
 import handoff
 import server_handoff
 import run
@@ -33,15 +34,15 @@ def strings(items):
     return isinstance(items, list) and items and all(isinstance(x, str) and x.strip() for x in items)
 
 
-def plans(config, required, full, reads=(), switches=(), server_switches=(), downloads=(), sources=()):
+def plans(config, required, full, reads=(), switches=(), server_switches=(), downloads=(), sources=(), request_bodies=()):
     require(isinstance(config, dict) and set(config) == {"version", "candidates"}
             and config["version"] == 1 and isinstance(config["candidates"], list)
             and config["candidates"], "expected a version 1 manifest with candidates")
     groups_by_name = {}
     for item in config["candidates"]:
-        probes = {"source", "download", "controlledReads", "handoff", "serverHandoff"}
+        probes = {"requestBody", "source", "download", "controlledReads", "handoff", "serverHandoff"}
         require(isinstance(item, dict) and {"name", "adapters"} <= set(item) <= {"name", "adapters"} | probes,
-                "expected name, adapters and optional source, download, controlledReads, handoff or serverHandoff")
+                "expected name, adapters and optional requestBody, source, download, controlledReads, handoff or serverHandoff")
         name = item["name"]
         require(isinstance(name, str) and name.strip() and name not in groups_by_name, "missing or duplicate candidate")
         for probe in probes.intersection(item):
@@ -76,6 +77,8 @@ def plans(config, required, full, reads=(), switches=(), server_switches=(), dow
     require(not missing_downloads, f"missing required download for {sorted(missing_downloads)}")
     missing_sources = set(sources) - {item["name"] for item in config["candidates"] if "source" in item}
     require(not missing_sources, f"missing required source for {sorted(missing_sources)}")
+    missing_bodies = set(request_bodies) - {item["name"] for item in config["candidates"] if "requestBody" in item}
+    require(not missing_bodies, f"missing required request body for {sorted(missing_bodies)}")
     return groups_by_name
 
 
@@ -129,9 +132,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def report(manifest, vectors, required, full=(), reads=(), switches=(), server_switches=(), downloads=(), sources=()):
+def report(manifest, vectors, required, full=(), reads=(), switches=(), server_switches=(), downloads=(), sources=(), request_bodies=()):
     config = json.loads(manifest, object_pairs_hook=unique)
-    candidates = plans(config, required, full, reads, switches, server_switches, downloads, sources)
+    candidates = plans(config, required, full, reads, switches, server_switches, downloads, sources, request_bodies)
     spec = json.loads(vectors, object_pairs_hook=unique)
     require(spec["version"] == 1, "unsupported vector version")
     ids = [c["id"] for c in spec["cases"]]
@@ -141,10 +144,12 @@ def report(manifest, vectors, required, full=(), reads=(), switches=(), server_s
     results = {name: replay(plan, spec["cases"]) for name, plan in candidates.items()}
     rows = [row for candidate in results.values() for row in candidate]
     controlled, handoffs, servers, streams, uploads = {}, {}, {}, {}, {}
+    bodies = {}
     for item in config["candidates"]:
         controlled[item["name"]] = [
             scripted(mode, item.get("controlledReads"), window.check, terminal=mode == "endings", source=spec["cases"])
             for mode in ("widths", "endings")]
+        bodies[item["name"]] = scripted("requestBody", item.get("requestBody"), request_body.check)
         uploads[item["name"]] = scripted("source", item.get("source"), source.check)
         streams[item["name"]] = scripted("download", item.get("download"), download.check)
         handoffs[item["name"]] = scripted("handoff", item.get("handoff"), handoff.check)
@@ -153,6 +158,11 @@ def report(manifest, vectors, required, full=(), reads=(), switches=(), server_s
     return dict(version=1, manifestSha256=digest(manifest), vectorsSha256=digest(vectors),
                 shutdownSha256=digest(Path(run.__file__).with_name("shutdown.py").read_bytes()),
                 observerSha256=digest(Path(run.__file__).read_bytes()), suiteSha256=digest(Path(__file__).read_bytes()),
+                requestBodySha256=digest(Path(request_body.__file__).read_bytes()),
+                requireRequestBodyFor=sorted(set(request_bodies)), requestBodies=bodies,
+                passedRequestBodySchedules=sum(row["passedSchedules"] for row in bodies.values()),
+                failedRequestBodies=sum(row["status"] == "failed" for row in bodies.values()),
+                untestedRequestBodies=sum(row["status"] == "untested" for row in bodies.values()),
                 sourceSha256=digest(Path(source.__file__).read_bytes()),
                 requireSourceFor=sorted(set(sources)), sources=uploads,
                 passedSourceSchedules=sum(row["passedSchedules"] for row in uploads.values()),
@@ -195,6 +205,8 @@ def main():
                         help="require this named candidate and both controlled read modes")
     parser.add_argument("--require-server-handoff-for", metavar="NAME", action="append", default=[],
                         help="require this named candidate and its server handoff adapter")
+    parser.add_argument("--require-request-body-for", metavar="NAME", action="append", default=[],
+                        help="require this server's streaming request reader")
     parser.add_argument("--require-source-for", metavar="NAME", action="append", default=[],
                         help="require this candidate and its loopback upload source adapter")
     parser.add_argument("--require-download-for", metavar="NAME", action="append", default=[],
@@ -205,7 +217,7 @@ def main():
     try:
         result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require,
                         args.require_all_for, args.require_reads_for, args.require_handoff_for,
-                        args.require_server_handoff_for, args.require_download_for, args.require_source_for)
+                        args.require_server_handoff_for, args.require_download_for, args.require_source_for, args.require_request_body_for)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
@@ -215,13 +227,13 @@ def main():
             if row["status"] == "failed":
                 print(name, row["profile"], row.get("error") or row["results"][-1], file=sys.stderr)
         modes = [*result["controlledReads"][name], result["handoffs"][name], result["serverHandoffs"][name],
-                 result["downloads"][name], result["sources"][name]]
+                 result["downloads"][name], result["sources"][name], result["requestBodies"][name]]
         print(name, *(f"{r['mode']}={r['status']}({r['passedSchedules']})" for r in modes), file=sys.stderr)
         for mode in modes:
             if mode["status"] == "failed":
                 print(name, mode["mode"], mode["error"], file=sys.stderr)
     return int(any(result[key] for key in ("failedProfiles", "failedReadModes", "failedHandoffs",
-                                           "failedServerHandoffs", "failedDownloads", "failedSources")))
+                                           "failedServerHandoffs", "failedDownloads", "failedSources", "failedRequestBodies")))
 
 
 if __name__ == "__main__":

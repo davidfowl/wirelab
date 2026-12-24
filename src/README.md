@@ -4,6 +4,8 @@
 
 Start with a [consumer](../examples) and follow its callback into [C#](csharp/HttpServer.cs), [Blood](blood/application.blood) or [Rattle](rattle/src/lib.rs). See the [findings index](../docs) for the decisions behind the code comments.
 
+For [streaming server input](csharp/Http11#reading-a-request-as-it-arrives), use the three-argument .NET handler. Blood and Rattle still buffer incoming requests in their public APIs.
+
 For streaming server output, start with [C#](csharp/Http11#streaming-a-response), [Blood](blood#streaming-a-response) or [Rattle](rattle#streaming-a-response). Each producer writes application bytes. The library owns framing and [the final decision to reuse or close](../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
 For a [client application](../examples/client), open a transport and pass it to [C# ClientConnection](csharp/ClientConnection.cs), [Blood ClientConnection](blood/connection.blood) or [Rattle ClientConnection](rattle/src/connection.rs). Each client takes typed requests and supports buffered replies or [streaming downloads](../examples/client#download-into-a-destination). All three [stream requests](../spec/UPLOAD-SOURCE.md) from an application source.

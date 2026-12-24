@@ -1736,3 +1736,13 @@ We [changed the native Rattle reader](../spec/UPLOAD-SOURCE.md#what-if-the-contr
 We made the cursor observable in the [portable suite](../conformance#how-far-can-a-client-read-from-an-upload). Each of the three clients passed 67 schedules. All nine client/server pairings also completed four streamed echoes and a follow-up GET on one connection. The remaining ownership problem is on the server. Today the handler receives an already buffered request. A streaming handler could stop early, leaving the server to decide whether it can safely finish reading the request before dispatching the next one.
 
 The first replay used .NET examples carrying an older assembly revision than the test adapter inspected by Lean. The read decision was unchanged, but the assembly hashes differed. We rebuilt the examples and pressure adapter, then repeated the suite. [Verification](../verify.sh) now compares each application’s copy of `Http11.dll` with the one used by the CIL checks. This guards against combining results from different builds.
+
+## 135 · The handler is done. Is the request?
+
+Send one byte of a three-byte POST and wait for the server. A handler that has already decided on its response should be able to return it. We tried requiring the server to consume the other two bytes first in the [model](../tla#when-the-handler-stops-reading). TLC reached a deadlock. The peer had no reason to send more until the response arrived.
+
+Kestrel and Go make [different choices about consuming unread data](../spec/REQUEST-END.md#how-do-other-servers-handle-unread-data). We made draining explicit in the .NET API. Without a completed read or drain, a normal return signals closure. With chunks even reaching the final payload byte leaves framing and possible trailers to read.
+
+Our original safety question allowed a trivial implementation that closed every connection. [Lean](../lean/RequestEnd.lean) shows why, and TLC accepts exactly that change when we omit Useful. The new rule requires preserving eligibility after a complete persistent request too. Reversing the compiled .NET decision broke both the Lean check and the [TCP replay](../conformance#stream-a-request-into-a-handler). The decoder still has to supply the correct completion flag.
+
+For a 1 MiB fixed body the [allocation experiment](../bench/csharp#reading-a-request-body) measured 1,712 managed bytes per streaming request against 1,050,626 buffered. The reader reused an 8 KiB application destination. We still need to measure readers that suspend, and applications that retain data. Blood and Rattle still buffer incoming public requests.

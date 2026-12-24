@@ -7,6 +7,10 @@ namespace Http11;
 
 public delegate ValueTask<HttpResponse> RequestHandler(HttpRequest request, CancellationToken cancellationToken);
 
+/// <summary>Read decoded content from body. The buffered Body and Trailers on request are empty.</summary>
+public delegate ValueTask<HttpResponse> StreamingRequestHandler(HttpRequest request, HttpRequestBody body,
+    CancellationToken cancellationToken);
+
 /// <summary>Whether all connection slots exited before the shutdown deadline.</summary>
 public enum ShutdownResult { Drained, TimedOut }
 
@@ -43,5 +47,30 @@ public static class HttpServer
         options.Validate();
         var application = new BufferedApplication(handler, options);
         return Wire.RunAsync(stream, options, () => application, cancellationToken);
+    }
+
+    /// <summary>Dispatch after the head. Returning with unread content closes the connection.</summary>
+    public static Task ListenAsync(ServerOptions options, StreamingRequestHandler handler,
+        CancellationToken cancellationToken = default) =>
+        Wire.Listen(options, Streaming(options, handler), cancellationToken);
+
+    public static Task<ShutdownResult> ListenGracefullyAsync(ServerOptions options, StreamingRequestHandler handler,
+        CancellationToken stopping) =>
+        Wire.ListenGracefully(options, Streaming(options, handler), stopping);
+
+    public static Task ServeConnectionAsync(Stream stream, ServerOptions options, StreamingRequestHandler handler,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return Wire.RunAsync(stream, options, Streaming(options, handler), cancellationToken);
+    }
+
+    static Func<ServerApplication> Streaming(ServerOptions options, StreamingRequestHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(handler);
+        options.Validate();
+        var application = new StreamingApplication(handler, options);
+        return () => application;
     }
 }

@@ -5,9 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Http11;
 
-// Protocol decisions that must be made before reading the body. The public
-// adapter always buffers. Other hosts can reject early or own a handoff.
-internal enum BodyHandling { Buffer, Drain, Stream, EarlyFinal, Handoff }
+// Choose a single owner of request content before issuing 100 Continue.
+internal enum BodyHandling { Buffer, Drain, Stream, EarlyFinal, Handoff, Pull }
 
 internal readonly record struct RequestHead(
     string Method, string Target, string Path, string Authority,
@@ -67,5 +66,23 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
             UpgradeProtocol = head.UpgradeProtocol
         };
         return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, lifetime);
+    }
+}
+
+internal sealed class StreamingApplication(StreamingRequestHandler handler, ServerOptions options) : ServerApplication
+{
+    public override string? TunnelAuthority => options.TunnelAuthority;
+    public override string? UpgradeProtocol => options.UpgradeProtocol;
+    public override bool CaptureHeaders => true;
+    public override BodyHandling Prepare(in RequestHead head) => BodyHandling.Pull;
+
+    public override Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
+        BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
+    {
+        var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!, default, [])
+        {
+            UpgradeProtocol = head.UpgradeProtocol
+        };
+        return wire.DispatchAsync(null, request, head.Close, head.Te, head.Willing, lifetime, handler);
     }
 }

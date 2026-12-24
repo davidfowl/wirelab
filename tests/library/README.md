@@ -17,6 +17,18 @@ The [external examples](../../comparison/VALIDATION.md) compare a normal respons
 
 [consumers.py](consumers.py) checks HEAD with a successor, 100 Continue, binary echo, trailers, routing, closure and premature EOF. It splits a fixed-length request at every byte offset into two writes. TCP can combine the writes. The check observes responses and their boundaries, without assuming the server made two reads.
 
+## Streaming server input
+
+Build the .NET checks and run the [request reader tests](csharp/RequestBodyChecks.cs) before starting the example servers.
+
+```sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
+python conformance/request_body.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --request-body
+```
+
+The in-process transport varies the maximum read size from one byte to the entire request pair. The [48 TCP exchanges](../../conformance#stream-a-request-into-a-handler) pause delivery until the application enters the handler and reads the first byte. The [negative control](../../spec/REQUEST-END.md) changes the close decision in a temporary build.
+
 ## Client and server pairs
 
 With the servers above built, run the [public client applications](../../examples/client) against them.

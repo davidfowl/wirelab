@@ -133,64 +133,124 @@ sealed partial class Wire
         return n;
     }
 
+    // One cursor serves the buffered, forwarding and application-read paths.
+    // pos may already point into a pipelined successor when payloadLeft reaches zero.
+    Mode payloadMode;
+    int payloadLeft, payloadBudget, chunkBudget;
+    bool afterChunk;
+    Trailer[]? payloadEnd;
+
+    void BeginPayload(Mode mode, int size)
+    {
+        if (mode is not (Mode.Empty or Mode.Fixed or Mode.Chunks or Mode.Eof))
+            throw new InvalidDataException();
+        payloadMode = mode;
+        payloadLeft = mode == Mode.Fixed ? size : 0;
+        payloadBudget = clientBodyLimit ?? options.MaxBodyBytes;
+        if (payloadLeft < 0 || payloadLeft > payloadBudget) throw new Rejection(413);
+        chunkBudget = Limits.ChunkOverhead;
+        afterChunk = false;
+        payloadEnd = mode == Mode.Empty || (mode == Mode.Fixed && size == 0) ? [] : null;
+    }
+
+    // Return only the decoded prefix currently available. Advance after the
+    // destination accepts it, including when the destination is a discard.
+    async ValueTask<int> PayloadAvailable()
+    {
+        if (payloadEnd != null) return 0;
+        if (payloadLeft == 0 && payloadMode == Mode.Chunks)
+        {
+            // CVE-2025-43859 (evidence/LINES.md). RFC 9112 §7.1 requires
+            // a separate CRLF even when the data itself ends in CRLF.
+            if (afterChunk) await ReadLine(0);
+            string line = await Line();
+            // Charge size lines and delimiters separately from the body.
+            // RFC 9112 §7.1.1, CVE-2024-22019 (evidence/METADATA.md).
+            chunkBudget -= line.Length + 4;
+            if (chunkBudget < 0) throw new InvalidDataException();
+            payloadLeft = Chunk(line);
+            if (payloadLeft == 0)
+            {
+                // A zero chunk starts the trailer section. Even an empty
+                // section requires its blank line. CVE-2023-46589.
+                payloadEnd = await ReadTrailers();
+                return 0;
+            }
+            if (payloadLeft > payloadBudget) throw new Rejection(413);
+            payloadBudget -= payloadLeft;
+            afterChunk = true;
+        }
+        if (payloadMode == Mode.Eof && payloadLeft == 0)
+        {
+            if (pos == end)
+            {
+                pos = 0;
+                end = await transport.ReadAsync(ReadWindow, token);
+                if (end == 0)
+                {
+                    payloadEnd = [];
+                    return 0;
+                }
+            }
+            payloadLeft = end - pos;
+            if (payloadLeft > payloadBudget) throw new Rejection(413);
+            payloadBudget -= payloadLeft;
+        }
+        if (pos == end) await Fill();
+        return Math.Min(payloadLeft, end - pos);
+    }
+
+    void AdvancePayload(int count)
+    {
+        pos += count;
+        payloadLeft -= count;
+        if (payloadMode == Mode.Fixed && payloadLeft == 0) payloadEnd = [];
+    }
+
+    internal int? RequestLength => payloadMode == Mode.Chunks ? null : payloadLeft;
+
+    internal HttpField[]? RequestTrailers => payloadEnd == null ? null :
+        Array.ConvertAll(payloadEnd, t => new HttpField(t.Name, t.Value));
+
+    internal async ValueTask<int> ReadRequestAsync(Memory<byte> destination, bool discard)
+    {
+        do
+        {
+            token.ThrowIfCancellationRequested();
+            int count = await PayloadAvailable();
+            if (count == 0) return 0;
+            if (!discard)
+            {
+                count = Math.Min(count, destination.Length);
+                input.AsSpan(pos, count).CopyTo(destination.Span);
+            }
+            AdvancePayload(count);
+            if (!discard) return count;
+        } while (payloadEnd == null);
+        return 0;
+    }
+
     async Task<Trailer[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
     {
-        if (mode == Mode.Empty) return [];
-        if (mode is not (Mode.Fixed or Mode.Chunks or Mode.Eof)) throw new InvalidDataException();
-        int fixedLength = mode == Mode.Fixed ? size : 0;
-        int remaining = clientBodyLimit ?? options.MaxBodyBytes, overhead = Limits.ChunkOverhead;
-        while (true)
+        BeginPayload(mode, size);
+        while (payloadEnd == null)
         {
-            if (mode == Mode.Eof)
+            int n = await PayloadAvailable();
+            if (n == 0) break;
+            if (destination != null)
             {
-                if (pos == end)
-                {
-                    pos = 0;
-                    end = await transport.ReadAsync(ReadWindow, token);
-                    if (end == 0) return [];
-                }
-                size = end - pos;
+                // Never refill or return this pooled buffer until the
+                // destination releases the slice, even on cancellation.
+                token.ThrowIfCancellationRequested();
+                await destination.WriteAsync(input.AsMemory(pos, n), token);
+                if (DownloadDestination == null) await destination.FlushAsync(token);
+                else downloaded += n;
             }
-            if (mode == Mode.Chunks)
-            {
-                string line = await Line();
-                // RFC 9112 §7.1.1 recommends an aggregate extension limit. Many tiny
-                // chunks can fit the body budget. Charge each size line and both CRLFs
-                // separately, even for the last chunk (CVE-2024-22019, evidence/METADATA.md).
-                overhead -= line.Length + 4;
-                if (overhead < 0) throw new InvalidDataException();
-                size = Chunk(line);
-                // The zero chunk starts the trailer section (RFC 9112 §7.1). Require
-                // its final blank line before reuse, even with no fields. CVE-2023-46589,
-                // spec/TRAILERS.md. A trailer error ends this exchange.
-                if (size == 0) return await ReadTrailers();
-            }
-            if (size > remaining) throw new Rejection(413);
-            remaining -= size;
-            while (size > 0)
-            {
-                await Fill();
-                int n = Math.Min(size, end - pos);
-                if (destination != null)
-                {
-                    // Never refill or return this pooled buffer until the
-                    // destination releases the slice, even on cancellation.
-                    token.ThrowIfCancellationRequested();
-                    await destination.WriteAsync(input.AsMemory(pos, n), token);
-                    if (DownloadDestination == null) await destination.FlushAsync(token);
-                    else downloaded += n;
-                }
-                else if (stage != null) stage.Append(input.AsSpan(pos, n), fixedLength);
-                else throw new InvalidOperationException("Missing body destination");
-                pos += n;
-                size -= n;
-            }
-            if (mode == Mode.Eof) continue;
-            if (mode != Mode.Chunks) return [];
-            // CVE-2025-43859 (evidence/LINES.md). Even if the payload ends in CRLF,
-            // RFC 9112 §7.1 requires another CRLF exactly here. Accept zero line bytes.
-            await ReadLine(0);
+            else if (stage != null) stage.Append(input.AsSpan(pos, n), mode == Mode.Fixed ? size : 0);
+            else throw new InvalidOperationException("Missing body destination");
+            AdvancePayload(n);
         }
+        return payloadEnd!;
     }
 
     internal static string Start(int status, bool close) =>
@@ -346,12 +406,13 @@ sealed partial class Wire
                 reservation = app is BufferedApplication buffered
                     ? buffered.Reserve(mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
                     : default;
-                timeout.CancelAfter(options.BodyTimeout);
+                timeout.CancelAfter(handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
+                    ? options.HandlerTimeout : options.BodyTimeout);
                 if (expect) await Write("HTTP/1.1 100 Continue\r\n\r\n");
                 bool buffer = handling == BodyHandling.Buffer;
                 bool hasPayload = mode == Mode.Chunks || length > 0;
                 using var stage = buffer && hasPayload ? new BodyBuffer() : null;
-                Stream? destination = buffer ? null : Stream.Null;
+                Stream? destination = buffer || handling == BodyHandling.Pull ? null : Stream.Null;
                 if (handling == BodyHandling.Stream)
                 {
                     committed = true;
@@ -364,7 +425,12 @@ sealed partial class Wire
                     // RFC 9112 §9.3 requires reading the whole request or closing. Even an
                     // application that ignores the body must never inherit a partial read
                     // as the next request (CVE-2022-22720, evidence/DRAIN.md).
-                    trailers = await Pump(mode, Math.Max(0, length), stage, sink);
+                    if (handling == BodyHandling.Pull)
+                    {
+                        BeginPayload(mode, Math.Max(0, length));
+                        trailers = [];
+                    }
+                    else trailers = await Pump(mode, Math.Max(0, length), stage, sink);
                 }
                 catch (EndOfStreamException ex) when (!committed)
                 {
@@ -372,7 +438,7 @@ sealed partial class Wire
                     // and EOF after response commitment must stay silent.
                     throw new InvalidDataException("Incomplete request body", ex);
                 }
-                timeout.CancelAfter(options.WriteTimeout);
+                if (handling != BodyHandling.Pull) timeout.CancelAfter(options.WriteTimeout);
                 committed = true;
                 if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
                 if (close) return;

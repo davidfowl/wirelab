@@ -28,8 +28,10 @@ sealed partial class Wire
         catch (EndOfStreamException) { }
     }
 
-    internal async Task<bool> DispatchAsync(RequestHandler handler, HttpRequest request, bool close, bool nominated, bool willing,
-        CancellationTokenSource lifetime)
+    static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
+
+    internal async Task<bool> DispatchAsync(RequestHandler? handler, HttpRequest request, bool close, bool nominated, bool willing,
+        CancellationTokenSource lifetime, StreamingRequestHandler? reader = null)
     {
         int headStart;
         BodyWrite placement;
@@ -39,9 +41,27 @@ sealed partial class Wire
         ReadOnlyMemory<byte> data;
         try
         {
-            lifetime.CancelAfter(options.HandlerTimeout);
-            var operation = handler(request, token);
-            var response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
+            HttpResponse response;
+            if (reader == null)
+            {
+                lifetime.CancelAfter(options.HandlerTimeout);
+                var operation = handler!(request, token);
+                response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
+            }
+            else
+            {
+                var body = new HttpRequestBody(this);
+                try
+                {
+                    var operation = reader(request, body, token);
+                    response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
+                }
+                finally { await body.EndAsync(lifetime); }
+
+                // RFC 9112 §9.3, CVE-2022-22720. Application return alone
+                // cannot establish where the next request starts.
+                close = CloseAfterRequest(close, body.IsComplete);
+            }
             if (response.Handoff is { } handoff)
             {
                 PrepareHandoff(request, response, handoff);
@@ -91,12 +111,13 @@ sealed partial class Wire
                 if (placement == BodyWrite.Combined) output.Append(data.Span);
             }
         }
-        catch (Exception) when (!switching)
+        catch (Exception error) when (!switching)
         {
             token.ThrowIfCancellationRequested();
             // No part of the response has been committed.
             lifetime.CancelAfter(options.WriteTimeout);
-            await Write(Start(500, true) + "Content-Length: 0\r\n\r\n");
+            int status = error is HttpRequestBody.ReadFailure failure ? failure.Status : 500;
+            await Write(Start(status, true) + "Content-Length: 0\r\n\r\n");
             return false;
         }
 

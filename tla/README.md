@@ -432,3 +432,18 @@ Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. A second check
 Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The `swallow` change treats a failed read as orderly EOF. TLC violates `Published` after a close-delimited head, zero content bytes and a read error. The checker pins that trace to [the 19-byte transport script](../conformance#distinguish-a-read-error-from-eof). Omitting `Published` lets the altered model pass with all 86 states. Both versions retire and refuse the second call.
 
 The [loopback counterpart](../spec/CLIENT-EOF.md) also cuts heads, interim replies, chunks and trailers. The model does not parse those bytes or simulate a connection pool.
+
+## When the handler stops reading
+
+[RequestEnd](RequestEnd.tla) starts after an accepted request head and any Continue. A client produces events, a forwarder passes them in order and a server consumes them. Fixed framing ends at event two. For chunked framing the last three events are a zero chunk, one trailer and the blank line. One branch keeps the client open waiting for a final response after the first byte. The other lets it send any nonempty prefix, ending in EOF on truncation.
+
+The [configuration](RequestEnd.cfg) checks a finite, monotonically advancing exchange with weak fairness for the disjunction of work steps. The baseline visits 312 states. Only a terminal state has an explicit stuttering transition. No scheduling deadline, unbounded body, failure of a callback to return, second client or arbitrary transport reset is modeled.
+
+| Change | TLC observation | [TCP replay](../conformance/request_body.py) |
+|---|---|---|
+| Reuse on handler return | Boundary fails after the first event | Stop after one byte of a fixed body and require Connection close |
+| End at the zero chunk | Boundary fails after the third event | End the stream at byte 12 of the chunked suffix and expect 400 |
+| Always close | Useful fails on a complete fixed request | Drain, then dispatch the following GET |
+| Wait for more data on early return | Deadlock after the first event | Withhold the rest of the POST until the response arrives |
+
+Removing Useful lets the always-close change pass the remaining checks. The [runner](../conformance/check.py) checks the final states and matches each witness to a scheduled exchange. The [application observer](../spec/REQUEST-END.md) executes those cases independently. Replay with `python conformance/check.py --tlc ../scratch/tla2tools.jar`.

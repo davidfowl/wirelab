@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 65 behaviors across eleven network profiles. [Source cursor](#how-far-can-a-client-read-from-an-upload), [download](#stream-a-reply), [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 65 behaviors across eleven network profiles. [Request bodies](#stream-a-request-into-a-handler), [source cursor](#how-far-can-a-client-read-from-an-upload), [download](#stream-a-reply), [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -138,6 +138,7 @@ The [project manifest](project.json) is a worked example. Its programs come from
 ```sh
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-request-body-for ".NET 11" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
@@ -267,6 +268,19 @@ For each vector the origin sends every prefix, including zero bytes and the enti
 | `eof.until-close` | Every orderly FIN after a complete head supplies a valid body boundary, even for the empty body. No reuse. |
 
 The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurate head boundary and encoded length, and an orderly end of input where required. `python conformance/check.py --lean` compares the modeled length and reuse decision to the observer for every offset. This leaves validation of those supplied boundaries and decoding to the implementation. The [worked implementation and mutation](https://github.com/davidfowl/http11/blob/main/spec/CLIENT-EOF.md) show what escapes if the adapter stops after the first error.
+
+### Stream a request into a handler
+
+A handler can finish before the request does. [request_body.py](request_body.py) observes application events between writes on TCP. The peer withholds the body until dispatch and withholds the remaining content until the first byte reaches the handler. A buffered server cannot pass by returning the same final response.
+
+Set `"requestBody": ["./my-server", "--request-body"]` alongside `adapters`. Require it with `--require-request-body-for my-server`. Run it separately on a POSIX host with `python conformance/request_body.py -- ./my-server --request-body`. The runner appends one action argument. Listen on IPv4 loopback, print the assigned port, accept one connection and exit after closing it. Flush each event on its own stdout line.
+
+1. On POST /, print `head`. Respect Expect. Read one decoded byte, verify it equals 97 and print `first`.
+2. For `stop`, print `partial` and return a bodyless 200 with Connection close immediately. The peer waits without sending EOF.
+3. For `read`, read and verify the remaining bytes `bc`. For `drain`, discard the remaining content while validating the framing. After success print `complete N` where N is the number of trailers. Return a 200 with Content-Length 0. Honor Connection close. An incomplete body instead requires a 400 with Content-Length 0 and closure, without a completion event.
+4. On GET /next, print `next` and return 204 with Connection close. Never dispatch this request before the entire preceding message has been consumed.
+
+The 48 schedules include both framing choices, Continue, explicit close, early return and every premature EOF after the initial byte while draining. These status codes and drain choices are this profile's policy. The [Lean contract](../lean/RequestEnd.lean) specifies when the next byte is available. The [TLA+ model](../tla/RequestEnd.tla) separates handler return from message completion. Only the .NET library currently declares this adapter.
 
 ### How far can a client read from an upload?
 
@@ -586,6 +600,8 @@ For uploads, replace [UploadCandidate.stop](UploadAdapter.lean). Prove its agree
 For Expect, replace [ContinueCandidate.gate](ContinueAdapter.lean) with the decision after a complete, validated head. Prove agreement for all status codes and remaining budgets. Try rejecting the final response when the budget reaches zero. Lean must reject that change. The derived theorem `continueStarts` covers arbitrary lists of modeled inputs. Map a closing 1xx, cancellation or broken head to failure before calling the decision. Supply the timeout event only at a quiet boundary while the exchange can still proceed. Check the mapping and the actual writes separately.
 
 The TLC command needs Java and the jar pinned by SHA-256 in [check.py](check.py). The [configuration](../tla/Reuse.cfg) covers a producer, forwarder and consumer with zero through four abstract input events. Weak fairness applies to work as a whole. The normal model must finish with no deadlock or invariant failure. Three altered models finish early, reuse after one data event or ignore close. The checker requires the corresponding invariant failures. No network timing or unbounded queue behavior follows.
+
+[RequestEnd.cfg](../tla/RequestEnd.cfg) checks 312 states of one client, one ordered forwarder and one server. The body has two fixed or five chunked events. A client that waits after the first byte keeps its send direction open. All other cuts end with EOF. Weak fairness of the finite work relation requires eventual publication. TLC catches premature reuse, stopping at the zero chunk, closing after every complete request and waiting for a withheld suffix. Omitting Useful admits the always-close version. The checker maps all four traces to TCP schedules.
 
 [Admission.cfg](../tla/Admission.cfg) checks three peers with charges 2, 3 and 2 against capacity 4. Weak fairness applies to the finite set of work as a whole, including completion or failure. The normal model visits 469 states. The controls use an old balance, free capacity before output completes or leak it on abort. Drop the accounting invariant and the leaking model passes in 712 states. An upper bound alone permits a server to exhaust its own capacity. [Duplex.cfg](../tla/Duplex.cfg) uses four upload units and a one-unit window. Weak fairness applies to work as a whole. TLC checks progress and safety over 80 states. A serial writer deadlocks before seeing the 413. A late writer sees it and deadlocks waiting for content. Two more controls stop on a hint or publish truncated input. The [Lean progress argument](../lean/Duplex.lean) covers arbitrary positive windows and finite upload sizes given continued work. These models assume an acting peer and exclude transport cancellation and the synchronization of a compiled implementation.
 

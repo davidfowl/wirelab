@@ -105,3 +105,24 @@ The counter covers allocations on the calling thread on Linux with .NET SDK 11.0
 dotnet build bench/csharp -c Release
 DOTNET_TieredCompilation=0 dotnet bench/csharp/bin/Release/net11.0/AllocationProbe.dll --sources
 ```
+
+## Reading a request body
+
+[RequestProbe](RequestProbe.cs) exercises both .NET 11 public APIs with one request per connection. Each handler scans every byte and returns the same empty 200. The stream, request image and reader's 8 KiB destination are reused. The test rejects any asynchronous suspension so the thread allocation counter covers the entire call.
+
+```sh
+source env.sh
+dotnet build bench/csharp -c Release
+dotnet bench/csharp/bin/Release/net11.0/AllocationProbe.dll --request-bodies
+```
+
+[Five trials per combination](request-bodies.csv) after 16 warmups, alternating the order of the handlers. Each trial processes 256 MiB. The table shows median managed bytes per request and median **process CPU milliseconds per trial**. One HTTP chunk carries the whole payload in the chunked cases. TimeSpan ticks in the CSV are 100 ns.
+
+| Body | Framing | Buffered bytes | Reader bytes | Buffered CPU ms | Reader CPU ms |
+|---|---|---:|---:|---:|---:|
+| 64 KiB | Fixed | 67,360 | 1,696 | 273.45 | 134.10 |
+| 64 KiB | Chunked | 67,528 | 1,864 | 129.01 | 41.20 |
+| 1 MiB | Fixed | 1,050,626 | 1,712 | 125.31 | 39.35 |
+| 1 MiB | Chunked | 1,050,896 | 1,872 | 253.44 | 17.73 |
+
+The buffered handler receives an array it can retain. The [streaming handler](../../src/csharp/Http11#reading-a-request-as-it-arrives) can reuse a small destination immediately. Both pay for the HTTP head and connection state. CPU includes garbage collection and JIT activity and varies across trials. The run used SDK 11.0.101 on Linux with a four-CPU quota. It excludes sockets, slow consumers, destination rental, and application storage. It measures neither peak RSS nor sustained network throughput.
