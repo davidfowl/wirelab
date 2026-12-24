@@ -7,16 +7,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 const BODY: usize = 16 * 1024 * 1024;
-const PENDING: usize = 1;
-const WRITTEN: usize = 2;
-const INTERRUPTED: usize = 3;
 
 struct Probe {
     control: ShutdownHandle,
     release: Mutex<Option<bool>>,
     changed: Condvar,
     successors: AtomicUsize,
-    write: AtomicUsize,
+    started: AtomicUsize,
+    completed: AtomicUsize,
+    interrupted: AtomicUsize,
 }
 
 impl Probe {
@@ -45,14 +44,22 @@ impl Probe {
                     body.write(b"one")
                 })
             }
-            "/write" => {
+            path @ ("/write" | "/write/1" | "/write/2" | "/write/3") => {
+                let id = path.strip_prefix("/write/").map(|n| n.as_bytes()[0]);
                 let probe = shared.clone();
                 Response::stream(200, Some(BODY), move |body| {
-                    let bytes = vec![b'w'; BODY];
-                    probe.write.store(PENDING, Ordering::Release);
+                    let bytes = vec![id.unwrap_or(b'w'); BODY];
+                    probe.started.fetch_add(1, Ordering::Release);
                     println!("writing");
                     let result = body.write(&bytes);
-                    probe.write.store(if result.is_ok() { WRITTEN } else { INTERRUPTED }, Ordering::Release);
+                    let outcome = if result.is_ok() {
+                        "written"
+                    } else {
+                        probe.interrupted.fetch_add(1, Ordering::Release);
+                        "interrupted"
+                    };
+                    probe.completed.fetch_add(1, Ordering::Release);
+                    if let Some(id) = id { println!("{} {}", outcome, char::from(id)); }
                     result
                 })
             }
@@ -77,26 +84,28 @@ pub fn run(port: &str, milliseconds: u64) -> io::Result<()> {
     let server = bind()?;
     let probe = Arc::new(Probe {
         control: server.shutdown_handle(), release: Mutex::new(None), changed: Condvar::new(),
-        successors: AtomicUsize::new(0), write: AtomicUsize::new(0),
+        successors: AtomicUsize::new(0), started: AtomicUsize::new(0),
+        completed: AtomicUsize::new(0), interrupted: AtomicUsize::new(0),
     });
     std::thread::scope(|scope| {
         let listener = scope.spawn(|| server.serve(|request| Probe::handle(&probe, request)));
         println!("ready");
         assert_eq!(command(), "stop");
-        let write = probe.write.load(Ordering::Acquire);
-        assert!(write == 0 || write == PENDING);
+        let pending = probe.started.load(Ordering::Acquire);
+        assert_eq!(probe.completed.load(Ordering::Acquire), 0);
         probe.control.stop().unwrap();
         probe.control.stop().unwrap();
-        assert_eq!(probe.write.load(Ordering::Acquire), write);
+        assert_eq!(probe.completed.load(Ordering::Acquire), 0);
         println!("draining");
         let action = command();
         assert!(action == "release" || action == "wait");
         *probe.release.lock().unwrap() = Some(action == "release");
         probe.changed.notify_all();
         let outcome = listener.join().unwrap().unwrap();
-        if write == PENDING {
-            let expected = if outcome == ShutdownResult::Drained { WRITTEN } else { INTERRUPTED };
-            assert_eq!(probe.write.load(Ordering::Acquire), expected);
+        assert_eq!(probe.started.load(Ordering::Acquire), pending);
+        assert_eq!(probe.completed.load(Ordering::Acquire), pending);
+        if pending > 0 {
+            assert_eq!(probe.interrupted.load(Ordering::Acquire) > 0, outcome == ShutdownResult::TimedOut);
         }
         println!("stopped {:?} {}", outcome, probe.successors.load(Ordering::Relaxed));
     });

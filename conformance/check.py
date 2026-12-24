@@ -1,6 +1,7 @@
 """Run the implementation-independent proofs and models, or export the starter kit."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -19,7 +20,7 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "framing.py", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
@@ -41,7 +42,7 @@ def proofs(work, adapter, client, upload, gate, pressure, shutdown, action):
         if name in ("Check", "ShutdownDecision"):
             claims = ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "uploadStops", "continueStarts",
-                          "shutdownLive", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
+                          "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
             if name == "ShutdownDecision":
                 claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
             for claim in claims:
@@ -84,7 +85,15 @@ theorem shutdownLive (xs : List Shutdown.Event) (s : State) (i : Nat) :
       (xs.map Shutdown.duration).sum < left s :=
   Shutdown.exact refines xs s i (fun h => Nat.sub_pos_of_lt h.2)
 
+open ShutdownCandidate in
+theorem shutdownOther (before after : List Shutdown.Event) (s : State)
+    (i j : Nat) (different : i ≠ j) :
+    live ((before ++ .retire j :: after).foldl step s) i ↔
+      live ((before ++ after).foldl step s) i :=
+  Shutdown.otherRetires refines before after s i j different (fun h => Nat.sub_pos_of_lt h.2)
+
 #print axioms shutdownLive
+#print axioms shutdownOther
 
 open Pressure in
 theorem pressureProgress (size window : Nat) (trace : Nat → State)
@@ -198,6 +207,9 @@ def model(work, jar):
     check_model(work, jar, "Shutdown", {"late": "NoSuccessor", "zero": "Completion",
                "early": "Grace", "renew": "OneDeadline", "rebind": "Quiescent", "persist": "Announce"})
     check_model(work, jar, "Shutdown", {"late": None}, omit="NoSuccessor")
+    check_model(work, jar, "Writers", {"serial": "Independent", "swap": "OwnWindow",
+                "cascade": "Grace", "renew": "OneBudget", "early": "Accounted"})
+    check_model(work, jar, "Writers", {"serial": None}, omit="Independent")
 
     # A leaked reservation obeys the upper bound and can finish every peer.
     check_model(work, jar, "Admission", {"leak": None}, omit="Accounting")
@@ -220,6 +232,17 @@ def check_model(work, jar, name, faults, omit=None):
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
         if prop in ("Deadline", "Announce"):
             expected = f"Action property {prop} is violated"
+        if name == "Writers" and prop == "Independent":
+            # Keep the first model counterexample executable on real sockets.
+            states = result.stdout.split("State ")[1:]
+            cases = json.loads((HERE / "cases.json").read_text())["cases"]
+            mixed, = [c for c in cases if c["id"] == "shutdown.mixed.expire"]
+            expected_reader = "{" + str(mixed["resume"][0]) + "}"
+            witness = dict(re.findall(r"(\w+) = (.+)", states[-1])) if states else {}
+            if len(states) != 2 or any(witness.get(k) != v for k, v in {
+                    "reading": expected_reader, "sent": "{}", "cancelled": "{}", "ticks": "0"}.items()):
+                raise RuntimeError("mixed shutdown case diverged from TLC trace\n" + result.stdout)
+            print("Writers serial trace starts shutdown.mixed.expire with reader", expected_reader)
         if prop == "deadlock":
             expected = "Deadlock reached"
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))

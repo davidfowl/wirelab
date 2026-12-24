@@ -1,4 +1,4 @@
-"""Remove both C# admission guards in a temporary build and look for a silent dispatch."""
+"""Challenge admission and independent writer progress in separate temporary C# builds."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -7,7 +7,14 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "conformance"))
-from shutdown import schedule
+from shutdown import LENGTH, schedule
+
+def build(work):
+    subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release",
+                    "--disable-build-servers", "-p:UseSharedCompilation=false"], cwd=work,
+                   check=True, timeout=180)
+    return ["dotnet", str(work / "tests/library/csharp/bin/Release/net11.0/Checks.dll"), "--shutdown"]
+
 
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
@@ -15,16 +22,13 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("src/csharp", "tests/library/csharp"):
         shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("obj", "bin"))
     source = work / "src/csharp/Server.cs"
-    text = source.read_text()
+    original = text = source.read_text()
     for guard in ("!draining.IsCancellationRequested && ", "if (draining.IsCancellationRequested) return;"):
         if text.count(guard) != 1:
             raise ValueError(f"expected one gate matching {guard!r}")
         text = text.replace(guard, "")
     source.write_text(text)
-    subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release",
-                    "--disable-build-servers", "-p:UseSharedCompilation=false"], cwd=work,
-                   check=True, timeout=180)
-    command = ["dotnet", str(work / "tests/library/csharp/bin/Release/net11.0/Checks.dll"), "--shutdown"]
+    command = build(work)
     try:
         schedule(command, "stream", False)
     except ValueError as error:
@@ -33,3 +37,29 @@ with tempfile.TemporaryDirectory() as tmp:
         print("The response and EOF passed. The host counter caught one late handler call.")
     else:
         raise RuntimeError("Missing witness. Check whether the successor was buffered before stop.")
+
+    # Restore the gate. Leave one byte per socket visible so all three
+    # operations have started, then serialize the rest behind a shared lock.
+    source.write_text(original)
+    writer = work / "src/csharp/HttpResponseBody.cs"
+    text = writer.read_text()
+    lock = "    readonly Lock gate = new();"
+    send = "                    await destination.WriteAsync(buffer.Written, token);"
+    if text.count(lock) != 1 or text.count(send) != 2:
+        raise ValueError("unexpected response writer")
+    text = text.replace(lock, lock + "\n    static readonly SemaphoreSlim shared = new(1);")
+    writer.write_text(text.replace(send, """                    await destination.WriteAsync(buffer.Written[..1], token);
+                    await shared.WaitAsync(token);
+                    try { await destination.WriteAsync(buffer.Written[1..], token); }
+                    finally { shared.Release(); }""", 1))
+    command = build(work)
+    schedule(command, "write", False)
+    schedule(command, "writers", True, resume=[])
+    try:
+        schedule(command, "mixed", True, resume=[2, 3])
+    except ValueError as error:
+        if str(error) != f"graceful write length expected {LENGTH}, got 1":
+            raise
+        print("A shared writer lock passed single drain and all-expire. Reader 2 received only one byte.")
+    else:
+        raise RuntimeError("Serialized output passed the mixed writer schedule")

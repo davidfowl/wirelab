@@ -2,12 +2,24 @@ namespace checks
 
 priv const LARGE: u64 = 16777216
 
+@derive(Copy)
+priv enum Event { Entered, Writing, Written(u8), Interrupted(u8) }
+
+priv fn writer_id(path: [u8]) -> u8 {
+    if std.bytes.eq(path, b"/write/1") { return 1 }
+    if std.bytes.eq(path, b"/write/2") { return 2 }
+    if std.bytes.eq(path, b"/write/3") { return 3 }
+    0
+}
+
 priv struct Probe {
     fresh: bool,
-    event: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    events: std.sync.Channel<Event>,
     release: std.sync.WaitFlag = std.sync.WaitFlag.new(),
     successors: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
-    writing: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    started: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    completed: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    interrupted: std.sync.WaitFlag = std.sync.WaitFlag.new(),
 }
 
 impl wire.Handler for Probe {
@@ -16,11 +28,11 @@ impl wire.Handler for Probe {
         if std.bytes.eq(path, b"/probe") {
             res.body.push_str(if app.fresh { "new" } else { "ok" })
         } else if std.bytes.eq(path, b"/held") {
-            app.event.notify_all()
+            let _ = app.events.try_send(.Entered)
             if app.release.wait_cancel(.None) { res.body.push_str("done") }
         } else if std.bytes.eq(path, b"/stream") {
             res.stream = .Some(wire.Stream {})
-        } else if std.bytes.eq(path, b"/write") {
+        } else if std.bytes.eq(path, b"/write") || writer_id(path) > 0 {
             res.stream = .Some(wire.Stream { length: .Some(LARGE) })
         } else if std.bytes.eq(path, b"/echo") {
             res.body.push_bytes(req.body.view_of())
@@ -35,11 +47,17 @@ impl wire.Handler for Probe {
             return write(b"d") && app.release.wait_cancel(.None) && write(b"one")
         }
         let bytes = std.bytes.Bytes.new()
-        bytes.resize(LARGE, 119)
-        app.writing.store(1, std.sync.Ordering.Release)
-        app.event.notify_all()
+        let id = writer_id(req.path.view_of())
+        bytes.resize(LARGE, if id == 0 { 119 } else { 48 + id })
+        let _ = app.started.fetch_add(1, std.sync.Ordering.Release)
+        let _ = app.events.try_send(.Writing)
         let success = write(bytes.view_of())
-        app.writing.store(if success { 2 } else { 3 }, std.sync.Ordering.Release)
+        if !success { app.interrupted.notify_all() }
+        let _ = app.completed.fetch_add(1, std.sync.Ordering.Release)
+        if id > 0 {
+            let event: Event = if success { .Written(id) } else { .Interrupted(id) }
+            let _ = app.events.try_send(event)
+        }
         success
     }
 }
@@ -51,23 +69,33 @@ priv fn command() -> str needs { std.sys.Stdio } {
 }
 
 priv fn generation(options: wire.ServerOptions, grace: u64, fresh: bool) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
-    let app = Probe { fresh }
+    // Each slot can report entry and one terminal result without
+    // waiting for the host's control pipe.
+    let app = Probe { fresh, events: std.sync.Channel.new<Event>(2 * options.workers.to_u64()) }
+    defer { app.events.release() }
     let control = wire.Shutdown.new()
     scope {
         let server = fork { try wire.listen_gracefully(options, app, control, grace) }
         let announce = fork {
-            if app.event.wait_cancel(.None) {
-                let event = if app.writing.load(std.sync.Ordering.Acquire) == 1 { "writing" } else { "entered" }
-                std.sys.Stdio.write_out("$event\n") ?? ()
+            loop {
+                let event = app.events.recv() catch { std.sync.ChannelClosed {} => break }
+                let line = match event {
+                    .Entered => "entered",
+                    .Writing => "writing",
+                    .Written(id) => "written $id",
+                    .Interrupted(id) => "interrupted $id",
+                }
+                std.sys.Stdio.write_out("$line\n") ?? ()
             }
         }
         let ok = control.wait_bound()
         if ok { std.sys.Stdio.write_out("ready\n") ?? () }
         ok = ok && command() == "stop\n"
-        let pending = app.writing.load(std.sync.Ordering.Acquire)
+        let pending = app.started.load(std.sync.Ordering.Acquire)
+        ok = ok && app.completed.load(std.sync.Ordering.Acquire) == 0
         control.stop()
         control.stop()
-        ok = ok && control.wait_draining() && pending <= 1 && app.writing.load(std.sync.Ordering.Acquire) == pending
+        ok = ok && control.wait_draining() && app.completed.load(std.sync.Ordering.Acquire) == 0
         if !fresh && ok {
             std.sys.Stdio.write_out("draining\n") ?? ()
             let action = command()
@@ -75,14 +103,14 @@ priv fn generation(options: wire.ServerOptions, grace: u64, fresh: bool) -> bool
             else if action != "wait\n" { ok = false }
         }
         let outcome = std.tasks.Task.join_ok(move server)
-        let .Ok(status) = outcome else { app.event.notify_all(); std.tasks.Task.join_ok(move announce); return false }
+        app.events.close()
+        std.tasks.Task.join_ok(move announce)
+        let .Ok(status) = outcome else { return false }
         let result = if status is .Drained { "Drained" } else { "TimedOut" }
         let successors = app.successors.load(std.sync.Ordering.Relaxed)
-        if pending == 1 {
-            let expected: u64 = if status is .Drained { 2 } else { 3 }
-            ok = ok && app.writing.load(std.sync.Ordering.Acquire) == expected
-        }
-        std.tasks.Task.cancel(move announce)
+        ok = ok && app.started.load(std.sync.Ordering.Acquire) == pending
+        ok = ok && app.completed.load(std.sync.Ordering.Acquire) == pending
+        if pending > 0 { ok = ok && app.interrupted.is_set() == (status is .TimedOut) }
         if ok { std.sys.Stdio.write_out("stopped $result $successors\n") ?? () }
         ok
     }

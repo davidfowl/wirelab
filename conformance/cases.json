@@ -57,6 +57,21 @@
       "phase": "full", "expire": true
     },
     {
+      "id": "shutdown.writers.finish", "rfc": ["9112#8", "9112#9.6"],
+      "rule": "Stop with three pending writes. Resume readers in reverse order. Each receives exactly its own complete body.",
+      "phase": "writers", "expire": false, "resume": [3, 2, 1]
+    },
+    {
+      "id": "shutdown.writers.expire", "rfc": ["9112#8", "9112#9.6"],
+      "rule": "Keep three receive windows shut through expiry. Interrupt all three writes. Each peer receives only its own incomplete prefix.",
+      "phase": "writers", "expire": true, "resume": []
+    },
+    {
+      "id": "shutdown.mixed.expire", "rfc": ["9112#8", "9112#9.6"],
+      "rule": "Keep writer 1 blocked while 2 and 3 finish in that order. Expire only writer 1 under the original shared deadline.",
+      "phase": "mixed", "expire": true, "resume": [2, 3]
+    },
+    {
       "id": "pressure.progress",
       "rfc": ["9112#6.3", "9112#9.3.2", "9112#9.4"],
       "rule": "While one client withholds reads, serve a second. After resumption check every pipelined response. After either completion or disconnect, serve a fresh connection and reuse the second.",

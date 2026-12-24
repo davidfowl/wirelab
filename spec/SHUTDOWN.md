@@ -44,7 +44,7 @@ The public result describes **connection slots**. A normal drain can include an 
 |---|---|
 | [Lean](../lean/Shutdown.lean) | Over any finite post-stop history, an exchange remains live exactly when it started live, has no retirement and elapsed time is less than the original grace. A step that grants a new ID or renews time violates the adapter laws. |
 | [TLA+](../tla/Shutdown.tla) | One active exchange, one idle slot, one queued successor, two ticks and a new generation. Weak fairness applies to work as a whole. TLC visits 45 states and checks progress and deadlock. Late dispatch, a fabricated terminator, immediate abort, renewed grace, early restart and missing close each fail a separate property. Remove `NoSuccessor` and the late dispatch passes in 45 states. |
-| [Loopback](../conformance/shutdown.py) | Eleven schedules per public listener. Stop an empty listener, release or expire one of four active phases alongside two waiting slots, then release or expire three paused producers together. Check response boundaries, the application counter, connection refusal and same-process restart on the same address. |
+| [Loopback](../conformance/shutdown.py) | Fourteen schedules per public listener. Stop an empty listener, release or expire one of four active phases alongside two waiting slots, release or expire three paused producers together, then test three concurrent writes under three different reading schedules. Check response boundaries, the application counter, connection refusal and same-process restart on the same address. |
 
 The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
 
@@ -56,7 +56,7 @@ The [independent check](../evidence/check-shutdown-action.py) translates the act
 
 ## What did the host retain?
 
-On Linux we sampled the adapter process before connecting, once three clients were paused and after the stopped report, before rebinding. All ten occupied schedules per adapter gave the same counts. Cells show socket descriptors followed by distinct sockets in parentheses.
+On Linux we sampled the adapter process before connecting, once three clients were paused and after the stopped report, before rebinding. All thirteen occupied schedules per adapter gave the same counts. Cells show socket descriptors followed by distinct sockets in parentheses.
 
 | Public listener | Ready | Paused | Stopped |
 |---|---:|---:|---:|
@@ -66,7 +66,39 @@ On Linux we sampled the adapter process before connecting, once three clients we
 
 All three additional socket identities disappeared in every occupied run. Rattle's duplicates explain its extra descriptors. One socket remained in the .NET process. These counts cannot establish its purpose or account for non-socket resources.
 
-In the 16 MiB write case the peer withholds reads. The .NET adapter checks a pending asynchronous operation. Blood and Rattle mark entry and completion around a worker write. The host checks the operation spans stop and checks its outcome. The expiry case requires a nonempty incomplete prefix. The three-producer case pauses between writes, so simultaneous kernel write stalls remain a separate test.
+In the 16 MiB write case the peer withholds reads. The .NET adapter checks a pending asynchronous operation. Blood and Rattle mark entry and completion around a worker write. The host checks the operation spans stop and checks its outcome. The expiry case requires a nonempty incomplete prefix. The three-producer case pauses between writes. The following experiment stops during the writes themselves.
+
+## Can the second client finish first?
+
+Start three 16 MiB fixed-length responses. Each body repeats the ASCII digit of its connection, so delivering another client's bytes fails even if lengths match. Each request has a queued successor. Wait for every host write to start and peek at one body byte per connection. Request stop and run one of three schedules.
+
+| Readers resumed in order | Expected response bodies by connection ID | Host result |
+|---|---|---|
+| 3, 2, 1 | Complete, complete, complete | Drained |
+| None | Prefix, prefix, prefix | TimedOut |
+| 2, 3 | Prefix, complete, complete | TimedOut |
+
+A prefix must be nonempty and strictly shorter than the declared length. The observer waits for the entire body, EOF and matching completion event before resuming the next reader. It keeps blocked windows closed through the stopped report. Interrupted writes may report in any order at expiry. Count successor entries even if their responses never reach the client.
+
+### Why both timeout cases matter
+
+In a [temporary C# build](../evidence/check-shutdown.py), each socket sends its first byte and then waits for a shared semaphore before writing the rest. The single-writer drain passes. The three-writer expiry also passes because every peer gets a proper prefix and every pending operation is cancelled. In the mixed case reader 2 gets **one byte** instead of 16,777,216. A timely shutdown can hide starvation.
+
+The [Writers model](../tla/Writers.tla) reaches the same problem after just one action. Reader 2 opens its window while 1 and 3 remain blocked. Its finish action must be enabled. Without this requirement the serialized variant passes all remaining properties in 130 states. The [checker](../conformance/check.py) compares this first failed state with the initial reader in the [mixed vector](../conformance/cases.json).
+
+[Lean](../lean/Shutdown.lean) proves that retiring one exchange cannot change another exchange's permission in an otherwise identical history. This follows from the one-step laws, for any finite history and distinct IDs. The model adds scheduling constraints. The socket runner measures a stronger requirement on this host, where clients 2 and 3 must finish within one second.
+
+### What reached the clients?
+
+One Linux loopback replay of `shutdown.mixed.expire` gave the following observations. Queue bytes are sampled on the server side after clients 2 and 3 finish and before client 1 reads. The first three columns count body bytes received after the entire test.
+
+| Listener | Client 1 | Client 2 | Client 3 | Queue 1 after both finishes |
+|---|---:|---:|---:|---:|
+| Blood | 4,014,080 | 16,777,216 | 16,777,216 | 3,965,010 |
+| Native Rattle | 4,046,848 | 16,777,216 | 16,777,216 | 3,997,778 |
+| .NET 11 | 4,014,080 | 16,777,216 | 16,777,216 | 3,965,010 |
+
+All three send queues were nonempty before stop and again after drain began in each numbered case. Queue sizes and prefix lengths depend on buffering and timing. They are observations, never expected constants. Two snapshots cannot prove continuous blockage. The temporary shared-lock control runs without queue sampling so the observer must detect serialization through the mixed response itself.
 
 ## Does the existing Continue proof still hold?
 
@@ -88,4 +120,4 @@ python evidence/check-shutdown.py
 python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean --tlc ../scratch/tla2tools.jar
 ```
 
-The implementation control requires the pipelined successor to arrive in the same read. A missing witness fails the experiment. A compiler failure, unrelated error or extra response also fails it. To bring another server, implement the [portable control protocol](../conformance#graceful-shutdown-adapter) and count handler invocations before doing any application work.
+The admission control requires the pipelined successor to arrive in the same read. A missing witness fails the experiment. A compiler failure, unrelated error or extra response also fails it. To bring another server, implement the [portable control protocol](../conformance#graceful-shutdown-adapter) and count handler invocations before doing any application work.

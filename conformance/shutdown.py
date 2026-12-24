@@ -17,14 +17,14 @@ NEXT = fetch(b"/next")
 LENGTH = 16 * 1024 * 1024
 
 
-def body_prefix(reader, expire):
+def body_prefix(reader, expire, fill=b"w"):
     count = 0
     while True:
         data = reader.read(65536)
         if not data:
             break
         count += len(data)
-        if count > LENGTH or data != b"w" * len(data):
+        if count > LENGTH or data != fill * len(data):
             raise ValueError("unexpected output after fixed-length prefix")
     if expire:
         if not 0 < count < LENGTH:
@@ -39,7 +39,7 @@ def signal(proc, command):
     proc.stdin.flush()
 
 
-def observe(proc, expected):
+def control_line(proc, expected):
     result = bytearray()
     deadline = time.monotonic() + TIMEOUT
     while len(result) < 128:
@@ -49,7 +49,23 @@ def observe(proc, expected):
         if not byte or byte == b"\n":
             break
         result.extend(byte)
-    equal(bytes(result), expected.encode("ascii"), "host control")
+    if byte != b"\n":
+        raise ValueError("incomplete host event")
+    return bytes(result)
+
+
+def observe(proc, expected):
+    equal(control_line(proc, expected), expected.encode("ascii"), "host control")
+
+
+def interruptions(proc, ids):
+    # Transport cancellation callbacks from independent workers may race.
+    remaining = {f"interrupted {i}".encode("ascii") for i in ids}
+    while remaining:
+        line = control_line(proc, sorted(remaining))
+        if line not in remaining:
+            raise ValueError(f"expected one of {sorted(remaining)}, got {line!r}")
+        remaining.remove(line)
 
 
 def sockets(pid):
@@ -85,11 +101,32 @@ def check_grace(waiting, status, duration):
         raise ValueError("active exchange ended before release or deadline")
 
 
-def pause(proc, sock, reader, phase):
+def send_queues(writers):
+    # Sample all server halves from one Linux TCP table read. These sockets
+    # use only IPv4 loopback. Match both endpoints and require ESTABLISHED.
+    rows = [line.split() for line in Path("/proc/net/tcp").read_text().splitlines()[1:]]
+    result = []
+    for sock, _, _ in writers:
+        local = f"0100007F:{sock.getpeername()[1]:04X}"
+        remote = f"0100007F:{sock.getsockname()[1]:04X}"
+        sizes = [int(row[4].split(":")[0], 16) for row in rows
+                 if row[1:3] == [local, remote] and row[3] == "01"]
+        if len(sizes) != 1 or not sizes[0]:
+            raise ValueError("expected queued output for each pending writer")
+        result.append(sizes[0])
+    return result
+
+
+def pause(proc, sock, reader, phase, index=None):
     if phase == "write":
-        sock.sendall(fetch(b"/write") + NEXT)
+        path = b"/write" if index is None else f"/write/{index}".encode("ascii")
+        sock.sendall(fetch(path) + NEXT)
         reply(reader, {"status": 200, "length": LENGTH, "data": ""})
         observe(proc, "writing")
+        # A host can signal just before entering a blocking send. Ensure
+        # progress on the actual socket without opening its receive window.
+        fill = b"w" if index is None else str(index).encode("ascii")
+        equal(sock.recv(1, socket.MSG_PEEK), fill, "pending writer prefix")
     elif phase == "stream":
         sock.sendall(fetch(b"/stream") + NEXT)
         reply(reader, {"status": 200, "coding": "chunked", "data": "1\r\nd\r\n"})
@@ -122,7 +159,21 @@ def finish(sock, reader, phase, expire):
     equal(reader.read(1), b"", "no extra status, bytes or fabricated completion")
 
 
-def schedule(command, phase, expire, measure=False, port=0):
+def writer_plan(phase, expire, resume):
+    if phase not in ("writers", "mixed"):
+        if resume is not None:
+            raise ValueError("unexpected writer schedule")
+        return ()
+    if not isinstance(resume, list) or any(type(i) is not int for i in resume):
+        raise ValueError("expected a list of writer IDs")
+    expected = [2, 3] if phase == "mixed" else ([] if expire else [1, 2, 3])
+    if sorted(resume) != expected:
+        raise ValueError("invalid writer schedule")
+    return tuple(i for i in (1, 2, 3) if i not in resume)
+
+
+def schedule(command, phase, expire, measure=False, port=0, resume=None):
+    blocked = writer_plan(phase, expire, resume)
     with socket.socket() as reserve:
         reserve.bind((HOST, port))
         address = reserve.getsockname()
@@ -144,7 +195,8 @@ def schedule(command, phase, expire, measure=False, port=0):
             samples["ready"] = sockets(proc.pid)
         idle = []
         active = []
-        if phase not in ("empty", "full"):
+        numbered = phase in ("writers", "mixed")
+        if not numbered and phase not in ("empty", "full"):
             # A completed round trip distinguishes an idle slot from a TCP
             # connection waiting in the kernel backlog.
             for suffix in (b"", b"GET /next HTTP/1.1\r\nHost:"):
@@ -153,13 +205,17 @@ def schedule(command, phase, expire, measure=False, port=0):
                 reply(reader, {"status": 200, "length": 2, "data": "ok"})
                 idle.append(reader)
         if phase != "empty":
-            phases = ("stream",) * 3 if phase == "full" else (phase,)
-            for kind in phases:
+            phases = {"full": ("stream",) * 3, "writers": ("write",) * 3,
+                      "mixed": ("write",) * 3}.get(phase, (phase,))
+            for i, kind in enumerate(phases, 1):
                 sock, reader = connect(kind == "write")
-                pause(proc, sock, reader, kind)
+                pause(proc, sock, reader, kind, i if numbered else None)
                 active.append((sock, reader, kind))
+        queues = {}
         if measure:
             samples["paused"] = sockets(proc.pid)
+            if numbered:
+                queues["beforeStop"] = send_queues(active)
 
         start = time.monotonic()
         signal(proc, "stop")
@@ -174,18 +230,36 @@ def schedule(command, phase, expire, measure=False, port=0):
         waiting = [sock for sock, _, kind in active if kind != "write"]
         check_grace(waiting, proc.stdout, 0)
 
+        if measure and numbered:
+            queues["draining"] = send_queues(active)
         signal(proc, "wait" if expire else "release")
+        received = {}
+        if numbered:
+            # Only open one window at a time. A worker waiting for an
+            # earlier connection to make progress cannot pass this check.
+            for i in resume:
+                received[i] = body_prefix(active[i-1][1], False, str(i).encode("ascii"))
+                observe(proc, f"written {i}")
+            if phase == "mixed" and time.monotonic() - start >= grace / 1000:
+                raise TimeoutError("readable peers did not finish during grace")
+            if measure and phase == "mixed":
+                queues["afterTwoFinished"] = send_queues(active[:1])
         if expire:
             check_grace(waiting, proc.stdout, start + grace / 1000 - 0.05 - time.monotonic())
-        for sock, reader, kind in active:
-            finish(sock, reader, kind, expire)
+        if numbered:
+            interruptions(proc, blocked)
+        else:
+            for sock, reader, kind in active:
+                finish(sock, reader, kind, expire)
         observe(proc, "stopped TimedOut 0" if expire else "stopped Drained 0")
         elapsed = time.monotonic() - start
         if measure:
             samples["stopped"] = sockets(proc.pid)
-        for _, reader, kind in active:
-            if kind == "write" and expire:
-                body_prefix(reader, True)
+        if numbered:
+            for i in blocked:
+                received[i] = body_prefix(active[i-1][1], True, str(i).encode("ascii"))
+        elif phase == "write" and expire:
+            body_prefix(active[0][1], True)
         if expire and elapsed < grace / 1000 - 0.05:
             raise ValueError("shutdown expired prematurely")
         if elapsed > grace / 1000 + 1:
@@ -202,6 +276,10 @@ def schedule(command, phase, expire, measure=False, port=0):
         equal(proc.wait(timeout=TIMEOUT), 0, "adapter exit")
         equal(proc.stdout.read(1), b"", "unexpected host events")
         report = {"stop_ms": round(elapsed * 1000, 1), "restart": True}
+        if numbered:
+            report["bodyBytes"] = [received[i] for i in (1, 2, 3)]
+            if measure:
+                report["queuedBytes"] = queues
         if measure and phase != "empty":
             report["sockets"] = socket_report(samples)
         return report
@@ -211,10 +289,10 @@ def observe_cases(cases, command, port, measure=False):
     for case in cases:
         try:
             phase, expire = case["phase"], case["expire"]
-            if type(expire) is not bool or (phase == "empty" and expire):
+            if type(expire) is not bool or (phase == "empty" and expire) or (phase == "mixed" and not expire):
                 raise ValueError("invalid shutdown outcome")
             equal(case["id"], f"shutdown.{phase}.{'expire' if expire else 'finish'}", "schedule")
-            report = schedule(command, phase, expire, measure, port)
+            report = schedule(command, phase, expire, measure, port, case.get("resume"))
         except Exception as exc:
             yield dict(id=case["id"], passed=False, error=str(exc))
             return

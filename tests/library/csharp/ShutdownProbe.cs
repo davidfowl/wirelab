@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Http11;
 
 // Test-only host control. The release path must still work after accept stops.
@@ -12,16 +13,16 @@ static class ShutdownProbe
         };
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int successors = 0;
-        Task outstanding = null;
+        var outstanding = new ConcurrentQueue<(Task Transport, Task Report)>();
         using var stop = new CancellationTokenSource();
         var listener = HttpServer.ListenGracefullyAsync(options, Handle, stop.Token);
         if (listener.IsCompleted) await listener;
         Console.WriteLine("ready");
         Expect("stop");
-        var write = Volatile.Read(ref outstanding);
-        if (write is { IsCompleted: true }) throw new InvalidOperationException("Expected pending socket write");
+        var writes = outstanding.ToArray();
+        if (writes.Any(write => write.Transport.IsCompleted)) throw new InvalidOperationException("Expected pending socket write");
         stop.Cancel();
-        if (write is { IsCompleted: true }) throw new InvalidOperationException("Stop interrupted pending write");
+        if (writes.Any(write => write.Transport.IsCompleted)) throw new InvalidOperationException("Stop interrupted pending write");
         Console.WriteLine("draining");
         switch (Console.ReadLine())
         {
@@ -30,13 +31,15 @@ static class ShutdownProbe
             default: throw new InvalidDataException("Expected release or wait");
         }
         var result = await listener;
-        if (write != null)
+        bool interrupted = false;
+        foreach (var write in writes)
         {
-            try { await write; }
-            catch (OperationCanceledException) when (result == ShutdownResult.TimedOut) { }
-            if (write.IsCanceled != (result == ShutdownResult.TimedOut))
-                throw new InvalidOperationException("Unexpected transport completion");
+            try { await write.Report; }
+            catch (OperationCanceledException) { interrupted = true; }
         }
+        if (writes.Length != outstanding.Count ||
+            writes.Length > 0 && interrupted != (result == ShutdownResult.TimedOut))
+            throw new InvalidOperationException("Unexpected transport completion");
         Console.WriteLine($"stopped {result} {Volatile.Read(ref successors)}");
 
         // Bind the same endpoint in the same process, with a new application.
@@ -55,6 +58,18 @@ static class ShutdownProbe
             if (Console.ReadLine() != command) throw new InvalidDataException($"Expected {command}");
         }
 
+        // A cancelled listener may finish before the producer continuation
+        // runs. Join its report as well as checking the raw transport task.
+        static async Task ReportAsync(Task pending, char id)
+        {
+            try { await pending; }
+            finally
+            {
+                if (id != 'w')
+                    Console.WriteLine($"{(pending.IsCompletedSuccessfully ? "written" : "interrupted")} {id}");
+            }
+        }
+
         async ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
         {
             switch (request.Path)
@@ -64,17 +79,22 @@ static class ShutdownProbe
                     await release.Task.WaitAsync(token);
                     return HttpResponse.Text("done");
                 case "/write":
+                case "/write/1":
+                case "/write/2":
+                case "/write/3":
+                    char id = request.Path == "/write" ? 'w' : request.Path[^1];
                     const int length = 16 * 1024 * 1024;
                     return HttpResponse.Stream(async (body, _) =>
                     {
                         var pending = body.WriteAsync(length, span =>
                         {
-                            span.Fill((byte)'w');
+                            span.Fill((byte)id);
                             return span.Length;
                         }).AsTask();
-                        Volatile.Write(ref outstanding, pending);
+                        var report = ReportAsync(pending, id);
+                        outstanding.Enqueue((pending, report));
                         Console.WriteLine("writing");
-                        await pending;
+                        await report;
                     }, length);
                 case "/stream":
                     return HttpResponse.Stream(async (body, cancellation) =>

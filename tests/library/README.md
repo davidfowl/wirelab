@@ -1,6 +1,6 @@
 # Application boundary tests
 
-To test host lifecycle, run the [eleven shutdown schedules](../../spec/SHUTDOWN.md#reproduce) against the public listeners. Each test host implements the [same control protocol](../../conformance#graceful-shutdown-adapter) and counts entries to the queued handler. Wire output alone cannot detect all late dispatches.
+To test host lifecycle, run the [fourteen shutdown schedules](../../spec/SHUTDOWN.md#reproduce) against the public listeners. Each test host implements the [same control protocol](../../conformance#graceful-shutdown-adapter) and counts entries to the queued handler. Wire output alone cannot detect all late dispatches.
 
 Build the [examples](../../examples) in Release mode for C#, as hello for Blood and with the :hello target for Rattle. Stop any manually started listeners. From the repository root run
 

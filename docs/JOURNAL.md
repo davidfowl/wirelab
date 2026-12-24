@@ -1582,3 +1582,15 @@ Blood registers a poll waker during accept and head reads. A lock covers nonbloc
 Then we filled all three slots with paused chunked producers. Waiting for EOF one peer at a time can hide an early abort on the second peer behind a correct timeout on the first. The [observer](../conformance/shutdown.py) now watches them together. A control closes just one peer early. A separate fixed-length case holds the receive window closed across stop. A pause in application code and a stalled transport exercise different waits.
 
 We changed [Rattle's per-slot operation](../src/rattle/outbound/src/lib.rt) to interrupt an admitted exchange during grace. The full contract rejected the change. Removing the one positive requirement to preserve the exchange let it pass. [Lean](../lean/ShutdownDecision.lean) rejected the weakened clauses even though the rules for waiting heads and expiry still held. A new server can [replace the sample operation](../conformance#does-the-stop-decision-implement-that-rule) and run the same proof. The implementation still owes evidence that the slot and timer inputs describe the right exchange at the decision point.
+
+## 119 · Three timeouts hid one shared lock
+
+We asked all three clients to stop reading, then asked the listener to stop. Every write ended with an incomplete body, every client saw EOF and the host rebound successfully. We repeated this on a temporary C# build that serialized the writes after one byte. It passed too. The test had asked every writer to do the same thing.
+
+The [TLA+ control](../tla/Writers.tla) exposed a smaller example. Start three pending writes and let only reader 2 resume. If every completion has to wait for writer 1, there is no way to serve reader 2 before writer 1 changes state. Time can still advance, so checking deadlock and eventual shutdown misses the defect. TLC accepted the serialized version when we removed the independence requirement.
+
+We pinned that first state to [a portable regression](../conformance#can-a-timeout-hide-a-stalled-writer). Resume 2 and demand its exact body, completion and EOF. Repeat for 3. Keep 1 blocked until expiry. The [temporary build](../evidence/check-shutdown.py) delivered one byte to client 2. Each public listener delivered all 16,777,216 bytes to both readers while the first still had queued output. [Measurements and limits](../spec/SHUTDOWN.md#what-reached-the-clients).
+
+The adapter also needed a change. A single pending-task field loses earlier writes. We now track each write through its terminal event. In C# the host joins the report task too, since cancellation can end the listener's wait before the producer continuation publishes its result.
+
+There are three claims here. [Lean](../lean/Shutdown.lean) covers permission across arbitrary histories with the same clock events. TLC checks whether an action is enabled in a bounded model. Loopback asks for actual delivery before a real deadline. Each needs its own evidence.

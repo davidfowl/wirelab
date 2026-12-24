@@ -19,16 +19,56 @@ class ObserverTests(unittest.TestCase):
 
     def test_shutdown_control(self):
         cases = [c for c in self.cases.values() if c["id"].startswith("shutdown.")]
-        self.assertEqual(len(cases), 11)
+        self.assertEqual(len(cases), 14)
         with patch("shutdown.schedule", return_value={"stop_ms": 1, "restart": True}) as schedule:
             events = list(suite.run.observe("shutdown", cases, ["host"], 0))
             self.assertTrue(all(e["passed"] for e in events))
-            self.assertEqual(schedule.call_count, 11)
+            self.assertEqual(schedule.call_count, 14)
             schedule.reset_mock()
             wrong = dict(cases[0], expire=True)
             [failure] = suite.run.observe("shutdown", [wrong], ["host"], 0)
             self.assertFalse(failure["passed"])
             schedule.assert_not_called()
+
+    def test_shutdown_writer_plan(self):
+        self.assertEqual(shutdown.writer_plan("mixed", True, [2, 3]), (1,))
+        self.assertEqual(shutdown.writer_plan("writers", True, []), (1, 2, 3))
+        self.assertEqual(shutdown.writer_plan("writers", False, [3, 2, 1]), ())
+        for order in (None, [1, 1, 2], [True, 2, 3], [2, 3], [1, 2, 4]):
+            with self.assertRaises(ValueError):
+                shutdown.writer_plan("writers", False, order)
+
+    def test_shutdown_writer_correlation(self):
+        with patch.object(shutdown, "LENGTH", 4):
+            self.assertEqual(shutdown.body_prefix(io.BytesIO(b"3333"), False, b"3"), 4)
+            self.assertEqual(shutdown.body_prefix(io.BytesIO(b"11"), True, b"1"), 2)
+            for data in (b"2222", b"1112", b"1111x"):
+                with self.assertRaises(ValueError):
+                    shutdown.body_prefix(io.BytesIO(data), False, b"1")
+
+    def test_shutdown_writer_events(self):
+        with patch.object(shutdown, "control_line", side_effect=[
+                b"interrupted 2", b"interrupted 3", b"interrupted 1"]):
+            shutdown.interruptions(None, [1, 2, 3])
+        for wrong in (b"interrupted 2", b"written 1", b"stopped TimedOut 0"):
+            with patch.object(shutdown, "control_line", side_effect=[b"interrupted 2", wrong]):
+                with self.assertRaisesRegex(ValueError, "expected one of"):
+                    shutdown.interruptions(None, [1, 2])
+
+    def test_shutdown_queue_witness(self):
+        with socket.socket() as listener, socket.socket() as client:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            client.connect(listener.getsockname())
+            with listener.accept()[0]:
+                pair = " ".join(f"0100007F:{sock.getsockname()[1]:04X}" for sock in (listener, client))
+                row = f"header\n0: {pair} 01 000000FF:00000000"
+                with patch.object(shutdown.Path, "read_text", return_value=row):
+                    self.assertEqual(shutdown.send_queues([(client, None, None)]), [255])
+                for wrong in (row.replace("FF", "00"), row.replace(" 01 ", " 04 "), "header"):
+                    with patch.object(shutdown.Path, "read_text", return_value=wrong):
+                        with self.assertRaisesRegex(ValueError, "queued output"):
+                            shutdown.send_queues([(client, None, None)])
 
     def test_shutdown_one_peer_expires_early(self):
         first, a = socket.socketpair()

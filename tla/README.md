@@ -406,3 +406,19 @@ Run `python tla/offers.py` with the pinned jar. The [checker](offers.py) reads e
 [TimedContinue](TimedContinue.tla) separates arrival of the first byte from completion of a head. An origin can send 417 before it sees content. The scripts ending in 200 require a start first. [Two timer ticks and two slots](TimedContinue.cfg) allow the timer to win, a grant to arrive late, a partial head to outlast the timer and the budget to expire. Only work as a whole is weakly fair. Work is finite and the origin eventually completes each started head. The model has 120 distinct states. It checks deadlock, eventual termination, single release, release reasons and a monotone timer.
 
 Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the root. The checker also requires a violation for each of four changes. The [portable client scenarios](../conformance#waiting-for-100-continue) exercise late grants, partial heads and hints. A precise timer reset requires a local clock observation. [Lean](../lean/ContinueWait.lean) covers arbitrary finite event sequences under the stated event classification. [The decision checks](../evidence/EXPECT.md#waiting-in-the-public-clients) cover a smaller part of the compiled clients.
+
+## Can three pending writers finish independently?
+
+[Writers](Writers.tla) starts after admission closes with three occupied slots, each partway through a fixed-length response. Any subset of clients can start reading, in any order. The clock may tick even when work is available. Cancellation visits outstanding slots individually at expiry. The host may report completion only after all writes have terminated.
+
+The [configuration](Writers.cfg) allows two ticks. Weak fairness applies to work as a whole. Each move opens a window, completes or cancels a write, advances time or stops the host. TLC checks 206 distinct states for deadlock, eventual stop, correct peer selection, independent progress, grace, one budget and complete accounting. Progress here requires eventual host termination. Independence separately requires an enabled finish action for each pending reader before expiry. The scheduler can still choose a tick.
+
+| Change | Expected violation |
+|---|---|
+| Wait for earlier slots to finish | Independent |
+| Complete a different writer when one client reads | OwnWindow |
+| Cancel siblings on success | Grace |
+| Renew the deadline on completion | OneBudget |
+| Report stop after the first cancellation | Accounted |
+
+Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. A second check omits `Independent` and accepts the serialized scheduler in 130 states. The checker compares the first failed state of the full model with the [mixed reader order](../conformance/cases.json). Reader 2 resumes, with no clock tick, completion or cancellation yet. The [socket regression](../spec/SHUTDOWN.md#can-the-second-client-finish-first) requires reader 2 to finish without reader 1. The model abstracts the bytes, network queues, application callbacks and time needed to perform one write.

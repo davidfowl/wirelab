@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 56 behaviors across ten profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 59 behaviors across ten profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -35,17 +35,20 @@ python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-
 Run the shutdown profile from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.
 
 ```sh
-python conformance/run.py --case shutdown.full.expire shutdown -- ./my-lifecycle-adapter
+python conformance/run.py --case shutdown.mixed.expire shutdown -- ./my-lifecycle-adapter
 python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean --shutdown-action conformance/ShutdownAction.lean
 ```
 
-Start with an empty listener. Once the adapter can stop and restart it, exercise a busy listener. The eleven schedules share the same control protocol.
+Start with an empty listener. Once the adapter can stop and restart it, exercise a busy listener. The fourteen schedules share the same control protocol.
 
 | Cases | State at stop | Expected outcome |
 |---|---|---|
 | `shutdown.empty.finish` | No connections | Drain immediately and restart. |
 | `held`, `stream`, `continue`, `write` | Two clients complete a probe. One stays idle, one starts a partial next head. A third pauses in the named phase. | Close the first two. Let the third finish on release or cancel it on expiry. |
 | `shutdown.full.finish` and `shutdown.full.expire` | Three clients each receive the first chunk. | Release all producers together or expire all three under a single deadline. |
+| `shutdown.writers.finish` | Three 16 MiB writes are pending. | Read 3, 2, 1 in sequence. Each must complete independently. |
+| `shutdown.writers.expire` | Same three pending writes. | Read nothing until all three writes have been interrupted and the host has stopped. |
+| `shutdown.mixed.expire` | Same three pending writes. | Read 2 then 3. Both must finish before expiry while 1 stays blocked. Only 1 is interrupted. |
 
 Implement the following fixture behavior on top of the public server API. Return 200 for each successful response. Use fixed lengths except for the chunked stream.
 
@@ -56,15 +59,23 @@ Implement the following fixture behavior on top of the public server API. Return
 | GET /stream | Write one chunk containing `d`. Wait for release before writing a chunk containing `one` and ending normally. |
 | POST /echo | Accept a four-byte upload with Expect. The client waits for 100 Continue before asking the host to stop. Echo the bytes when received. |
 | GET /write | Write 16 MiB of lowercase `w` while host control remains responsive. Print `writing` when starting the write. Check that the write is still pending at stop and that its final result agrees with the shutdown outcome. |
+| GET /write/N | For N equal to 1, 2 or 3, repeat its ASCII digit for 16 MiB. Print `writing` once per write. Report `written N` on success or `interrupted N` on cancellation, as each operation completes. |
 | GET /next | Count every invocation, including when writing the response fails. |
 
 1. Print `ready` after binding. When stdin says `stop`, close admission and the listener, initiate draining, then print `draining`. Leave the host control pipe operational.
 2. Read `release` or `wait`. Release permits the paused handler or producer to proceed. Wait leaves it paused for the grace period. The client controls upload and socket progress. Run both variants with a five-second grace for release and one second for expiry.
-3. After every slot exits, print `stopped Drained 0` or `stopped TimedOut 0`. The number is the actual successor count. On `restart`, rebind in the same process, print `ready` and serve the new probe. The last `stop` needs only the final drained report. Exit successfully.
+3. For numbered writes, start with all operations pending. Keep their results separate. Flush each result before reporting stop. Do not serialize independent writes on the same lock. The observer waits for each complete body, EOF and write report before reading from the next socket in the vector's `resume` list. The `wait` command leaves the grace timer running while the client decides which sockets to read. The interrupted IDs may arrive in any order at expiry.
+4. After every slot exits, print `stopped Drained 0` or `stopped TimedOut 0`. The number is the actual successor count. On `restart`, rebind in the same process, print `ready` and serve the new probe. The last `stop` needs only the final drained report. Exit successfully.
 
 A newly serialized final head signals closure. An already committed head stays unchanged. An expired stream must end without a zero chunk. For the fixed write, the observer keeps the receive window small, waits for the shutdown report before reading on expiry and requires a nonempty proper prefix. A platform that buffers the entire write cannot establish this precondition. The timing checks allow 50 ms for early timer granularity and one second for scheduling after the deadline. These are test tolerances. For expiry, the observer watches all paused non-writing peers together for early completion. It relies on the adapter to witness a pending fixed write because the peer already has readable data.
 
-On Linux, optionally run `python conformance/shutdown.py --sockets -- ./my-lifecycle-adapter`. This samples socket descriptors in the adapter process at readiness, at the pause and after the stopped report. For nonempty runs it requires three additional distinct sockets at the pause and checks that all three disappear before restart. Use a single process without other socket activity. This diagnostic excludes pollers and other non-socket resources.
+On Linux, optionally run `python conformance/shutdown.py --sockets -- ./my-lifecycle-adapter`. This samples socket descriptors in the adapter process at readiness, at the pause and after the stopped report. For nonempty runs it requires three additional distinct sockets at the pause and checks that all three disappear before restart. Use a single process without other socket activity. For the numbered writers it also records server send queues in ID order from `/proc/net/tcp` just before stop and after draining starts. Each queue must be nonempty at both samples. The mixed case checks the first queue again after the other two clients finish. These observations do not establish continuous blockage. This diagnostic excludes pollers and other non-socket resources.
+
+#### Can a timeout hide a stalled writer?
+
+A server that waits on client 1 before serving client 2 can still stop on time by cancelling both. [Writers.tla](../tla/Writers.tla) requires that before expiry each reading client have an enabled finish action regardless of other clients. The checker matches the first failed state of the serialized variant to `shutdown.mixed.expire`. Only client 2 has resumed reading. In the loopback test it must receive exactly 16 MiB of ASCII `2` before client 3 resumes. This includes a real scheduling and throughput requirement on the test machine.
+
+[Shutdown.otherRetires](../lean/Shutdown.lean) proves that inserting a different exchange's retirement anywhere in a history cannot change a writer's permission when the clock events stay the same. It assumes the adapter's step laws. Permission alone does not establish that the scheduler runs the writer.
 
 [Shutdown.lean](../lean/Shutdown.lean) takes a model of remaining grace and live exchange IDs. Implement the clock and membership laws for one event in [ShutdownAdapter.lean](ShutdownAdapter.lean). The checker derives the exact surviving set over arbitrary finite histories. Map the stop gate and each retirement to your own code. The proof assumes fresh IDs and a trustworthy elapsed clock. [Shutdown.cfg](../tla/Shutdown.cfg) checks a different abstraction with one active exchange, one idle slot, a queued successor, two ticks and weak fairness for work as a whole. Six controls change admission, output completion, expiry, the deadline, restart or the close field. Removing `NoSuccessor` makes the late dispatch pass. Neither model checks wall-clock scheduling or compiles your server.
 
@@ -109,7 +120,7 @@ python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 150 schedules, including eleven for streaming output, four for admission, two for output pressure and eleven for shutdown. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 153 schedules, including eleven for streaming output, four for admission, two for output pressure and fourteen for shutdown. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -330,6 +341,8 @@ For output pressure, replace the grant condition in [PressureAdapter.lean](Press
 [Dispatch.cfg](../tla/Dispatch.cfg) starts with a three-byte reservation against four bytes. One request can use another event loop. The rest share the waiting producer's loop. With weak fairness for work as a whole the normal model visits 20 states. Blocking the loop or refusing a zero-byte request at zero capacity deadlocks. Early release, a leak after abort and a double return break the expected decisions. Drop the check for an extra grant and the double return passes in 20 states. The Lean checker derives `candidateProbes` from your debit rule. A refusal for n+1 followed by a grant for n identifies exactly n free bytes. Granting n followed by refusing one also works. Both arguments assume no unrelated changes, one correct debit per grant and refusals that leave capacity unchanged.
 
 [Pressure.cfg](../tla/Pressure.cfg) leaves two slots after accounting for the other live clients. With four units left to send, one unit of window and weak fairness for work as a whole, [TLC](../tla/Pressure.tla) visits 28 states. A serialized dispatcher and a slot leaked on abort each deadlock. Early publication breaks response order. Overbooking breaks capacity. Omitting capacity lets the overbooking model pass in 58 states. Replay with `pressure.progress` and a slot count. The model abstracts completion as draining the ordered output. The observer does not require C's bytes to wait for A's application to read the last byte.
+
+[Writers.cfg](../tla/Writers.cfg) starts with three pending writes and two ticks of grace. Weak fairness applies to work as a whole. The baseline reaches 206 states. Five changes serialize writers, credit the wrong reader, cancel other writers on completion, extend grace or report stop early. Removing `Independent` allows the serialized implementation to pass in 130 states. The model treats finishing as one step. It does not model TCP buffering or guarantee that a client can read a given number of bytes in one second.
 
 ## 4. Add a rule without changing the candidate
 

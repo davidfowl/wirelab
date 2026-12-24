@@ -47,4 +47,19 @@ theorem exact {S : Type} {step : S → Event → S}
     · rintro ⟨h, ⟨ne, mem⟩, lt⟩
       exact ⟨⟨h, Ne.symm ne, by omega⟩, mem, by omega⟩
 
+-- A writer finishing on a different socket cannot change this writer's
+-- permission, even halfway through a history. Preserve all clock events.
+theorem otherRetires {S : Type} {step : S → Event → S}
+    {left : S → Nat} {live : S → Nat → Prop}
+    (r : Refines step left live) (before after : List Event) (s : S) (i j : Nat)
+    (different : i ≠ j) (valid : live s i → 0 < left s) :
+    live ((before ++ .retire j :: after).foldl step s) i ↔
+      live ((before ++ after).foldl step s) i := by
+  rw [exact r _ s i valid, exact r _ s i valid]
+  have skip (a b : List Nat) : (a ++ 0 :: b).sum = (a ++ b).sum := by
+    induction a with
+    | nil => simp
+    | cons x xs ih => simp [ih]
+  simp [duration, different, skip]
+
 end Shutdown
