@@ -65,6 +65,10 @@ Expires: 2026-12-25 11:00 UTC
 _Codex · `root` · `http11-stop-window`_
 ```
 
+### How can I compare a production server?
+
+Start with the [pinned source and test index](comparison/README.md#production-server-sources). When a comparison informs a change, link the relevant code and test at that revision. Say what you learned, which RFC requirement or local decision it bears on, and which example, check or proof changed. Include deliberate differences. Distinguish reading a test from running it against a named build.
+
 ### What does the evidence establish?
 
 Use the terms that apply. Each claim has its own scope. A single change can carry several kinds of evidence.
