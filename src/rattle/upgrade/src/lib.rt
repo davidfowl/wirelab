@@ -1,0 +1,30 @@
+// RFC 9110 §§5.3, 5.6.1.2. Count empty members across the entire
+// Upgrade list. The limit is local policy. Zero signals refusal.
+#[total]
+pub fn charge(used: usize) -> usize
+    ensures { used < 16 → result ≡ used + 1 }
+    ensures { 16 ≤ used → result ≡ 0 }
+{
+    if used < 16 { used + 1 } else { 0 }
+}
+
+// RFC 9110 §7.8. Only a single match (1) can be a selection. An
+// offer can also have a match among several layers (3). See
+// spec/HANDOFF.md for the difference and the independent list rule.
+#[total]
+pub fn step(state: usize, hit: bool) -> usize
+    ensures { state ≡ 0 → hit ≡ true → result ≡ 1 }
+    ensures { state ≡ 0 → hit ≡ false → result ≡ 2 }
+    ensures { state ≡ 1 → result ≡ 3 }
+    ensures { state ≡ 2 → hit ≡ true → result ≡ 3 }
+    ensures { state ≡ 2 → hit ≡ false → result ≡ 2 }
+    ensures { 3 ≤ state → result ≡ 3 }
+{
+    if state == 0 {
+        if hit { 1 } else { 2 }
+    } else if state == 2 && !hit {
+        2
+    } else {
+        3
+    }
+}

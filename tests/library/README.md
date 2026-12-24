@@ -13,6 +13,8 @@ python -m tests.library.consumers
 
 Pass csharp, blood or rattle to select a subset. BLOOD_EXAMPLE and RATTLE_EXAMPLE override executable paths. The runner starts and stops each listener on loopback.
 
+The [external examples](../../comparison/VALIDATION.md) compare a normal response to an unsupported Upgrade with the broader upstream expectation, then send the same body using two different encodings.
+
 [consumers.py](consumers.py) checks HEAD with a successor, 100 Continue, binary echo, trailers, routing, closure and premature EOF. It splits a fixed-length request at every byte offset into two writes. TCP can combine the writes. The check observes responses and their boundaries, without assuming the server made two reads.
 
 ## Client and server pairs

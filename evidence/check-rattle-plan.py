@@ -13,7 +13,7 @@ PROJECT=ROOT/'src/rattle'
 def query(project):
     return json.loads(subprocess.check_output([
         'bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch',
-        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :client_example + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset + //clock:clock'],cwd=project))
+        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :client_example + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //upgrade:upgrade + //reset:reset + //clock:clock'],cwd=project))
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -59,7 +59,7 @@ def audit(graph,project):
     sources={p.relative_to(project).as_posix() for p in (project/'src').rglob('*') if p.suffix in ('.rs','.rt') and p!=project/'src/lib.rs'}
     args=theorem['arguments']
     require(('--feature','wire/contracts') in zip(args,args[1:]),'Missing native feature')
-    for crate,compat in [('clock',None),('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs')]:
+    for crate,compat in [('clock',None),('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs'),('upgrade','src/upgrade_table.rs')]:
         if compat:
             sources.remove(compat)
             require(compat not in inputs(theorem),'Compatibility source reachable '+compat)
@@ -102,6 +102,8 @@ def audit(graph,project):
                 'Unexpected proof option for declaration')
     library = stage('//:http11', 'Theorem')
     require({'src/lib.rs', 'src/phase.rs', 'src/connection.rs', 'src/shutdown.rs', 'src/server_handoff.rs'} <= inputs(library), 'Missing shared library reader')
+    require('src/message.rs' in inputs(library) and 'src/upgrade_table.rs' not in inputs(library),
+            'Expected the native Upgrade reader')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
                          ('client_example', 'examples/client_example.rs'), ('handler_checks', 'checks/handler.rs')):
@@ -120,6 +122,8 @@ def audit(graph,project):
             (stage('//declaration:declaration', 'Contracts'), 'declaration/declaration.contracts', library),
             (declaration, 'declaration/declaration.theorem', stage('//declaration:declaration', 'Typing')),
             (stage('//declaration:declaration', 'Typing'), 'declaration/declaration.typing', linked),
+            (stage('//upgrade:upgrade', 'Contracts'), 'upgrade/upgrade.contracts', library),
+            (stage('//upgrade:upgrade', 'Typing'), 'upgrade/upgrade.typing', linked),
             (stage('//clock:clock', 'Contracts'), 'clock/clock.contracts', library),
             (stage('//clock:clock', 'Typing'), 'clock/clock.typing', linked),
             (library, 'http11.theorem', stage('//:http11', 'Typing')),
@@ -131,7 +135,7 @@ def audit(graph,project):
             artifact = output(producer, suffix)
             require(artifact in inputs(consumer) and artifact in consumer['arguments'], 'Detached ' + artifact)
         require(published['arguments'][-1] == output(published, name), 'Wrong example executable')
-        print(f'Clock and response contracts reach http11 and typed libraries reach {name}.verdict')
+        print(f'Upgrade, clock and response contracts reach http11 and typed libraries reach {name}.verdict')
     print(len(sources),'source files declared for wire.theorem, consumed by wire.verdict, published as wire')
     print('Bazel graph only. No compiler execution or proof result.')
 
@@ -147,7 +151,7 @@ def main():
         shutil.copytree(PROJECT/'src',work/'src')
         shutil.copytree(PROJECT/'examples',work/'examples')
         shutil.copytree(PROJECT/'checks',work/'checks')
-        for crate in ('grant','lines','framing','chain','reset','clock','outbound','declaration'): shutil.copytree(PROJECT/crate,work/crate)
+        for crate in ('grant','lines','framing','chain','upgrade','reset','clock','outbound','declaration'): shutil.copytree(PROJECT/crate,work/crate)
         for name in ('.bazelversion','MODULE.bazel','MODULE.bazel.lock'):
             shutil.copy(PROJECT/name,work)
         src=(PROJECT/'BUILD.bazel').read_text()

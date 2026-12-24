@@ -2,6 +2,7 @@
 
 The standalone HTTP/1.1 servers and clients live in [src](../src). This directory contains the reference programs used in experiments.
 
+- [Http11Probe and HTTP Arena](VALIDATION.md) compares two published checks with our consumer tests and the protocol rules behind them.
 - [Production HTTP engines](boundary) covers trailers, pipelined reads and writes, HEAD, 205 and 304 on Kestrel, Go, Node, nginx and the three project libraries.
 - [Kestrel](kestrel) hosts the ASP.NET Core comparison server and .NET HTTP client.
 - [Blood HTTP](blood-http) exercises the packaged library.

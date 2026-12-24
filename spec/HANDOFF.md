@@ -287,7 +287,21 @@ The changed reader rejected the comma-joined equivalent and accepted the two lin
 | Does the same input mean the same thing to both peers? | The field grammar is shared. The [roles theorem](../lean/UpgradeFields.lean) proves that a nominated bodyless GET needs a matching member and the corresponding unframed 101 needs exactly one matching layer. The [334 lists](../conformance/upgrade_fields.py) exercise both public APIs in all three languages. |
 | Did the compiled change affect the counter? | [The extractor](../verification/upgrade_quota.py) found the same 33-byte increment, comparison and throw sequence in both .NET builds. The changed method gained seven bytes at entry to store zero. [Lean](../lean/UpgradeQuotaIL.lean) interprets these fragments together with the [compiled lookup](../lean/UpgradeIL.lean). Given the reference classifier, the original model agrees across arbitrary field lists. Lean also evaluates the changed model on both spellings above. |
 
-The .NET check trusts metadata extraction, the instruction patterns and delivery of each member to the right branch. It does not prove the span enumerator, trimming, token comparison, calling loops or runtime. The Blood and Rattle adapters replay the same values. Their compiled field loops still need a proof covering these transitions.
+The .NET check trusts metadata extraction, the instruction patterns and delivery of each member to the right branch. It does not prove the span enumerator, trimming, token comparison, calling loops or runtime. The native checks below make the corresponding assumptions explicit.
+
+### Can a proved helper get the wrong count?
+
+Yes. In a temporary [Rattle caller](../evidence/check-rattle-upgrade.py), we moved the initialization inside the loop over field lines. The [proved helper](../src/rattle/upgrade/src/lib.rt) still computed the right answer for its argument. On the second line the caller supplied zero when it owed eight. The changed program received a native verdict.
+
+| Change in a temporary build | What detected it? |
+|---|---|
+| Make every permitted Rattle increment return 1 | The exact increment clause failed. Without that clause Rattle accepted the change. [Lean](../lean/NativeUpgrade.lean) shows the weaker contract permits both 1 and 2 for an input of 1. |
+| Allow a seventeenth member, accept a duplicate selection, or forget a match after a nonmatch | Each of the three separate changes failed a Rattle postcondition. |
+| Reset the count at field entry in C#, Blood or Rattle | Each changed build passed the original 3,363 schedules. [Both public observers](../verification/upgrade_quota.py) caught the split list of 17. Both forms of 16 and the single line of 17 still behaved correctly. |
+
+[NativeUpgrade](../lean/NativeUpgrade.lean) relates a count of used slots to the portable reader's remaining allowance. For Rattle it uses the [translated postconditions](../verification/native_upgrade.py) and assumes the caller carries the count. For Blood the same extractor checks pre-optimization LLVM fragments for the entry store, counter, lookup and summary update. Lean checks the reachable arithmetic and array bounds and evaluates the changed Blood model on the joined and split inputs. The agreement proofs cover arbitrarily many fields **given the reference classifier and iteration order**. Neither proves the complete compiled loop, compiler or runtime.
+
+[Reproduce all three comparisons](../verification#upgrade-across-field-lines). For a separate example of which answers an independent HTTP test permits, see [Http11Probe and HTTP Arena](../comparison/VALIDATION.md).
 
 For a new implementation, start with the [portable reader contract](../conformance#check-the-same-upgrade-fields-in-both-roles). To reproduce the .NET comparison, [build the inspector and test programs](../tests/library#public-server-handoff) and run `python evidence/check-server-handoff.py`.
 

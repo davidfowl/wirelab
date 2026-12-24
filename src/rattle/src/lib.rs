@@ -22,6 +22,9 @@ pub use shutdown::{GracefulServer, ShutdownHandle, ShutdownResult};
 use phase::{Phase, MAX_REQUESTS};
 mod policy;
 mod target;
+#[cfg(feature = "contracts")]
+use upgrade as upgrade_table;
+#[cfg(not(feature = "contracts"))]
 mod upgrade_table;
 mod version_table;
 #[cfg(feature = "contracts")]

@@ -7,7 +7,7 @@ from pathlib import Path
 import hashlib,os,subprocess,tempfile,sys
 ROOT=Path(__file__).resolve().parents[1]
 TOOL=ROOT.parent/'.tools/rattle/rattle/build/rattle'
-crates = ('grant', 'lines', 'framing', 'chain', 'reset', 'clock', 'outbound', 'declaration')
+crates = ('grant', 'lines', 'framing', 'chain', 'upgrade', 'reset', 'clock', 'outbound', 'declaration')
 CRATE = next((name for name in crates if '--' + name in sys.argv), 'grant')
 PACKAGE=ROOT/'src/rattle'/CRATE
 SOURCE=PACKAGE/'src/lib.rt'
@@ -193,6 +193,24 @@ def run(work,base):
         controls=[
             ('allow_one','size > 0','size > 1',['status ≡ 205 → 0 < size → result ≡ 0']),
             ('omit_empty',' && size > 0','',['size ≡ 0 → result ≡ 1'])]
+    elif CRATE=='upgrade':
+        source = SOURCE.read_text()
+        exact = '    ensures { used < 16 → result ≡ used + 1 }\n'
+        update = 'if used < 16 { used + 1 }'
+        if source.count(exact) != 1 or source.count(update) != 1:
+            raise ValueError('Missing Upgrade quota contract')
+        weak = work / 'weak.rt'
+        weak.write_text(source.replace(exact, '').replace(update, 'if used < 16 { 1 }'))
+        out = work / 'weak.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists():
+            raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted charging every empty item as the first under the weak contract', digest(out))
+        controls=[
+            ('reset_counter', update, 'if used < 16 { 1 }', ['used < 16 → result ≡ used + 1']),
+            ('extra_empty', 'if used < 16', 'if used <= 16', ['16 ≤ used → result ≡ 0']),
+            ('duplicate_selection', 'state == 0 {', 'state <= 1 {', ['state ≡ 1 → result ≡ 3']),
+            ('miss_after_other', 'state == 2 && !hit', 'state == 2', ['hit ≡ true → result ≡ 3'])]
     elif CRATE=='chain':
         controls=[
             ('forget','state >= 4','state > 4',['4 ≤ state → result ≡ 4']),

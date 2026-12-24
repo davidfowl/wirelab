@@ -8,7 +8,7 @@ Three HTTP/1.1 libraries built from scratch over TCP share one [specification](s
 | [Blood](src/blood) | [Callbacks](src/blood#streaming-a-response) | [Server callback](src/blood#accepting-a-protocol-switch) | [Descriptor and unread bytes](examples/client#taking-ownership-in-blood) |
 | [Native Rattle](src/rattle) | [Producers](src/rattle#streaming-a-response) | [Server callback](src/rattle#accepting-a-protocol-switch) | [Stream and unread bytes](examples/client#taking-ownership-in-rattle) |
 
-[How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
+[How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [Http11Probe and HTTP Arena](comparison/VALIDATION.md) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
 **Research status** · [What counts as done and what blocks production](docs/READINESS.md)
 
@@ -95,7 +95,7 @@ Use [Blood](https://github.com/anomalyco/blood) 0.0.19 with Clang and LLD 19 on 
 
 ### Native Rattle · port 18092
 
-Use Bazel 9.3.1 and the [bootstrapped Rattle toolchain](docs/guide.md#toolchains). The [Bazel module](src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks [eight component libraries](src/rattle).
+Use Bazel 9.3.1 and the [bootstrapped Rattle toolchain](docs/guide.md#toolchains). The [Bazel module](src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks [nine component libraries](src/rattle).
 
 ```sh
 (cd src/rattle && bazel build :wire) && src/rattle/bazel-bin/wire

@@ -25,3 +25,16 @@ For [buffered responses](../spec/OUTBOUND.md), run `python evidence/check-outbou
 The [declaration walkthrough](../spec/DECLARATIONS.md) links a new byte-level proof to the live test alphabet and [isolated writer mutations](../evidence/check-trailer-separator.py), including a [native Rattle control](../tests/library#native-rattle-separator-control). These checks expose a separator error that preserves the byte count and body round trip.
 
 The [evidence guide](../evidence) describes the checks, deliberate mutations and assumptions. The executable HTTP implementations are in [src](../src).
+
+## Upgrade across field lines
+
+[Build the public probes and inspector](../tests/library#public-server-handoff) with the pinned toolchains. Use the native Rattle build for these checks. The changed Rattle caller reuses the checked dependencies of the original Bazel build. Run from the repository root.
+
+```sh
+python evidence/check-native-grant.py --upgrade
+python evidence/check-native-upgrade.py
+python evidence/check-rattle-upgrade.py
+python evidence/check-server-handoff.py
+```
+
+The first command checks Rattle’s full and weakened contracts. The second translates the clauses, extracts Blood IR, checks [Lean agreement](../lean/NativeUpgrade.lean) and replays the changed Blood probe. The last two rebuild temporary Rattle and .NET callers. [The shared observer](upgrade_quota.py) requires the original and changed programs to agree on 16 empty members and on 17 in one line, then disagree on 17 across two lines in both roles. [The walkthrough](../spec/HANDOFF.md#can-a-proved-helper-get-the-wrong-count) explains the classifier and caller assumptions.

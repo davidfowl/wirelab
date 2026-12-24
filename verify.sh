@@ -67,6 +67,8 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --lines
   python -u evidence/check-native-grant.py --framing
   python -u evidence/check-native-grant.py --chain
+  python -u evidence/check-native-grant.py --upgrade
+  python -u evidence/check-rattle-upgrade.py
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-native-grant.py --outbound
@@ -121,6 +123,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-handoff-gate.py
   python evidence/check-blood-handoff.py
   python evidence/check-blood-server.py
+  python evidence/check-native-upgrade.py
   python evidence/check-server-handoff.py
   python evidence/check-upload-decision.py
   python evidence/check-stream-length.py

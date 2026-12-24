@@ -1690,3 +1690,11 @@ We [changed one assignment](../evidence/check-server-handoff.py) in a temporary 
 The original and changed .NET builds have identical server eligibility instructions, protocol lookup and 33-byte counter update. [Seven bytes at field entry](../spec/HANDOFF.md#can-a-line-break-change-the-decision) changed the outcome. Lean now checks the extracted counter policy and lookup together, assuming the reference byte classifier. Linking the real classifier and the calling loops remains open.
 
 All three public libraries exercised 334 shared lists twice in each role. A new implementation can reuse the lists independently of Lean, or supply its own Lean reader and prove the composition law. The two observations answer different questions. The first checks a particular executable on concrete bytes. The second covers arbitrary field sequences in a model.
+
+## 130 · The right helper can receive the wrong count
+
+We moved the Upgrade counter into the field loop in temporary Blood and Rattle builds, repeating the [.NET experiment](../spec/HANDOFF.md#can-a-line-break-change-the-decision). All three changed readers passed the earlier 1,841 client and 1,522 server schedules apiece. They accepted 16 empty members on one or two lines and rejected 17 on one line. Splitting 17 across two lines exposed the reset in both roles.
+
+Rattle rejected four changes inside the [two functions](../src/rattle/upgrade/src/lib.rt) with full contracts. It accepted the changed caller using the same checked functions. That caller gave a perfectly valid zero to a function whose job was to add one. [Lean](../lean/NativeUpgrade.lean) now makes carrying the previous count explicit when applying these contracts to an arbitrary sequence of fields. The Blood check also reads the entry store from emitted IR. The next missing link is how the real loops find, classify and pass each member.
+
+[Two existing validation examples](../comparison/VALIDATION.md) helped separate application answers from protocol requirements. The example apps answered an unsupported Upgrade with 200. Our handoff fixtures decline an unsupported offer with 403. Both decisions keep HTTP in control. Encoding either status as the universal rule would exclude the other correct behavior.

@@ -1,0 +1,29 @@
+bb_15:
+  %r_24.b8 = load i8, ptr %slot_10, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_24 = trunc i8 %r_24.b8 to i1
+  br i1 %r_24, label %bb_16, label %bb_17
+bb_16:
+  %gep_f_5 = getelementptr inbounds i8, ptr %arg_2, i64 480
+  %r_26 = load i64, ptr %gep_f_5, align 8
+  %ovp_6 = call { i64, i1 } @llvm.uadd.with.overflow.i64(i64 %r_26, i64 1)
+  %ovb_6 = extractvalue { i64, i1 } %ovp_6, 1
+  br i1 %ovb_6, label %ov_trap_6, label %ov_ok_6, !prof !0
+ov_trap_6:
+  call void @__blood_trap_integer_overflow(ptr @.site_.fn_SITE) #1
+  unreachable
+ov_ok_6:
+  %r_27 = extractvalue { i64, i1 } %ovp_6, 0
+  %gep_f_7 = getelementptr inbounds i8, ptr %arg_2, i64 480
+  store i64 %r_27, ptr %gep_f_7, align 8
+  %gep_f_8 = getelementptr inbounds i8, ptr %arg_2, i64 480
+  %r_30 = load i64, ptr %gep_f_8, align 8
+  %r_31 = icmp ugt i64 %r_30, LIMIT
+  br i1 %r_31, label %bb_19, label %bb_20
+bb_17:
+  br label %bb_9
+bb_18:
+  br label %bb_21
+bb_19:
+  ret i1 false
+bb_20:
+  br label %bb_18

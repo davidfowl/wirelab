@@ -73,7 +73,7 @@ def run(work,dependencies,original):
     replay['plan']['audit'](graph,project)
     base=(dependencies/'bazel-out').resolve().parent
     (work/out/'framing').mkdir(parents=True)
-    for name in ('external','grant','lines','chain','reset','clock'):
+    for name in ('external','grant','lines','chain','upgrade','reset','clock'):
         (work/out/name).symlink_to((base/out/name).resolve(strict=True))
     (work/'external').mkdir()
     for mapping in (root/'evidence/rattle-logic.txt').read_text().splitlines():

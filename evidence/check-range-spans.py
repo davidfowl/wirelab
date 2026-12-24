@@ -62,7 +62,7 @@ def builds(work,mode):
             shutil.copytree(work/'src',pkg/'src')
             shutil.copy(project/'BUILD.bazel',pkg)
             shutil.copytree(project/'examples',pkg/'examples')
-            for crate in ('grant','lines','framing','chain','reset','clock'):
+            for crate in ('grant','lines','framing','chain','upgrade','reset','clock'):
                 shutil.copytree(project/crate,pkg/crate)
                 change(pkg/'BUILD.bazel',f'//{crate}:{crate}',f'//{pkg.name}/{crate}:{crate}')
             subprocess.run(['bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch','build',f'//{pkg.name}:wire'],cwd=project,check=True)

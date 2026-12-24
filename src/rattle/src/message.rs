@@ -248,8 +248,10 @@ pub fn read_head_with_upgrade<R: BufRead>(
             "upgrade" if response_to.is_none() || status == 101 => {
                 for item in value.split(|&c| c == b',').map(trim) {
                     if item.is_empty() {
-                        empty_protocols += 1;
-                        if empty_protocols > 16 { return None; }
+                        // RFC 9110 §§5.3, 5.6.1.2. One allowance across
+                        // repeated fields. See spec/HANDOFF.md for the reset control.
+                        empty_protocols = crate::upgrade_table::charge(empty_protocols);
+                        if empty_protocols == 0 { return None; }
                         continue;
                     }
                     let (name, version) = protocol(item)?;

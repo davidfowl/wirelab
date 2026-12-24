@@ -1,7 +1,7 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 
-HTTP_DEPS = ["@rattle//library/std", "//lines:lines", "//framing:framing", "//chain:chain", "//reset:reset", "//clock:clock"]
-COMPAT = ["src/gate.rs", "src/line_table.rs", "src/coding_table.rs"]
+HTTP_DEPS = ["@rattle//library/std", "//lines:lines", "//framing:framing", "//chain:chain", "//upgrade:upgrade", "//reset:reset", "//clock:clock"]
+COMPAT = ["src/gate.rs", "src/line_table.rs", "src/coding_table.rs", "src/upgrade_table.rs"]
 
 rattle_binary(
     name = "wire",

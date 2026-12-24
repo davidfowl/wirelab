@@ -1,6 +1,6 @@
 # How far does the native verdict reach?
 
-The HTTP program uses Rattle’s Rust dialect for the network code and eight
+The HTTP program uses Rattle’s Rust dialect for the network code and nine
 native Rattle libraries for protocol decisions. For example, a request
 with two Transfer-Encoding field lines must remember a previous chunked
 coding. Looking only at the last line would allow a repeated chunked
@@ -11,6 +11,7 @@ classifying the fields.
 | Native total function | Checked relation in Lean | Changed source rejected by Rattle |
 |---|---|---|
 | [lines.step](../src/rattle/lines/src/lib.rt) | [Every byte in both states](../lean/LineBridge.lean), [proof output](line-bridge.log) | [Wrong byte after CR and changed DEL boundary](native-lines.log) |
+| [upgrade.charge and step](../src/rattle/upgrade/src/lib.rt) | [Count and selection over arbitrary field lists](../lean/NativeUpgrade.lean), assuming state is carried | [Four changes inside the helpers, plus a caller change that passed](../spec/HANDOFF.md#can-a-proved-helper-get-the-wrong-count) |
 | [chain.step](../src/rattle/chain/src/lib.rt) | [Arbitrarily many token lists in field order](../lean/ChainBridge.lean), [proof output](chain-bridge.log) | [Forget a duplicate or forget a final chunked coding](native-chain.log) |
 | [framing.select](../src/rattle/framing/src/lib.rt) | [All 48 classified inputs](../lean/FramingBridge.lean), [proof output](framing-bridge.log) | [Honor a conflicting length or delimit requests by EOF](native-framing.log) |
 | [framing.request_fields](../src/rattle/framing/src/lib.rt) | [Generated field count, compiled C# and line boundary](REQUEST-FIELDS.md) | [Allow 101 fields or waste the last slot](native-framing.log) |
@@ -78,6 +79,7 @@ the native proof changes and the Lean comparison.
 python evidence/check-native-grant.py
 python evidence/check-native-grant.py --lines
 python evidence/check-native-grant.py --chain
+python evidence/check-native-grant.py --upgrade
 python evidence/check-native-grant.py --framing
 python evidence/check-native-grant.py --reset
 python evidence/check-native-grant.py --clock

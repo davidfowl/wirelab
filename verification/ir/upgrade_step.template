@@ -1,0 +1,61 @@
+define internal fastcc noundef i64 @blood$wire_wire.upgrade_step$HASH(i64 noundef %arg_0, i1 noundef %arg_1) inlinehint align 64 #0 {
+entry_alloca:
+  %slot_0 = alloca i64, align 8
+  %slot_1 = alloca i8, align 1
+  %slot_2 = alloca [8 x i64], align 8
+  %slot_3 = alloca i64, align 8
+  %areg_8 = getelementptr inbounds i8, ptr %slot_2, i64 0
+  store i64 %arg_0, ptr %slot_0, align 8
+  %arg_1.z8 = zext i1 %arg_1 to i8
+  store i8 %arg_1.z8, ptr %slot_1, align 1
+  br label %bb_0
+bb_0:
+  %mtf_0 = getelementptr inbounds [8 x i64], ptr %areg_8, i64 0, i32 0
+  store i64 CELL0, ptr %mtf_0, align 8
+  %mtf_1 = getelementptr inbounds [8 x i64], ptr %areg_8, i64 0, i32 1
+  store i64 CELL1, ptr %mtf_1, align 8
+  %mtf_2 = getelementptr inbounds [8 x i64], ptr %areg_8, i64 0, i32 2
+  store i64 CELL2, ptr %mtf_2, align 8
+  %mtf_3 = getelementptr inbounds [8 x i64], ptr %areg_8, i64 0, i32 3
+  store i64 CELL3, ptr %mtf_3, align 8
+  %mtf_4 = getelementptr inbounds [8 x i64], ptr %areg_8, i64 0, i32 4
+  store i64 CELL4, ptr %mtf_4, align 8
+  %mtf_5 = getelementptr inbounds [8 x i64], ptr %areg_8, i64 0, i32 5
+  store i64 CELL5, ptr %mtf_5, align 8
+  %mtf_6 = getelementptr inbounds [8 x i64], ptr %areg_8, i64 0, i32 6
+  store i64 CELL6, ptr %mtf_6, align 8
+  %mtf_7 = getelementptr inbounds [8 x i64], ptr %areg_8, i64 0, i32 7
+  store i64 CELL7, ptr %mtf_7, align 8
+  %r_10 = load i64, ptr %slot_0, align 8
+  %ovp_8 = call { i64, i1 } @llvm.umul.with.overflow.i64(i64 %r_10, i64 2)
+  %ovb_8 = extractvalue { i64, i1 } %ovp_8, 1
+  br i1 %ovb_8, label %ov_trap_8, label %ov_ok_8, !prof !0
+ov_trap_8:
+  call void @__blood_trap_integer_overflow(ptr @.site_.fn_SYMBOL_13) #1
+  unreachable
+ov_ok_8:
+  %r_11 = extractvalue { i64, i1 } %ovp_8, 0
+  %r_12.b8 = load i8, ptr %slot_1, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_12 = trunc i8 %r_12.b8 to i1
+  br i1 %r_12, label %bb_2, label %bb_3
+bb_1:
+  store i64 0, ptr %slot_3, align 8
+  br label %bb_4
+bb_2:
+  store i64 1, ptr %slot_3, align 8
+  br label %bb_4
+bb_3:
+  br label %bb_1
+bb_4:
+  %r_15 = load i64, ptr %slot_3, align 8
+  %r_16 = add nuw i64 %r_11, %r_15
+  %oob_10 = icmp uge i64 %r_16, 8
+  br i1 %oob_10, label %idx_trap_10, label %idx_ok_10, !prof !0
+idx_trap_10:
+  call void @__blood_trap_bounds(ptr @.site_.fn_SYMBOL_10, i64 %r_16, i64 8) #1
+  unreachable
+idx_ok_10:
+  %gep_a_9 = getelementptr inbounds [8 x i64], ptr %slot_2, i64 0, i64 %r_16
+  %r_17 = load i64, ptr %gep_a_9, align 8
+  ret i64 %r_17
+}

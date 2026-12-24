@@ -1,7 +1,8 @@
-"""Extract the .NET Upgrade empty-member branch and its field-entry policy."""
+"""Extract the .NET Upgrade quota and compare resets in all three public APIs."""
 import json
 import subprocess
 
+from conformance import handoff, server_handoff
 from verification.switch_path import INSPECT
 
 
@@ -57,3 +58,34 @@ def export(path, original, changed):
                 print(f"def {key} : List Nat := {list(value)}", file=out)
             print("end", name, file=out)
             print(name, "entry", slices["entry"].hex() or "empty", "charge", slices["body"].hex())
+
+
+def check_reset(baseline, mutant):
+    """Require the same split-field counterexample in both public roles."""
+    name = "fields.empty.17.split width=1"
+    for module, flag, message in (
+        (handoff, "--handoff", "expected failed, got 101"),
+        (server_handoff, "--server-handoff", "wrong HTTP handler count"),
+    ):
+        def label(case):
+            return case.name if module is server_handoff else case[0]
+
+        command = [*mutant, flag]
+        previous = [case for case in module.schedules() if not label(case).startswith("fields.")]
+        print(flag, "quota reset passed", module.check(command, previous), "earlier schedules.")
+        rows = {label(case): case for case in module.field_cases()}
+        row = rows[name]
+        # A reset must still accept exactly 16 and reject 17 on one line.
+        # Otherwise a changed limit could mimic the split-field failure.
+        controls = [rows[f"fields.empty.{kind} width=1"]
+                    for kind in ("16.single", "16.split", "17.single")]
+        module.check([*baseline, flag], [*controls, row])
+        module.check(command, controls)
+        try:
+            module.check(command, [row])
+        except ValueError as error:
+            if str(error) != f"{name}: {message}":
+                raise
+            print(flag, "rejected quota reset at", error)
+        else:
+            raise AssertionError("Missed per-line quota reset in " + flag)

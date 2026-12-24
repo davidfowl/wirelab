@@ -25,6 +25,11 @@ priv fn upgrade_step(state: u64, hit: bool) -> u64 {
     const CELLS: [usize; 8] = ['''+data+'''];
     CELLS[state*2 + hit as usize]
 }
+
+// Compatibility builds only. Native builds use upgrade/src/lib.rt.
+pub fn charge(used: usize) -> usize {
+    if used < 16 { used + 1 } else { 0 }
+}
 ''')
 
 if __name__=='__main__': generate()

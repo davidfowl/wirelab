@@ -1,3 +1,6 @@
+#[cfg(feature = "contracts")]
+use upgrade as upgrade_table;
+#[cfg(not(feature = "contracts"))]
 mod upgrade_table;
 // Rattle Rust dialect. Keep I/O separate from field and framing decisions.
 mod literal_table;

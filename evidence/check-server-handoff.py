@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from conformance import handoff, server_handoff
+from conformance import server_handoff
 from verification import upgrade_quota
 
 INSPECT = ROOT / "verification/inspect/bin/Release/net11.0/Inspect.dll"
@@ -131,27 +131,8 @@ def check_quota(work, baseline):
     compile_lean(work, "UpgradeQuotaIL", "UpgradeQuotaIL.decoded", "UpgradeQuotaIL.counts",
                  "UpgradeQuotaIL.many", "UpgradeQuotaIL.agreement", "UpgradeQuotaIL.lostQuota")
 
-    name = "fields.empty.17.split width=1"
-    for module, flag, message in (
-        (handoff, "--handoff", "expected failed, got 101"),
-        (server_handoff, "--server-handoff", "wrong HTTP handler count"),
-    ):
-        def label(case):
-            return case.name if module is server_handoff else case[0]
-
-        command = ["dotnet", str(work / OUT / "Checks.dll"), flag]
-        previous = [case for case in module.schedules() if not label(case).startswith("fields.")]
-        print(flag, "quota reset passed", module.check(command, previous), "earlier schedules.")
-        [row] = [case for case in module.field_cases() if label(case) == name]
-        module.check(["dotnet", str(ROOT / OUT / "Checks.dll"), flag], [row])
-        try:
-            module.check(command, [row])
-        except ValueError as error:
-            if str(error) != f"{name}: {message}":
-                raise
-            print(flag, "rejected quota reset at", error)
-        else:
-            raise AssertionError("Missed per-line quota reset in " + flag)
+    upgrade_quota.check_reset(["dotnet", str(ROOT / OUT / "Checks.dll")],
+                              ["dotnet", str(work / OUT / "Checks.dll")])
 
 
 if __name__ == "__main__":

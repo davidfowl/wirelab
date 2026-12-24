@@ -29,6 +29,24 @@ def response(reader, status, data, head=False):
     return fields
 
 
+def check_external_examples(address):
+    # See comparison/VALIDATION.md for the pinned upstream expectations.
+    # These example apps serve GET / normally when no protocol is selected.
+    with socket.create_connection(address, timeout=6) as peer, peer.makefile("rb") as reader:
+        peer.sendall(request(b"GET", b"/", b"Connection: Upgrade\r\nUpgrade: totally-made-up/1.0\r\n"))
+        response(reader, 200, HELLO)
+        # Compare exactly the same decoded content in both representations.
+        plain = b"Content-Type: text/plain\r\n"
+        fixed = request(b"POST", b"/echo", plain + b"Content-Length: 2\r\n") + b"20"
+        chunked = request(b"POST", b"/echo", plain + b"Transfer-Encoding: chunked\r\n")
+        peer.sendall(fixed + chunked + b"1\r\n2\r\n1\r\n0\r\n0\r\n\r\n" +
+                     request(b"GET", b"/", b"Connection: close\r\n"))
+        response(reader, 200, b"20")
+        response(reader, 200, b"20")
+        response(reader, 200, HELLO)
+        assert reader.read() == b""
+
+
 def check_large_body(address):
     # An odd length crosses both I/O block boundaries and common socket
     # buffer sizes. A short send may consume the head and part of the body.
@@ -47,6 +65,7 @@ def check(name):
     cmd, port = EXAMPLES[name]
     address = ("127.0.0.1", port)
     with server(cmd + [str(port)], port):
+        check_external_examples(address)
         check_large_body(address)
         with socket.create_connection(address, timeout=6) as s, s.makefile("rb") as r:
             s.sendall(request(b"HEAD", b"/?v=1") + request(b"POST", b"/echo",
@@ -73,7 +92,7 @@ def check(name):
             s.shutdown(socket.SHUT_WR)
             response(r, 400, b"")
             assert r.read() == b""
-    print(name, "passed large binary echo, HEAD, Expect, chunked echo, trailers, 404, close, incomplete body and",
+    print(name, "passed unsupported Upgrade, paired fixed and chunked POSTs, large binary echo, HEAD, Expect, chunked echo, trailers, 404, close, incomplete body and",
           len(wire)+1, "two-write schedules with a successor")
 
 
