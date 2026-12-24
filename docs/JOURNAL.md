@@ -1270,3 +1270,9 @@ After the Blood package grew, the compiler emitted the 205 publication function 
 [Entry 43](#43--ten-seconds-since-when) fixed the fixture. When we exposed a Rattle handler library, we reused the parser and missed the wrapper that held its deadline. All 65 two-write schedules still passed. Waiting six seconds between writes on a second request distinguished the two paths.
 
 The library and fixture now share the [reader](../src/rattle/src/phase.rs). [Rattle and Lean](../spec/TEARDOWN.md#one-budget-across-many-reads) check the remaining time. The [application test](../tests/library/deadlines.py) checks where the clock actually starts. We still rely on the monotonic clock, scheduling and transport.
+
+## 79 · What the second request tells us
+
+The [three-byte example](../spec) separates payload from the chunk delimiter. All seven implementations delivered the expected bytes and handled a following GET in [29 cases each](../comparison/boundary). That observation alone could not tell us whether application code saw the trailer. The Kestrel, Go and Node handlers now report the observed trailer value through a test-only signal. The nginx WebDAV result remains limited to stored content and reuse. We record those observations in separate columns.
+
+The production applications stored via PUT. The project examples echoed via POST. Keeping the body encoding fixed lets us compare framing behavior across those different routes. The exercises provide no throughput or security ranking.

@@ -2,6 +2,8 @@
 
 Three HTTP/1.1 servers and clients built from scratch over TCP. Each implementation parses the wire format, streams bodies and decides when a connection can carry another request.
 
+[How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [Production comparisons](comparison/boundary) · [Open requirements](docs/COVERAGE.md)
+
 ## Build an application
 
 | Library | Handler | Run from the repository root |

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 306" role="img" aria-labelledby="title desc">
+  <title id="title">Only three of these 25 bytes belong to the application</title>
+  <desc id="desc">Offsets count from the first chunk size. Payload occupies bytes 3 to 5. After its delimiter and the zero chunk, one trailer and a final blank line complete the message at offset 25.</desc>
+  <style>
+    text { font-family: "DejaVu Sans", sans-serif; fill: #182f46; text-anchor: middle; font-size: 18px }
+    .wire text { font-family: "DejaVu Sans Mono", monospace; font-weight: bold; font-size: 21px }
+    .offset text { font-size: 16px; fill: #455d70 }
+    .labels text { font-weight: bold; font-size: 17px }
+  </style>
+  <rect width="1000" height="306" rx="15" fill="#f5f8fb"/>
+  <text x="30" y="38" style="text-anchor:start;font-size:21px;font-weight:bold">After the request headers</text>
+  <text x="970" y="38" style="text-anchor:end;fill:#455d70;font-size:16px">Byte offsets from the first chunk size</text>
+  <g class="offset">
+    <text x="90" y="87">0–2</text><text x="224" y="87">3–5</text><text x="352" y="87">6–7</text>
+    <text x="484" y="87">8–10</text><text x="681" y="87">11–22</text><text x="887" y="87">23–24</text>
+  </g>
+  <g fill="#dfe8f0">
+    <rect x="28" y="98" width="124" height="58" rx="6"/>
+    <rect x="158" y="98" width="132" height="58" rx="6" fill="#006b61"/>
+    <rect x="296" y="98" width="112" height="58" rx="6"/>
+    <rect x="414" y="98" width="140" height="58" rx="6"/>
+    <rect x="560" y="98" width="242" height="58" rx="6" fill="#e5def6"/>
+    <rect x="808" y="98" width="158" height="58" rx="6" fill="#ffe6b6"/>
+  </g>
+  <g class="wire">
+    <text x="90" y="135">3\r\n</text><text x="224" y="135" style="fill:white">a\r\n</text>
+    <text x="352" y="135">\r\n</text><text x="484" y="135">0\r\n</text>
+    <text x="681" y="135">X-Note:end\r\n</text><text x="887" y="135">\r\n</text>
+  </g>
+  <g class="labels">
+    <text x="90" y="186">Size</text><text x="224" y="186" style="fill:#006b61">Payload</text>
+    <text x="352" y="186">Delimiter</text><text x="484" y="186">Last chunk</text>
+    <text x="681" y="186">Trailer</text><text x="887" y="186">Blank line</text>
+  </g>
+  <path d="M158 202v10h132v-10M224 212v18" stroke="#006b61" stroke-width="2" fill="none"/>
+  <text x="224" y="256" style="fill:#006b61;font-weight:bold">Echo all 3 bytes</text>
+  <path d="M414 202v10h552v-10M690 212v18" stroke="#8d5700" stroke-width="2" fill="none"/>
+  <text x="690" y="256" style="fill:#804d00;font-weight:bold">Complete only after the final LF</text>
+  <text x="690" y="282">The next request starts at offset 25.</text>
+</svg>

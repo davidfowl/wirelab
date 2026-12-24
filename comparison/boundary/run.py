@@ -1,0 +1,131 @@
+"""Compare valid HTTP/1.1 body delivery and reuse on local production HTTP engines."""
+import argparse
+import http.client
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from tests.interop import server
+from tests.library.boundaries import BODY
+from tests.library.consumers import EXAMPLES, HELLO, request
+
+PORTS = {"Kestrel": 18121, "Go": 18122, "Node": 18123, "nginx": 18124}
+PAYLOAD = b"a\r\n"
+CHUNKED = b"Transfer-Encoding: chunked\r\n"
+TIMEOUT = 6
+
+
+def examples():
+    yield "fixed", b"Content-Length: 3\r\n", PAYLOAD, b""
+    yield "two chunks", CHUNKED, b"1\r\na\r\n2\r\n\r\n\r\n0\r\n\r\n", b""
+    yield "extension", CHUNKED, b"3;id=1\r\na\r\n\r\n0\r\n\r\n", b""
+    for cut in range(len(BODY) + 1):
+        yield f"trailer split {cut}", CHUNKED + b"Trailer: X-Note\r\n", BODY[:cut], BODY[cut:]
+
+
+def read(peer):
+    with http.client.HTTPResponse(peer) as reply:
+        reply.begin()
+        assert reply.version == 11, reply.version
+        return reply.status, reply.read(), reply.getheader("X-Observed-Note")
+
+
+def check_origin(engine, port, index, fields, first, last):
+    # Only issue GET after reading the PUT response. One socket, no automatic retries.
+    item = f"/item{index} HTTP/1.1\r\nHost: example.org\r\n".encode("ascii")
+    with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
+        peer.sendall(b"PUT " + item + fields + b"\r\n" + first)
+        if last:
+            peer.sendall(last)
+        status, _, observed = read(peer)
+        assert status == 201, status
+        if engine != "nginx":
+            expected = "yes" if b"Trailer: X-Note" in fields else None
+            assert observed == expected, (observed, expected)
+        peer.sendall(b"GET " + item + b"Connection: close\r\n\r\n")
+        result = read(peer)[:2]
+        assert result == (200, PAYLOAD), result
+
+
+def check_library(port, fields, first, last):
+    # The example handlers echo instead of storing resources. Keep the body
+    # encoding and the wait for the first response identical to the PUT run.
+    with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
+        peer.sendall(request(b"POST", b"/echo", fields) + first)
+        if last:
+            peer.sendall(last)
+        echoed = read(peer)[:2]
+        assert echoed == (200, PAYLOAD), echoed
+        peer.sendall(request(b"GET", b"/", b"Connection: close\r\n"))
+        result = read(peer)[:2]
+        assert result == (200, HELLO), result
+
+
+def nginx_command(binary, prefix, port):
+    (prefix / "items").mkdir()
+    (prefix / "logs").mkdir()
+    config = prefix / "nginx.conf"
+    config.write_text(f"""daemon off;
+master_process off;
+error_log stderr warn;
+events {{}}
+http {{
+    access_log off;
+    server {{
+        listen 127.0.0.1:{port};
+        root items;
+        location / {{ dav_methods PUT; }}
+    }}
+}}
+""")
+    return [str(binary.resolve()), "-p", str(prefix) + "/", "-c", str(config)]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--nginx", type=Path, required=True)
+    parser.add_argument("--go-origin", type=Path, required=True)
+    parser.add_argument("--include-libraries", action="store_true", help="also exercise all three built hello examples")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("run without -O to enable checks")
+    with tempfile.TemporaryDirectory() as work:
+        commands = {
+            "Kestrel": ["dotnet", str(HERE / "kestrel/bin/Release/net11.0/Origin.dll"), str(PORTS["Kestrel"])],
+            "Go": [str(args.go_origin.resolve()), str(PORTS["Go"])],
+            "Node": ["node", str(HERE / "origin.mjs"), str(PORTS["Node"])],
+            "nginx": nginx_command(args.nginx, Path(work), PORTS["nginx"]),
+        }
+        for command in (["dotnet", "--list-runtimes"], ["go", "version", str(args.go_origin)],
+                        ["node", "--version"], [str(args.nginx.resolve()), "-v"]):
+            subprocess.run(command, check=True)
+        cases = list(examples())
+        for engine, command in commands.items():
+            port = PORTS[engine]
+            with server(command, port):
+                for index, (case, *parts) in enumerate(cases):
+                    try:
+                        check_origin(engine, port, index, *parts)
+                    except Exception as error:
+                        raise RuntimeError(f"{engine} failed {case}") from error
+            note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
+            print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
+
+        if args.include_libraries:
+            for language, (command, port) in EXAMPLES.items():
+                with server(command + [str(port)], port):
+                    for case, *parts in cases:
+                        try:
+                            check_library(port, *parts)
+                        except Exception as error:
+                            raise RuntimeError(f"{language} failed {case}") from error
+                print(language, len(cases), "POST 200 with exact three bytes then GET 200", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 268" role="img" aria-labelledby="title desc">
+  <title id="title">Two clients report zero bytes, but their read positions differ</title>
+  <desc id="desc">After a chunked 205 reply to GET, skipping the body leaves the cursor on 0. Consuming the chunk framing leaves the cursor on H of the next response.</desc>
+  <style>
+    text { font-family: "DejaVu Sans", sans-serif; fill: #1c354a; font-size: 19px }
+    .bytes { font-family: "DejaVu Sans Mono", monospace; font-size: 22px; font-weight: bold }
+    .label { font-weight:bold; font-size:18px }
+  </style>
+  <rect width="940" height="268" rx="14" fill="#f5f8fb"/>
+  <text x="30" y="38" font-weight="bold">After the 205 response headers</text>
+  <rect x="30" y="103" width="223" height="57" rx="6" fill="#dfe8f0"/>
+  <rect x="260" y="103" width="182" height="57" rx="6" fill="#ffe6b6"/>
+  <rect x="449" y="103" width="461" height="57" rx="6" fill="#ccece7"/>
+  <text x="42" y="139" class="bytes" style="font-size:20px">…chunked\r\n\r\n</text>
+  <text x="282" y="139" class="bytes">0\r\n\r\n</text>
+  <text x="472" y="139" class="bytes">HTTP/1.1 200 OK\r\n…</text>
+  <path d="M289 67v26m-7 -7 7 7 7 -7" fill="none" stroke="#a73c18" stroke-width="3"/>
+  <text x="307" y="79" class="label" style="fill:#a73c18">Skip framing</text>
+  <text x="459" y="79">Next byte is 0</text>
+  <path d="M479 201v-32m-7 7 7 -7 7 7" fill="none" stroke="#006b61" stroke-width="3"/>
+  <text x="496" y="195" class="label" style="fill:#006b61">Read framing</text>
+  <text x="646" y="195">Next byte is H</text>
+  <text x="30" y="241">Both report an empty payload. Only the second reader can parse the next status line.</text>
+</svg>

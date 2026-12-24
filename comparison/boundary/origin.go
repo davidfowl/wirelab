@@ -1,0 +1,36 @@
+// Minimal application. The standard library handles all HTTP framing.
+package main
+
+import (
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"sync"
+)
+
+func main() {
+	var items sync.Map
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /{key}", func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.Trailer.Get("X-Note") == "end" {
+			w.Header().Set("X-Observed-Note", "yes")
+		}
+		items.Store(r.PathValue("key"), data)
+		w.WriteHeader(http.StatusCreated)
+	})
+	mux.HandleFunc("GET /{key}", func(w http.ResponseWriter, r *http.Request) {
+		data, ok := items.Load(r.PathValue("key"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(data.([]byte))
+	})
+	log.Fatal(http.ListenAndServe("127.0.0.1:"+os.Args[1], mux))
+}

@@ -1,13 +1,96 @@
-# HTTP/1.1 protocol decisions
+# How we specify HTTP/1.1
 
-Read in wire order. RFC 9110 defines [HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110) and RFC 9112 defines [HTTP/1.1 messaging](https://www.rfc-editor.org/rfc/rfc9112). The [operating profile](../docs/PROFILE.md) records the local restrictions.
+**Where does one message end and the next one begin?**
 
-| Stage | Rules |
+Imagine a server reading two requests from the same TCP connection. The first asks it to echo three bytes. The second asks for the home page. The server echoes the right three bytes, but the next request fails.
+
+What could a test that checks only the echo have missed?
+
+[1 · Follow the bytes](#follow-the-bytes) &nbsp; / &nbsp; [2 · Resolve ambiguity](DECISIONS.md) &nbsp; / &nbsp; [3 · Read a proof](PROOFS.md) &nbsp; / &nbsp; [4 · Compare servers](../comparison/boundary)
+
+## Follow the bytes
+
+TCP delivers an ordered stream. One read can contain half a line, a complete message or the end of one request and the start of another. **Framing** is the rule that assigns each byte to the right message.
+
+Here is the first request and the beginning of the second. Each `\r\n` represents two bytes, carriage return and line feed. The visual line breaks add nothing.
+
+```text
+POST /echo HTTP/1.1\r\n
+Host: example.org\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+3\r\n
+a\r\n\r\n
+0\r\n
+X-Note:end\r\n
+\r\n
+GET / HTTP/1.1\r\n
+…
+```
+
+The first blank line ends the **head**, which contains the request line and headers. The header `Transfer-Encoding: chunked` tells the reader to expect a sequence of sized blocks. A chunk starts with its size in hexadecimal.
+
+![The chunk size occupies offsets 0–2, payload 3–5, delimiter 6–7, last chunk 8–10, trailer 11–22 and blank line 23–24.](images/chunk-boundary.svg)
+
+1. **Count three bytes.** The payload is `a\r\n`. Its last two bytes happen to look like a delimiter. They belong to the application.
+2. **Consume another CRLF.** The next two bytes are framing. They never reach the echo handler.
+3. **Read the zero chunk.** There is no more payload. A trailer field, `X-Note:end`, still follows.
+4. **Wait for the final blank line.** Only now is the message complete. Leave the `G` of `GET` untouched for the next request.
+
+A reader that finishes at the zero chunk can echo the correct payload and then try to parse `X-Note:end` as a request line. **The unread bytes are part of the result.**
+
+## Turn the example into a rule
+
+[HTTP/1.1 chunked coding](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) gives us the grammar. We write down what a caller must be able to observe. For this example, count from the first chunk size.
+
+| Input so far | What the receiver knows | What it can do |
+| --- | --- | --- |
+| Through byte 5 | All three payload bytes arrived | A streaming consumer can see them. Completion is still pending. |
+| Through byte 10 | The zero chunk arrived | Start reading trailers. |
+| Through byte 23 | The final CR arrived | Wait for LF. An end of stream here means failure. |
+| Through byte 24 | The trailer section is complete | Return the payload and trailer separately. Leave any following bytes unread. |
+
+This gives us a general property to check. For any valid message in the modeled grammar and any following bytes, decoding the encoded message must recover the original content, the ordered trailers and **exactly** those following bytes. Dividing the same stream into different reads must preserve the result, assuming the same deadlines and transport outcome.
+
+### Try it on a real server
+
+From the repository root with the [pinned .NET 11 SDK](../global.json) and Python installed, run
+
+```sh
+dotnet build examples/csharp -c Release
+python -m tests.library.boundaries csharp
+```
+
+The [test](../tests/library/boundaries.py) starts the example on loopback. It divides the 25 bytes above at each of 26 positions, appends a complete GET, and checks **both** responses. It then ends the stream at each of the 25 incomplete positions. The buffered server must return one 400 and close. TCP may combine the two writes.
+
+After [building all three examples](../tests/library), omit `csharp` to run the same experiment against C#, Blood and native Rattle. The [streaming fixtures](STREAMING.md) have a different obligation. Once they have started a response, a late failure can force them to abort it.
+
+## How do production servers handle this?
+
+We ran the same 25 body bytes through Kestrel, Go, Node and nginx. Each stored the three payload bytes and served them back on the same connection, at all 26 write boundaries. We also tried a fixed length, two chunks and a chunk extension.
+
+Kestrel, Go and Node let us check the trailer in application code. The nginx WebDAV test only exposed the stored bytes and the next response. That distinction changed how we write the requirement. **Reading past a trailer and delivering it to the handler are separate claims.**
+
+[Compare all seven implementations, versions and test conditions](../comparison/boundary)
+
+## How we build the specification
+
+[RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) defines what HTTP messages mean. [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112) defines how HTTP/1.1 carries them on a connection. We compare those rules with existing servers, tests and historical failures. Then we write down which behavior HTTP requires and which behavior we choose.
+
+We turn the rule into a property that can fail, check it against code or a model, and deliberately introduce a mistake.
+
+If the check still passes, we ask which observation is missing. In the echo example, checking the payload misses the read position. In a client, counting every request can still miss **which request owns the next response**.
+
+**[Next · Three kinds of ambiguity →](DECISIONS.md)**
+
+## Find a protocol rule
+
+| Question | Chapters |
 | --- | --- |
-| Identify the request | [Start lines](START-LINES.md) · [Targets](TARGETS.md) · [Methods](METHODS.md) |
-| Parse the message | [Field sections](SECTIONS.md) · [Transfer coding order](../evidence/CODINGS.md) · [Lengths](../evidence/LENGTHS.md) |
-| Transfer content | [Streaming](STREAMING.md) · [Chunk extensions](EXTENSIONS.md) · [Trailers](TRAILERS.md) |
-| Select a representation | [Dates](DATE.md) · [Validators](VALIDATORS.md) · [Conditions](CONDITIONS.md) · [Ranges](RANGES.md) |
-| Finish the exchange | [Delivery](DELIVERY.md) · [Protocol handoff](HANDOFF.md) · [Teardown](TEARDOWN.md) |
+| What did the client ask for? | [Start lines](START-LINES.md) · [Targets and authority](TARGETS.md) · [Methods](METHODS.md) |
+| How long is the message? | [Framing decisions](FRAMING.md) · [Field limits](SECTIONS.md) · [Chunk extensions](EXTENSIONS.md) |
+| When can the application use the data? | [Streaming](STREAMING.md) · [Trailers](TRAILERS.md) · [Client delivery](DELIVERY.md) |
+| Which representation should the server send? | [Dates](DATE.md) · [Validators](VALIDATORS.md) · [Preconditions](CONDITIONS.md) · [Ranges](RANGES.md) |
+| Who can use the connection next? | [Expect](../evidence/EXPECT.md) · [Pipelining](../evidence/OUTSTANDING.md) · [Handoff](HANDOFF.md) · [Deadlines and close](TEARDOWN.md) |
 
-For an explanation of decisions that changed after reading other implementations, see the [findings index](../docs). The [coverage matrix](../docs/COVERAGE.md) separates tests, models and checks of executable code.
+[What is implemented and still open](../docs/COVERAGE.md) · [Historical cases](../evidence/CASES.md) · [Run the experiments](../docs/guide.md)

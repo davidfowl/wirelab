@@ -1,0 +1,74 @@
+[Specification guide](README.md) / **Framing reference**
+
+# How many bytes belong to this message?
+
+Two messages can carry the same headers and end at different places. A request without a declared length or transfer coding ends after the headers. An ordinary response to GET with neither field continues until the connection closes. A client that waits for EOF in both cases can wait forever for a server that is waiting for the next request.
+
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives the precedence rules. Our [executable specification](../lean/Policy.lean) takes three inputs. First determine **whose message this is**. Then classify **all transfer codings** and **the declared length**.
+
+## Step 1 · Determine the role
+
+A response inherits context from the oldest unanswered request. Apply the special cases before using the ordinary length table.
+
+| Context | Where HTTP framing ends | Who owns the next byte? |
+| --- | --- | --- |
+| Validated 101 switch or successful CONNECT | End of the head | The [new protocol or tunnel](HANDOFF.md), including bytes already buffered |
+| Other informational response, such as 103 | End of the head | The same request still awaits a final response |
+| Response to HEAD, or a 204 or 304 | End of the head | The next outstanding exchange if reuse is allowed |
+| Request or other response | Apply the table below | Decided by the selected mode and completion |
+
+Classifying a boundary does not grant permission to switch protocols or accept arbitrary headers. For instance, our ordinary client rejects an unsolicited 101. A successful CONNECT ignores length and transfer coding fields for framing. A 204 sender may not generate a Content-Length. On HEAD and 304, a permitted length describes representation metadata. See [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6).
+
+**Why 205 is missing from the third row** is the subject of the [empty response example](DECISIONS.md#can-an-empty-response-still-occupy-five-bytes).
+
+## Step 2 · Classify the fields
+
+**Content-Length.** Check decimal syntax before conversion. Leading zeroes do not change the value. Our profile accepts repeated valid equal values and rejects conflicting values. Keep a syntactically valid large number distinct from a malformed one. Only enforce the body allowance when the length actually describes bytes to consume. [Arithmetic, limits and controls](../evidence/LENGTHS.md)
+
+**Transfer-Encoding.** Preserve occurrence order across all field lines. A quoted parameter can contain a comma. The tokenizer has to understand that grammar before it can hand a list to the decision function. The separate `TE` field describes preferences, including willingness to receive trailers. It does not frame the current body.
+
+Consider these two field lines on an otherwise ordinary request without Content-Length.
+
+```text
+Transfer-Encoding: gzip
+Transfer-Encoding: chunked
+```
+
+The last coding is chunked, so the receiver can locate the end. The current servers do not decode gzip transfer coding and return 501. Reverse the lines and the receiver cannot use the last coding to delimit a request. It must return 400 and close. Counting two field lines cannot distinguish the cases.
+
+| Ordered codings | Can the request be delimited? | Current handling |
+| --- | --- | --- |
+| `chunked` | Yes | Read chunks and trailers. |
+| `gzip, chunked` | Yes | Unsupported decoder, 501 and close. |
+| `chunked, gzip` | No | 400 and close. |
+| `chunked, chunked` | Repeated chunked violates the sender rule | Our receiver rejects and closes. |
+
+[Order and quoting](../evidence/CODINGS.md) · [Kestrel's final-coding test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/MessageBodyTests.cs#L664-L676) · [Direct wire cases](../tests/framing/transfer_checks.py)
+
+## Step 3 · Select a boundary for an ordinary message
+
+Read the first applicable row. These are the project's receiver decisions. A known boundary can still be followed by a decoder, size or policy refusal.
+
+| Fields | Request | Ordinary response |
+| --- | --- | --- |
+| Invalid framing value or both Transfer-Encoding and Content-Length | Reject and close | Reject and close |
+| Valid transfer coding ending in chunked | Through the trailer terminator | Through the trailer terminator |
+| Valid transfer coding ending in another coding | Reject and close | Through clean EOF |
+| Valid length N and no transfer coding | Exactly N bytes | Exactly N bytes |
+| Neither field | Zero bytes | Through clean EOF |
+
+**Where policy enters.** [RFC 9112 §6.1](https://www.rfc-editor.org/rfc/rfc9112#section-6.1) gives a server receiving both fields a choice between rejection and processing according to Transfer-Encoding alone. It must close after responding. We reject the conflict on ordinary messages. This is stricter than resolving the precedence and proceeding.
+
+## Step 4 · Decide whether the connection can continue
+
+A successful length decision is a plan for reading. It does not establish that the bytes arrived. The [body reader](STREAMING.md) can still encounter truncation, a malformed trailer, a limit or a timeout. Clean EOF can complete a close-delimited response, but that connection cannot carry another message.
+
+For a persistent request, [RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) requires the server to consume the entire body or close after responding. This applies even when the handler has no interest in the body. [Drain tests](../evidence/DRAIN.md) check that an error cannot be followed by reuse.
+
+## What the 48 combinations cover
+
+Four roles × four transfer categories × three length categories give 48 inputs. They include combinations filtered out by other checks. Agreement on all 48 proves nothing about whether a caller classified the raw message correctly.
+
+The [Rattle implementation](../src/rattle/framing/src/lib.rt) checks the classified cases. The [Lean comparison](../lean/FramingBridge.lean) relates the clauses to the rule and C# lookup. [BloodIR.regroup](../lean/BloodIR.lean) goes further for requests. Given the same ordered classified tokens, even if grouped into different field lines, the three modeled decisions agree. Tokenization, field collection and deciding when to call the function remain separate obligations.
+
+[Read the proof guide](PROOFS.md) · [Inspect the joint experiment](../evidence/BLOOD-IR.md) · [Return to the chapters](README.md#find-a-protocol-rule)

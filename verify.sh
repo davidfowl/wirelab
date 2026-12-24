@@ -88,6 +88,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
   python -u -m tests.library.consumers
+  python -u -m tests.library.boundaries
   python -u -m tests.library.deadlines
 fi
 python -u evidence/check-teardown.py

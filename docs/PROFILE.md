@@ -1,4 +1,6 @@
-# HTTP/1.1 request framing prototype
+# Restricted Dafny framing prototype
+
+This early experiment covers one small grammar. For the current servers, start with the [HTTP/1.1 specification guide](../spec).
 
 The parser answers one question. Where does the first request end?
 Its output is a byte position and a status. It does not serve traffic.
@@ -6,14 +8,14 @@ Its output is a byte position and a status. It does not serve traffic.
 ## Reproduce
 
 Use Dafny 4.11.0 (including its bundled Z3 and DafnyRuntime.dll) and .NET SDK 11.0.101.
-Both are installed under /workspace/.tools. The script regenerates Http.cs from
+Both are installed under /workspace/.tools. The script regenerates dafny/Http.cs from
 dafny/Http.dfy after checking proofs. Treat Http.cs as build output.
 
 ```bash
-cd /workspace/http11
+# Run from the repository root.
 ./dafny/check.sh
 printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\nNEXT' |
-  /workspace/.tools/dotnet11/dotnet bin/Release/net11.0/Http11.dll
+  dotnet dafny/bin/Release/net11.0/Http11.dll
 # done 35
 ```
 

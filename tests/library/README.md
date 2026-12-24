@@ -27,3 +27,12 @@ BLOOD_CHECKS="$out/blood" RUST_CHECKS="$out/rust" python -m tests.library.handle
 ```
 
 The applications deliberately supply framing fields, a newline in a value, invalid final statuses and forbidden content. Each must produce one empty 500 and close. A separate exchange checks the configured three-byte body limit before 100 Continue. A 205 followed by a three-byte echo checks the exact boundary and the two-request quota.
+
+## Follow the examples in the specification
+
+[boundaries.py](boundaries.py) runs the [illustrated chunk and trailer example](../../spec). [deadlines.py](deadlines.py) checks that progress midway through a header or body does not restart its clock. Both commands accept a subset of the same language names as consumers.py.
+
+```sh
+python -m tests.library.boundaries
+python -m tests.library.deadlines
+```
