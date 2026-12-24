@@ -96,6 +96,7 @@ if [[ ${1:-native} == native ]]; then
   (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
   python -u comparison/boundary/run.py --libraries-only --histories --replay-clients
   python -u tla/check-reset.py --replay
+  python -u tla/check-trailer-relay.py --replay
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.handlers
   python -u -m tests.library.response_limits --replay-clients
@@ -110,6 +111,7 @@ python -u evidence/check-clock-bridge.py
 python -u evidence/length-demo.py
 python -u -m tests.client.responses
 python -u -m tests.client.client_pipeline
+python -u -m tests.client.sections
 python -u -m tests.models.pipeline_model_checks
 python -u -m tests.models.reuse_model_checks
 python -u -m tests.models.reframe_model_checks

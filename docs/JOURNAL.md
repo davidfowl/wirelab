@@ -1340,3 +1340,11 @@ The first 270 [client replays](../comparison/boundary#what-did-the-three-clients
 We reused the [name and value rules](../lean/FieldValue.lean) from trailers. Lean proves that any amount of surrounding SP or HTAB leaves the same extracted value. Deleting all spaces and tabs would satisfy that claim too, so we added an interior tab to the model and socket test. Returning raw fields instead of normalized ones breaks the [ordered application result](../lean/ResponseHead.lean).
 
 Timing matters here as well. The client received a 103 with a Link, then two more links on the 200, followed by a trailer. Only the two final Link entries belong in that header list. Ending the stream one byte early withheld the whole record in all three buffered clients. The timing of publication still has test evidence only for this example.
+
+## 89 · All the values arrived in order, in the wrong place
+
+Go, Node and nginx put `X-Note: start` in the initial fields and `X-Note: end` in the trailers. Even with no content, they sent 18 bytes of chunk framing and trailers. [Kestrel's HTTP/1.1 response API](../comparison/boundary#can-the-server-send-response-trailers) reported trailer support unavailable. We kept those two fixed-length replies as absence controls.
+
+Our previous client output could only establish that the trailing value stayed out of the headers. Throwing the value away would have passed. We added [a second field block](../tests/client#preserve-both-field-sections). A flattened list loses the answer to a different question, which fields arrived after the content?
+
+[Lean](../lean/ResponseSections.lean) proves this ambiguity for every nonempty trailer list. We deliberately merged trailers into headers. The segmentation and incomplete-input proofs still passed. [TLC](../tla#can-a-relay-change-which-fields-arrive) accepted the weaker requirement in 391 states, then caught the merge when we required both lists separately. The model produced eight distinct streams for each native client. The [walkthrough](../spec/RESPONSE-TRAILERS.md) distinguishes the statement over canonical bytes from those finite checks.

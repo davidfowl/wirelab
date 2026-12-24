@@ -9,6 +9,8 @@ creates the trailer block at the end of chunked output. These sources
 suggest three separate questions. Which fields were received? Has the
 message completed? Which fields are allowed in a new outgoing message?
 
+For the reverse direction, [follow two same-name fields through a response](RESPONSE-TRAILERS.md) from a production server, through a modeled relay and into the three client readers.
+
 ## Receiver contract
 
 [RFC 9112 §§7.1 and 7.1.2](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.2)

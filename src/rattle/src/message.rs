@@ -398,8 +398,12 @@ pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mu
 }
 
 pub fn read_body<R: BufRead>(r: &mut R, h: &Head) -> Option<Vec<u8>> {
+    read_sections(r, h).map(|(body, _)| body)
+}
+
+pub fn read_sections<R: BufRead>(r: &mut R, h: &Head) -> Option<(Vec<u8>, Trailers)> {
     let mut data = Vec::new();
-    pump(r, h, &mut data)?;
+    let trailers = pump(r, h, &mut data)?;
     if reset_content::publish(h.status,data.len()) == 0 { return None; }
-    Some(data)
+    Some((data, trailers))
 }

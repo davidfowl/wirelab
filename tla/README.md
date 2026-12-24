@@ -352,3 +352,21 @@ The origin can send one byte at a time or close at any incomplete cut. An ordere
 Use the pinned TLC jar from `python tla/check.py` or set `TLC_JAR` to a local copy. From the project root, run `python tla/check-reset.py`. With Node and the [three protocol fixtures](../comparison/boundary#reproduce-the-run) built, add `--replay`. The [checker](check-reset.py) verifies the expected counterexamples and reads the rejected offsets from TLC's reachable states. It applies each offset to the [captured Node stream](../comparison/boundary/replay.py) before half-closing the test connection.
 
 The replay observes client output and exit status. The relay is modeled, and no proxy process participates in the replay. The model assumes a correctly decoded header, a reliable ordered byte stream up to EOF, and no retry. It does not model clocks, malformed chunk lines, arbitrary trailers or loss after the 205. See the [walkthrough](../spec/OUTBOUND.md#when-can-the-client-report-success).
+
+## Can a relay change which fields arrive?
+
+[TrailerRelay](TrailerRelay.tla) models two outstanding GETs. The first response has an initial `X-Note: start`, three content bytes, a zero chunk and a dispensable `X-Note: end` trailer. The [second response](../tests/client/sections.py) is a complete 204. The relay either forwards the trailer or omits it. In both runs the initial announcement remains visible. Negotiation, routing and the relay's reason for choosing a policy are outside the model.
+
+**Bounds and progress.** The origin emits at most seven events in order. They represent the head, a data chunk, the zero line, one trailer line, CR, LF and the successor. It may close after any of the first five events. The relay passes EOF only after draining its input. It has one ordered output sequence. The client buffers the result until the final LF. A success consumes the first message and observes the successor. A rejection requires EOF on an incomplete message. TLC checks deadlocks and eventual termination under weak fairness of the disjunction of work steps. All work advances a bounded counter or sets a one-way flag, so this assumption excludes indefinite stuttering. The terminal self-loop is intentional.
+
+| Configuration | Result with the pinned TLC jar |
+| --- | --- |
+| [Baseline](TrailerRelay.cfg) | 391 distinct states. Order, terminal outcome, publication timing, value order, section identity, deadlock freedom and completion passed. |
+| Merge into headers, remove only `Separate` | 391 states passed. The checker requires a successful state with both values in the initial list and no trailer. |
+| Merge, restore `Separate` | TLC reaches publication after six reads and rejects the merged result. The complete list of values still matches. |
+| Publish on the zero chunk | `BeforePublish` fails after three reads, before either the trailer or the terminating empty line. |
+| Withhold the last LF when omitting a trailer | TLC reports a deadlock. The relay cannot forward the LF and the client cannot publish. |
+
+Run `python tla/check-trailer-relay.py` from the repository root with the pinned jar as described above. With [the client fixtures](../tests/client) built, add `--replay`. The [checker](check-trailer-relay.py) reads the terminal streams from TLC's state dump. Two relay choices and six terminal positions give 12 combinations. The streams coincide where the relay has yet to make a visible change, leaving six distinct interrupted streams and two complete ones. Each native client passed all eight. TCP may combine writes. [Lean checks every partition](../spec/RESPONSE-TRAILERS.md) for the modeled serialization.
+
+This is a finite event model of a forwarding decision. The socket replays test the receiving clients. They do not run a proxy or establish correctness of an arbitrary intermediary.

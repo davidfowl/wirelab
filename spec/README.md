@@ -83,6 +83,8 @@ Closing the connection changed the header count by −1, 0 or +1 depending on th
 
 Go wrote four fewer bytes for the same label. All seven servers preserved two Link entries in order. [Which differences matter to a reader?](RESPONSE-FIELDS.md) · [What the clients published](RESPONSE-FIELDS.md#what-did-the-clients-publish)
 
+Go, Node and nginx sent the same field name before and after the body. A reader could deliver both values in order and still be wrong. [See what the merged list lost](RESPONSE-TRAILERS.md).
+
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)
 
 ## How we build the specification

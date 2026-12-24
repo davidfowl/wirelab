@@ -15,8 +15,8 @@ WIRES=[HINT*2+OK+HUGE,CHUNKS,b"HTTP/1.1 304 Not Modified\r\n"+HUGE,
 EXPECTED=b"200 0\n200 5\n"+BINARY+b"304 0\n204 0\n200 0\n200 1\nz"
 
 @contextmanager
-def process(cmd, methods, *, fields=False):
-    mode = "pipeline-fields" if fields else "pipeline"
+def process(cmd, methods, *, fields=False, sections=False):
+    mode = "pipeline-sections" if sections else "pipeline-fields" if fields else "pipeline"
     with subprocess.Popen(cmd+[mode]+methods,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as p:
         try:
             yield p

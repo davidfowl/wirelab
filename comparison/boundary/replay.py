@@ -78,3 +78,25 @@ def replay_fields(engine, captures, timeout):
                     conn.sendall(wire)
                     result(client, expected)
             print(engine, len(captures), "ordered field pipelines passed in the", name, "client", flush=True)
+
+
+def replay_sections(engine, captures, timeout):
+    """Compare two distinct field blocks and the first byte of the next response."""
+    methods = ["GET", "GET"]
+    with port_lock(ADDR[1]), socket.create_server(ADDR) as listener:
+        listener.settimeout(timeout)
+        for name, cmd in CLIENTS.items():
+            incomplete = 0
+            for wire, expected, cut in captures:
+                for end in ([None, cut] if cut is not None else [None]):
+                    with process(cmd, methods, sections=True) as client, peer(listener) as (conn, reader):
+                        for i, method in enumerate(methods, 1):
+                            request(reader, method, i)
+                        conn.sendall(wire[:end])
+                        conn.shutdown(socket.SHUT_WR)
+                        if end is None:
+                            result(client, expected)
+                        else:
+                            result(client, b"", 1)
+                            incomplete += 1
+            print(engine, name, len(captures), "section replays and", incomplete, "early EOF controls", flush=True)

@@ -8,7 +8,8 @@ priv fn may_publish(status: u64, size: u64) -> bool {
 priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let index: u64 = 1
     let end = if live { 2u64 } else { args.len() }
-    let fields = !live && args[0] == "pipeline-fields"
+    let sections = !live && args[0] == "pipeline-sections"
+    let fields = sections || (!live && args[0] == "pipeline-fields")
     let pipeline = fields || (!live && args[0] == "pipeline")
     let batch = pipeline
     let previous_end: u64 = 1
@@ -72,6 +73,11 @@ priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys
                             tx.push_str("\r\n")
                         }
                         tx.push_str("\r\n")
+                        // RFC 9110 §6.5.1. No merge with the initial fields.
+                        if sections {
+                            if msg.ready { tx.push_bytes(msg.trailers.view_of()) }
+                            tx.push_str("\r\n")
+                        }
                         std.sys.Stdio.write_out(tx.view_of())?
                     }
                     std.sys.Stdio.write_out("$status ${stage.len()}\n")?

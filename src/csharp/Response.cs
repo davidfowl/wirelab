@@ -1,23 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
-using Http11;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Http11;
 
 sealed partial class Wire
 {
     // The buffered client fixture can report the ordered fields of the
     // final response. A 103 must never contribute fields to its successor.
+    public enum FieldOutput { None, Headers, Both }
     List<HttpField>? responseFields;
+    bool includeTrailers;
 
-    byte[] FieldBlock()
+    static byte[] FieldBlock(List<HttpField> fields)
     {
         var text = new StringBuilder();
-        foreach (var field in responseFields!)
+        foreach (var field in fields)
             text.Append(field.Name).Append(':').Append(field.Value).Append("\r\n");
         return Encoding.Latin1.GetBytes(text.Append("\r\n").ToString());
     }
@@ -105,11 +107,13 @@ sealed partial class Wire
             if (status < 200) continue;
             if (live && status != 200) throw new InvalidDataException("Expected 200");
             using var stage = live ? null : new MemoryStream();
-            await Pump(mode, size, stage, live ? output : null);
+            var trailers = await Pump(mode, size, stage, live ? output : null);
             if (stage != null)
             {
                 if (!MayPublish(status, stage.Length)) throw new InvalidDataException("Content on 205");
-                if (responseFields != null) await output.WriteAsync(FieldBlock(), token);
+                if (responseFields != null) await output.WriteAsync(FieldBlock(responseFields), token);
+                // RFC 9110 §6.5.1. Keep trailers distinct even for a shared name.
+                if (includeTrailers) await output.WriteAsync(TrailerBlock(trailers, false), token);
                 await output.WriteAsync(Encoding.ASCII.GetBytes($"{status} {stage.Length}\n"), token);
                 await output.WriteAsync(stage.GetBuffer().AsMemory(0, (int)stage.Length), token);
             }
@@ -118,7 +122,7 @@ sealed partial class Wire
         throw new InvalidDataException("Too many interim responses");
     }
 
-    public static async Task Exchange(string[] methods, bool live, bool pipeline, Stream output, bool fields = false)
+    public static async Task Exchange(string[] methods, bool live, bool pipeline, Stream output, FieldOutput fields = FieldOutput.None)
     {
         foreach (var method in methods)
             if (method is not ("GET" or "HEAD")) throw new InvalidDataException();
@@ -131,7 +135,8 @@ sealed partial class Wire
             using var socket = new TcpClient { NoDelay = true };
             await socket.ConnectAsync(IPAddress.Loopback, 18093, timeout.Token);
             var wire = new Wire(socket.GetStream(), timeout.Token);
-            if (fields) wire.responseFields = [];
+            if (fields != FieldOutput.None) wire.responseFields = [];
+            wire.includeTrailers = fields == FieldOutput.Both;
             int issued = index;
             while (index < methods.Length)
             {

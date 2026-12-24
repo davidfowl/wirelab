@@ -9,6 +9,18 @@ builder.WebHost.ConfigureKestrel(options =>
 
 var app = builder.Build();
 var items = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>();
+app.MapGet("/control/tails/{kind}", async (string kind, HttpResponse response) =>
+{
+    // HTTP/1.1 request trailer support and response trailer support are
+    // separate features. Report what the public response API can write.
+    bool supported = response.SupportsTrailers();
+    response.Headers["X-Trailer-API"] = supported ? "available" : "unavailable";
+    response.Headers["X-Note"] = "start";
+    if (supported) response.DeclareTrailer("X-Note");
+    else response.ContentLength = kind == "body" ? 3 : 0;
+    if (kind == "body") await response.WriteAsync("abc");
+    if (supported) response.AppendTrailer("X-Note", "end");
+});
 app.MapMethods("/control/links", ["GET", "HEAD"], (HttpResponse response) =>
 {
     response.Headers.Append("X-Label", "  red:blue  ");

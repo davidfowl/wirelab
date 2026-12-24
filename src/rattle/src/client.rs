@@ -56,7 +56,9 @@ impl<W: Write> Write for Prompt<W> {
     }
 }
 
-pub fn exchange(methods: &[String], download: bool, mut pipeline: bool, fields: bool) -> Option<()> {
+pub enum Fields { None, Headers, Both }
+
+pub fn exchange(methods: &[String], download: bool, mut pipeline: bool, fields: Fields) -> Option<()> {
     if methods.iter().any(|m| m != "HEAD" && m != "GET") { return None; }
     let allow_retry = pipeline;
     let mut previous_end = 0;
@@ -126,11 +128,15 @@ pub fn exchange(methods: &[String], download: bool, mut pipeline: bool, fields: 
             if response.status != 200 { return None; }
             return message::pump(stream, &response, &mut Prompt(output)).map(|_| ());
         }
-        let data = message::read_body(stream, &response)?;
+        let (data, trailers) = message::read_sections(stream, &response)?;
         // RFC 9110 §5.3. Keep occurrence order and withhold the entire
         // result until the final response has passed its body checks.
-        if fields {
+        if !matches!(fields, Fields::None) {
             output.write_all(&message::field_block(&response.fields, false)).ok()?;
+        }
+        // RFC 9110 §6.5.1. A same-name trailer stays in its own section.
+        if matches!(fields, Fields::Both) {
+            output.write_all(&message::field_block(&trailers, false)).ok()?;
         }
         let record = format!("{} {}\n", response.status, data.len());
         output.write_all(record.as_bytes()).ok()?;

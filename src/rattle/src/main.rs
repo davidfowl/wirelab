@@ -317,8 +317,14 @@ fn main() {
         return;
     }
     let download = args.len() == 2 && args[1] == "download";
-    let fields = args.len() > 2 && args[1] == "pipeline-fields";
-    let pipeline = fields || (args.len() > 2 && args[1] == "pipeline");
+    let fields = if args.len() > 2 && args[1] == "pipeline-sections" {
+        client::Fields::Both
+    } else if args.len() > 2 && args[1] == "pipeline-fields" {
+        client::Fields::Headers
+    } else {
+        client::Fields::None
+    };
+    let pipeline = !matches!(fields, client::Fields::None) || (args.len() > 2 && args[1] == "pipeline");
     if pipeline || download || (args.len() > 2 && args[1] == "exchange") {
         let methods = [String::from("GET")];
         if client::exchange(if download { &methods } else { &args[2..] }, download, pipeline, fields).is_none() {

@@ -37,6 +37,29 @@ def extract(modules):
                    for key, value in constants.items())
 
 
+def check_sections(tmp, env):
+    source = (ROOT / "lean/ResponseSections.lean").read_text()
+    site = "⟨headers, body, trailers⟩"
+    if source.count(site) != 1:
+        raise ValueError("Missing response publication site")
+    for merged in (False, True):
+        variant = source.replace(site, "⟨headers ++ trailers, body, []⟩") if merged else source
+        (tmp / "ResponseSections.lean").write_text(variant)
+        result = subprocess.run(["lean", "ResponseSections.lean"], env=env, cwd=tmp,
+                                text=True, capture_output=True, timeout=90)
+        output = result.stdout + result.stderr
+        if result.returncode != int(merged):
+            raise ValueError(output[:2000])
+        for theorem in ("append", "segmentation", "complete", "everyCut", "ambiguous"):
+            lines = [line for line in output.splitlines() if f"'ResponseSections.{theorem}'" in line]
+            if len(lines) != 1 or ("sorryAx" in lines[0]) != (merged and theorem == "complete"):
+                raise ValueError(output[:2000])
+        if merged:
+            print("Lean rejected merging trailers into headers. Segmentation and EOF checks survived.")
+        else:
+            print(output, end="")
+
+
 def check(tmp, prebuilt):
     env = dict(os.environ, LEAN_PATH=str(tmp))
     if prebuilt:
@@ -51,6 +74,7 @@ def check(tmp, prebuilt):
 
     shutil.copy(ROOT / "lean/FieldValue.lean", tmp)
     subprocess.run(["lean", "-o", "FieldValue.olean", "FieldValue.lean"], cwd=tmp, env=env, check=True)
+    check_sections(tmp, env)
     src = tmp / "src"
     src.mkdir()
     for p in (ROOT / "src/blood").glob("[!.]*.blood"):

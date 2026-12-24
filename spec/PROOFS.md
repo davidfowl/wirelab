@@ -83,6 +83,7 @@ A formal proof checks a precise proposition under assumptions. It can check a ba
 | Forget Date or Content-Length when counting fields | [Compiled capacity checks and full-section tests](SECTIONS.md#how-many-fields-can-a-handler-return) | A correct body plan with spare header capacity |
 | Reverse two Link entries | [Ordered field round trip](RESPONSE-FIELDS.md#try-to-break-the-claim) | Field count, byte budget and the next response boundary |
 | Format the right plan with one extra byte of length | [Parse the emitted field in Lean](OUTBOUND.md#from-decimal-digits-to-the-next-response) | Supplying the length directly to the body reader |
+| Merge trailers into initial headers | [Section identity in Lean and TLC](RESPONSE-TRAILERS.md) | All values in order, exact content, segmentation and EOF checks |
 | Publish after the zero chunk line | [TLC publication invariant and client EOF replay](OUTBOUND.md#when-can-the-client-report-success) | Checking only the final error |
 | Skip 205 framing | Earlier status check and exact next response | Empty-content publication check |
 | Restart a deadline on every read | [Elapsed-time model and timed socket test](TEARDOWN.md#one-budget-across-many-reads) | Every immediate split of the same request |

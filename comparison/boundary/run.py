@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from comparison.boundary.histories import histories
+from comparison.boundary.sections import check_sections, read_fields
 from tests.interop import server
 from tests.library.boundaries import BODY, MARKER, note_cases
 from tests.library.consumers import request
@@ -181,17 +182,8 @@ def check_links(engine, port):
         expected = bytearray()
         for method in methods:
             assert reader.readline().startswith(b"HTTP/1.1 200 "), engine
-            raw = {}
-            # Match every occurrence in wire order, including generated fields.
-            while True:
-                line = reader.readline()
-                assert line.endswith(b"\r\n"), (engine, line)
-                if line == b"\r\n":
-                    break
-                name, value = line[:-2].split(b":", 1)
-                raw.setdefault(name.lower(), []).append(value)
-                expected.extend(name.lower() + b":" + value.strip(b" \t") + b"\r\n")
-            expected.extend(b"\r\n")
+            raw, block = read_fields(reader)
+            expected.extend(block)
             links = tuple(v.strip(b" \t") for v in raw[b"link"])
             assert links in (LINKS, (b", ".join(LINKS),), (b",".join(LINKS),)), links
             [label] = raw[b"x-label"]
@@ -346,6 +338,18 @@ http {{
     server {{
         listen 127.0.0.1:{port};
         root items;
+        location = /control/tails/body {{
+            add_header Trailer X-Note;
+            add_header X-Note start;
+            add_trailer X-Note end;
+            return 200 "abc";
+        }}
+        location = /control/tails/empty {{
+            add_header Trailer X-Note;
+            add_header X-Note start;
+            add_trailer X-Note end;
+            return 200 "";
+        }}
         location = /control/links {{
             add_header X-Label "  red:blue  ";
             add_header Link '</a>; rel=first; title="a,b"';
@@ -408,6 +412,7 @@ def main():
                 captures = check_lengths(engine, port)
                 check_empty_trailers(engine, port)
                 links = check_links(engine, port)
+                sections = [] if engine in LIBRARIES else check_sections(engine, port, TIMEOUT)
                 for index, rows in enumerate(sequences):
                     try:
                         check_history(port, rows)
@@ -416,9 +421,11 @@ def main():
                 if sequences:
                     print(engine, len(sequences), "eight-request Lean histories passed", flush=True)
             if args.replay_clients:
-                from comparison.boundary.replay import replay, replay_fields
+                from comparison.boundary.replay import replay, replay_fields, replay_sections
                 replay(engine, captures, TIMEOUT)
                 replay_fields(engine, links, TIMEOUT)
+                if sections:
+                    replay_sections(engine, sections, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
             print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 
