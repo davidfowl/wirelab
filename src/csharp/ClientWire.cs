@@ -22,8 +22,10 @@ sealed partial class Wire
         int length = request.Body.Length;
         if (length > Limit || length > 0 && method is "GET" or "HEAD" or "TRACE" or "DELETE" or "OPTIONS")
             throw new InvalidDataException("Unsupported request body");
+        if (request.ExpectContinue && length == 0)
+            throw new InvalidDataException("100-continue requires request content");
         bool sized = length != 0 || method is "POST" or "PUT" or "PATCH";
-        if (request.Headers.Count > Limits.Fields - (sized ? 2 : 1))
+        if (request.Headers.Count > Limits.Fields - (sized ? 2 : 1) - (request.ExpectContinue ? 1 : 0))
             throw new InvalidDataException("Too many fields");
 
         // RFC 9112 §§3.2 and 6.3. Own Host and framing. Validate the entire
@@ -39,6 +41,7 @@ sealed partial class Wire
                 throw new InvalidDataException("Reserved request field");
             output.Field(name, value, 0);
         }
+        if (request.ExpectContinue) output.Append("Expect: 100-continue\r\n"u8);
         if (sized)
         {
             output.Append("Content-Length: "u8);
@@ -51,9 +54,62 @@ sealed partial class Wire
 
     static bool StopUpload(int status, bool writing) => writing && status >= 400;
 
-    internal async Task<(ClientResponse Response, bool Reusable)> ExchangeAsync(ClientRequest request, int remaining)
+    enum ContinueAction { Wait, Send, Deliver, Reject }
+
+    static ContinueAction OnContinueHead(int status, int remaining)
     {
+        if (status is < 100 or 101 or > 599) return ContinueAction.Reject;
+        if (status >= 200) return ContinueAction.Deliver;
+        if (remaining == 0) return ContinueAction.Reject;
+        return status == 100 ? ContinueAction.Send : ContinueAction.Wait;
+    }
+
+    // RFC 9110 §10.1.1 permits sending after a bounded wait. A timer
+    // applies only between heads. Never cancel a partially parsed head and
+    // then try to parse its suffix as the start of another response.
+    async Task<bool> AwaitResponseStartAsync(CancellationToken silence)
+    {
+        if (pos < end) return true;
+        if (silence.IsCancellationRequested) return false;
+        try
+        {
+            pos = end = 0;
+            end = await transport.ReadAsync(ReadWindow, silence);
+            if (end == 0) throw new EndOfStreamException();
+            return true;
+        }
+        catch (OperationCanceledException) when (silence.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    internal async Task<(ClientResponse Response, bool Reusable)> ExchangeAsync(ClientRequest request, ClientOptions options)
+    {
+        int remaining = options.MaxInterim;
         await transport.WriteAsync(output.Written, token);
+        responseFields = [];
+        if (request.ExpectContinue)
+        {
+            await transport.FlushAsync(token);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+            wait.CancelAfter(options.ContinueTimeout);
+            while (await AwaitResponseStartAsync(wait.Token))
+            {
+                var (status, mode, size, _) = await Head(false);
+                var action = OnContinueHead(status, remaining);
+                if (action == ContinueAction.Reject) throw new InvalidDataException("Invalid interim response");
+                if (action == ContinueAction.Deliver)
+                {
+                    // An early final leaves the declared request incomplete.
+                    ShutdownSend();
+                    return (await CompleteClientReplyAsync(status, mode, size), false);
+                }
+                remaining--;
+                if (action == ContinueAction.Send) break;
+            }
+            token.ThrowIfCancellationRequested();
+        }
         if (request.Body.IsEmpty)
         {
             await transport.FlushAsync(token);
@@ -98,7 +154,6 @@ sealed partial class Wire
     async Task<(ClientResponse Response, bool Reusable)> ReadClientReplyAsync(
         string method, int remaining, CancellationTokenSource? upload)
     {
-        responseFields = [];
         while (true)
         {
             // RFC 9112 §9.2. Keep the method outstanding across every 1xx.
@@ -114,20 +169,29 @@ sealed partial class Wire
             {
                 close = true;
                 upload!.Cancel();
-                if (transport is NetworkStream network)
-                {
-                    try { network.Socket.Shutdown(SocketShutdown.Send); }
-                    catch (SocketException) { } // The peer may have closed.
-                }
+                ShutdownSend();
             }
-            using var stage = new BodyBuffer();
-            var trailers = await Pump(mode, size, stage);
-            if (!MayPublish(status, stage.Length)) throw new InvalidDataException("Content on 205");
-            // RFC 9110 §6.5.1. Never merge a trailer into the head. An
-            // unsolicited suffix has no outstanding request and prevents reuse.
-            var result = new ClientResponse(status, responseFields, stage.Retain(),
-                Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
+            var result = await CompleteClientReplyAsync(status, mode, size);
             return (result, !close && pos == end);
         }
+    }
+
+    void ShutdownSend()
+    {
+        if (transport is NetworkStream network)
+        {
+            try { network.Socket.Shutdown(SocketShutdown.Send); }
+            catch (SocketException) { } // The peer may have closed.
+        }
+    }
+
+    async Task<ClientResponse> CompleteClientReplyAsync(int status, Mode mode, int size)
+    {
+        using var stage = new BodyBuffer();
+        var trailers = await Pump(mode, size, stage);
+        if (!MayPublish(status, stage.Length)) throw new InvalidDataException("Content on 205");
+        // RFC 9110 §6.5.1. Never merge a trailer into the head.
+        return new ClientResponse(status, responseFields!, stage.Retain(),
+            Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
     }
 }

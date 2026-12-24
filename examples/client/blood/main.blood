@@ -20,15 +20,16 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         defer { wire.ClientConnection.close(move client) ?? () }
         let i: u64 = 2
         while i < args.len() {
+            let expect = args[1] == "expect" && i == 2
             let method = args[i].clone()
             let target = "/${i-1}"
             i += 1
-            if args[1] == "paths" {
+            if args[1] == "paths" || args[1] == "expect" {
                 if i == args.len() { return 2 }
                 target = args[i].clone()
                 i += 1
             }
-            let req = wire.ClientRequest { method: move method, target: move target }
+            let req = wire.ClientRequest { method: move method, target: move target, expect_continue: expect }
             if args[1] == "duplex" && req.method == "POST" {
                 for j in 0..8388608 { req.body.push_byte((j % 251).to_u8()) }
             } else if req.method == "POST" { req.body.push_bytes(b"a\x00\xff\r\n") }
@@ -47,7 +48,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             }
             std.sys.Stdio.write_out("${res.status} ${res.body.len()}\n")?
             std.sys.Stdio.write_out(res.body.view_of())?
-            if args[1] == "duplex" {
+            if args[1] == "duplex" || args[1] == "expect" {
                 let ready = wire.ClientConnection.can_send(client)
                 std.sys.Stdio.write_out(if ready { "ready\n" } else { "closed\n" })?
             }

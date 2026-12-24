@@ -3,12 +3,14 @@ namespace wire
 @derive(Copy)
 pub struct ClientOptions {
     pub exchange_timeout_ms: u64 = 30000,
+    pub continue_timeout_ms: u64 = 1000,
     pub max_interim: u64 = 16,
 }
 
 pub struct ClientRequest {
     pub method: str,
     pub target: str,
+    pub expect_continue: bool = false,
     pub headers: Vec<Field> = [],
     pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
 }
@@ -42,8 +44,10 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
     let size = req.body.len()
     if size > MAX_BODY_BYTES || method == "CONNECT" { return false }
     if size != 0 && (method == "GET" || method == "HEAD" || method == "TRACE" || method == "DELETE" || method == "OPTIONS") { return false }
+    if req.expect_continue && size == 0 { return false }
     let sized = size > 0 || method == "POST" || method == "PUT" || method == "PATCH"
     let generated: u64 = if sized { 2 } else { 1 }
+    if req.expect_continue { generated += 1 }
     if req.headers.len() > MAX_FIELDS - generated { return false }
     tx.push_str(method)
     if !send_token(tx.view_of()) { return false }
@@ -71,22 +75,45 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
         tx.push_str("\r\n")
         if tx.len() > MAX_SECTION_BYTES { return false }
     }
+    if req.expect_continue { tx.push_str("Expect: 100-continue\r\n") }
     if sized { tx.push_str("Content-Length: $size\r\n") }
     tx.push_str("\r\n")
     tx.len() <= MAX_SECTION_BYTES
 }
 
+// One set of buffered bytes and one interim count across the grant boundary.
+priv struct ClientRead {
+    rx: std.bytes.Bytes = std.bytes.Bytes.new(),
+    remaining: u64,
+    wait_until: u64 = 0,
+    release: bool = false,
+    ready: bool = false,
+}
+
 pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let ms = client.options.exchange_timeout_ms
+    let pause = client.options.continue_timeout_ms
+    if pause == 0 || pause > MAX_TIMEOUT_MS { return .None }
     let tx = std.bytes.Bytes.new()
     if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req) { return .None }
     client.ready = false
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
-    let sent = transmit_head(client.peer, tx.view_of(), req.body, until)?
-    let ready = false
-    let result = client_exchange(client.peer, req, sent, client.options.max_interim, until, mut ready)?
-    client.ready = ready
+    let state = ClientRead { remaining: client.options.max_interim }
+    let sent: u64 = 0
+    if req.expect_continue {
+        transmit(client.peer, tx, until)?
+        let limit = deadline(pause)
+        state.wait_until = if limit < until { limit } else { until }
+        let reply = client_reply(client.peer, false, false, until, mut state)?
+        if !state.release { return move reply }
+        if std.sys.Clock.now() >= until || std.tasks.scope_cancelled() { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+        state.wait_until = 0
+    } else {
+        sent = transmit_head(client.peer, tx.view_of(), req.body, until)?
+    }
+    let result = client_exchange(client.peer, req, sent, until, mut state)?
+    client.ready = state.ready
     move result
 }
 
@@ -94,14 +121,14 @@ priv fn stop_upload(status: u64, writing: bool) -> bool {
     writing && status >= 400
 }
 
-priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, limit: u64, until: u64, mut ready: bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, until: u64, mut state: ClientRead) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let head = req.method == "HEAD"
     if sent == req.body.len() {
-        return client_reply(peer, head, false, limit, until, mut ready)?
+        return client_reply(peer, head, false, until, mut state)?
     }
     scope {
         let writer = fork { try transmit_from(peer, req.body, sent, until) }
-        let read = try client_reply(peer, head, true, limit, until, mut ready)
+        let read = try client_reply(peer, head, true, until, mut state)
         let reply = match read {
             .Err(e) => {
                 std.sys.Net.shutdown_write(peer) ?? ()
@@ -120,28 +147,52 @@ priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, limit: u
     }
 }
 
-priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, limit: u64, until: u64, mut ready: bool) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
-    let rx = std.bytes.Bytes.new()
-    let remaining = limit
+@derive(Copy)
+priv enum ContinueAction { Wait, Send, Deliver, Reject }
+
+priv fn continue_action(status: u64, remaining: u64) -> ContinueAction {
+    if status < 100 || status == 101 || status > 599 { return .Reject }
+    if status >= 200 { return .Deliver }
+    if remaining == 0 { return .Reject }
+    if status == 100 { return .Send }
+    .Wait
+}
+
+priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let waiting = state.wait_until != 0
     loop {
+        // RFC 9110 §10.1.1. Wait only between complete heads. A partial
+        // response uses the exchange deadline and is never discarded.
+        if waiting && state.rx.len() == 0 && !poll_before(peer, false, state.wait_until)? {
+            state.release = true
+            return .None
+        }
         let msg = Incoming { capture: true, collect_reply: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-        let status = response_head(peer, mut rx, mut msg, head, until)?
+        let status = response_head(peer, mut state.rx, mut msg, head, until)?
         if status == 0 { return .None }
+        if waiting {
+            match continue_action(status, state.remaining) {
+                .Reject => return .None,
+                .Wait => { state.remaining -= 1; continue },
+                .Send => { state.remaining -= 1; state.release = true; return .None },
+                .Deliver => {},
+            }
+        }
         // RFC 9112 §9.2. Discard interim fields but keep the same method.
         if status < 200 {
-            if remaining == 0 { return .None }
-            remaining -= 1
+            if state.remaining == 0 { return .None }
+            state.remaining -= 1
             continue
         }
         // RFC 9112 §9.5. A 413 may withhold content until our FIN.
         // Retire the connection even without an explicit close field.
         let refused = stop_upload(status, writing)
-        if refused { std.sys.Net.shutdown_write(peer) ?? () }
+        if waiting || refused { std.sys.Net.shutdown_write(peer) ?? () }
         let body = std.bytes.Bytes.new()
-        if body_in(peer, mut rx, mut msg, mut body, until)? != 0 || !may_publish(status, body.len()) { return .None }
+        if body_in(peer, mut state.rx, mut msg, mut body, until)? != 0 || !may_publish(status, body.len()) { return .None }
         // RFC 9110 §6.5.1. Keep trailers separate. Read-ahead belongs to
         // no outstanding request, so retire the connection if any remains.
-        ready = !refused && !msg.close && rx.len() == 0
+        state.ready = !waiting && !refused && !msg.close && state.rx.len() == 0
         return .Some(Response {
             status: status.to_u16(),
             headers: std.mem.replace<Vec<Field>>(mut msg.reply_headers, []),

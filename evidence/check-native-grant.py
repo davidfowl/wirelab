@@ -92,6 +92,10 @@ def run(work,base):
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted a never-stop client under the weakened contract', digest(out))
         controls=[
+            ('release_on_hint','else if status == 100 { 1 }','else if status == 100 || status == 103 { 1 }',
+             ['102 ≤ status → status < 200 → 0 < remaining → result ≡ 0']),
+            ('reject_final_at_limit','else if status >= 200 { 2 }','else if status >= 200 && remaining > 0 { 2 }',
+             ['200 ≤ status → status ≤ 599 → result ≡ 2']),
             ('miss_first_error','writing && status >= 400','writing && status > 400',
              ['writing ≡ true → 400 ≤ status → result ≡ 1']),
             ('stop_on_success','writing && status >= 400','writing && status >= 200',

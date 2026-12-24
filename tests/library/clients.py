@@ -24,6 +24,11 @@ def invalid(command):
     # A local request error cannot leave a partial request line on the wire.
     with socket.create_server(("127.0.0.1", 0)) as listener:
         listener.settimeout(5)
+        empty = subprocess.run([*command, str(listener.getsockname()[1]), "expect", "PUT", "/"],
+                               capture_output=True, timeout=15)
+        with listener.accept()[0] as peer:
+            peer.settimeout(5)
+            assert peer.recv(1) == b"" and empty.returncode == 1 and not empty.stdout
         for method, target in (("GET", "/bad path"), ("GET", "/bad%"), ("CONNECT", "/"),
                                ("GET", "*"), ("G ET", "/"), ("GET", "/" + "a" * 8192)):
             proc = run_client(command, listener.getsockname()[1], [method, target])
@@ -41,11 +46,16 @@ if __name__ == "__main__":
         assert binary.read_bytes() == binary.with_suffix(".verdict").read_bytes()
     for name, command in CLIENTS.items():
         invalid(command)
-        print(name, "six invalid requests rejected before any output")
+        print(name, "seven invalid requests rejected before any output")
     for origin, (program, port) in EXAMPLES.items():
         with server([*program, str(port)], port):
             for name, command in CLIENTS.items():
                 result = run_client(command, port, REQUESTS)
                 assert result.returncode == 0 and result.stdout == EXPECTED, (
                     name, origin, result.returncode, result.stdout[:120], result.stderr[:120])
-                print(name, "to", origin, "five exchanges on one connection")
+                grant = subprocess.run([*command, str(port), "expect", "POST", "/echo", "GET", "/"],
+                                       capture_output=True, timeout=15)
+                assert grant.returncode == 0 and grant.stdout == (
+                    b"200 5\na\x00\xff\r\nready\n200 12\nHello World!ready\n"
+                ), (name, origin, grant.returncode, grant.stdout[:120], grant.stderr[:120])
+                print(name, "to", origin, "five ordinary exchanges plus Expect echo and successor")

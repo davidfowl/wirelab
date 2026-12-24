@@ -1,0 +1,90 @@
+define internal fastcc noundef i8 @blood$wire_wire.continue_action$HASH(i64 noundef %arg_0, i64 noundef %arg_1) align 64 #0 {
+entry_alloca:
+  %slot_0 = alloca i64, align 8
+  %slot_1 = alloca i64, align 8
+  %slot_2 = alloca i8, align 1
+  %slot_3 = alloca {}, align 1
+  %slot_4 = alloca {}, align 1
+  %slot_5 = alloca {}, align 1
+  %slot_6 = alloca {}, align 1
+  store i64 %arg_0, ptr %slot_0, align 8
+  store i64 %arg_1, ptr %slot_1, align 8
+  br label %bb_0
+bb_0:
+  %r_1 = load i64, ptr %slot_0, align 8
+  %r_2 = icmp ult i64 %r_1, 100
+  br i1 %r_2, label %bb_3, label %bb_4
+bb_1:
+  br label %bb_12
+bb_2:
+  %bz8_0 = zext i1 true to i8
+  store i8 %bz8_0, ptr %slot_2, align 1
+  br label %bb_9
+bb_3:
+  br label %bb_2
+bb_4:
+  %r_4 = load i64, ptr %slot_0, align 8
+  %r_5 = icmp eq i64 %r_4, 101
+  br i1 %r_5, label %bb_5, label %bb_6
+bb_5:
+  br label %bb_2
+bb_6:
+  %r_7 = load i64, ptr %slot_0, align 8
+  %r_8 = icmp ugt i64 %r_7, 599
+  br i1 %r_8, label %bb_7, label %bb_8
+bb_7:
+  br label %bb_2
+bb_8:
+  %bz8_1 = zext i1 false to i8
+  store i8 %bz8_1, ptr %slot_2, align 1
+  br label %bb_9
+bb_9:
+  %r_11.b8 = load i8, ptr %slot_2, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_11 = trunc i8 %r_11.b8 to i1
+  br i1 %r_11, label %bb_10, label %bb_11
+bb_10:
+  %r_12 = select i1 true, i8 3, i8 3
+  ret i8 %r_12
+bb_11:
+  br label %bb_1
+bb_12:
+  %r_14 = select i1 true, i8 0, i8 0
+  %r_16 = load i64, ptr %slot_0, align 8
+  %r_17 = icmp uge i64 %r_16, FINAL
+  br i1 %r_17, label %bb_14, label %bb_15
+bb_13:
+  br label %bb_16
+bb_14:
+  %r_18 = select i1 true, i8 2, i8 2
+  ret i8 %r_18
+bb_15:
+  br label %bb_13
+bb_16:
+  %r_20 = select i1 true, i8 0, i8 0
+  %r_22 = load i64, ptr %slot_1, align 8
+  %r_23 = icmp eq i64 %r_22, 0
+  br i1 %r_23, label %bb_18, label %bb_19
+bb_17:
+  br label %bb_20
+bb_18:
+  %r_24 = select i1 true, i8 3, i8 3
+  ret i8 %r_24
+bb_19:
+  br label %bb_17
+bb_20:
+  %r_26 = select i1 true, i8 0, i8 0
+  %r_28 = load i64, ptr %slot_0, align 8
+  %r_29 = icmp eq i64 %r_28, GRANT
+  br i1 %r_29, label %bb_22, label %bb_23
+bb_21:
+  br label %bb_24
+bb_22:
+  %r_30 = select i1 true, i8 1, i8 1
+  ret i8 %r_30
+bb_23:
+  br label %bb_21
+bb_24:
+  %r_32 = select i1 true, i8 0, i8 0
+  %r_33 = select i1 true, i8 0, i8 0
+  ret i8 %r_33
+}

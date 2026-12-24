@@ -33,6 +33,14 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn continue_action(status: usize, remaining: usize) -> u8 {
+        if status < 100 || status == 101 || status > 599 { 3 }
+        else if status >= 200 { 2 }
+        else if remaining == 0 { 3 }
+        else if status == 100 { 1 }
+        else { 0 }
+    }
+
     pub fn stop_upload(status: usize, writing: bool) -> u8 {
         (writing && status >= 400) as u8
     }

@@ -10,6 +10,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 | Sending optional trailers | [TrailerGate](TrailerGate.lean) · [TrailerEnvelope](TrailerEnvelope.lean) | [Native clauses, Release CIL, Blood IR and model mutations](../evidence/check-outbound.py) |
 | Initial fields, chunked content and response trailers | [ResponseSections](ResponseSections.lean) · [FieldValue](FieldValue.lean) | [Merge ambiguity, cuts and segmentation](../spec/RESPONSE-TRAILERS.md) |
 | Trailer delivery | [SegmentedTrailers](SegmentedTrailers.lean) · [TrailerObservation](TrailerObservation.lean) | [Blood name conversion and controls](../evidence/check-trailer-observation.py) |
+| Waiting for 100 Continue | [ContinueWait](ContinueWait.lean) · [portable adapter](../conformance/ContinueAdapter.lean) | [ContinueDecision](ContinueDecision.lean) · [artifact checks](../evidence/check-upload-decision.py) |
 | Final response ownership | [Outstanding](Outstanding.lean) | [103 counterexample](../evidence/OUTSTANDING.md) |
 | Pipelined PUT and GET | [PipelineEffects](PipelineEffects.lean) · [EmitPipeline](EmitPipeline.lean) | [Two-key histories](../comparison/boundary/histories.py) · [TLA+ schedules](../spec/PIPELINING.md) |
 | Buffered response framing | [Outbound](Outbound.lean) · [OutboundIL](OutboundIL.lean) · [Final field and suffix](ResponseLength.lean) | [Native decision, .NET CIL and Blood IR](../spec/OUTBOUND.md) |

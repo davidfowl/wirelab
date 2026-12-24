@@ -398,3 +398,9 @@ Run `python tla/offers.py` with the pinned jar. The [checker](offers.py) reads e
 [Isolation](Isolation.tla) keeps release of idle clients optional. Run `python tla/check-isolation.py` to compare progress after release with progress while another connection stays idle. The [guide](../spec/CONNECTIONS.md) explains the fairness assumptions and native tests.
 
 [WaitingRoom](WaitingRoom.tla) follows four competing clients through a single available slot. The [same checker](check-isolation.py) compares one reply with full recovery and checks the deliberately stalled teardown. See the [native replay](../bench/RECOVERY.md).
+
+## Can the timer and a 100 both start the body?
+
+[TimedContinue](TimedContinue.tla) separates arrival of the first byte from completion of a head. An origin can send 417 before it sees content. The scripts ending in 200 require a start first. [Two timer ticks and two slots](TimedContinue.cfg) allow the timer to win, a grant to arrive late, a partial head to outlast the timer and the budget to expire. Only work as a whole is weakly fair. Work is finite and the origin eventually completes each started head. The model has 120 distinct states. It checks deadlock, eventual termination, single release, release reasons and a monotone timer.
+
+Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the root. The checker also requires a violation for each of four changes. The [portable client scenarios](../conformance#waiting-for-100-continue) exercise late grants, partial heads and hints. A precise timer reset requires a local clock observation. [Lean](../lean/ContinueWait.lean) covers arbitrary finite event sequences under the stated event classification. [The decision checks](../evidence/EXPECT.md#waiting-in-the-public-clients) cover a smaller part of the compiled clients.

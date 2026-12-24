@@ -291,3 +291,28 @@ source checks. The [weakened specification](check-grant-bridge.sh)
 drops the clause requiring an unexhausted client to wait on a hint.
 Rattle still proves the function meets the remaining clauses. Lean
 rejects agreement and checks the ambiguity for 103 Early Hints.
+
+## Waiting in the public clients
+
+The strict upload command above aborts on silence. A [public buffered client](../examples/client#waiting-for-100-continue) may release a body on silence. Reusing a theorem that requires an actual 100 for every send would have ruled out an allowed client policy. The reusable fact from [Expect](../lean/Expect.lean) is the single-use transition. In [ContinueWait](../lean/ContinueWait.lean), the event named `grant` represents either authorized release. The separate predicate `permitted` describes the input prefixes that justify one.
+
+For example, with one informational slot left, a 103 followed by timeout permits sending. A 103 followed by a 100 fails the quota check. A 103 followed by a 200 delivers the response with no upload. Treating a timer as one more informational response would break the first example. Testing the quota before recognizing a final would break the third.
+
+| Question | Check | Boundary |
+| --- | --- | --- |
+| Which inputs start content? | [ContinueWait.exactly and once](../lean/ContinueWait.lean) for arbitrary event lists and initial budgets, with a [replaceable decision](../conformance/ContinueAdapter.lean) | The parser must reject a closing interim, identify a complete head and signal failures. The transport supplies a truthful timeout. This counts modeled starts. |
+| Does each decision match? | [ContinueDecision](../lean/ContinueDecision.lean) checks the seven [native clauses](../src/rattle/outbound/src/lib.rt), the Release CIL for [OnContinueHead](../src/csharp/ClientWire.cs) and matched [Blood IR](../verification/ir/continue_action.template) | The extractor, enum representation, branch interpretation and call sites require review. The comparisons use nonnegative machine inputs. There is no whole-program, optimizer, JIT or runtime proof. |
+| Which mistakes are detectable? | Native Rattle rejected sending on a hint and rejecting a final at zero remaining slots. Lean rejected dropping the grant obligation, replacing 100 with 103 in extracted CIL and moving the final cutoff to 201 in extracted IR. | The artifact controls change the proof inputs. The unmodified programs run the wire tests. |
+| What can a race change? | [TimedContinue](../tla/TimedContinue.tla) interleaves the first byte, completed head and timer. Its controls violate Once, NoPartial, NoHint and Deadline. | Two ticks, two slots and seven scripts. Weak fairness for work as a whole. The peer finishes started heads. A real clock, stalled parser and scheduler require additional tests. |
+
+[The public client matrix](../tests/library/clients.py) exercises an Expect echo then a GET on the same connection in all nine pairings. [The independent origin](../conformance#waiting-for-100-continue) checks 13 schedules per client including a refusal that withholds content until FIN. A [controlled C# stream](../tests/library/csharp/ClientChecks.cs) suspends the first read and cancels it. The caller must see cancellation and the stream must end at the request head. TCP half-close is unavailable on an arbitrary Stream.
+
+After building the [examples and test applications](../tests/library#client-and-server-pairs), run the following from the repository root with the native toolchains configured.
+
+```sh
+dotnet run --project tests/library/csharp -c Release -- client
+python evidence/check-upload-decision.py
+python evidence/check-native-grant.py --outbound
+python conformance/check.py --lean --tlc ../scratch/tla2tools.jar
+python -m tests.library.clients
+```

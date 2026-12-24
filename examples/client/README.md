@@ -68,6 +68,18 @@ Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes loc
 | Timing | C# and Blood default to 30 seconds per exchange with cooperative enforcement. Rattle defaults to a 30-second read phase and a 30-second socket write timeout per operation. Connection establishment belongs to the caller. |
 | Completion | A 103 preserves the method. A 205 must finish framing and decode to zero bytes. A close-delimited reply ends at EOF. A buffered suffix without an outstanding request prevents reuse. The reader cannot account for unseen bytes still in the kernel. |
 
+### Waiting for 100 Continue
+
+To see a grant followed by reuse, replace `8080 paths GET / HEAD /` in any command above with `8080 expect POST /echo GET /`. The example enables Expect only on the POST. It prints `ready` or `closed` after each response.
+
+| Library | Opt in on a nonempty request | Configure the wait on ClientOptions |
+| --- | --- | --- |
+| C# | `new ClientRequest("POST", "/echo", bytes) { ExpectContinue = true }` | `ContinueTimeout` as a TimeSpan |
+| Blood | Set `expect_continue: true` in the [ClientRequest initializer](blood/main.blood) | `continue_timeout_ms` in milliseconds |
+| Rattle | Set `request.expect_continue = true` and `request.body = bytes` | `continue_timeout` as a Duration |
+
+The default wait is one second. A 103 leaves that deadline intact. A complete acceptable 100 releases the body. Silence between heads can also release it. A partial head uses the ordinary read deadline. The same interim limit applies across the whole exchange, including late grants. A final response received while waiting suppresses the body and ends reuse. The caller decides whether to retry a 417. See the [two exchanges that return the same 200](../../spec/CONNECTIONS.md#what-if-the-reply-arrives-before-the-upload-starts).
+
 ### When the origin answers during an upload
 
 The library starts reading while a body write is pending. A 103 or an early 200 lets the upload continue. On a 4xx or 5xx in this concurrent path, the library stops transmitting, finishes reading the response and retires the connection. Even an error must be fully framed to reach the caller. If the body went out immediately, ordinary response persistence rules apply. See the [decision and experiment](../../evidence/DUPLEX.md#public-client-connections).
@@ -76,14 +88,14 @@ The library starts reading while a body write is pending. A 103 or an early 200 
 - Blood needs the Tasks effect and a task provider. Its first vectored send can include content. A scoped writer resumes at the first unsent byte.
 - Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
 
-The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers, Expect, pipelining, CONNECT and Upgrade are outside this public API. Some have separate [protocol fixtures](../../src#protocol-fixtures). The public connection performs no DNS selection, TLS negotiation or pooling.
+The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers, pipelining, CONNECT and Upgrade are outside this public API. Some have separate [protocol fixtures](../../src#protocol-fixtures). The public connection performs no DNS selection, TLS negotiation or pooling.
 
 ## Repeat the checks
 
 Build all three server and client examples, then run `python -m tests.library.clients` for [nine pairs](../../tests/library/clients.py). Use the [portable kit](../../conformance#client-library-adapter) to test a fourth implementation against an independent origin.
 
 ```sh
-for profile in client client-api duplex; do
+for profile in client client-api duplex expect; do
   python conformance/run.py --port 0 "$profile" -- dotnet examples/client/csharp/bin/Release/net11.0/ClientExample.dll '{port}'
   python conformance/run.py --port 0 "$profile" -- examples/client/blood/client '{port}'
   python conformance/run.py --port 0 "$profile" -- src/rattle/bazel-bin/client_example '{port}'

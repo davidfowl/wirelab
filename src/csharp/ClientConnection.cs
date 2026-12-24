@@ -9,11 +9,13 @@ namespace Http11;
 public sealed record ClientOptions
 {
     public TimeSpan ExchangeTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan ContinueTimeout { get; init; } = TimeSpan.FromSeconds(1);
     public int MaxInterim { get; init; } = 16;
 }
 
 public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<byte> Body = default)
 {
+    public bool ExpectContinue { get; init; }
     public List<HttpField> Headers { get; } = [];
 }
 
@@ -36,7 +38,8 @@ public sealed class ClientConnection : IAsyncDisposable
         if (!transport.CanRead || !transport.CanWrite) throw new ArgumentException("Expected a duplex stream", nameof(transport));
         if (!Wire.ClientAuthority(authority)) throw new ArgumentException("Invalid authority", nameof(authority));
         this.options = options ?? new();
-        if (this.options.ExchangeTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0)
+        if (this.options.ExchangeTimeout.TotalMilliseconds is < 1 or > int.MaxValue ||
+            this.options.ContinueTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0)
             throw new ArgumentOutOfRangeException(nameof(options));
         this.transport = transport;
         this.authority = authority;
@@ -60,7 +63,7 @@ public sealed class ClientConnection : IAsyncDisposable
             // From the first attempted write through complete framing, every
             // failure is terminal. Never replay a request on an uncertain stream.
             reusable = false;
-            var (response, keep) = await wire.ExchangeAsync(request, options.MaxInterim);
+            var (response, keep) = await wire.ExchangeAsync(request, options);
             reusable = keep;
             return response;
         }

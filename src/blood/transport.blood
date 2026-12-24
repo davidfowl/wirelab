@@ -7,6 +7,11 @@ priv fn deadline(ms: u64) -> u64 needs { std.sys.Clock } {
 }
 
 priv fn wait_ready(peer: std.os.Fd, write: bool, until: u64) needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    if !poll_before(peer, write, until)? { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+}
+
+// Silence can release an Expect upload. Cancellation and I/O errors cannot.
+priv fn poll_before(peer: std.os.Fd, write: bool, until: u64) -> bool needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let poll = std.sys.Poll.open()?
     defer { let _ = try std.sys.Poll.close(mut poll) }
     let interest = if write { std.sys.Interest.of(.Writable) } else { std.sys.Interest.of(.Readable) }
@@ -15,8 +20,9 @@ priv fn wait_ready(peer: std.os.Fd, write: bool, until: u64) needs { std.sys.Pol
     loop {
         let now = std.sys.Clock.now()
         // Poll.wait can report zero events when the enclosing task is cancelled.
-        if std.tasks.scope_cancelled() || now >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-        if std.sys.Poll.wait(mut poll, mut events, .Some(until - now))? > 0 { return }
+        if std.tasks.scope_cancelled() { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+        if now >= until { return false }
+        if std.sys.Poll.wait(mut poll, mut events, .Some(until - now))? > 0 { return true }
     }
 }
 

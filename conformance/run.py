@@ -4,6 +4,7 @@ from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
+import select
 import socket
 import subprocess
 import sys
@@ -293,12 +294,55 @@ def duplex(case, listener, command):
         yield action
 
 
+def quiet(peer, seconds):
+    # This observer uses an unbuffered header reader. No prefetched content
+    # can hide in makefile() while select checks the socket.
+    if select.select([peer], [], [], seconds)[0]:
+        first = peer.recv(1)
+        if not first:
+            raise ValueError("client closed during the wait")
+        raise ValueError(f"premature upload starting with {first!r}")
+
+
+def expect(case, listener, command):
+    port = listener.getsockname()[1]
+    command = [str(port) if arg == "{port}" else arg for arg in command]
+    with child(command + ["expect", "POST", "/1"], port, stdout=subprocess.PIPE) as proc:
+        with listener.accept()[0] as peer, peer.makefile("rb", buffering=0) as reader:
+            peer.settimeout(TIMEOUT)
+            equal(line(reader), b"POST /1 HTTP/1.1", "request")
+            head = fields(reader)
+            equal(head.get(b"host"), [wire(f"{HOST}:{port}")], "Host")
+            equal(head.get(b"content-length"), [b"5"], "length")
+            equal(head.get(b"expect"), [b"100-continue"], "Expect")
+            equal(head.get(b"transfer-encoding"), None, "transfer coding")
+            for step in case["steps"]:
+                if "send" in step:
+                    peer.sendall(wire(step["send"]) * step.get("repeat", 1))
+                elif "quietMs" in step:
+                    quiet(peer, step["quietMs"] / 1000)
+                elif "body" in step:
+                    for octet in wire(step["body"]):
+                        equal(peer.recv(1), bytes([octet]), "released content")
+                elif step == {"fin": True}:
+                    equal(peer.recv(1), b"", "expected end of request input")
+                elif step == {"endInput": True}:
+                    peer.shutdown(socket.SHUT_WR)
+                else:
+                    raise ValueError(f"unknown Expect step {step}")
+            equal(peer.recv(1), b"", "unexpected extra content")
+            stdout, _ = proc.communicate(timeout=TIMEOUT)
+            equal(proc.returncode, case["exit"], "client exit")
+            equal(stdout, wire(case["stdout"]), "publication and reuse")
+        yield case["id"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
     parser.add_argument("--case", help="run one exact case ID")
     parser.add_argument("--vectors", type=Path, default=CASES)
-    parser.add_argument("profile", choices=("server", "storage", "stream", "admission", "client", "client-api", "duplex"))
+    parser.add_argument("profile", choices=("server", "storage", "stream", "admission", "client", "client-api", "duplex", "expect"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     spec = json.loads(args.vectors.read_text())
@@ -307,7 +351,7 @@ def main():
              and (not args.case or c["id"] == args.case)]
     if not args.command or not cases or len({c["id"] for c in cases}) != len(cases):
         parser.error("provide an adapter command and select at least one unique case")
-    is_client = args.profile in ("client", "client-api", "duplex")
+    is_client = args.profile in ("client", "client-api", "duplex", "expect")
     port = args.port if args.port is not None else (18093 if is_client else 0)
     context = socket.create_server((HOST, port)) if is_client else endpoint(args.command, port)
     with context as target:
@@ -318,7 +362,7 @@ def main():
         for case in cases:
             try:
                 if is_client:
-                    observe = duplex if args.profile == "duplex" else client
+                    observe = {"duplex": duplex, "expect": expect}.get(args.profile, client)
                     runs = list(observe(case, target, args.command))
                 else:
                     run = {"storage": storage, "admission": admission}.get(args.profile, server)

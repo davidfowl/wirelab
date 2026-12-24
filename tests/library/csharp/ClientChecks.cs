@@ -67,6 +67,29 @@ sealed class ClientChecks(byte[] input, bool stall = false) : TestConnection(inp
             if (!stream.closed || client.CanSend) throw new Exception("Interim budget ignored");
         }
 
+        var post = new ClientRequest("POST", "/", "body"u8.ToArray()) { ExpectContinue = true };
+        stream = new ClientChecks(input);
+        await using (var client = new ClientConnection(stream, "example.org", new() { MaxInterim = 0 }))
+        {
+            var result = await client.SendAsync(post);
+            if (!stream.closed || client.CanSend || !stream.output.WrittenSpan.EndsWith("\r\n\r\n"u8)
+                || !result.Body.Span.SequenceEqual("x"u8)) throw new Exception("Final lost at zero interim budget");
+        }
+
+        // The caller cancelling a waiting read cannot authorize an upload.
+        stream = new ClientChecks([], stall: true);
+        await using (var client = new ClientConnection(stream, "example.org",
+            new() { ContinueTimeout = TimeSpan.FromSeconds(15) }))
+        {
+            using var cancel = new CancellationTokenSource();
+            var waiting = client.SendAsync(post, cancel.Token);
+            await stream.pending.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cancel.Cancel();
+            await Reject<OperationCanceledException>(waiting);
+            if (!stream.closed || client.CanSend || !stream.output.WrittenSpan.EndsWith("\r\n\r\n"u8))
+                throw new Exception("Cancellation while awaiting Continue released the body");
+        }
+
         stream = new ClientChecks([], stall: true);
         await using (var client = new ClientConnection(stream, "example.org"))
         {

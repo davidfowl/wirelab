@@ -36,15 +36,20 @@ if (args is ["capacity", var responseLibrary]) {
     return;
 }
 
-if (args is ["stop-upload", var clientLibrary])
+if (args is ["stop-upload" or "continue-action", var clientLibrary])
 {
     var type = Assembly.LoadFile(Path.GetFullPath(clientLibrary)).GetType("Wire", true)!;
-    var decision = type.GetMethod("StopUpload", BindingFlags.Static | BindingFlags.NonPublic)!;
+    bool expect = args[0] == "continue-action";
+    var decision = type.GetMethod(expect ? "OnContinueHead" : "StopUpload", BindingFlags.Static | BindingFlags.NonPublic)!;
     var uploadBody = decision.GetMethodBody()!;
     if (decision.IsGenericMethod || uploadBody.ExceptionHandlingClauses.Count != 0 || uploadBody.LocalVariables.Count != 0 ||
-        !decision.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(bool)}) ||
-        decision.ReturnType != typeof(bool))
+        !decision.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), expect ? typeof(int) : typeof(bool)}) ||
+        decision.ReturnType != (expect ? type.GetNestedType("ContinueAction", BindingFlags.NonPublic)! : typeof(bool)))
         throw new InvalidDataException("Unexpected upload decision");
+    if (expect && (Enum.GetUnderlyingType(decision.ReturnType) != typeof(int) ||
+        !Enum.GetNames(decision.ReturnType).SequenceEqual(new[] {"Wait", "Send", "Deliver", "Reject"}) ||
+        !Enum.GetValuesAsUnderlyingType(decision.ReturnType).Cast<int>().SequenceEqual(new[] {0, 1, 2, 3})))
+        throw new InvalidDataException("Unexpected continue action encoding");
     Console.WriteLine(Convert.ToHexString(uploadBody.GetILAsByteArray()!));
     return;
 }

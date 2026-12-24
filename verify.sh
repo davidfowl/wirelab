@@ -132,7 +132,7 @@ if [[ ${1:-native} == native ]]; then
   python conformance/run.py client -- dotnet src/csharp/bin/Release/net11.0/Direct.dll
   python conformance/run.py client -- src/blood/wire
   python conformance/run.py client -- "$RATTLE_EXE"
-  for profile in client client-api duplex; do
+  for profile in client client-api duplex expect; do
     python conformance/run.py --port 0 "$profile" -- dotnet examples/client/csharp/bin/Release/net11.0/ClientExample.dll '{port}'
     python conformance/run.py --port 0 "$profile" -- examples/client/blood/client '{port}'
     python conformance/run.py --port 0 "$profile" -- src/rattle/bazel-bin/client_example '{port}'

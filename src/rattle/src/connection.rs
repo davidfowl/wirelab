@@ -2,11 +2,13 @@
 use crate::{message, phase, target, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+#[derive(Clone, Copy)]
 pub struct ClientOptions {
+    pub continue_timeout: Duration,
     pub read_timeout: Duration,
     pub write_timeout: Duration,
     pub max_interim: usize,
@@ -15,6 +17,7 @@ pub struct ClientOptions {
 impl Default for ClientOptions {
     fn default() -> Self {
         Self {
+            continue_timeout: Duration::from_secs(1),
             read_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(phase::BODY_SECONDS),
             max_interim: 16,
@@ -27,11 +30,12 @@ pub struct ClientRequest<'a> {
     pub target: &'a str,
     pub headers: Fields,
     pub body: &'a [u8],
+    pub expect_continue: bool,
 }
 
 impl<'a> ClientRequest<'a> {
     pub fn new(method: &'a str, target: &'a str) -> Self {
-        Self { method, target, headers: Vec::new(), body: &[] }
+        Self { method, target, headers: Vec::new(), body: &[], expect_continue: false }
     }
 
     fn encode(&self, authority: &str) -> Option<Vec<u8>> {
@@ -44,8 +48,9 @@ impl<'a> ClientRequest<'a> {
             || (!self.body.is_empty() && matches!(method, "HEAD" | "GET" | "TRACE" | "DELETE" | "OPTIONS"))
         { return None; }
         target::resolve(method, path, authority)?;
+        if self.expect_continue && self.body.is_empty() { return None; }
         let sized = !self.body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH");
-        if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize { return None; }
+        if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize - self.expect_continue as usize { return None; }
         // RFC 9112 §§3.2, 6.3. The connection generates Host and framing.
         let mut head = format!("{method} {path} HTTP/1.1\r\n").into_bytes();
         if head.len() > message::LINE_WIRE { return None; }
@@ -55,6 +60,9 @@ impl<'a> ClientRequest<'a> {
                 "expect", "upgrade", "keep-alive", "proxy-connection"].iter()
                 .any(|owned| name.eq_ignore_ascii_case(owned)) { return None; }
             Response::append_field(&mut head, name, value, 0)?;
+        }
+        if self.expect_continue {
+            Response::append_field(&mut head, "Expect", b"100-continue", 0)?;
         }
         if sized {
             Response::append_field(&mut head, "Content-Length", self.body.len().to_string().as_bytes(), 0)?;
@@ -75,7 +83,7 @@ impl ClientConnection {
     pub fn new(socket: TcpStream, authority: &str, options: ClientOptions) -> io::Result<Self> {
         if authority.len() > message::LINE_WIRE - 8 || target::resolve("GET", "/", authority).is_none()
             || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
-            || options.write_timeout.is_zero()
+            || options.write_timeout.is_zero() || options.continue_timeout.is_zero()
         { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.set_write_timeout(Some(options.write_timeout))?;
         socket.set_nodelay(true)?;
@@ -90,12 +98,60 @@ impl ClientConnection {
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
         let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
         reader.get_mut().write_all(&head)?;
-        let (response, close) = exchange(&mut reader, request, &self.options)?;
+        let mut options = self.options;
+        if request.expect_continue {
+            if let Some(response) = wait_for_continue(&mut reader, request.method, &mut options)? {
+                // The declared request body was never sent. Always retire.
+                return Ok(response);
+            }
+        }
+        let (response, close) = exchange(&mut reader, request, &options)?;
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
         if !close && reader.buffer().is_empty() { self.reader = Some(reader); }
         Ok(response)
     }
+}
+
+// RFC 9110 §10.1.1. One silence deadline across hints. A partial head
+// belongs to the normal parser until completion or the read deadline.
+fn wait_for_continue(reader: &mut BufReader<TcpStream>, method: &str, options: &mut ClientOptions)
+    -> io::Result<Option<Response>>
+{
+    let start = Instant::now();
+    let mut line = Vec::new();
+    loop {
+        let elapsed = start.elapsed();
+        let left = options.read_timeout.saturating_sub(elapsed);
+        if left.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
+        if reader.buffer().is_empty() {
+            let wait = options.continue_timeout.saturating_sub(elapsed).min(left);
+            if wait.is_zero() { break; }
+            reader.get_ref().set_read_timeout(Some(wait))?;
+            match reader.fill_buf() {
+                Ok([]) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(_) => {}
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    | io::ErrorKind::Interrupted) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let mut phase = phase::Phase::new(reader, options.read_timeout.saturating_sub(start.elapsed()));
+        let h = next_head(&mut phase, &mut line, method).ok_or(io::ErrorKind::InvalidData)?;
+        match outbound::continue_action(h.status, options.max_interim) {
+            0 => options.max_interim -= 1,
+            1 => { options.max_interim -= 1; break; }
+            2 => {
+                let _ = reader.get_ref().shutdown(Shutdown::Write);
+                let mut content = phase::Phase::new(reader, options.read_timeout.saturating_sub(start.elapsed()));
+                return finish(&mut content, h).map(Some).ok_or(io::ErrorKind::InvalidData.into());
+            }
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+    options.read_timeout = options.read_timeout.saturating_sub(start.elapsed());
+    if options.read_timeout.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
+    Ok(None)
 }
 
 // Give a small body one nonblocking write. Only a short send needs a
@@ -143,12 +199,21 @@ fn read_response(reader: &mut BufReader<TcpStream>, method: &str, options: &Clie
     Err(if phase.timed_out { io::ErrorKind::TimedOut } else { io::ErrorKind::InvalidData }.into())
 }
 
+fn next_head(reader: &mut phase::Phase<'_>, line: &mut Vec<u8>, method: &str) -> Option<message::Head> {
+    if !message::line(reader, line, message::LINE_WIRE)? { return None; }
+    message::read_head(reader, line, Some(method))
+}
+
+fn finish(reader: &mut phase::Phase<'_>, h: message::Head) -> Option<Response> {
+    let (body, trailers) = message::read_sections(reader, &h)?;
+    Some(Response { status: h.status, headers: h.fields, body, trailers })
+}
+
 fn receive(reader: &mut phase::Phase<'_>, method: &str, mut remaining: usize,
            writer: Option<&TcpStream>) -> Option<(Response, bool)> {
     let mut line = Vec::new();
     loop {
-        if !message::line(reader, &mut line, message::LINE_WIRE)? { return None; }
-        let h = message::read_head(reader, &line, Some(method))?;
+        let h = next_head(reader, &mut line, method)?;
         if h.status == 101 { return None; }
         // RFC 9112 §9.2. A 103 leaves the original method outstanding.
         if h.status < 200 {
@@ -161,7 +226,7 @@ fn receive(reader: &mut phase::Phase<'_>, method: &str, mut remaining: usize,
         if refused {
             if let Some(socket) = writer { let _ = socket.shutdown(Shutdown::Write); }
         }
-        let (body, trailers) = message::read_sections(reader, &h)?;
-        return Some((Response { status: h.status, headers: h.fields, body, trailers }, h.close || refused));
+        let close = h.close || refused;
+        return Some((finish(reader, h)?, close));
     }
 }

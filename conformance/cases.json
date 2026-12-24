@@ -2,6 +2,148 @@
   "version": 1,
   "cases": [
     {
+      "id": "expect.grant",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "Hints cannot start an upload. A repeated 100 cannot send the body twice.",
+      "steps": [
+        {"quietMs": 60},
+        {"send": "HTTP/1.1 103 Early Hints\r\nX-Test: hint\r\n\r\n"},
+        {"quietMs": 60},
+        {"send": "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 100 Continue\r\n\r\n"},
+        {"body": "a\u0000\u00ff\r\n"},
+        {"send": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+      ],
+      "exit": 0, "stdout": "200 2\nokready\n"
+    },
+    {
+      "id": "expect.partial",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "After the first octet, finish the response head under the exchange deadline. A partial 100 never grants.",
+      "steps": [
+        {"send": "HTTP/1.1 100 Continue\r\n\r"},
+        {"quietMs": 1200},
+        {"send": "\n"},
+        {"body": "a\u0000\u00ff\r\n"},
+        {"send": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+      ],
+      "exit": 0, "stdout": "200 2\nokready\n"
+    },
+    {
+      "id": "expect.silent",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "After a one-second wait release exactly once. A late grant cannot trigger a replay.",
+      "steps": [
+        {"quietMs": 750},
+        {"body": "a\u0000\u00ff\r\n"},
+        {"send": "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+      ],
+      "exit": 0, "stdout": "200 2\nokready\n"
+    },
+    {
+      "id": "expect.hint-timeout",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "A hint is neither a grant nor a terminal event. Fallback still works after it.",
+      "steps": [
+        {"send": "HTTP/1.1 103 Early Hints\r\nX-Test: hint\r\n\r\n"},
+        {"quietMs": 750},
+        {"body": "a\u0000\u00ff\r\n"},
+        {"send": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+      ],
+      "exit": 0, "stdout": "200 2\nokready\n"
+    },
+    {
+      "id": "expect.refusal",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "Withhold the 417 content until FIN. Deliver it without writing or reusing the connection.",
+      "steps": [
+        {"send": "HTTP/1.1 103 Early Hints\r\nX-Test: hint\r\n\r\nHTTP/1.1 417 Expectation Failed\r\nContent-Length: 2\r\n\r\n"},
+        {"fin": true},
+        {"send": "no"}
+      ],
+      "exit": 0, "stdout": "417 2\nnoclosed\n"
+    },
+    {
+      "id": "expect.early-ok",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "A final 200 before the grant completes the response and suppresses the entire upload.",
+      "steps": [
+        {"send": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+      ],
+      "exit": 0, "stdout": "200 2\nokclosed\n"
+    },
+    {
+      "id": "expect.short",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "An early final must still be complete before publication.",
+      "steps": [
+        {"send": "HTTP/1.1 417 Expectation Failed\r\nContent-Length: 2\r\n\r\nn"},
+        {"endInput": true}
+      ],
+      "exit": 1, "stdout": ""
+    },
+    {
+      "id": "expect.no-budget",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "After sixteen hints an additional 100 must fail without sending.",
+      "steps": [
+        {"send": "HTTP/1.1 103 Early Hints\r\nX-Test: hint\r\n\r\n", "repeat": 16},
+        {"send": "HTTP/1.1 100 Continue\r\n\r\n"}
+      ],
+      "exit": 1, "stdout": ""
+    },
+    {
+      "id": "expect.last-grant",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "At exactly sixteen informational replies a final response still succeeds.",
+      "steps": [
+        {"send": "HTTP/1.1 103 Early Hints\r\nX-Test: hint\r\n\r\n", "repeat": 15},
+        {"send": "HTTP/1.1 100 Continue\r\n\r\n"},
+        {"body": "a\u0000\u00ff\r\n"},
+        {"send": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+      ],
+      "exit": 0, "stdout": "200 2\nokready\n"
+    },
+    {
+      "id": "expect.shared-budget",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "A 100 spends the last slot. An extra hint after release cannot reset the counter.",
+      "steps": [
+        {"send": "HTTP/1.1 103 Early Hints\r\nX-Test: hint\r\n\r\n", "repeat": 15},
+        {"send": "HTTP/1.1 100 Continue\r\n\r\n"},
+        {"body": "a\u0000\u00ff\r\n"},
+        {"send": "HTTP/1.1 103 Early Hints\r\nX-Test: hint\r\n\r\n"}
+      ],
+      "exit": 1, "stdout": ""
+    },
+    {
+      "id": "expect.closing-grant",
+      "rfc": ["9110#15.2", "9112#9.6"],
+      "rule": "A closing informational response ends the connection at its header terminator. No upload or final reply.",
+      "steps": [
+        {"send": "HTTP/1.1 100 Continue\r\nConnection: close\r\n\r\n"}
+      ],
+      "exit": 1, "stdout": ""
+    },
+    {
+      "id": "expect.unexpected-switch",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "An unsolicited switch cannot grant a body.",
+      "steps": [
+        {"send": "HTTP/1.1 101 Switching Protocols\r\n\r\n"}
+      ],
+      "exit": 1, "stdout": ""
+    },
+    {
+      "id": "expect.eof",
+      "rfc": ["9110#10.1.1", "9112#9.2", "9112#9.3"],
+      "rule": "EOF before a grant is not silence.",
+      "steps": [
+        {"send": "HTTP/1.1 100 Continue\r\n"},
+        {"endInput": true}
+      ],
+      "exit": 1, "stdout": ""
+    },
+    {
       "id": "storage.echo-boundary",
       "rfc": ["9112#6.3", "9112#7.1", "9112#8", "9112#9.3"],
       "rule": "Echo octet i = (127*i + floor(i/8192)) mod 256 for both fixed and two-chunk requests. Withhold the last octet on EOF. Otherwise preserve the successor.",

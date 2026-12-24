@@ -12,22 +12,24 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
-           "InterruptedTrailers", "Outstanding", "ClientReuse", "Duplex", "UploadPolicy", "StreamLength", "BodyBudget", "BodyStorage")
+           "InterruptedTrailers", "Outstanding", "ClientReuse", "Duplex", "UploadPolicy",
+           "Expect", "ContinueWait", "StreamLength", "BodyBudget", "BodyStorage")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue") for ext in ("tla", "cfg")]
     files += ["conformance/" + name for name in
-              ("README.md", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean", "cases.json", "run.py", "check.py", "test_runner.py")]
+              ("README.md", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
+               "ContinueAdapter.lean", "cases.json", "run.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
         for name in sorted(files):
             bundle.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def proofs(work, adapter, client, upload):
+def proofs(work, adapter, client, upload, gate):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
                                 text=True, cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
@@ -35,7 +37,7 @@ def proofs(work, adapter, client, upload):
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
         if name == "Check":
-            for claim in ("candidateExact", "candidateSegmentation", "candidateFits", "clientReady", "clientSuffix", "uploadStops"):
+            for claim in ("candidateExact", "candidateSegmentation", "candidateFits", "clientReady", "clientSuffix", "uploadStops", "continueStarts"):
                 match = re.search(rf"'{claim}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
                 if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
                     raise RuntimeError("Unexpected assumptions for " + claim + "\n" + result.stdout)
@@ -50,10 +52,20 @@ def proofs(work, adapter, client, upload):
     compile_module("ClientAdapter")
     shutil.copyfile(upload, work / "UploadAdapter.lean")
     compile_module("UploadAdapter")
+    shutil.copyfile(gate, work / "ContinueAdapter.lean")
+    compile_module("ContinueAdapter")
     (work / "Check.lean").write_text("""import Adapter
 import BodyBudget
 import ClientAdapter
 import UploadAdapter
+import ContinueAdapter
+
+theorem continueStarts (n : Nat) (xs : List ContinueWait.Input) :
+    Expect.emissions false (ContinueWait.events ContinueCandidate.gate n xs) = 1 ↔
+      ContinueWait.permitted n xs :=
+  ContinueWait.exactly ContinueCandidate.refines n xs
+
+#print axioms continueStarts
 
 theorem uploadStops {n w : Nat} {s t : Duplex.State} (v : Duplex.valid n w s)
     (seen : 0 < s.seen) (halt : UploadCandidate.stop s.seen true = true)
@@ -123,6 +135,9 @@ def model(work, jar):
     check_model(work, jar, "Duplex", {"serial": "deadlock", "late": "deadlock",
                                       "hint": "NoHintStop", "partial": "Complete"})
 
+    check_model(work, jar, "TimedContinue", {"twice": "Once", "partial": "NoPartial",
+                                             "hint": "NoHint", "reset": "Deadline"})
+
     # A leaked reservation obeys the upper bound and can finish every peer.
     check_model(work, jar, "Admission", {"leak": None}, omit="Accounting")
 
@@ -142,6 +157,8 @@ def check_model(work, jar, name, faults, omit=None):
                                  "tlc2.TLC", "-workers", "1", "-seed", "1", name],
                                 cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
+        if prop == "Deadline":
+            expected = "Action property Deadline is violated"
         if prop == "deadlock":
             expected = "Deadlock reached"
             # A serial writer cannot read the reply. A late writer sees
@@ -163,15 +180,17 @@ if __name__ == "__main__":
     parser.add_argument("--adapter", type=Path, help="check a local Lean implementation of the adapter contract")
     parser.add_argument("--client-adapter", type=Path, help="check a local Lean model of client reuse")
     parser.add_argument("--upload-adapter", type=Path, help="check a local Lean model of stopping an upload")
+    parser.add_argument("--continue-adapter", type=Path, help="check a local Lean model of Expect decisions")
     parser.add_argument("--tlc", type=Path, help="run the models and their controls with this tla2tools.jar")
     args = parser.parse_args()
     if not any(vars(args).values()):
         parser.error("select a check or --export")
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        if args.lean or args.adapter or args.client_adapter or args.upload_adapter:
+        if args.lean or args.adapter or args.client_adapter or args.upload_adapter or args.continue_adapter:
             proofs(work, args.adapter or HERE / "Adapter.lean", args.client_adapter or HERE / "ClientAdapter.lean",
-                   args.upload_adapter or HERE / "UploadAdapter.lean")
+                   args.upload_adapter or HERE / "UploadAdapter.lean",
+                   args.continue_adapter or HERE / "ContinueAdapter.lean")
         if args.lean:
             client_control(work)
         if args.tlc:

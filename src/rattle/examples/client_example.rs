@@ -12,9 +12,10 @@ fn run() -> io::Result<()> {
     let mut index = 0;
     while let Some(method) = args.next() {
         index += 1;
-        let target = if mode == "paths" { args.next().ok_or(io::ErrorKind::InvalidInput)? }
+        let target = if mode == "paths" || mode == "expect" { args.next().ok_or(io::ErrorKind::InvalidInput)? }
                      else { format!("/{index}") };
         let mut request = ClientRequest::new(&method, &target);
+        request.expect_continue = mode == "expect" && index == 1;
         let payload;
         if mode == "duplex" && method == "POST" {
             payload = (0..8 * 1024 * 1024).map(|i| (i % 251) as u8).collect::<Vec<_>>();
@@ -37,7 +38,7 @@ fn run() -> io::Result<()> {
         }
         writeln!(output, "{} {}", result.status, result.body.len())?;
         output.write_all(&result.body)?;
-        if mode == "duplex" {
+        if mode == "duplex" || mode == "expect" {
             writeln!(output, "{}", if client.can_send() { "ready" } else { "closed" })?;
         }
         output.flush()?;

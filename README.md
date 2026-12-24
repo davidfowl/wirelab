@@ -8,7 +8,7 @@ Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independen
 
 ## Test a new HTTP implementation
 
-Start with the [portable conformance kit](conformance). Supply a small server or client adapter. Run the same wire cases, check the independent Lean contracts and replay the TLA+ model. The kit explains how to add a rule and how to show that a test or proof actually detects a broken decision.
+Start with the [portable conformance kit](conformance). Supply a small server or client adapter. Run the same wire cases, check the independent Lean contracts and replay the TLA+ models. The kit explains how to add a rule and how to show that a test or proof actually detects a broken decision.
 
 ```sh
 python conformance/check.py --export http11-kit.zip
@@ -28,7 +28,7 @@ Run one example, then try `curl --http1.1 http://127.0.0.1:8080/`. Each handler 
 
 ## Send a request
 
-Connect to any example above. The [client guide](examples/client) shows the request and response objects, ownership and limits in each language.
+Connect to any example above. The [client guide](examples/client) covers typed requests and responses, ownership, limits and [waiting for 100 Continue](examples/client#waiting-for-100-continue).
 
 | Public connection | Run a GET followed by a HEAD |
 | --- | --- |

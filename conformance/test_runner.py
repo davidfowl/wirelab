@@ -1,15 +1,27 @@
 """Exercise the observer with complete, truncated and deliberately altered replies."""
 import io
 import json
+import socket
 import unittest
 
-from run import CASES, equal, observe_request, reply, upload_bytes, wire
+from run import CASES, equal, observe_request, quiet, reply, upload_bytes, wire
 
 
 class ObserverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
+
+    def test_expect_observer(self):
+        reader, writer = socket.socketpair()
+        with reader, writer:
+            quiet(reader, 0)
+            writer.sendall(b"a")
+            with self.assertRaisesRegex(ValueError, "premature upload"):
+                quiet(reader, 0)
+            writer.shutdown(socket.SHUT_WR)
+            with self.assertRaisesRegex(ValueError, "closed during"):
+                quiet(reader, 0)
 
     def test_partial_uploads(self):
         payload = bytes(range(251)) * 300

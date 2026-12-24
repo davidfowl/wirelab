@@ -12,16 +12,18 @@ try
     for (int i = 2; i < args.Length; i++)
     {
         bool sections = args[1] == "sections";
+        bool paths = args[1] is "paths" or "expect";
+        bool expect = args[1] == "expect" && i == 2;
         string method = args[i];
-        if (args[1] == "paths" && i + 1 == args.Length) return 2;
-        string target = args[1] == "paths" ? args[++i] : $"/{i - 1}";
+        if (paths && i + 1 == args.Length) return 2;
+        string target = paths ? args[++i] : $"/{i - 1}";
         byte[] body = method == "POST" ? [97, 0, 255, 13, 10] : [];
         if (args[1] == "duplex" && method == "POST")
         {
             body = new byte[8 * 1024 * 1024];
             for (int j = 0; j < body.Length; j++) body[j] = (byte)(j % 251);
         }
-        var request = new ClientRequest(method, target, body);
+        var request = new ClientRequest(method, target, body) { ExpectContinue = expect };
         if (sections)
         {
             request.Headers.Add(new("X-Test", "one"));
@@ -39,7 +41,7 @@ try
         }
         await output.WriteAsync(Encoding.ASCII.GetBytes($"{response.StatusCode} {response.Body.Length}\n"));
         await output.WriteAsync(response.Body);
-        if (args[1] == "duplex") Console.WriteLine(client.CanSend ? "ready" : "closed");
+        if (args[1] is "duplex" or "expect") Console.WriteLine(client.CanSend ? "ready" : "closed");
     }
     return 0;
 }

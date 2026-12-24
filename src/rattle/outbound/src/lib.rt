@@ -97,3 +97,22 @@ pub fn stop_upload(status: usize, writing: bool) -> u8
 {
     if writing && status >= 400 { 1 } else { 0 }
 }
+
+// RFC 9110 §10.1.1. Only parsed responses enter this decision. A separate
+// timer can release on silence. 0 waits, 1 sends, 2 delivers, 3 rejects.
+#[total]
+pub fn continue_action(status: usize, remaining: usize) -> u8
+    ensures { status < 100 → result ≡ 3 }
+    ensures { status ≡ 101 → result ≡ 3 }
+    ensures { status < 200 → remaining ≡ 0 → result ≡ 3 }
+    ensures { status ≡ 100 → 0 < remaining → result ≡ 1 }
+    ensures { 102 ≤ status → status < 200 → 0 < remaining → result ≡ 0 }
+    ensures { 200 ≤ status → status ≤ 599 → result ≡ 2 }
+    ensures { 599 < status → result ≡ 3 }
+{
+    if status < 100 || status == 101 || status > 599 { 3 }
+    else if status >= 200 { 2 }
+    else if remaining == 0 { 3 }
+    else if status == 100 { 1 }
+    else { 0 }
+}

@@ -204,3 +204,43 @@ Two questions determine different outcomes once the writer has settled.
 | Can the client send again? | The reply is valid and complete, the upload succeeded, no refusal stopped the writer, the peer permits persistence and there is no unsolicited buffered suffix. |
 
 [UploadPolicy.delivery and reuse](../lean/UploadPolicy.lean) prove the corresponding event rules. The caller must report a truthful write result and classify close and read-ahead correctly. The [compiled checks and counterexamples](../evidence/DUPLEX.md#public-client-connections) separate the stop rule from the I/O actions around it.
+
+## What if the reply arrives before the upload starts?
+
+A client announces five bytes and sends `Expect: 100-continue`. The origin sends 200 with a two-byte response. Can we send the next GET after reading those two bytes?
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Origin
+    C->>S: POST head, length 5, Expect
+    alt Final arrives while waiting
+        S->>C: 200 head, length 2
+        C->>S: FIN, zero content bytes
+        S->>C: ok
+        Note over C: Deliver 200 and retire connection
+    else Grant or silence between heads
+        opt Grant
+            S->>C: 100 Continue
+        end
+        C->>S: Exactly five content bytes
+        S->>C: 200 head and ok
+        Note over C: Apply ordinary reuse checks
+    end
+```
+
+Both callers receive 200 and the bytes `ok`. Only the second exchange accounts for the five declared request bytes. In the first, a subsequent GET could still be consumed as request content. The public clients retire that connection. If the body write has already started, apply the [concurrent upload rule](../evidence/DUPLEX.md#public-client-connections).
+
+[RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits proceeding without a 100. We choose a finite wait that starts after the head. The [public API](../examples/client#waiting-for-100-continue) exposes the duration.
+
+| Observation while waiting | Action | Informational budget |
+| --- | --- | --- |
+| Complete acceptable 100 | Start once | Spend one |
+| Complete acceptable 102–199 | Keep the same deadline | Spend one |
+| Any further informational response after the limit, a closing 1xx or an unexpected 101 | Fail and retire | No further processing |
+| Final response | Suppress the body, end TCP output, validate the reply, retire | No slot required |
+| Timer expires between heads with exchange time left | Start once | Preserve remaining count |
+| Timer expires during a head | Finish the head under the ordinary deadline | Decide on completion |
+| Failed read, cancellation, invalid framing or expired exchange | Fail and retire | No further processing |
+
+Neither a late 100 nor a duplicate starts a second writer. Each still uses a slot. A 417 goes to the application with no automatic retry. These rules depend on what the reader has observed. Bytes in flight can cross the timeout. See the [proof boundary and controls](../evidence/EXPECT.md#waiting-in-the-public-clients) and [thirteen portable schedules](../conformance#waiting-for-100-continue).
