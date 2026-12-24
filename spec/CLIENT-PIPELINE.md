@@ -56,6 +56,48 @@ We connected each public client to each example server through a [test relay](..
 
 All nine pairs passed each row. In the first row two requests have no answer **at the client**, yet the relay observed both answers. This is a controlled loss of delivery on the downstream connection. The bounded TLC origin can itself stop early. These two histories explain why counting replies alone cannot reconstruct upstream execution. This experiment uses a local test relay, with no claim about deployed proxy behavior.
 
+## What if the write stops at byte 32?
+
+The first request occupies exactly 32 bytes. The second adds 31. Suppose the transport accepts the first 32 and the next write fails.
+
+```text
+HEAD /1 HTTP/1.1\r\nHost: test\r\n\r\n|GET /2 HTTP/1.1\r\nHost: test\r\n\r\n
+          32 bytes accepted       |       31 bytes unsent
+```
+
+The origin might already have executed HEAD. It might never see the bytes. Both histories give the sender the same observations. [RFC 9112 §§9.3.1–9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.1) constrains retries. This library takes the conservative option of leaving retry decisions to its caller. [§9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) leaves timeout duration to the implementation.
+
+The [portable observer](../conformance#stop-a-pipeline-write) puts two responses in a test transport before calling the client. That makes an unintended early read observable. At cut 32 the wire log must contain exactly the first request. The client must report failure, deliver no callbacks, fetch zero bytes and refuse a follow-up GET. This covers all 63 proper prefixes at two write widths, plus 63 successful widths. Controlled reads here reveal a client decision. They say nothing about when a real origin sent its responses.
+
+### Can cancelling a write still start a flush?
+
+```mermaid
+sequenceDiagram
+    participant A as Application
+    participant C as Client
+    participant T as Transport
+    C->>T: Write batch
+    A->>C: Cancel while write is pending
+    T-->>C: Write completed successfully
+    alt Check cancellation after the await
+        C->>T: Dispose
+    else Only pass the token to the next operation
+        C->>T: Flush on a cancelled connection
+    end
+```
+
+The .NET stream can finish successfully after cancellation. The [client](../src/csharp/ClientPipeline.cs) checks the token after both awaits. A token that was already cancelled during local preflight leaves the connection reusable. Once writing starts, cancellation retires it. If cancellation races the check itself, the next operation still receives the token. There is no promise to preempt an uncooperative stream.
+
+| Implementation | Evidence | Remaining assumption |
+|---|---|---|
+| [.NET 11](../tests/library/csharp/PipelineWriteChecks.cs) | Hold a write or flush pending. Either let cancellation interrupt it or release it with success after cancellation. Check disposal and calls to subsequent operations. | The stream eventually completes the pending operation. Partial progress inside a failed Stream write is visible only to the test peer. |
+| [Blood](../tests/library/blood/pipeline.blood) | Charge one virtual millisecond per accepted byte. Under a three millisecond exchange deadline a one-byte sender stops at three, before response reads. | The network effect reports true progress. The application closes the retired descriptor. |
+| [Native Rattle](../src/rattle/src/connection.rs) | The previous per-call socket timeout allowed another full wait after each short write. One monotonic write budget now spans partial writes, interruptions and flush. The [probe](../src/rattle/checks/pipeline.rs) checks zero writes, late success, flush errors and timeout restoration. | A custom transport must honor the requested wait. The separate response budget starts after sending. |
+
+[Lean](../lean/PipelineWrite.lean) proves that arbitrary accepted counts produce the exact prefix, and that replaying the batch after any positive valid prefix changes the byte sequence. That statement alone cannot tell us whether a retry changes an application's state. The time proof assumes the list of gaps includes the full phase. The [Rattle contract](../src/rattle/clock/src/lib.rt) checks the remaining-time subtraction given those inputs. Neither proof establishes how long a kernel call can block.
+
+[The model](../tla#writing-a-batch) distinguishes starting a flush from starting a response read. A faulty client can do the first, then correctly refuse the second. Omitting the flush obligation lets this mutation pass the rest of the model. The [compiled-code check](../evidence/check-pipeline-write.py) inspects the instructions at each await completion and removes each check in a temporary build. This inspection assumes the .NET awaiter and token semantics.
+
 ## Can we switch after a batch?
 
 Consider just HEAD and GET. Both replies start with 103. The HEAD final advertises 900 bytes and ends at the blank line. The GET final contains a two-byte chunk and a trailer. Here are two views of the **same final trailer**. The vertical bar marks the end of the last transport read.
@@ -95,7 +137,7 @@ The scripted transport measures fetched bytes. Bytes queued in the operating sys
 |---|---|---|
 | [Outstanding](../lean/Outstanding.lean) and [ClientPipeline](../lean/ClientPipeline.lean) | For arbitrary queues and event lists, a hint preserves the queue. A closing final consumes exactly the oldest pending method and preserves the unanswered suffix. | A final event means the *whole* framed response was decoded. |
 | [Three decision checks](../evidence/check-pipeline.py) | Lean compares all eight Boolean combinations against [Rattle postconditions](../src/rattle/outbound/src/lib.rt), the [Blood IR template](../verification/ir/pipeline_action.template) and the inspected .NET Release CIL. | The extractor and the small instruction translations are trusted. The calling loops and compiler back ends remain outside the proof. |
-| [Caller arguments](../verification/pipeline_caller.py) | Lean relates `i + 1 < length` to the nonempty suffix and bounds the increment for any representable queue with a valid current index. Release CIL and two Blood IR callers match the checked argument patterns. | Assumes the index, close flag, buffer and layouts are correct. No loop induction over emitted instructions. The native Rattle caller is exercised by the observer. |
+| [Caller arguments](../verification/pipeline_caller.py) | Lean relates `i + 1 < length` to the nonempty suffix and bounds the increment for any representable queue with a valid current index. Release CIL and the emitted Blood IR callers match the checked argument patterns. | Assumes the index, close flag, buffer and layouts are correct. No loop induction over emitted instructions. The native Rattle caller is exercised by the observer. |
 | [Switch permission](../tla#switch-after-a-pipeline) | A model with two pending requests checks permission, completed acceptance and useful reuse. Removing `Permission` lets a write after surplus pass. | Outcome classes abstract over the actual decoder. |
 | [Native Rattle](../evidence/check-native-grant.py) | Removing the advance clause admits dropping a buffered successor. Restoring it rejects this change. The contract also rejects treating a short batch as complete. | This checks the helper given its three arguments. |
 | [Client, proxy and server model](../tla#client-pipeline) | The bounded run checks ownership, draining, short-batch reporting and idle eligibility. Four altered behaviors are linked to portable examples. | Ordered channels abstract away bytes, application failures and transport backpressure. |
@@ -138,6 +180,8 @@ dotnet build verification/inspect -c Release
 python -m tests.library.pipelines
 python -m tests.library.handoff
 python evidence/check-pipeline.py
+python evidence/check-pipeline-write.py
+python evidence/check-native-grant.py --clock
 python evidence/check-native-grant.py --outbound
 python conformance/check.py --lean --tlc ../scratch/tla2tools.jar
 ```

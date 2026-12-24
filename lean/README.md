@@ -4,6 +4,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 
 | Topic | Start here | Connection to executable code |
 | --- | --- | --- |
+| [Partial batch writes](../spec/CLIENT-PIPELINE.md#what-if-the-write-stops-at-byte-32) | [PipelineWrite](PipelineWrite.lean) · [VectoredWrite](VectoredWrite.lean) · [PhaseClock](PhaseClock.lean) | [Late completion controls](../evidence/check-pipeline-write.py) |
 | [Pipeline ownership](../spec/CLIENT-PIPELINE.md) | [Outstanding](Outstanding.lean) · [ClientPipeline](ClientPipeline.lean) | [Three decision checks](ClientPipelineNative.lean) · [index and caller checks](../spec/CLIENT-PIPELINE.md#a-correct-helper-can-receive-the-wrong-question) |
 | [Server request completion](../spec/REQUEST-END.md) | [RequestEnd](RequestEnd.lean) | [Rattle and Blood](RequestEndNative.lean) · [extraction and controls](../evidence/check-request-end-native.py) · [Release decision](RequestEndIL.lean) · [mutated build](../evidence/check-request-end.py) |
 | [Source cursor](../spec/UPLOAD-SOURCE.md) | [SourceRead](SourceRead.lean) | [Rattle and Blood](SourceReadNative.lean) · [native controls](../evidence/check-source-native.py) · [SourceReadIL](SourceReadIL.lean) · [compiled .NET control](../evidence/check-source-read.py) |

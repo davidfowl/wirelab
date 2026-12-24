@@ -476,3 +476,17 @@ The [configuration](PipelineSwitch.cfg) checks three invariants, deadlock and ev
 | Retire despite clean completion | Useful | 250 |
 
 Remove Permission and the first change passes every remaining check. Each counterexample maps to an ending after two delivered finals. The runner checks that the corresponding example class exists for both CONNECT and Upgrade. It checks the abstract trace separately from the observer's byte-level replay. Reproduce with the same TLC command above.
+
+## Writing a batch
+
+[PipelineWrite](PipelineWrite.tla) begins after local validation. One client sends two heads and flushes before reading. Once a complete head is accepted, the origin may process it, including after a local failure. Cancellation can occur while writing or flushing. An in-flight operation can return success after cancellation.
+
+The [configuration](PipelineWrite.cfg) checks two state invariants, one action property, deadlock and eventual resolution. A write either fails or accepts another head. Weak fairness of Work prevents indefinite stuttering before resolution. Finite processing and cancellation steps cannot keep a stalled transport alive forever in this model. It assumes eventual I/O completion and abstracts away individual octets, clocks and the response parser. The seeded baseline generated 73 states, 35 distinct.
+
+| Mutation | Property | Implementation replay |
+|---|---|---|
+| Allow reuse after accepting only the first head | Retire | [Cut 32](../conformance/pipeline_write.py) |
+| Start a flush when the pending write returns after cancellation | NoFlush | [Release the suspended write](../tests/library/csharp/PipelineWriteChecks.cs) |
+| Start reading when a pending flush returns after cancellation | Receive | [Release the suspended flush](../tests/library/csharp/PipelineWriteChecks.cs) |
+
+Removing NoFlush lets the first late completion start another transport operation. The mutated client still closes before reading. All remaining properties hold in the reduced run. The portable checker verifies the failing trace endpoints with one worker and seed 1. Use the TLC command above and [run the .NET mutations](../spec/CLIENT-PIPELINE.md#reproduce) separately.

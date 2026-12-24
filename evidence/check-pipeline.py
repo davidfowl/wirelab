@@ -22,7 +22,11 @@ def blood(modules):
         value, = re.findall(rf"%r_{slot} = select i1 true, i8 ([0-3]), i8 \1\n", copies[0][0])
         values[name] = int(value)
     for body in copies:
-        compare("pipeline_action", body, values)
+        # Extra transport instantiations may add an inline copy with
+        # an optimizer hint. Compare every instruction in every copy.
+        hint = " inlinehint" if (body[1] == "available_externally" and
+                                 body[0].partition("\n")[0].endswith(" inlinehint #0 {")) else ""
+        compare("pipeline_action", body, dict(values, HINT=hint))
     callers = [body for text in modules.values() for body in re.findall(
         r"^define \w+ fastcc void @blood\$wire_wire\.ClientConnection\.pipeline_[a-f0-9]+\$[a-f0-9]+\(.*?^}",
         text, re.M | re.S)]

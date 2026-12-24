@@ -124,6 +124,9 @@ impl<'a> ClientRequest<'a> {
 pub trait ClientTransport: phase::TimedRead + Write {
     type Writer: Write + Send;
     fn configure(&self, write_timeout: Duration) -> io::Result<()>;
+    /// Adjust just the next blocking write or flush wait. Custom transports
+    /// may reuse their configuration hook if it is safe to repeat.
+    fn write_wait(&self, timeout: Duration) -> io::Result<()> { self.configure(timeout) }
     /// Try one nonblocking upload write. Return zero if it would block.
     fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize>;
     fn upload_writer(&self) -> io::Result<Self::Writer>;
@@ -137,8 +140,12 @@ impl ClientTransport for TcpStream {
     type Writer = TcpStream;
 
     fn configure(&self, timeout: Duration) -> io::Result<()> {
-        self.set_write_timeout(Some(timeout))?;
+        self.write_wait(timeout)?;
         self.set_nodelay(true)
+    }
+
+    fn write_wait(&self, timeout: Duration) -> io::Result<()> {
+        self.set_write_timeout(Some(timeout))
     }
 
     fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -156,6 +163,34 @@ impl ClientTransport for TcpStream {
     fn shutdown_write(&self) -> io::Result<()> { self.shutdown(Shutdown::Write) }
 }
 
+// RFC 9112 §§9.3.1, 9.5. One local write budget covers every attempt.
+// After a partial failure the peer may already have processed a prefix.
+// The caller has taken the reader, so every error retires the connection.
+fn write_batch<T: ClientTransport>(socket: &mut T, mut bytes: &[u8], timeout: Duration) -> io::Result<()> {
+    let budget = phase::Budget::start(timeout);
+    let remaining = || -> io::Result<Duration> {
+        let left = budget.remaining();
+        if left == 0 { return Err(io::ErrorKind::TimedOut.into()); }
+        Ok(Duration::from_nanos(left))
+    };
+    // The transport starts with the full timeout configured by new().
+    loop {
+        match socket.write(bytes) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => bytes = bytes.get(n..).ok_or(io::ErrorKind::InvalidData)?,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+        socket.write_wait(remaining()?)?;
+        if bytes.is_empty() { break; }
+    }
+    socket.flush()?;
+    // Socket timers can round up. Discard late success before response
+    // processing and restore the original wait for a possible successor.
+    remaining()?;
+    socket.write_wait(timeout)
+}
+
 pub struct ClientConnection<T = TcpStream> {
     reader: Option<BufReader<T>>,
     authority: String,
@@ -167,7 +202,8 @@ impl<T: ClientTransport> ClientConnection<T> {
         if authority.len() > message::LINE_WIRE - 8 || target::resolve("GET", "/", authority).is_none()
             || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
             || options.max_request_body_bytes > message::MAX_BODY
-            || options.write_timeout.is_zero() || options.continue_timeout.is_zero()
+            || options.write_timeout.is_zero() || options.write_timeout.as_nanos() > u64::MAX as u128
+            || options.continue_timeout.is_zero()
         { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.configure(options.write_timeout)?;
         Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options })
@@ -223,8 +259,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         // Local validation leaves the transport untouched. From this point
         // only a successfully drained queue can restore the idle reader.
         let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
-        reader.get_mut().write_all(&heads)?;
-        reader.get_mut().flush()?;
+        write_batch(reader.get_mut(), &heads, self.options.write_timeout)?;
         let start = Instant::now();
         for (i, request) in requests.iter().enumerate() {
             let mut options = self.options;

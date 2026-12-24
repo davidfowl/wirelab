@@ -1,6 +1,8 @@
 """Replay trusted HTTP/1.1 adapters and emit a JSON coverage report on stdout."""
 import argparse
 from contextlib import closing
+from typing import NamedTuple
+from types import ModuleType
 import hashlib
 import json
 from pathlib import Path
@@ -12,6 +14,7 @@ import source
 import request_body
 import pipeline
 import pipeline_handoff
+import pipeline_write
 import handoff
 import server_handoff
 import run
@@ -36,15 +39,45 @@ def strings(items):
     return isinstance(items, list) and items and all(isinstance(x, str) and x.strip() for x in items)
 
 
-def plans(config, required, full, reads=(), switches=(), server_switches=(), downloads=(), sources=(), request_bodies=(), pipelines=(), pipeline_switches=()):
+class Probe(NamedTuple):
+    key: str
+    plural: str
+    label: str
+    module: ModuleType
+
+    @property
+    def title(self):
+        return self.key[0].upper() + self.key[1:]
+
+    @property
+    def totals(self):
+        return self.plural[0].upper() + self.plural[1:]
+
+
+# Keep the CLI, manifest validation, adapter dispatch and result totals in
+# sync. Python keyword names predate some of the JSON capability names.
+PROBES = {
+    "switches": Probe("handoff", "handoffs", "handoff", handoff),
+    "server_switches": Probe("serverHandoff", "serverHandoffs", "server handoff", server_handoff),
+    "downloads": Probe("download", "downloads", "download", download),
+    "sources": Probe("source", "sources", "source", source),
+    "request_bodies": Probe("requestBody", "requestBodies", "request body", request_body),
+    "pipelines": Probe("pipeline", "pipelines", "pipeline", pipeline),
+    "pipeline_switches": Probe("pipelineHandoff", "pipelineHandoffs", "pipeline handoff", pipeline_handoff),
+    "pipeline_writes": Probe("pipelineWrite", "pipelineWrites", "pipeline write", pipeline_write),
+}
+
+
+def plans(config, required, full, reads=(), **requirements):
+    require(requirements.keys() <= PROBES.keys(), "unknown adapter requirement")
     require(isinstance(config, dict) and set(config) == {"version", "candidates"}
             and config["version"] == 1 and isinstance(config["candidates"], list)
             and config["candidates"], "expected a version 1 manifest with candidates")
     groups_by_name = {}
+    probes = {"controlledReads"} | {probe.key for probe in PROBES.values()}
     for item in config["candidates"]:
-        probes = {"pipelineHandoff", "pipeline", "requestBody", "source", "download", "controlledReads", "handoff", "serverHandoff"}
         require(isinstance(item, dict) and {"name", "adapters"} <= set(item) <= {"name", "adapters"} | probes,
-                "expected name, adapters and optional pipelineHandoff, pipeline, requestBody, source, download, controlledReads, handoff or serverHandoff")
+                "expected name, adapters and optional " + ", ".join(sorted(probes)))
         name = item["name"]
         require(isinstance(name, str) and name.strip() and name not in groups_by_name, "missing or duplicate candidate")
         for probe in probes.intersection(item):
@@ -71,20 +104,10 @@ def plans(config, required, full, reads=(), switches=(), server_switches=(), dow
     require(not unknown, f"missing required candidates {sorted(unknown)}")
     missing_reads = set(reads) - {item["name"] for item in config["candidates"] if "controlledReads" in item}
     require(not missing_reads, f"missing required controlled reads for {sorted(missing_reads)}")
-    missing_switches = set(switches) - {item["name"] for item in config["candidates"] if "handoff" in item}
-    require(not missing_switches, f"missing required handoff for {sorted(missing_switches)}")
-    missing_servers = set(server_switches) - {item["name"] for item in config["candidates"] if "serverHandoff" in item}
-    require(not missing_servers, f"missing required server handoff for {sorted(missing_servers)}")
-    missing_downloads = set(downloads) - {item["name"] for item in config["candidates"] if "download" in item}
-    require(not missing_downloads, f"missing required download for {sorted(missing_downloads)}")
-    missing_sources = set(sources) - {item["name"] for item in config["candidates"] if "source" in item}
-    require(not missing_sources, f"missing required source for {sorted(missing_sources)}")
-    missing_pipeline_switches = set(pipeline_switches) - {item["name"] for item in config["candidates"] if "pipelineHandoff" in item}
-    require(not missing_pipeline_switches, f"missing required pipeline handoff for {sorted(missing_pipeline_switches)}")
-    missing_pipelines = set(pipelines) - {item["name"] for item in config["candidates"] if "pipeline" in item}
-    require(not missing_pipelines, f"missing required pipeline for {sorted(missing_pipelines)}")
-    missing_bodies = set(request_bodies) - {item["name"] for item in config["candidates"] if "requestBody" in item}
-    require(not missing_bodies, f"missing required request body for {sorted(missing_bodies)}")
+    for key, names in requirements.items():
+        probe = PROBES[key]
+        absent = set(names) - {item["name"] for item in config["candidates"] if probe.key in item}
+        require(not absent, f"missing required {probe.label} for {sorted(absent)}")
     return groups_by_name
 
 
@@ -138,9 +161,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def report(manifest, vectors, required, full=(), reads=(), switches=(), server_switches=(), downloads=(), sources=(), request_bodies=(), pipelines=(), pipeline_switches=()):
+def report(manifest, vectors, required, full=(), reads=(), **requirements):
     config = json.loads(manifest, object_pairs_hook=unique)
-    candidates = plans(config, required, full, reads, switches, server_switches, downloads, sources, request_bodies, pipelines, pipeline_switches)
+    candidates = plans(config, required, full, reads, **requirements)
     spec = json.loads(vectors, object_pairs_hook=unique)
     require(spec["version"] == 1, "unsupported vector version")
     ids = [c["id"] for c in spec["cases"]]
@@ -149,61 +172,30 @@ def report(manifest, vectors, required, full=(), reads=(), switches=(), server_s
             "each profile needs uniquely named cases")
     results = {name: replay(plan, spec["cases"]) for name, plan in candidates.items()}
     rows = [row for candidate in results.values() for row in candidate]
-    controlled, handoffs, servers, streams, uploads = {}, {}, {}, {}, {}
-    batches, transitions = {}, {}
-    bodies = {}
+    controlled = {}
+    observations = {key: {} for key in PROBES}
     for item in config["candidates"]:
         controlled[item["name"]] = [
             scripted(mode, item.get("controlledReads"), window.check, terminal=mode == "endings", source=spec["cases"])
             for mode in ("widths", "endings")]
-        transitions[item["name"]] = scripted("pipelineHandoff", item.get("pipelineHandoff"), pipeline_handoff.check)
-        batches[item["name"]] = scripted("pipeline", item.get("pipeline"), pipeline.check)
-        bodies[item["name"]] = scripted("requestBody", item.get("requestBody"), request_body.check)
-        uploads[item["name"]] = scripted("source", item.get("source"), source.check)
-        streams[item["name"]] = scripted("download", item.get("download"), download.check)
-        handoffs[item["name"]] = scripted("handoff", item.get("handoff"), handoff.check)
-        servers[item["name"]] = scripted("serverHandoff", item.get("serverHandoff"), server_handoff.check)
+        for key, probe in PROBES.items():
+            observations[key][item["name"]] = scripted(probe.key, item.get(probe.key), probe.module.check)
+    summaries = {}
+    for key, probe in PROBES.items():
+        observed = observations[key]
+        summaries[probe.key + "Sha256"] = digest(Path(probe.module.__file__).read_bytes())
+        summaries[f"require{probe.title}For"] = sorted(set(requirements.get(key, ())))
+        summaries[probe.plural] = observed
+        summaries[f"passed{probe.title}Schedules"] = sum(row["passedSchedules"] for row in observed.values())
+        for status in ("failed", "untested"):
+            summaries[status + probe.totals] = sum(row["status"] == status for row in observed.values())
     modes = [mode for candidate in controlled.values() for mode in candidate]
     return dict(version=1, manifestSha256=digest(manifest), vectorsSha256=digest(vectors),
                 shutdownSha256=digest(Path(run.__file__).with_name("shutdown.py").read_bytes()),
                 observerSha256=digest(Path(run.__file__).read_bytes()), suiteSha256=digest(Path(__file__).read_bytes()),
-                pipelineHandoffSha256=digest(Path(pipeline_handoff.__file__).read_bytes()),
-                requirePipelineHandoffFor=sorted(set(pipeline_switches)), pipelineHandoffs=transitions,
-                passedPipelineHandoffSchedules=sum(row["passedSchedules"] for row in transitions.values()),
-                failedPipelineHandoffs=sum(row["status"] == "failed" for row in transitions.values()),
-                untestedPipelineHandoffs=sum(row["status"] == "untested" for row in transitions.values()),
-                pipelineSha256=digest(Path(pipeline.__file__).read_bytes()),
-                requirePipelineFor=sorted(set(pipelines)), pipelines=batches,
-                passedPipelineSchedules=sum(row["passedSchedules"] for row in batches.values()),
-                failedPipelines=sum(row["status"] == "failed" for row in batches.values()),
-                untestedPipelines=sum(row["status"] == "untested" for row in batches.values()),
-                requestBodySha256=digest(Path(request_body.__file__).read_bytes()),
-                requireRequestBodyFor=sorted(set(request_bodies)), requestBodies=bodies,
-                passedRequestBodySchedules=sum(row["passedSchedules"] for row in bodies.values()),
-                failedRequestBodies=sum(row["status"] == "failed" for row in bodies.values()),
-                untestedRequestBodies=sum(row["status"] == "untested" for row in bodies.values()),
-                sourceSha256=digest(Path(source.__file__).read_bytes()),
-                requireSourceFor=sorted(set(sources)), sources=uploads,
-                passedSourceSchedules=sum(row["passedSchedules"] for row in uploads.values()),
-                failedSources=sum(row["status"] == "failed" for row in uploads.values()),
-                untestedSources=sum(row["status"] == "untested" for row in uploads.values()),
-                downloadSha256=digest(Path(download.__file__).read_bytes()),
-                requireDownloadFor=sorted(set(downloads)), downloads=streams,
-                passedDownloadSchedules=sum(row["passedSchedules"] for row in streams.values()),
-                failedDownloads=sum(row["status"] == "failed" for row in streams.values()),
-                untestedDownloads=sum(row["status"] == "untested" for row in streams.values()),
+                **summaries,
                 windowSha256=digest(Path(window.__file__).read_bytes()),
                 upgradeFieldsSha256=digest(Path(upgrade_fields.__file__).read_bytes()),
-                serverHandoffSha256=digest(Path(server_handoff.__file__).read_bytes()),
-                requireServerHandoffFor=sorted(set(server_switches)), serverHandoffs=servers,
-                passedServerHandoffSchedules=sum(row["passedSchedules"] for row in servers.values()),
-                failedServerHandoffs=sum(row["status"] == "failed" for row in servers.values()),
-                untestedServerHandoffs=sum(row["status"] == "untested" for row in servers.values()),
-                handoffSha256=digest(Path(handoff.__file__).read_bytes()),
-                requireHandoffFor=sorted(set(switches)), handoffs=handoffs,
-                passedHandoffSchedules=sum(row["passedSchedules"] for row in handoffs.values()),
-                failedHandoffs=sum(row["status"] == "failed" for row in handoffs.values()),
-                untestedHandoffs=sum(row["status"] == "untested" for row in handoffs.values()),
                 requireReadsFor=sorted(set(reads)), controlledReads=controlled,
                 passedReadSchedules=sum(mode["passedSchedules"] for mode in modes),
                 failedReadModes=sum(mode["status"] == "failed" for mode in modes),
@@ -222,26 +214,15 @@ def main():
                         help="require this named candidate and every profile on it")
     parser.add_argument("--require-reads-for", metavar="NAME", action="append", default=[],
                         help="require this named candidate and both controlled read modes")
-    parser.add_argument("--require-server-handoff-for", metavar="NAME", action="append", default=[],
-                        help="require this named candidate and its server handoff adapter")
-    parser.add_argument("--require-pipeline-handoff-for", metavar="NAME", action="append", default=[],
-                        help="require this client's pipeline handoff adapter")
-    parser.add_argument("--require-pipeline-for", metavar="NAME", action="append", default=[],
-                        help="require this client's pipeline adapter")
-    parser.add_argument("--require-request-body-for", metavar="NAME", action="append", default=[],
-                        help="require this server's streaming request reader")
-    parser.add_argument("--require-source-for", metavar="NAME", action="append", default=[],
-                        help="require this candidate and its loopback upload source adapter")
-    parser.add_argument("--require-download-for", metavar="NAME", action="append", default=[],
-                        help="require this named candidate and its streaming download adapter")
-    parser.add_argument("--require-handoff-for", metavar="NAME", action="append", default=[],
-                        help="require this named candidate and its client handoff adapter")
+    for key, probe in PROBES.items():
+        parser.add_argument("--require-" + probe.label.replace(" ", "-") + "-for",
+                            dest=key, metavar="NAME", action="append", default=[],
+                            help=f"require this candidate and its {probe.label} adapter")
     args = parser.parse_args()
     try:
         result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require,
-                        args.require_all_for, args.require_reads_for, args.require_handoff_for,
-                        args.require_server_handoff_for, args.require_download_for, args.require_source_for, args.require_request_body_for, args.require_pipeline_for,
-                        args.require_pipeline_handoff_for)
+                        args.require_all_for, args.require_reads_for,
+                        **{key: getattr(args, key) for key in PROBES})
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
@@ -250,16 +231,13 @@ def main():
         for row in rows:
             if row["status"] == "failed":
                 print(name, row["profile"], row.get("error") or row["results"][-1], file=sys.stderr)
-        modes = [*result["controlledReads"][name], result["handoffs"][name], result["serverHandoffs"][name],
-                 result["downloads"][name], result["sources"][name], result["requestBodies"][name], result["pipelines"][name],
-                 result["pipelineHandoffs"][name]]
+        modes = [*result["controlledReads"][name], *(result[p.plural][name] for p in PROBES.values())]
         print(name, *(f"{r['mode']}={r['status']}({r['passedSchedules']})" for r in modes), file=sys.stderr)
         for mode in modes:
             if mode["status"] == "failed":
                 print(name, mode["mode"], mode["error"], file=sys.stderr)
-    return int(any(result[key] for key in ("failedProfiles", "failedReadModes", "failedHandoffs",
-                                           "failedServerHandoffs", "failedDownloads", "failedSources", "failedRequestBodies", "failedPipelines",
-                                           "failedPipelineHandoffs")))
+    return int(bool(result["failedProfiles"] or result["failedReadModes"]
+                    or any(result["failed" + p.totals] for p in PROBES.values())))
 
 
 if __name__ == "__main__":

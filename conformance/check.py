@@ -14,17 +14,17 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Handoff", "Relay", "HandoffReads", "Upgrade", "HandoffDecision", "ServerHandoff",
            "Sections", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "UpgradeMember", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
-           "InterruptedTrailers", "Outstanding", "ClientPipeline", "ClientReuse", "ClientBoundary", "ReadEnd", "Download", "ClientWindow", "Duplex", "UploadPolicy",
+           "InterruptedTrailers", "Outstanding", "PhaseClock", "VectoredWrite", "PipelineWrite", "ClientPipeline", "ClientReuse", "ClientBoundary", "ReadEnd", "Download", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "SourceRead", "RequestEnd", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "ClientPipeline", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "ClientPipeline", "PipelineWrite", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -40,7 +40,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ClientPipeline", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
+        if name in ("Check", "PipelineWrite", "ClientPipeline", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
             claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
@@ -57,6 +57,9 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                           "UpgradeFields.exact", "UpgradeFields.compose", "UpgradeFields.combine", "UpgradeFields.roles")
             if name == "HandoffReads":
                 claims = ("HandoffReads.partition", "HandoffReads.ownership", "HandoffReads.refused")
+            if name == "PipelineWrite":
+                claims = ("PipelineWrite.exactPrefix", "PipelineWrite.boundary", "PipelineWrite.replay",
+                          "PipelineWrite.permission", "PipelineWrite.late")
             if name == "ClientPipeline":
                 claims = ("ClientPipeline.owner", "ClientPipeline.idle", "ClientPipeline.closingPrefix",
                           "ClientPipeline.interim", "ClientPipeline.queue", "ClientPipeline.indexBound",
@@ -419,6 +422,8 @@ def model(work, jar):
     check_model(work, jar, "Switch", {"cr": "HeadComplete", "token": "Consent", "advert": "Consent",
                                      "unsolicited": "Consent", "discard": "Exact"})
     check_model(work, jar, "Switch", {"discard": None}, omit="Exact")
+    check_model(work, jar, "PipelineWrite", {"lateWrite": "NoFlush", "lateFlush": "Receive", "reuse": "Retire"})
+    check_model(work, jar, "PipelineWrite", {"lateWrite": None}, omit="NoFlush")
     check_model(work, jar, "PipelineSwitch", {"extra": "Permission", "early": "Accepted", "retire": "Useful"})
     check_model(work, jar, "PipelineSwitch", {"extra": None}, omit="Permission")
     check_model(work, jar, "ClientPipeline", {"hint": "Owner", "suffix": "Drained",
@@ -473,8 +478,21 @@ def check_model(work, jar, name, faults, omit=None):
                                  "tlc2.TLC", "-workers", "1", "-seed", "1", name],
                                 cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
-        if prop in ("Deadline", "Announce"):
+        if prop in ("Deadline", "Announce", "NoFlush"):
             expected = f"Action property {prop} is violated"
+        if name == "PipelineWrite" and prop:
+            from pipeline_write import HEAD, schedules
+            last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
+            if fault == "reuse":
+                if (last.get("accepted") != "1" or last.get("failed") != "TRUE"
+                        or not any(c.cut == len(HEAD) for c in schedules())):
+                    raise RuntimeError("Missing write boundary " + str(last))
+                print(name, fault, "maps to a failed write after", len(HEAD), "bytes")
+            else:
+                stage = '"flush"' if fault == "lateWrite" else '"read"'
+                if last.get("cancelled") != "TRUE" or last.get("phase") != stage:
+                    raise RuntimeError("Unexpected late completion " + str(last))
+                print(name, fault, "maps to the pending", fault[4:].lower(), "control")
         if name == "PipelineSwitch" and prop:
             from pipeline_handoff import schedules
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))

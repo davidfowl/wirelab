@@ -42,7 +42,12 @@ dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll pipeline
 python conformance/pipeline.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --pipeline
 python conformance/pipeline.py -- tests/library/blood/checks --pipeline
 python conformance/pipeline.py -- src/rattle/bazel-bin/handler_checks --pipeline
+python conformance/pipeline_write.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --pipeline-write
+python conformance/pipeline_write.py -- tests/library/blood/checks --pipeline-write
+python conformance/pipeline_write.py -- src/rattle/bazel-bin/handler_checks --pipeline-write
 ```
+
+The [write observer](../../conformance#stop-a-pipeline-write) exercises all proper prefixes and successful widths. Each adapter also runs local controls before accepting input. [.NET](csharp/PipelineWriteChecks.cs) suspends a write or flush during cancellation. [Blood](blood/pipeline.blood) sets a virtual deadline. [Rattle](../../src/rattle/checks/pipeline.rs) exercises late completion, interruption and failure.
 
 After building the [client and server pairs](#client-and-server-pairs), run `python -m tests.library.pipelines`. The [test relay](pipelines.py) collects all three replies from each origin and closes the downstream connection after one, two or three. [What the 27 exchanges establish](../../spec/CLIENT-PIPELINE.md#did-the-server-process-the-unanswered-requests) · [Proof and mutation checks](../../spec/CLIENT-PIPELINE.md#reproduce).
 

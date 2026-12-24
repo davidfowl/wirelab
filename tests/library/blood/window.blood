@@ -8,6 +8,8 @@ priv struct Script {
     width: u64,
     fetched: u64 = 0,
     sent: u64 = 0,
+    write_width: u64 = 0,
+    write_cut: Option<u64> = .None,
     writes: std.bytes.Bytes = std.bytes.Bytes.new(),
     closed: bool = false,
     ended: bool = false,
@@ -66,6 +68,11 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
         let n = std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
             assert !s.closed
             let count = tx.len() - from
+            if s.write_width != 0 && count > s.write_width { count = s.write_width }
+            if s.write_cut is .Some(cut) {
+                if s.sent >= cut { return 0 }
+                if count > cut - s.sent { count = cut - s.sent }
+            }
             if s.events.mode == "write-error" {
                 if s.sent >= 7 { return 0 }
                 if count > 7 - s.sent { count = 7 - s.sent }

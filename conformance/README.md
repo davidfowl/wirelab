@@ -139,6 +139,7 @@ The [project manifest](project.json) is a worked example. Its programs come from
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
+    --require-pipeline-write-for ".NET 11" --require-pipeline-write-for Blood --require-pipeline-write-for "Native Rattle" \
     --require-pipeline-handoff-for ".NET 11" --require-pipeline-handoff-for Blood --require-pipeline-handoff-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
@@ -148,7 +149,7 @@ python conformance/suite.py conformance/project.json --require client \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline handoff, upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, pipeline handoff, upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -280,6 +281,18 @@ Declare `"pipeline": ["./my-client", "--pipeline"]` beside `adapters` and requir
 3. Print `end SUCCESS READY` using 1 or 0 for each flag. Success requires all three finals and successful delivery. Ready means another request is permitted. When ready, send `GET /next`, check for a closing 204 and close. Exit zero even for an expected HTTP error.
 
 The 160 schedules include 142 premature EOF positions and nine exchanges under two write patterns. TCP can combine writes. For a 101 the bytewise pattern sends the status line’s final LF together with the blank line, since a client can reject at the status line. [Lean](../lean/ClientPipeline.lean) proves that a closing final discharges exactly its own request. The [model](../tla/ClientPipeline.tla) varies the order in which an intermediary relays messages, preserving FIFO within each direction.
+
+### Stop a pipeline write
+
+Declare `"pipelineWrite": ["./my-client", "--pipeline-write"]` alongside `adapters`. Require it with `--require-pipeline-write-for my-client`. To run the [observer](pipeline_write.py) independently use `python conformance/pipeline_write.py -- ./my-client --pipeline-write`.
+
+For each input line `WIDTH CUT REPLIES_HEX` create a fresh duplex test transport. Submit `HEAD /1` and `GET /2` together as HTTP/1.1 requests with only `Host: test`. The batch is 63 bytes. Make the two 204 responses available from the start so an unintended read is visible.
+
+1. Accept at most WIDTH bytes per transport step. If CUT is a number, accept exactly that many bytes in total, then fail the write. CUT zero fails on the first attempt. A dash means no failure. On an all-or-error stream, simulate the short steps inside the stream operation.
+2. Record success, permission for another request and the count of delivered finals. If retired, attempt `GET /next` on the same client. Require local rejection. Include any extra outbound bytes in the log.
+3. Print `SUCCESS READY COUNT FETCHED WRITES_HEX` with flags 0 or 1, decimal counts and a dash for an empty write log. FETCHED is the number of response bytes read from the transport.
+
+We run 63 successful widths and 63 failure positions at each of two widths. For CUT 32 the peer received exactly HEAD. The expected output begins `0 0 0 0`. This local policy ends the batch immediately on failure. The sending application cannot infer whether the peer acted on the complete request. [Lean](../lean/PipelineWrite.lean) covers prefix arithmetic under honest write counts. [TLC](../tla/PipelineWrite.tla) checks a bounded race with late completion. The portable schedules do not measure kernel stalls or cancel blocking system calls.
 
 ### Switch after a pipeline
 

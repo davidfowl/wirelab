@@ -83,7 +83,7 @@ Implement `TimedRead`, `Write` and `ServerTransport`. Respect the latest read or
 A transport implements `Read`, `Write`, [TimedRead](src/phase.rs) and [ClientTransport](src/connection.rs). Use these rules when adding one.
 
 - Return zero for orderly EOF and an error for failed input. The [same bytes can have different outcomes](../../spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error). Set the next blocking wait from the supplied read timeout. The phase checks its remaining time before and after a refill.
-- Configure a write timeout. Make writes visible without waiting for an explicit flush. A caller wrapping another buffered protocol must provide that guarantee.
+- Configure a write timeout. The [pipeline](../../spec/CLIENT-PIPELINE.md#what-if-the-write-stops-at-byte-32) uses one write budget through flush, followed by a separate response budget. Implement `write_wait` to adjust the remaining wait or make `configure` safe to repeat. Both read and write durations must fit in u64 nanoseconds. Make writes visible without waiting for an explicit flush. A caller wrapping another buffered protocol must provide that guarantee.
 - Attempt one nonblocking upload write. Report the number accepted, including zero when blocked. Return an independent writer for any unsent tail, sharing the same send direction. The library joins it before releasing the borrowed request.
 - Interrupt that writer on `shutdown_write` while leaving the receive direction available. A peer can wait for that signal before sending a refusal body.
 

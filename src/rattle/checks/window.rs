@@ -11,7 +11,13 @@ pub(super) struct Trace {
     pub sent: RefCell<Vec<u8>>,
     pub dropped: Cell<bool>,
     pub timeout: Cell<Duration>,
-    ended: Cell<bool>,
+    pub ended: Cell<bool>,
+    pub write_width: Option<usize>,
+    pub write_cut: Option<usize>,
+    pub write_wait: Cell<Duration>,
+    pub write_fault: Cell<Option<&'static str>>,
+    pub delayed: Duration,
+    pub flushes: Cell<usize>,
 }
 
 pub(super) struct Script<'a> {
@@ -58,10 +64,34 @@ impl Read for Script<'_> {
 
 impl Write for Script<'_> {
     fn write(&mut self, src: &[u8]) -> io::Result<usize> {
-        self.trace.sent.borrow_mut().extend_from_slice(src);
-        Ok(src.len())
+        let trace = self.trace;
+        let mut sent = trace.sent.borrow_mut();
+        let mut n = trace.write_width.unwrap_or(src.len()).min(src.len());
+        if let Some(cut) = trace.write_cut {
+            if sent.len() >= cut { return Err(io::ErrorKind::BrokenPipe.into()); }
+            n = n.min(cut - sent.len());
+        }
+        match trace.write_fault.get() {
+            Some("zero") => return Ok(0),
+            Some("interrupt") => {
+                trace.write_fault.set(None);
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Some("late") => std::thread::sleep(trace.delayed),
+            _ => {}
+        }
+        sent.extend_from_slice(&src[..n]);
+        Ok(n)
     }
-    fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    fn flush(&mut self) -> io::Result<()> {
+        self.trace.flushes.set(self.trace.flushes.get() + 1);
+        match self.trace.write_fault.get() {
+            Some("flush") => return Err(io::ErrorKind::BrokenPipe.into()),
+            Some("late-flush") => std::thread::sleep(self.trace.delayed),
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 impl TimedRead for Script<'_> {
@@ -73,7 +103,16 @@ impl TimedRead for Script<'_> {
 
 impl ClientTransport for Script<'_> {
     type Writer = Vec<u8>;
-    fn configure(&self, _: Duration) -> io::Result<()> { Ok(()) }
+    fn configure(&self, wait: Duration) -> io::Result<()> {
+        self.trace.write_wait.set(wait);
+        Ok(())
+    }
+    fn write_wait(&self, wait: Duration) -> io::Result<()> {
+        assert!(!wait.is_zero());
+        if self.trace.flushes.get() == 0 { assert!(wait <= self.trace.write_wait.get()); }
+        self.trace.write_wait.set(wait);
+        Ok(())
+    }
     fn try_upload(&mut self, _: &[u8]) -> io::Result<usize> { Err(io::ErrorKind::Unsupported.into()) }
     fn upload_writer(&self) -> io::Result<Vec<u8>> { Err(io::ErrorKind::Unsupported.into()) }
     fn shutdown_write(&self) -> io::Result<()> { Err(io::ErrorKind::Unsupported.into()) }

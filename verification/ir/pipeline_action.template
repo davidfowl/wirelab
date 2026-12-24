@@ -1,4 +1,4 @@
-define internal fastcc noundef i8 @blood$wire_wire.pipeline_action$HASH(i1 noundef %arg_0, i1 noundef %arg_1, i1 noundef %arg_2) align 64 #0 {
+define internal fastcc noundef i8 @blood$wire_wire.pipeline_action$HASH(i1 noundef %arg_0, i1 noundef %arg_1, i1 noundef %arg_2)HINT align 64 #0 {
 entry_alloca:
   %slot_0 = alloca i8, align 1
   %slot_1 = alloca i8, align 1

@@ -71,7 +71,11 @@ sealed partial class Wire
         Func<ClientResponse, CancellationToken, ValueTask> deliver)
     {
         await transport.WriteAsync(output.Written, token);
+        // A stream can complete an in-flight operation successfully after
+        // cancellation. Do not start another operation on that completion.
+        token.ThrowIfCancellationRequested();
         await transport.FlushAsync(token);
+        token.ThrowIfCancellationRequested();
         for (int i = 0; i < methods.Length; i++)
         {
             // Head clears the field collection on each interim. Give every

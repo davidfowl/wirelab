@@ -34,3 +34,73 @@ priv fn pipeline_probe(port: u16, mode: str) needs { std.sys.Net, std.sys.Poll, 
         if reply.status != 204 || wire.ClientConnection.can_send(client) { fail unused() }
     }
 }
+
+// One virtual millisecond per accepted byte. No sleeps or kernel scheduling
+// assumptions enter the exact-deadline check.
+priv layer PipelineClock(state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Clock {
+    fn now() -> u64 { sent_bytes(state) * 1000000 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { assert false }
+}
+
+priv fn write_probe(width: u64, cut: Option<u64>, move data: Vec<u8>, timing: bool) needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: 1024, write_width: width, write_cut: cut })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    provide { WindowNet(false, state), PipelineClock(state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        let limit: u64 = if timing { 3 } else { 1000 }
+        let client = wire.ClientConnection.new(move peer, "test", wire.ClientOptions { exchange_timeout_ms: limit })
+        defer { wire.ClientConnection.close(move client) ?? () }
+        let batch: Vec<wire.ClientRequest> = [
+            wire.ClientRequest { method: "HEAD", target: "/1" },
+            wire.ClientRequest { method: "GET", target: "/2" },
+        ]
+        let count: u64 = 0
+        let result = try wire.ClientConnection.pipeline(mut client, batch, |_res: wire.Response| -> bool {
+            count += 1
+            true
+        })
+        let ok: u64 = match move result {
+            .Ok(done) => if done { 1 } else { 0 },
+            .Err(e) => {
+                if timing && !(e.kind is .TimedOut) { fail e }
+                0
+            },
+        }
+        let ready: u64 = if wire.ClientConnection.can_send(client) { 1 } else { 0 }
+        if ready == 0 {
+            let next = wire.ClientRequest { method: "GET", target: "/next" }
+            if wire.ClientConnection.send(mut client, next)? is .Some(_) { fail unused() }
+        }
+        let (fetched, hex) = std.sync.Shared.with_mutex<Script, (u64, str)>(state, |mut s: Script| -> (u64, str) {
+            (s.fetched, if s.sent == 0 { "-" } else { std.enc.hex_str(s.writes.view_of()) })
+        })
+        if timing {
+            if ok != 0 || ready != 0 || count != 0 || fetched != 0 || sent_bytes(state) != limit { fail unused() }
+        } else {
+            std.sys.Stdio.write_out("$ok $ready $count $fetched $hex\n")?
+        }
+    }
+}
+
+priv fn pipeline_writes() needs { std.sys.Stdio, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    write_probe(1, .None, [], true)?
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    loop {
+        let line: Option<Option<str>> = try input.next_line()
+        match move line {
+            .Some(.Some(row)) => {
+                let fields = row.split(" ")
+                if fields.len() != 3 { fail unused() }
+                let width = std.num.parse_u64(fields[0]) ?? 0
+                if width == 0 { fail unused() }
+                let cut: Option<u64> = if fields[1] == "-" { .None } else { try std.num.parse_u64(fields[1]) }
+                let data = std.text.from_hex(fields[2]) ?? []
+                write_probe(width, cut, move data, false)?
+            },
+            .Some(.None) => return,
+            .None => fail unused(),
+        }
+    }
+}

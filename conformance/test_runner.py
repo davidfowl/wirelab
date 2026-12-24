@@ -9,6 +9,7 @@ from unittest.mock import patch
 import framing
 import handoff
 import pipeline_handoff
+import pipeline_write
 import server_handoff
 import shutdown
 import suite
@@ -579,6 +580,25 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("timed out", first["error"])
         self.assertEqual(second["status"], "passed")
         self.assertEqual(result["passedReadSchedules"], 1572)
+
+    def test_write_probe_checks_the_actual_prefix_and_ownership(self):
+        case = pipeline_write.Case(1, len(pipeline_write.HEAD))
+        wire = pipeline_write.HEAD.hex()
+        pipeline_write.observe(case, f"0 0 0 0 {wire}")
+        for altered in [f"0 1 0 0 {wire}", f"0 0 1 0 {wire}", f"0 0 0 1 {wire}",
+                        f"0 0 0 0 {wire}47", f"0 0 0 0 {wire[:-2]}", f"0 0 0 0 {wire * 2}"]:
+            with self.assertRaises(ValueError):
+                pipeline_write.observe(case, altered)
+
+    def test_require_pipeline_writes(self):
+        with self.assertRaisesRegex(ValueError, "missing required pipeline write"):
+            suite.plans(self.config, [], [], pipeline_writes=["demo"])
+        self.config["candidates"][0].update(adapters=[], pipelineWrite=["probe"])
+        with patch("pipeline_write.check", side_effect=ValueError("repeated bytes")):
+            result = self.report()
+        self.assertEqual(result["failedPipelineWrites"], 1)
+        self.assertEqual(result["pipelineWrites"]["demo"]["error"], "repeated bytes")
+        self.assertEqual(result["untestedPipelines"], 1)
 
     def test_pipeline_switch_requires_its_own_adapter(self):
         with self.assertRaisesRegex(ValueError, "missing required pipeline handoff"):

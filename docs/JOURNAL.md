@@ -1786,3 +1786,13 @@ We then [changed just one argument](../spec/CLIENT-PIPELINE.md#what-did-160-pass
 The [model](../tla#switch-after-a-pipeline) exposed a missing obligation. We could prove that the new owner had an accepted response and still allow a request on a retired connection. Removing the permission invariant let that faulty model pass. The new adapter also rejects a single unexpected outbound byte.
 
 We revisited the [caller experiment](../spec/CLIENT-PIPELINE.md#a-correct-helper-can-receive-the-wrong-question). Lean relates the queue suffix to the index test given a valid current index. We added regression checks on how the .NET and Blood callers construct those arguments and enabled the missing axiom-report check for the pipeline module. A wrong loop index or stale close flag can still reach a correct helper. Proving that neither happens in the full readers remains open.
+
+## 139 · When the write completes after cancellation
+
+A 63-byte batch has an interesting cut at [byte 32](../spec/CLIENT-PIPELINE.md#what-if-the-write-stops-at-byte-32). Exactly one request has been accepted by the transport. The application gets no answer. That observation alone cannot tell it whether the origin executed the first request. Each implementation now runs 189 portable write schedules that check the exact prefix and the next attempted operation.
+
+The runtimes expose different evidence. Blood already reused a single exchange deadline, which we tested with a virtual clock. Rattle used a per-call wait inside a write-all loop. We changed the pipeline to share one budget across the write attempts and flush. Its clock contract rejects both renewal and allowing time at equality. Dropping the positive-time clause makes a broken clock that always expires provable.
+
+The .NET API passes a cancellation token to the transport. A pending operation can still return success. We now check that token immediately after both awaits. Removing either check in a temporary build was caught independently by [Release instruction inspection and the pending-operation test](../evidence/check-pipeline-write.py).
+
+The first property we wanted was that a cancelled exchange never proceeds to a response read. [TLC](../tla#writing-a-batch) showed what that misses. A client can start a flush after cancellation, then stop before reading. We added a separate obligation at the write completion. The model assumes I/O eventually returns. A real socket under sustained backpressure remains a separate experiment.

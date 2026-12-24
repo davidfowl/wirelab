@@ -1,5 +1,11 @@
 using Http11;
 
+if (args is ["--pipeline-write"])
+{
+    await PipelineWriteChecks.Observe();
+    return;
+}
+
 if (args is ["pipeline"])
 {
     await PipelineChecks.Check();
