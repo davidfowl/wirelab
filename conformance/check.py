@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-MODULES = ("Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
+MODULES = ("Handoff", "Relay", "HandoffReads", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ReadEnd", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
@@ -20,10 +20,10 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "handoff.py", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -39,12 +39,14 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd"):
+        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "HandoffReads"):
             claims = ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
             if name == "ShutdownDecision":
                 claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
+            if name == "HandoffReads":
+                claims = ("HandoffReads.partition", "HandoffReads.ownership", "HandoffReads.refused")
             if name == "ReadEnd":
                 claims = ("ReadEnd.observes", "ReadEnd.publication", "ReadEnd.ready", "ReadEnd.distinguish")
             if name == "ClientBoundary":
@@ -334,6 +336,9 @@ def client_control(work):
 def model(work, jar):
     if hashlib.sha256(jar.read_bytes()).hexdigest() != TLC:
         raise ValueError("unexpected TLC jar")
+    check_model(work, jar, "Switch", {"cr": "HeadComplete", "token": "Consent", "advert": "Consent",
+                                     "unsolicited": "Consent", "discard": "Exact"})
+    check_model(work, jar, "Switch", {"discard": None}, omit="Exact")
     check_model(work, jar, "Reuse", {"zero": "Complete", "data": "Boundary", "close": "Persistence"})
     check_model(work, jar, "ClientEOF", {"skip": "Drained", "short": "Published", "wait": "deadlock",
                 "late": "OnWire", "retire": "Reported", "report": "Reported", "swallow": "Published"})
@@ -382,6 +387,18 @@ def check_model(work, jar, name, faults, omit=None):
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
         if prop in ("Deadline", "Announce"):
             expected = f"Action property {prop} is violated"
+        if name == "Switch" and fault == "discard" and prop:
+            from handoff import schedules as handoffs
+            last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
+            if any(last.get(k) != v for k, v in {
+                    "kind": '"connect"', "reply": '"2xx"', "decision": '"switch"', "accepted": "TRUE",
+                    "buffered": "4", "relayed": "4", "output": "<<>>"}.items()):
+                raise RuntimeError("unexpected handoff trace\n" + result.stdout)
+            [case] = [c for c in handoffs() if c[0] == "switch.discard"]
+            image = b"HTTP/1.1 200 OK\r\n\r\n\x00\xff"
+            if case[1:] != ("connect", len(image), image, "200", len(image), image[-2:]):
+                raise RuntimeError("missing two-byte handoff replay")
+            print("Switch discard trace maps to switch.discard, CONNECT with two buffered bytes")
         if name == "ClientEOF" and fault == "swallow" and prop:
             # The model starts after the head. Map its zero-content trace to
             # the actual final LF in the portable transport script.

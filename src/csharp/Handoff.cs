@@ -20,33 +20,6 @@ sealed partial class Wire {
         }
     }
 
-    async Task AcceptSwitch(bool connect) {
-        for (int i=0;i<=16;i++) {
-            string start=await Line();
-            int status=Status(start);
-            var negotiation=new Negotiation();
-            bool framing=false;
-            int budget=65536-start.Length-2;
-            for (int fields=0;;fields++) {
-                var raw=await Line();
-                budget-=raw.Length+2;
-                if (budget<0) throw new InvalidDataException();
-                if (raw.Length==0) break;
-                if (fields>=100) throw new InvalidDataException();
-                var (key,value)=Field(raw);
-                if (key=="connection") negotiation.Connection(value);
-                if (key=="upgrade" && status==101) negotiation.Upgrade(value, FixtureOptions.Protocol);
-                framing|=key is "content-length" or "transfer-encoding";
-            }
-            if (negotiation.Closing) throw new InvalidDataException();
-            if (connect && status is >=200 and <300) return;
-            if (framing) throw new InvalidDataException();
-            if (!connect && status==101 && negotiation.Selected && negotiation.Nominated) return;
-            if (status==101 || status>=200) throw new InvalidDataException("Switch refused");
-        }
-        throw new InvalidDataException("Too many interim responses");
-    }
-
     public static async Task Handoff(string kind,string port) {
         if (kind is not ("connect" or "upgrade") || port is not ("18092" or "18093" or "18094" or "18095"))
             throw new InvalidDataException();
@@ -58,7 +31,7 @@ sealed partial class Wire {
         await wire.Write(connect ?
             $"CONNECT localhost:{port} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n" :
             $"GET {FixtureOptions.HandoffPath} HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: Upgrade\r\nUpgrade: {FixtureOptions.Protocol}\r\n\r\n");
-        await wire.AcceptSwitch(connect);
+        await wire.AcceptSwitch(connect, FixtureOptions.Protocol, new Http11.ClientOptions().MaxInterim);
         using var input=Console.OpenStandardInput();
         using var output=Console.OpenStandardOutput();
         async Task Send() {

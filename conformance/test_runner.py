@@ -7,11 +7,35 @@ import unittest
 from unittest.mock import patch
 
 import framing
+import handoff
 import shutdown
 import suite
 import window
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
+
+
+class HandoffTests(unittest.TestCase):
+    def test_empty_stream_and_rejection_have_different_owners(self):
+        tunnel = next(c for c in handoff.schedules() if c[0] == "tunnel empty")
+        sent = b"CONNECT origin.test:443 HTTP/1.1\r\nHost: origin.test:443\r\n\r\n"
+        handoff.observe(tunnel, f"200 {len(tunnel[3])} - {(sent + handoff.WRITE).hex()}")
+        with self.assertRaisesRegex(ValueError, "expected 200"):
+            handoff.observe(tunnel, f"failed {len(tunnel[3])} - {sent.hex()}")
+        refused = next(c for c in handoff.schedules() if c[0] == "refused width=1")
+        with self.assertRaisesRegex(ValueError, "unexpected bytes"):
+            handoff.observe(refused, f"failed 25 - {(sent + handoff.WRITE).hex()}")
+
+    def test_read_ahead_stays_with_the_new_owner(self):
+        case = next(c for c in handoff.schedules() if c[0] == "tunnel width=2")
+        self.assertEqual(case[5], 20)
+        sent = b"CONNECT origin.test:443 HTTP/1.1\r\nHost: origin.test:443\r\n\r\n" + handoff.WRITE
+        handoff.observe(case, f"200 20 {handoff.OPAQUE.hex()} {sent.hex()}")
+        with self.assertRaisesRegex(ValueError, "read count"):
+            handoff.observe(case, f"200 19 {handoff.OPAQUE.hex()} {sent.hex()}")
+        for payload in (handoff.OPAQUE[1:], handoff.OPAQUE + handoff.OPAQUE):
+            with self.assertRaisesRegex(ValueError, "opaque bytes"):
+                handoff.observe(case, f"200 20 {payload.hex()} {sent.hex()}")
 
 
 class ObserverTests(unittest.TestCase):
@@ -427,6 +451,20 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("timed out", first["error"])
         self.assertEqual(second["status"], "passed")
         self.assertEqual(result["passedReadSchedules"], 1572)
+
+    def test_handoff_is_independent_and_can_be_required(self):
+        with self.assertRaisesRegex(ValueError, "missing required handoff"):
+            suite.plans(self.config, [], [], switches=["demo"])
+        self.config["candidates"][0].update(adapters=[], handoff=["probe"])
+        with patch("handoff.check", side_effect=ValueError("dropped byte")):
+            report = self.report()
+        self.assertEqual(report["failedHandoffs"], 1)
+        self.assertEqual(report["untestedReadModes"], 2)
+        self.assertEqual(report["handoffs"]["demo"]["error"], "dropped byte")
+        with patch("handoff.check", return_value=841):
+            report = self.report()
+        self.assertEqual(report["passedHandoffSchedules"], 841)
+        self.assertEqual(report["passedSchedules"] + report["passedReadSchedules"], 0)
 
     def test_untested_is_distinct_from_passed(self):
         def successful(profile, cases, command, port):

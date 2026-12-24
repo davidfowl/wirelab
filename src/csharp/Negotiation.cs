@@ -37,9 +37,10 @@ sealed partial class Wire {
                     if (i!=slash && !Token(item[i])) throw new InvalidDataException();
                 // RFC 9110 §7.8. Compare the protocol name without regard
                 // to case and the version exactly, including its separator.
-                bool hit = supported != null && slash > 0 && slash == supported.IndexOf('/') &&
-                    item[..slash].Equals(supported.AsSpan(0, slash), StringComparison.OrdinalIgnoreCase) &&
-                    item[slash..].SequenceEqual(supported.AsSpan(slash));
+                bool hit = supported != null && slash == supported.IndexOf('/') &&
+                    (slash < 0 ? item.Equals(supported, StringComparison.OrdinalIgnoreCase) :
+                        item[..slash].Equals(supported.AsSpan(0, slash), StringComparison.OrdinalIgnoreCase) &&
+                        item[slash..].SequenceEqual(supported.AsSpan(slash)));
                 protocols=UpgradeTable.Step(protocols,hit?1:0);
             }
         }

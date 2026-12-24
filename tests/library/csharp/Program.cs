@@ -1,5 +1,17 @@
 using Http11;
 
+if (args is ["--handoff"])
+{
+    await HandoffProbe.Run();
+    return;
+}
+
+if (args is ["--handoff", var kind, var address])
+{
+    await HandoffProbe.Echo(kind, int.Parse(address));
+    return;
+}
+
 if (args is ["--window"])
 {
     await WindowProbe.Run();
@@ -27,6 +39,7 @@ if (args is [var port, "--dispatch", var mode])
 if (args is ["client"])
 {
     await ClientChecks.Check();
+    await HandoffProbe.Check();
     await ClientUploadChecks.Check();
     return;
 }

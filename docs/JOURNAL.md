@@ -1628,3 +1628,13 @@ The [TLA+ model](../tla/ClientEOF.tla) now distinguishes a terminal error from o
 The three public APIs passed 1,572 [paired read schedules](../spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) each. They also passed the earlier 745 controlled read schedules each. This tests how they respond to a delivered error. Real reset timing, cancellation and bytes discarded by the OS remain separate questions.
 
 One .NET `shutdown.stream.expire` run exceeded the two-second test limit while other work was running. Ten immediate replays of this case passed with times from 1,016.7 to 1,052.9 ms. The original failure recorded no elapsed time beyond the threshold. We kept the limit and added timing for the draining and stopped observations on future overruns. The cause is open.
+
+## 123 · The next byte changes owners
+
+A complete 200 response followed by one extra byte has two different obligations. For our sequential GET client, a byte fetched beyond a self-delimited reply has no outstanding request to answer. For a successful CONNECT, **the byte belongs to the tunnel**.
+
+Moving the [handshake reader](../src/csharp/SwitchReader.cs) from the fixture into the public C# library forced a lifetime decision. The fixture can keep using its original reader. The library returns the HTTP buffer to a pool when the method exits. The returned stream therefore takes a private copy of the unread slice and drains it before reading the transport.
+
+We deliberately handed over an empty buffer. The compiled Upgrade decision stayed identical. A [two-byte read](../spec/HANDOFF.md#what-if-the-first-byte-has-already-arrived) lost the first byte. The TLC discard trace lost both bytes, yet the exchange finished. Removing the exact-output invariant admitted that model. We now check the [compiled copy](../verification/client_reuse.py), replay the trace through the public API, and [prove the buffer accounting](../lean/HandoffReads.lean) separately. The remaining gap is whether the live reader maintains the right cursor and relinquishes ownership exactly once on every exit.
+
+The reusable [adapter](../conformance#transfer-a-client-connection) reports status, the number of bytes fetched at transfer, application input and all outbound bytes. Successful transfer of an empty stream differs from refusal even though both provide zero input. Only the successful caller may write. Blood and native Rattle still need public handoff adapters.

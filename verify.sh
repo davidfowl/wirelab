@@ -94,14 +94,15 @@ Logging__LogLevel__Default=Warning python -u -m tests.interop
 Logging__LogLevel__Default=Warning python -u -m tests.streaming.stream_checks
 python -u -m tests.server.deadline_checks
 python -u -m tests.server.phase_checks
+dotnet build tests/library/csharp -c Release
 if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
-  dotnet build tests/library/csharp -c Release
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
   python -u -m tests.library.clients
+  python -u -m tests.library.handoff
   dotnet build comparison/boundary/csharp -c Release
   (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
   python -u comparison/boundary/run.py --libraries-only --histories --offers --replay-clients
@@ -125,7 +126,8 @@ if [[ ${1:-native} == native ]]; then
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"
   python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
-    --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" > ../scratch/http11-coverage.json
+    --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
+    --require-handoff-for ".NET 11" > ../scratch/http11-coverage.json
   python -u -m tests.library.admission
   python -m bench.csharp.dispatch --check --window-ms 2000
   python -u -m tests.library.handlers

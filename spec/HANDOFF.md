@@ -172,6 +172,30 @@ grants an empty stream on every refusal. Lean rejects both the complete
 message contract and the incomplete-CR case. Checking only the sequence
 of bytes delivered would miss this change.
 
+## What if the first byte has already arrived?
+
+For an ordinary GET, receiving an extra byte beyond the complete response may force [connection retirement](CLIENT-EOF.md#when-798-passing-tests-miss-one-byte). For a successful CONNECT, that byte belongs to the tunnel. Returning the original socket can lose it.
+
+Consider a 19-byte CONNECT response followed immediately by two opaque bytes. A reader taking two bytes at a time sees the last LF and the first tunnel byte together.
+
+```text
+Byte number        16  17  18  19 │ 20  21
+Wire                CR  LF  CR  LF │ 00  ff
+                                └─────┘
+                              one read
+```
+
+The [C# handshake reader](../src/csharp/SwitchReader.cs) copies the unread slice before the pooled HTTP buffer is cleared. The [new stream](../src/csharp/ClientHandoff.cs) drains it first. An atomic transition ends HTTP ownership. If disposal already claimed the stream, the pending handshake cannot publish a new owner. After a successful transfer, disposing the HTTP client leaves the stream open.
+
+We replaced that slice with an empty array in a [temporary client build](../evidence/check-client-boundary.py). The two-byte read lost `00`. A single read containing the complete 21-byte input lost both bytes. The status was still 200. The [TLA+ discard trace](../tla/Switch.tla) ends with a successful handoff and an empty output. The [portable observer](../conformance#transfer-a-client-connection) replays it as `switch.discard`. Removing the exact-output invariant lets the faulty model finish.
+
+| Evidence | What it establishes | Open assumption |
+|---|---|---|
+| [UpgradeIL](../lean/UpgradeIL.lean) and [SwitchIL](../lean/SwitchIL.lean) | The [checker](../evidence/check-upgrade.py) extracts the table and 101 branch from the consumer's Http11.dll and separately checks the direct fixture. | Classified inputs, reflected metadata and restricted CIL semantics. This decision does not cover CONNECT or the stream wrapper. |
+| [Release CIL copy check](../verification/client_reuse.py) | The success path passes a copy of `input[pos..end]` and the transport to the new stream. Replacing the slice with an empty array fails this check. | This is a structural instruction check. Cursor correctness, runtime semantics and the constructor implementation remain assumptions. |
+| [HandoffReads.ownership](../lean/HandoffReads.lean) | For arbitrary HTTP read boundaries and application read sizes, bytes delivered so far, bytes still buffered and later bytes reconstruct the original payload in order. | The handoff was authorized and supplied the correct unread bytes. |
+| [Public client checks](../tests/library#public-client-handoff) | The adapter exercised 841 schedules. Both modes also echoed 262,171 bytes with each of three direct servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
+
 ## Replaying two hops
 
 The [TLA+ model and relay experiment](../tla/README.md#who-owns-bytes-after-a-switch)

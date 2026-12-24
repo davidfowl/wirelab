@@ -54,6 +54,19 @@ Run `python -m tests.library.teardown` to check [closure with late bytes](../../
 
 Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](../../bench/RECOVERY.md), an unread echo and interrupted uploads.
 
+## Public client handoff
+
+Build the [three direct servers](../../src) and the .NET checks. From the repository root run
+
+```sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
+python conformance/handoff.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --handoff
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.library.handoff
+```
+
+[HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [portable observer](../../conformance#transfer-a-client-connection) controls read widths. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The public server adapters still have no switch operation.
+
 ## EOF and client reuse
 
 To separate read-ahead from the bytes still waiting in the transport, run the [controlled read check](../../conformance#control-the-last-read). Each probe ([.NET](csharp/WindowProbe.cs), [Blood](blood/window.blood), [native Rattle](../../src/rattle/checks/window.rs)) observes the published body, fetched count and ability to send. When the client retires it also attempts another send and requires a local refusal.

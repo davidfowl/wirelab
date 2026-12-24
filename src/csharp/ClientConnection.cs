@@ -23,7 +23,7 @@ public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Hea
     ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers);
 
 /// <summary>Owns an already connected duplex stream. Send one request at a time.</summary>
-public sealed class ClientConnection : IAsyncDisposable
+public sealed partial class ClientConnection : IAsyncDisposable
 {
     const int Ready = 0, Busy = 1, Closed = 2;
     readonly Stream transport;

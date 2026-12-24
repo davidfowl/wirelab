@@ -16,6 +16,8 @@ sealed partial class Wire
         string start = await Line();
         rangeValue = null; repeatedRange = false; multipartRange = false;
         int status = Status(start);
+        // RFC 9110 §15.2.2. An ordinary request never offered an upgrade.
+        // CVE-2026-43974 motivates checking this path too (evidence/SWITCHES.md).
         if (status == 101) throw new InvalidDataException("Unexpected switch");
         // RFC 9110 §15.3.6 forbids content on 205. RFC 9112 §6.3 still
         // requires ordinary framing for GET. Grouping 205 with 204 passes a

@@ -1,4 +1,5 @@
 """Rebuild a changed Upgrade selector and require both proof and wire evidence."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from socket import create_server
 from tests.interop import port_lock
-from verification.switch_path import extract
+from verification.switch_path import INSPECT, extract
 from tests.streaming.upgrade_checks import ADDR, scripted, SWITCH, NOM, fields, MATCH, OTHER
 
 CS=ROOT/'src/csharp'
@@ -30,6 +31,29 @@ def proof(work,assembly,changed):
                         for line in failure.stdout.splitlines())]
     if failure.returncode!=1 or missing:
         raise RuntimeError(failure.stdout[:1200])
+
+def public_client(work):
+    # Read both the table and caller from the library copied next to the
+    # consumer. The standalone executable has distinct metadata tokens.
+    assembly = ROOT / "tests/library/csharp/bin/Release/net11.0/Http11.dll"
+    table = json.loads(subprocess.check_output(["dotnet", INSPECT, "upgrade-table", assembly]))
+    path = work / "lean"
+    with (path / "UpgradeBytes.lean").open("w") as out:
+        print("namespace UpgradeBytes", file=out)
+        for field in ("code", "token"):
+            print(f"def {field} : List Nat := {list(bytes.fromhex(table[field]))}", file=out)
+        print(f"def cells : List Nat := {table['cells']}\nend UpgradeBytes", file=out)
+    extract(assembly, path / "SwitchBytes.lean")
+    for name in ("UpgradeBytes", "UpgradeIL", "SwitchBytes", "SwitchIL", "Handoff", "SwitchBoundary"):
+        if name in ("Handoff", "SwitchBoundary"):
+            shutil.copy(ROOT / "lean" / (name + ".lean"), path)
+        output = subprocess.check_output(["lean", "-o", name + ".olean", name + ".lean"],
+                                         cwd=path, env=dict(os.environ, LEAN_PATH=str(path)), text=True)
+        if "sorryAx" in output:
+            raise RuntimeError(output)
+        print(output, end="")
+    print("Checked the public Http11.dll selector and Upgrade branch.")
+
 
 def main():
     with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as d:
@@ -77,7 +101,7 @@ def main():
         wire(work,True,False)
         print('Lean rejected the duplicate-selection cell. The changed client accepted a second matching layer.')
         table.write_text(source)
-        caller=work/'Handoff.cs'
+        caller=work/'SwitchReader.cs'
         code=caller.read_text()
         assert code.count('negotiation.Selected')==1
         caller.write_text(code.replace('negotiation.Selected','negotiation.Offered'))
@@ -88,5 +112,7 @@ def main():
         branch(work,True)
         wire(work,True,True)
         print('Identical lookup snapshots. The changed caller accepted duplicate and unoffered layers.')
+
+        public_client(work)
 
 if __name__=='__main__': main()

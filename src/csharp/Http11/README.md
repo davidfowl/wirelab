@@ -2,6 +2,8 @@
 
 For a [client application](../../../examples/client#c-on-net-11), pass an already connected duplex stream to [ClientConnection](../ClientConnection.cs). It owns the stream. For uploads the transport must support a concurrent read and write and honor cancellation. See [half-close behavior](../../../examples/client#when-the-origin-answers-during-an-upload). Await `SendAsync` with a `ClientRequest` to receive a complete `ClientResponse` with separate headers and trailers.
 
+Use [OpenTunnelAsync or UpgradeAsync](../../../examples/client#taking-ownership-of-a-stream) for a protocol switch. On success, use the returned `ClientHandoff.Stream` for all later I/O. On a refused handshake the client closes the connection.
+
 Reference [Http11.csproj](Http11.csproj) as in the [example](../../../examples/csharp/Example.csproj). Use [HttpServer.ListenAsync](../HttpServer.cs) to start a TCP listener or ServeConnectionAsync to serve a duplex stream. The caller owns the stream and closes it after the task finishes.
 
 [Messages.cs](../Messages.cs) defines the handler input and output. Keep the returned memory stable until writing completes. Use [ServerOptions](../ServerOptions.cs) to configure backlog, per-phase deadlines and request limits. `MaxConnections` defaults to 128 [asynchronous slots](../../../spec/CONNECTIONS.md). `Workers` remains an alias. No worker thread is reserved for an idle socket. Cancellation is cooperative. A timeout cannot interrupt synchronous handler code.

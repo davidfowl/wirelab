@@ -3,6 +3,7 @@
   "candidates": [
     {
       "name": ".NET 11",
+      "handoff": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--handoff"],
       "controlledReads": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["dotnet", "examples/csharp/bin/Release/net11.0/Example.dll"]},

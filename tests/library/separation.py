@@ -31,7 +31,7 @@ def markers(path):
         if b"\0" + token + b"\0" in data or token.decode().encode("utf-16-le") in data:
             found.add(token.decode())
     for text in ("localhost:1809", "127.0.0.1:1809", "fixture/1", "RequestOnce",
-                 "request_once", "AcceptSwitch", "FixtureApplication", "wire::client::"):
+                 "request_once", "Opaque", "FixtureOptions", "FixtureApplication", "wire::client::"):
         if any(text.encode(encoding) in data for encoding in ("ascii", "utf-16-le")):
             found.add(text)
     return found

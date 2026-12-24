@@ -27,6 +27,22 @@ Console.WriteLine($"{reply.StatusCode} {reply.Body.Length}");
 
 [ClientConnection](../../src/csharp/ClientConnection.cs) accepts a readable, writable stream. Pass a cancellation token to `SendAsync`. An overlapping call fails. Cancellation during transport I/O retires the connection. [ClientWire](../../src/csharp/ClientWire.cs) writes the request head and body separately. The [complete application](csharp/Program.cs) also handles binary POST data.
 
+### Taking ownership of a stream
+
+Supply a connected stream to the peer handling CONNECT. The authority identifies the **destination** and must include a port. For example, given a stream named `proxy` that is already connected to your chosen peer,
+
+```csharp
+await using var client = new ClientConnection(proxy, "origin.example:443");
+await using ClientHandoff tunnel = await client.OpenTunnelAsync(cancellationToken);
+Stream data = tunnel.Stream;
+```
+
+For a bodyless GET that proposes one protocol, use `await client.UpgradeAsync("/chat", "chat/Ab", cancellationToken)` on a connection to the origin. The name is case insensitive and the optional version is case sensitive. Both methods return the status, response headers and a duplex stream. Dispose the handoff when finished. Keep any enclosing socket alive until then.
+
+Use the returned stream for all protocol bytes. The HTTP reader may have fetched some of them [with the switching head](../../spec/HANDOFF.md#what-if-the-first-byte-has-already-arrived). The stream serves those bytes before reading again. Use one reader and one writer. The exchanged protocol supplies its own deadlines. Neither operation performs TLS negotiation.
+
+The connection stays usable after local validation fails before any attempted write. After writing begins, a refusal or failure retires the connection. This API reports a refusal as an exception and discards its response body. It supports no custom handshake fields, challenge retries or layered upgrades. The caller chooses a protocol that can use this handshake.
+
 ## Blood
 
 Inside a function with the [example's effects and providers](blood/main.blood), move the descriptor into the connection and close it on every exit.
@@ -92,7 +108,7 @@ The library starts reading while a body write is pending. A 103 or an early 200 
 - Blood needs the Tasks effect and a task provider. Its first vectored send can include content. A scoped writer resumes at the first unsent byte.
 - Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
 
-The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers, pipelining, CONNECT and Upgrade are outside this public API. Some have separate [protocol fixtures](../../src#protocol-fixtures). The public connection performs no DNS selection, TLS negotiation or pooling.
+The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers and pipelining remain outside these public clients. Blood and native Rattle still use [protocol fixtures](../../src#protocol-fixtures) for CONNECT and Upgrade. The public connection performs no DNS selection, TLS negotiation or pooling.
 
 ## Repeat the checks
 

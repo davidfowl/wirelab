@@ -7,6 +7,24 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
 
+if (args is ["upgrade-table", var library]) {
+    var type = Assembly.LoadFile(Path.GetFullPath(library)).GetType("UpgradeTable", true)!;
+    var stepMethod = type.GetMethod("Step", BindingFlags.Static | BindingFlags.Public)!;
+    var table = type.GetField("Cells", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var stepBody = stepMethod.GetMethodBody()!;
+    if (stepMethod.IsGenericMethod || stepBody.ExceptionHandlingClauses.Count != 0 ||
+        stepBody.LocalVariables.Count != 0 || !BitConverter.IsLittleEndian ||
+        !stepMethod.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int)}) ||
+        stepMethod.ReturnType != typeof(int) || !table.IsInitOnly || table.FieldType != typeof(int[]) ||
+        table.GetValue(null) is not int[] cells || cells.Length != 8 || cells.Any(cell => cell is < 0 or > 3))
+        throw new InvalidDataException("Unexpected Upgrade selector");
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        code = Convert.ToHexString(stepBody.GetILAsByteArray()!),
+        token = Convert.ToHexString(BitConverter.GetBytes(table.MetadataToken)), cells
+    }));
+    return;
+}
+
 if (args is ["buffered-line", var bufferedLibrary]) {
     BufferedLine.Inspect(bufferedLibrary);
     return;
@@ -171,7 +189,7 @@ bool switching=args is ["switch",_];
 bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
-bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync",_];
+bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "SwitchAsync",_];
 var asm=Assembly.LoadFile(Path.GetFullPath(fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;

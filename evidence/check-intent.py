@@ -37,14 +37,14 @@ def main():
             else: print('Lean rejected the changed build at',name+'IL.'+lemma)
 
         for name,extract,lemma,file,probe in [
-            ('Switch',switch_path.extract,'shape','Handoff.cs',handoff),
+            ('Switch',switch_path.extract,'shape','SwitchReader.cs',handoff),
             ('Ordinary',ordinary_path.extract,'refusal','Response.cs',ordinary)]:
             check(name,extract,lemma,CS)
             path=work/file
             original=path.read_text()
             if probe==handoff:
-                changed=original.replace('&& status==101','&& status>=101')
-                assert changed.count('&& status>=101')==2
+                changed=original.replace('&& status == 101','&& status >= 101')
+                assert changed.count('&& status >= 101')==2
             else:
                 changed=original.replace('if (status == 101)','if (status == 102)')
                 assert changed.count('if (status == 102)')==1

@@ -1,0 +1,92 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using Http11;
+
+sealed partial class Wire
+{
+    int switchStatus;
+
+    internal void PrepareSwitch(string authority, string target, string? protocol)
+    {
+        if (protocol == null)
+        {
+            // RFC 9112 §3.2.3. CONNECT uses authority-form with an explicit port.
+            if (!Host(authority, requirePort: true) || authority.Length > Limits.LineBytes - "CONNECT  HTTP/1.1".Length)
+                throw new InvalidDataException("CONNECT requires a host and port");
+            output.Append("CONNECT "u8);
+            output.AsciiText(authority);
+        }
+        else
+        {
+            if (string.IsNullOrEmpty(target) || target.Length > Limits.LineBytes - "GET  HTTP/1.1".Length ||
+                !target.StartsWith('/') || !Component(target, true))
+                throw new InvalidDataException("Expected an origin-form target");
+            // One offered layer. Do not permit a list, optional whitespace or an empty version.
+            int slash = protocol.IndexOf('/');
+            if (protocol.Length > Limits.LineBytes - "Upgrade: ".Length || slash == 0 || slash == protocol.Length - 1)
+                throw new InvalidDataException("Invalid protocol");
+            for (int i = 0; i < protocol.Length; i++)
+                if (i != slash && !Token(protocol[i])) throw new InvalidDataException("Invalid protocol");
+            output.Append("GET "u8);
+            output.AsciiText(target);
+        }
+        output.Append(" HTTP/1.1\r\n"u8);
+        output.Field("Host", authority, 0);
+        if (protocol != null)
+        {
+            output.Append("Connection: Upgrade\r\n"u8);
+            output.Field("Upgrade", protocol, 0);
+        }
+        output.Append("\r\n"u8);
+    }
+
+    internal async Task<ClientHandoff> SwitchAsync(string? protocol, int maxInterim)
+    {
+        await transport.WriteAsync(output.Written, token);
+        await transport.FlushAsync(token);
+        responseFields = [];
+        await AcceptSwitch(protocol == null, protocol, maxInterim);
+        // The pooled HTTP buffer is cleared on disposal. Retain just the unread
+        // suffix for the new owner, before that lease ends (spec/HANDOFF.md).
+        var stream = new PrefixedStream(transport, input.AsSpan(pos, end - pos).ToArray());
+        return new ClientHandoff(switchStatus, responseFields, stream);
+    }
+
+    async Task AcceptSwitch(bool connect, string? protocol, int remaining)
+    {
+        while (true)
+        {
+            string start = await Line();
+            int status = Status(start);
+            var negotiation = new Negotiation();
+            bool framing = false;
+            int budget = Limits.SectionBytes - start.Length - 2;
+            for (int fields = 0; ; fields++)
+            {
+                var raw = await Line();
+                budget -= raw.Length + 2;
+                if (budget < 0) throw new InvalidDataException("Head too large");
+                if (raw.Length == 0) break;
+                if (fields >= Limits.Fields) throw new InvalidDataException("Too many fields");
+                var (key, value) = Field(raw);
+                if (status == 101 || status >= 200) responseFields?.Add(new(key, value));
+                if (key == "connection") negotiation.Connection(value);
+                if (key == "upgrade" && status == 101) negotiation.Upgrade(value, protocol);
+                framing |= key is "content-length" or "transfer-encoding";
+            }
+            switchStatus = status;
+            // RFC 9112 §6.3. A successful CONNECT ignores both framing fields,
+            // even when both are present. No decoder may consume the tunnel.
+            if (negotiation.Closing) throw new InvalidDataException("Connection closing");
+            if (connect && status is >= 200 and < 300) return;
+            if (framing) throw new InvalidDataException("Unexpected framing on switch");
+            // RFC 9110 §§7.8 and 15.2.2. A 200 may advertise Upgrade.
+            // Require 101 and the single offered layer before transfer.
+            // CVE-2024-23326 motivated the status control in evidence/SWITCHES.md.
+            if (!connect && status == 101 && negotiation.Selected && negotiation.Nominated) return;
+            if (status == 101 || status >= 200) throw new InvalidDataException("Switch refused");
+            if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
+        }
+    }
+}

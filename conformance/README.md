@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 65 behaviors across eleven profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 65 behaviors across eleven network profiles. Scripted [reader](#control-the-last-read) and [handoff](#transfer-a-client-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -112,7 +112,7 @@ python conformance/suite.py adapters.json --require server --require client > co
 
 Each `--require` applies to **every** candidate. Use `--require-all-for NAME` to require a particular candidate and every profile on it. Removing that candidate or one of its profiles then fails the check even if other candidates pass. The checker validates the whole manifest before starting a process. A candidate can assign each profile to one command. Commands run in the current working directory. Use separate arguments without shell quoting inside the JSON. Ports default to ephemeral. For a fixed port, add a numeric `port` beside `command`. The report includes command arguments, so keep secrets out of them.
 
-The suite prints a summary to stderr. The JSON records the hashes of the manifest, vectors, observers, shutdown helper and suite runner. Each candidate has one row per profile. A failure ends that profile, preserves the failing case and lists unrun cases under `untested`. The next profile can still run. A missing adapter leaves an entire profile untested. Exit 0 means every configured profile and read mode passed. Exit 1 means a test or launch failed. Invalid configuration or a missing required profile returns 2. Save the report alongside your candidate revision and binary hashes. Run [the proof checks](#3-connect-an-implementation-to-a-proof) separately.
+The suite prints a summary to stderr. The JSON records the hashes of the manifest, vectors, observers, shutdown helper and suite runner. Each candidate has one row per profile. A failure ends that profile, preserves the failing case and lists unrun cases under `untested`. The next profile can still run. A missing adapter leaves an entire profile untested. Exit 0 means all configured profiles, read modes and handoffs passed. Exit 1 means a test or launch failed. Invalid configuration or a missing required profile returns 2. Save the report alongside your candidate revision and binary hashes. Run [the proof checks](#3-connect-an-implementation-to-a-proof) separately.
 
 A client with a [scripted transport](#control-the-last-read) can also supply `controlledReads` alongside `adapters`. The command must handle both [exact widths](#control-the-last-read) and [terminal events](#distinguish-a-read-error-from-eof). You can start here before wiring up TCP. Save this as `reader.json`.
 
@@ -138,7 +138,8 @@ The [project manifest](project.json) is a worked example. Its programs come from
 ```sh
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
-    --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" > coverage.json
+    --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
+    --require-handoff-for ".NET 11" > coverage.json
 ```
 
 Each public library covers 951 schedules. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
@@ -305,6 +306,38 @@ Test every prefix from the six EOF vectors with both endings. Deliver the prefix
 [ReadEnd](../lean/ReadEnd.lean) proves the publication rule for arbitrary segment sizes given valid prefixes and truthful boundaries. With `--lean`, the checker also compares the observer against the model on all 1,572 schedules. This models a reported read error. It cannot establish when a particular OS or TLS library will deliver an error.
 
 The project adapters implement the same input protocol with a [Blood network effect](https://github.com/davidfowl/http11/blob/main/tests/library/blood/window.blood), a [native Rattle transport](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/window.rs) and a [.NET stream](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/WindowProbe.cs). Keep the expected answers out of these adapters.
+
+### Transfer a client connection
+
+A client can accept a tunnel and still lose the first byte. Give the HTTP reader `HTTP/1.1 200 OK\r\n\r\n` followed by bytes `00 ff` in answer to CONNECT. The head ends at byte 19. In the table, each transport read supplies as many bytes as fit, up to its width.
+
+| Width | Fetched when the client hands off | Already buffered | Still on transport | New owner's input |
+|---|---:|---|---|---|
+| 1 | 19 | empty | `00 ff` | `00 ff` |
+| 2 | 20 | `00` | `ff` | `00 ff` |
+| 21 | 21 | `00 ff` | empty | `00 ff` |
+
+Run the [handoff observer](handoff.py) with a fresh duplex test transport per input line. This check covers a bodyless single-offer client. It needs no real destination.
+
+```sh
+python conformance/handoff.py -- ./my-client --handoff
+```
+
+Read `OP WIDTH INPUT_HEX` from stdin. Return EOF after the input. A dash denotes zero bytes. Limit each read to `WIDTH`, the receiving buffer and the remaining input. These short cases assume the reader has space for the requested width. Set the interim limit to one. Use `Host: origin.test:443` and the following requests with no additional fields or body.
+
+| OP | Request line | Additional fields |
+|---|---|---|
+| `connect` | `CONNECT origin.test:443 HTTP/1.1` | None |
+| `upgrade` | `GET /chat HTTP/1.1` | `Connection: Upgrade` and `Upgrade: chat/Ab` |
+| `bare` | `GET /chat HTTP/1.1` | `Connection: Upgrade` and `Upgrade: chat` |
+
+Record the fetched count at the decision. Verify that a second HTTP operation fails locally. On success, dispose the HTTP client, write `00 ff` through the new owner and read the stream to EOF in small pieces. Check that the transport closes exactly once when the owner disposes it. On refusal or incomplete input, require no owner, no opaque write and a retired connection.
+
+Print `STATUS FETCHED PAYLOAD_HEX WRITES_HEX` per line. Use `failed` for refusal and `-` for an empty payload. Include the entire outbound request and any opaque bytes in `WRITES_HEX`. A successful switch to an empty stream still has a status and emits the two bytes. Only a rejected switch has no owner. See the [C# adapter](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/HandoffProbe.cs).
+
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives CONNECT success precedence over framing fields. [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires a compatible Upgrade selection. This profile chooses a single layer, refuses a close option, and closes on refusal. It checks 841 schedules including every truncation before four successful heads end and each read width through a binary suffix. In CI add `"handoff": ["./my-client", "--handoff"]` beside `adapters` and pass `--require-handoff-for NAME`. The report lists `handoffs` separately. A missing adapter stays untested.
+
+[HandoffReads.ownership](../lean/HandoffReads.lean) accounts for the prefix drained by the application, the bytes still buffered and the bytes yet to arrive. It assumes a valid field block and an authorized switch. The [Switch model](../tla/Switch.tla) explores three request intents, five response classes and two opaque bytes, with weak fairness of work as a whole. TLC checks 372 states. The discard mutation can finish with no payload. The checker maps that failure to `switch.discard` above and removes `Exact` to show why checking completion alone misses it. None of these checks proves an adapter faithfully reports ownership.
 
 ### Uploads with simultaneous responses
 

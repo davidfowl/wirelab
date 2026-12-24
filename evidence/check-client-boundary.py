@@ -10,8 +10,9 @@ from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from conformance import run, window
-from verification.client_reuse import blood, cil_caller
+from conformance import handoff, run, window
+from verification.switch_path import INSPECT, extract as switch_branch
+from verification.client_reuse import blood, cil_caller, cil_handoff
 from verification.outbound import csharp, translate_clauses
 
 
@@ -113,6 +114,48 @@ def check_orderly(command):
     print("Altered reader passed", sum(r["schedules"] for r in results), "EOF schedules.")
 
 
+def check_dropped_prefix(work):
+    copy_client(work)
+    reader = work / "src/csharp/SwitchReader.cs"
+    text = reader.read_text()
+    suffix = "input.AsSpan(pos, end - pos).ToArray()"
+    if text.count(suffix) != 1:
+        raise RuntimeError("Expected a single buffered handoff")
+    reader.write_text(text.replace(suffix, "Array.Empty<byte>()"))
+    build(work, "tests/library/csharp")
+    output = Path("tests/library/csharp/bin/Release/net11.0")
+    snapshots = []
+    for project in (root, work):
+        assembly = project / output / "Http11.dll"
+        switch_branch(assembly, work / "SwitchBytes.lean")
+        table = subprocess.check_output(["dotnet", INSPECT, "upgrade-table", assembly])
+        snapshots.append((table, (work / "SwitchBytes.lean").read_bytes()))
+    if snapshots[0] != snapshots[1]:
+        raise RuntimeError("Changed the selection decision while dropping the suffix")
+    cil_handoff(root / output / "Http11.dll")
+    try:
+        cil_handoff(work / output / "Http11.dll")
+    except ValueError as error:
+        if str(error) != "unexpected CIL handoff copy":
+            raise
+        print("The copy check rejected the discarded suffix.")
+    else:
+        raise RuntimeError("CIL check missed the dropped prefix")
+    command = ["dotnet", str(work / output / "Checks.dll"), "--handoff"]
+    for label in ("tunnel width=2", "switch.discard"):
+        [case] = [c for c in handoff.schedules() if c[0] == label]
+        try:
+            handoff.check(command, [case])
+        except ValueError as error:
+            missing = case[5] - len(b"HTTP/1.1 200 OK\r\n\r\n")
+            expected = f"{label}: expected {len(case[6])} opaque bytes, got {case[6][missing:].hex() or '-'}"
+            if str(error) != expected:
+                raise
+            print("Unchanged Upgrade decision. The controlled reader caught lost data.", error)
+        else:
+            raise RuntimeError("Observer missed the discarded prefix")
+
+
 def check_read_error(work):
     # A transport failure must never supply the delimiter of a body.
     copy_client(work)
@@ -201,6 +244,7 @@ def check_late_send(work):
 if __name__ == "__main__":
     with TemporaryDirectory() as temp:
         check_contract(Path(temp))
+        check_dropped_prefix(Path(temp) / "handoff")
         check_read_error(Path(temp) / "error")
         check_lost_byte(Path(temp) / "lost")
         check_late_send(Path(temp) / "late")
