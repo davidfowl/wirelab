@@ -15,6 +15,13 @@ CONTINUE = (b"POST /echo HTTP/1.1\r\nHost: example.org\r\n"
             b"Expect: 100-continue\r\nContent-Length: 4\r\n\r\n")
 NEXT = fetch(b"/next")
 LENGTH = 16 * 1024 * 1024
+PULL = b"POST /pull HTTP/1.1\r\nHost: example.org\r\n"
+# Prefix, progress byte, remainder and trailer count at the verified end.
+READS = {
+    "read": (PULL + b"Content-Length: 4\r\n\r\nd", b"o", b"ne", 0),
+    "trailers": (PULL + b"Transfer-Encoding: chunked\r\n\r\n1\r\nd\r\n0\r\nX-End: y", b"e", b"s\r\n\r\n", 1),
+}
+BODY_MS = 1000
 
 
 def body_prefix(reader, expire, fill=b"w"):
@@ -133,6 +140,9 @@ def pause(proc, sock, reader, phase, index=None):
     elif phase == "held":
         sock.sendall(fetch(b"/held") + NEXT)
         observe(proc, "entered")
+    elif phase in READS:
+        sock.sendall(READS[phase][0])
+        observe(proc, "reading")
     elif phase == "continue":
         sock.sendall(CONTINUE)
         reply(reader, {"status": 100})
@@ -159,6 +169,15 @@ def finish(sock, reader, phase, expire):
     equal(reader.read(1), b"", "no extra status, bytes or fabricated completion")
 
 
+def read_result(proc, sock, phase, failed):
+    _, progress, tail, count = READS[phase]
+    if failed:
+        observe(proc, "failed")
+    else:
+        sock.sendall(progress + tail + NEXT)
+        observe(proc, f"complete {count}")
+
+
 def writer_plan(phase, expire, resume):
     if phase not in ("writers", "mixed"):
         if resume is not None:
@@ -172,14 +191,17 @@ def writer_plan(phase, expire, resume):
     return tuple(i for i in (1, 2, 3) if i not in resume)
 
 
-def schedule(command, phase, expire, measure=False, port=0, resume=None):
+def schedule(command, phase, expire, measure=False, port=0, resume=None, deadline=False):
     blocked = writer_plan(phase, expire, resume)
     with socket.socket() as reserve:
         reserve.bind((HOST, port))
         address = reserve.getsockname()
     grace = 1000 if expire else 5000
     port = address[1]
-    with child(command + [str(port), str(grace)], port, stdin=subprocess.PIPE,
+    args = [str(port), str(grace)]
+    if phase in READS:
+        args.append(str(BODY_MS if deadline else 2 * grace))
+    with child(command + args, port, stdin=subprocess.PIPE,
                stdout=subprocess.PIPE, bufsize=0) as proc, proc.stdin, ExitStack() as stack:
         def connect(small_window=False):
             sock = stack.enter_context(socket.socket())
@@ -209,7 +231,9 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None):
                       "mixed": ("write",) * 3}.get(phase, (phase,))
             for i, kind in enumerate(phases, 1):
                 sock, reader = connect(kind == "write")
+                sent = time.monotonic()
                 pause(proc, sock, reader, kind, i if numbered else None)
+                paused = time.monotonic()
                 active.append((sock, reader, kind))
         queues = {}
         if measure:
@@ -217,6 +241,11 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None):
             if numbered:
                 queues["beforeStop"] = send_queues(active)
 
+        if deadline:
+            # Put half a body budget between admission and stop. A timer
+            # restarted on either progress or stop will now finish too late.
+            check_grace([active[0][0]], proc.stdout, BODY_MS / 2000)
+            active[0][0].sendall(READS[phase][1])
         start = time.monotonic()
         signal(proc, "stop")
         observe(proc, "draining")
@@ -233,7 +262,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None):
 
         if measure and numbered:
             queues["draining"] = send_queues(active)
-        signal(proc, "wait" if expire else "release")
+        signal(proc, "wait" if expire or deadline else "release")
         received = {}
         if numbered:
             # Only open one window at a time. A worker waiting for an
@@ -245,13 +274,26 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None):
                 raise TimeoutError("readable peers did not finish during grace")
             if measure and phase == "mixed":
                 queues["afterTwoFinished"] = send_queues(active[:1])
+        if deadline:
+            check_grace(waiting, proc.stdout, sent + BODY_MS / 1000 - 0.05 - time.monotonic())
         if expire:
+            if phase in READS:
+                check_grace(waiting, proc.stdout, start + grace / 2000 - time.monotonic())
+                active[0][0].sendall(READS[phase][1])
             check_grace(waiting, proc.stdout, start + grace / 1000 - 0.05 - time.monotonic())
         if numbered:
             interruptions(proc, blocked)
         else:
             for sock, reader, kind in active:
-                finish(sock, reader, kind, expire)
+                if kind in READS:
+                    read_result(proc, sock, kind, expire or deadline)
+                    observed = time.monotonic()
+                    read_ms = (observed - paused) * 1000
+                    if expire and (observed - start) * 1000 >= grace * 1.35:
+                        raise TimeoutError("read survived the shared grace period")
+                    if deadline and read_ms >= BODY_MS * 1.35:
+                        raise TimeoutError(f"body deadline extended to {read_ms:.1f} ms")
+                finish(sock, reader, kind, expire or deadline)
         observe(proc, "stopped TimedOut 0" if expire else "stopped Drained 0")
         elapsed = time.monotonic() - start
         if measure:
@@ -278,6 +320,8 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None):
         equal(proc.wait(timeout=TIMEOUT), 0, "adapter exit")
         equal(proc.stdout.read(1), b"", "unexpected host events")
         report = {"stop_ms": round(elapsed * 1000, 1), "restart": True}
+        if phase in READS:
+            report["read_ms"] = round(read_ms, 1)
         if numbered:
             report["bodyBytes"] = [received[i] for i in (1, 2, 3)]
             if measure:
@@ -293,8 +337,12 @@ def observe_cases(cases, command, port, measure=False):
             phase, expire = case["phase"], case["expire"]
             if type(expire) is not bool or (phase == "empty" and expire) or (phase == "mixed" and not expire):
                 raise ValueError("invalid shutdown outcome")
-            equal(case["id"], f"shutdown.{phase}.{'expire' if expire else 'finish'}", "schedule")
-            report = schedule(command, phase, expire, measure, port, case.get("resume"))
+            deadline = case.get("deadline", False)
+            if type(deadline) is not bool or (deadline and (expire or phase not in READS)):
+                raise ValueError("invalid body deadline schedule")
+            ending = "deadline" if deadline else "expire" if expire else "finish"
+            equal(case["id"], f"shutdown.{phase}.{ending}", "schedule")
+            report = schedule(command, phase, expire, measure, port, case.get("resume"), deadline)
         except Exception as exc:
             yield dict(id=case["id"], passed=False, error=str(exc))
             return

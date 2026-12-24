@@ -1,4 +1,4 @@
-"""Challenge admission and independent writer progress in separate temporary C# builds."""
+"""Challenge admission, competing deadlines and writer progress in temporary C# builds."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -37,6 +37,26 @@ with tempfile.TemporaryDirectory() as tmp:
         print("The response and EOF passed. The host counter caught one late handler call.")
     else:
         raise RuntimeError("Missing witness. Check whether the successor was buffered before stop.")
+
+    # Stop must not buy the application a fresh request body budget.
+    enter = "                if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"
+    if original.count(enter) != 1:
+        raise ValueError("unexpected streaming dispatch")
+    source.write_text(original.replace(enter, """                using var renew = handling == BodyHandling.Pull
+                    ? draining.Register(() => timeout.CancelAfter(options.BodyTimeout)) : default;
+""" + enter))
+    command = build(work)
+    for phase in ("read", "trailers"):
+        schedule(command, phase, False)
+        schedule(command, phase, True)
+        try:
+            schedule(command, phase, False, deadline=True)
+        except TimeoutError as error:
+            if not str(error).startswith("body deadline extended"):
+                raise
+            print(phase, "passed completion and grace expiry.", error)
+        else:
+            raise RuntimeError("Restarting the body deadline passed")
 
     # Restore the gate. Leave one byte per socket visible so all three
     # operations have started, then serialize the rest behind a shared lock.

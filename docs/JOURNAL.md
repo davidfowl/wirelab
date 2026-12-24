@@ -1848,3 +1848,19 @@ The CONNECT option raised a question about an ordinary GET. Could opting in to a
 In native Rattle, changing the caller passed even the 4,080 new schedules. We had previously credited the CONNECT work with rejecting closing interim responses. The [reader already did that](https://github.com/davidfowl/http11/blob/93e41c6/src/rattle/src/message.rs#L283), including for a 101. We let a closing 101 through that check as well. The same one-byte case now caught Rattle handing the stream to the wrong owner.
 
 [Lean](../lean/ConnectGate.lean) explains why the first edit was invisible given the reader rule. [TLC](../tla/ClosePolicy.tla) found the bad handoff and accepted the altered model when we removed the safety property. The C# selector proof also passed because the change came before the selector. We extended the check to the preceding branch. We still have to establish that the actual readers deliver the classified inputs the proofs assume.
+
+## 146 · Drained with a failed read
+
+Stop a listener after the application has consumed one byte. Give it five seconds of grace with half a second left on the upload. All three hosts reported Drained. All three applications reported failure. [Both observations were correct](../spec/SHUTDOWN.md#can-a-failed-upload-count-as-drained). One describes retirement of the worker, the other describes completion of the HTTP message.
+
+A temporary C# change reset the body timeout on stop. Success and grace expiry still worked. We had to let the older timer win to notice the extra half second, and we had to time it. The altered host still reported Drained. The same problem survived in the model when we removed the original deadline invariant. We now keep both clocks in the proof and test a blocked read and a blocked trailer drain separately.
+
+## 147 · Handling a feature and offering it to applications
+
+The [Go Early Hints test](../comparison/PARITY.md) made a useful distinction. Go exposed each 103 to its trace callback. Our three readers correctly kept both sets of hints out of the final response, then read the next reply. Our applications have no way to see the hints, and our handlers cannot produce the same sequence. A passing protocol test and an open API feature belong on separate rows.
+
+## 148 · A smaller allocation is easier to show than a faster server
+
+We removed the intermediate mixed-case field name in .NET 11. Host gets its existing canonical string. An exact comparison matters. A temporary prefix comparison caused a valid Host-X field to collide with Host. The Lean example and the public handler test both caught the change.
+
+[Eight paired runs](../bench/csharp/fields) saved 64 bytes per short GET and 1,664 with fifty extra fields. A request with one wide field allocated less but had a worse median CPU time. The [seven-server run](../bench/csharp/fields#how-do-the-seven-servers-compare-now) put nginx first on median CPU and native Rattle first on peak memory for the short GET. The workload leaves many questions open, including which design handles slow readers best at the same offered load.

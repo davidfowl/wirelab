@@ -44,9 +44,38 @@ The public result describes **connection slots**. A normal drain can include an 
 |---|---|
 | [Lean](../lean/Shutdown.lean) | Over any finite post-stop history, an exchange remains live exactly when it started live, has no retirement and elapsed time is less than the original grace. A step that grants a new ID or renews time violates the adapter laws. |
 | [TLA+](../tla/Shutdown.tla) | One active exchange, one idle slot, one queued successor, two ticks and a new generation. Weak fairness applies to work as a whole. TLC visits 45 states and checks progress and deadlock. Late dispatch, a fabricated terminator, immediate abort, renewed grace, early restart and missing close each fail a separate property. Remove `NoSuccessor` and the late dispatch passes in 45 states. |
-| [Loopback](../conformance/shutdown.py) | Fourteen schedules per public listener. Stop an empty listener, release or expire one of four active phases alongside two waiting slots, release or expire three paused producers together, then test three concurrent writes under three different reading schedules. Check response boundaries, the application counter, connection refusal and same-process restart on the same address. |
+| [Loopback](../conformance/shutdown.py) | Twenty schedules per public listener. Include completion and both timeout orders for application reads and trailer drains. Stop an empty listener, release or expire one of four active phases alongside two waiting slots, release or expire three paused producers together, then test three concurrent writes under three different reading schedules. Check response boundaries, the application counter, connection refusal and same-process restart on the same address. |
 
 The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
+
+## Can a failed upload count as drained?
+
+Yes. The host reports whether its workers retired within grace. The handler reports whether a particular message completed. [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) requires treating an unfinished message as incomplete. Our local policy suppresses the handler's success response on either timeout. The timing and silent close are policy choices.
+
+Start an upload of `done` and consume `d` in the handler. A second variant delivers `1\r\nd\r\n0\r\nX-End: y`. The application has seen all the content but cannot see the unfinished trailer. It calls drain. The peer can now finish, send one more byte or remain silent.
+
+| Peer action | What the handler observes | HTTP result | Host result |
+|---|---|---|---|
+| Finish after stop and queue another GET | Exact fixed body or one completed trailer | One 200 with close, no successor dispatch | Drained |
+| Progress halfway through one second of grace | Read fails, retry fails | EOF without a response | TimedOut |
+| Progress halfway through a one-second body budget, then stop with five seconds of grace | Read fails, retry fails | EOF without a response | Drained |
+
+```mermaid
+sequenceDiagram
+    participant P as Peer
+    participant A as Handler
+    participant H as Host
+    P->>A: Start body, application reads d
+    P->>A: More input around 500 ms
+    H->>A: Stop admission, grace ends around 5500 ms
+    A-->>H: Body read fails around 1000 ms
+    H-->>P: EOF, suppress handler success
+    Note over H: All slots retired within grace
+```
+
+We made a [temporary C# build](../evidence/check-shutdown.py) grant a fresh body timeout at stop. **Both completion and grace expiry still passed**, for both input forms. With the earlier body timer the altered reads lasted about 1,545 ms. The original six body-first trials across [the three hosts](../tests/library) took 993–1,008 ms from observing the first byte in the handler. All six reported Drained. A status check alone misses this difference.
+
+[Lean](../lean/ReadShutdown.lean) composes the phase clock and host admission laws over arbitrary finite traces. Elapsed time since stop must be strictly less than both remaining budgets. This assumes both clocks account for the same gaps. [TLC](../tla#which-timer-ends-the-read) accepts a reset when we remove the original-budget invariant. The runner checks the resulting trace against a portable schedule. The socket probe observes handler entry after a byte, not the exact instant a worker blocks in the kernel. A wall clock cannot establish exact equality, all cancellation races or the behavior of an application that never returns.
 
 ## What did the native proof miss?
 
@@ -56,7 +85,7 @@ The [independent check](../evidence/check-shutdown-action.py) translates the act
 
 ## What did the host retain?
 
-On Linux we sampled the adapter process before connecting, once three clients were paused and after the stopped report, before rebinding. All thirteen occupied schedules per adapter gave the same counts. Cells show socket descriptors followed by distinct sockets in parentheses.
+On Linux we sampled the adapter process before connecting, once three clients were paused and after the stopped report, before rebinding. All nineteen occupied schedules per adapter gave the same counts. Cells show socket descriptors followed by distinct sockets in parentheses.
 
 | Public listener | Ready | Paused | Stopped |
 |---|---:|---:|---:|

@@ -113,9 +113,9 @@ if (args is ["--eof", var endpoint, var method, var count])
     return;
 }
 
-if (args is ["--shutdown", var bind, var milliseconds])
+if (args is ["--shutdown", var bind, var milliseconds, ..] && args.Length <= 4)
 {
-    await ShutdownProbe.Run(int.Parse(bind), int.Parse(milliseconds));
+    await ShutdownProbe.Run(int.Parse(bind), int.Parse(milliseconds), args.Length == 4 ? int.Parse(args[3]) : null);
     return;
 }
 

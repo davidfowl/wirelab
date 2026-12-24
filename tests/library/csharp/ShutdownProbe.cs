@@ -4,7 +4,7 @@ using Http11;
 // Test-only host control. The release path must still work after accept stops.
 static class ShutdownProbe
 {
-    public static async Task Run(int port, int milliseconds)
+    public static async Task Run(int port, int milliseconds, int? bodyMs)
     {
         var options = new ServerOptions
         {
@@ -15,7 +15,10 @@ static class ShutdownProbe
         int successors = 0;
         var outstanding = new ConcurrentQueue<(Task Transport, Task Report)>();
         using var stop = new CancellationTokenSource();
-        var listener = HttpServer.ListenGracefullyAsync(options, Handle, stop.Token);
+        var reads = new ConcurrentQueue<Task<HttpResponse>>();
+        var listener = bodyMs is int budget
+            ? HttpServer.ListenGracefullyAsync(options with { BodyTimeout = TimeSpan.FromMilliseconds(budget) }, Pull, stop.Token)
+            : HttpServer.ListenGracefullyAsync(options, Handle, stop.Token);
         if (listener.IsCompleted) await listener;
         Console.WriteLine("ready");
         Expect("stop");
@@ -31,6 +34,9 @@ static class ShutdownProbe
             default: throw new InvalidDataException("Expected release or wait");
         }
         var result = await listener;
+        // A cancelled listener joins outstanding input I/O. The application
+        // continuation can still be about to report the result.
+        foreach (var read in reads) await read;
         bool interrupted = false;
         foreach (var write in writes)
         {
@@ -68,6 +74,51 @@ static class ShutdownProbe
                 if (id != 'w')
                     Console.WriteLine($"{(pending.IsCompletedSuccessfully ? "written" : "interrupted")} {id}");
             }
+        }
+
+        ValueTask<HttpResponse> Pull(HttpRequest request, HttpRequestBody body, CancellationToken token)
+        {
+            if (request.Path != "/pull") return Handle(request, token);
+            var read = ReadAsync(body, token);
+            reads.Enqueue(read);
+            return new(read);
+        }
+
+        static async Task<HttpResponse> ReadAsync(HttpRequestBody body, CancellationToken token)
+        {
+            byte[] data = new byte[4];
+            if (await body.ReadAsync(data.AsMemory(0, 1)) != 1 || data[0] != 'd' || body.IsComplete)
+                throw new InvalidDataException("Missing first byte");
+            Console.WriteLine("reading");
+            try
+            {
+                if (body.ContentLength.HasValue)
+                {
+                    int offset = 1;
+                    while (offset < data.Length)
+                    {
+                        int n = await body.ReadAsync(data.AsMemory(offset));
+                        if (n == 0) throw new EndOfStreamException();
+                        offset += n;
+                    }
+                    if (!data.AsSpan().SequenceEqual("done"u8)) throw new InvalidDataException();
+                }
+                else await body.DrainAsync();
+                Console.WriteLine($"complete {body.Trailers.Count}");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                if (body.IsComplete) throw new InvalidDataException("Cancelled read reached end");
+                try
+                {
+                    await body.DrainAsync();
+                    throw new InvalidOperationException("Retry succeeded");
+                }
+                catch (Exception e) when (e is ObjectDisposedException or IOException) { }
+                Console.WriteLine("failed");
+            }
+            // Try to return success even if the application caught cancellation.
+            return HttpResponse.Text("done");
         }
 
         async ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)

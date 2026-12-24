@@ -15,13 +15,13 @@ ROOT = HERE.parent
 MODULES = ("Handoff", "Relay", "EchoRelay", "HandoffReads", "Upgrade", "HandoffDecision", "ConnectPolicy", "ServerHandoff",
            "Sections", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "UpgradeMember", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "PhaseClock", "VectoredWrite", "PipelineWrite", "DelayedDelivery", "Retirement", "SwitchDeadline", "ClientPipeline", "ClientReuse", "ClientBoundary", "ReadEnd", "Download", "ClientWindow", "Duplex", "UploadPolicy",
-           "Expect", "ContinueWait", "SourceRead", "RequestEnd", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
+           "Expect", "ContinueWait", "SourceRead", "RequestEnd", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown", "ReadShutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
@@ -40,10 +40,12 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ConnectPolicy", "EchoRelay", "SwitchDeadline", "Retirement", "DelayedDelivery", "PipelineWrite", "ClientPipeline", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
+        if name in ("Check", "ConnectPolicy", "EchoRelay", "SwitchDeadline", "Retirement", "DelayedDelivery", "PipelineWrite", "ClientPipeline", "ReadShutdown", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
             claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
+            if name == "ReadShutdown":
+                claims = ("ReadShutdown.permitted", "ReadShutdown.renewed")
             if name == "ShutdownDecision":
                 claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
             if name == "UpgradeControl":
@@ -484,6 +486,9 @@ def model(work, jar):
     check_model(work, jar, "Shutdown", {"late": "NoSuccessor", "zero": "Completion",
                "early": "Grace", "renew": "OneDeadline", "rebind": "Quiescent", "persist": "Announce"})
     check_model(work, jar, "Shutdown", {"late": None}, omit="NoSuccessor")
+    check_model(work, jar, "ReadShutdown", {"renew": "OriginalBudget", "publish": "Publication",
+                                           "blame": "Accounting"})
+    check_model(work, jar, "ReadShutdown", {"renew": None}, omit="OriginalBudget")
     check_model(work, jar, "Writers", {"serial": "Independent", "swap": "OwnWindow",
                 "cascade": "Grace", "renew": "OneBudget", "early": "Accounted"})
     check_model(work, jar, "Writers", {"serial": None}, omit="Independent")
@@ -658,6 +663,17 @@ def check_model(work, jar, name, faults, omit=None):
             if row != (f"GET 1 {head.hex()} error\n", f"failed - {len(head)} refused error"):
                 raise RuntimeError("missing transport replay for " + label)
             print("ClientEOF swallow trace maps to", label)
+        if name == "ReadShutdown" and prop:
+            last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
+            phase, plan = (last[k].strip('"') for k in ("phase", "plan"))
+            label = f"shutdown.{phase}.{plan}"
+            cases = json.loads((HERE / "cases.json").read_text())["cases"]
+            case, = [c for c in cases if c["id"] == label]
+            if (phase != case["phase"] or plan == "finish" or case["expire"] != (plan == "expire")
+                    or case.get("deadline", False) != (plan == "deadline")
+                    or fault == "renew" and (plan != "deadline" or last["now"] != "2")):
+                raise RuntimeError("unexpected read shutdown trace " + str(last))
+            print("ReadShutdown", fault, "maps to", label)
         if name == "Writers" and prop == "Independent":
             # Keep the first model counterexample executable on real sockets.
             states = result.stdout.split("State ")[1:]

@@ -164,7 +164,8 @@ fn main() -> std::io::Result<()> {
         return eof::run(&args.next().unwrap(), &args.next().unwrap(), args.next().unwrap().parse().unwrap());
     }
     if port == "--shutdown" {
-        return shutdown::run(&args.next().unwrap(), args.next().unwrap().parse().unwrap());
+        return shutdown::run(&args.next().unwrap(), args.next().unwrap().parse().unwrap(),
+            args.next().map(|arg| arg.parse().unwrap()));
     }
     let options = ServerOptions { max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4, ..ServerOptions::default() };
     let gate = Arc::new(Gate { open: Mutex::new(false), changed: Condvar::new() });

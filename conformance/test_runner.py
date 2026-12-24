@@ -264,16 +264,36 @@ class ObserverTests(unittest.TestCase):
 
     def test_shutdown_control(self):
         cases = [c for c in self.cases.values() if c["id"].startswith("shutdown.")]
-        self.assertEqual(len(cases), 14)
+        self.assertEqual(len(cases), 20)
         with patch("shutdown.schedule", return_value={"stop_ms": 1, "restart": True}) as schedule:
             events = list(suite.run.observe("shutdown", cases, ["host"], 0))
             self.assertTrue(all(e["passed"] for e in events))
-            self.assertEqual(schedule.call_count, 14)
+            self.assertEqual(schedule.call_count, 20)
             schedule.reset_mock()
             wrong = dict(cases[0], expire=True)
             [failure] = suite.run.observe("shutdown", [wrong], ["host"], 0)
             self.assertFalse(failure["passed"])
             schedule.assert_not_called()
+
+    def test_shutdown_body_deadline(self):
+        for updates in (dict(expire=True), dict(phase="held", id="shutdown.held.deadline"),
+                        dict(deadline=1), dict(deadline=False)):
+            case = dict(self.cases["shutdown.read.deadline"], **updates)
+            with patch("shutdown.schedule") as schedule:
+                [failure] = shutdown.observe_cases([case], ["host"], 0)
+                self.assertFalse(failure["passed"])
+                schedule.assert_not_called()
+
+    def test_shutdown_body_observations(self):
+        for phase, wrong in (("read", b"complete 1"), ("trailers", b"complete 0")):
+            with socket.socket() as peer:
+                with patch.object(shutdown, "control_line", return_value=b"complete 0"):
+                    with self.assertRaises(ValueError):
+                        shutdown.read_result(None, peer, phase, True)
+            with socket.socket() as dummy:
+                with patch.object(shutdown, "control_line", return_value=wrong), patch.object(socket.socket, "sendall"):
+                    with self.assertRaises(ValueError):
+                        shutdown.read_result(None, dummy, phase, False)
 
     def test_shutdown_writer_plan(self):
         self.assertEqual(shutdown.writer_plan("mixed", True, [2, 3]), (1,))

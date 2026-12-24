@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 65 behaviors across eleven network profiles. [Request bodies](#stream-a-request-into-a-handler), [source cursor](#how-far-can-a-client-read-from-an-upload), [download](#stream-a-reply), [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 71 behaviors across eleven network profiles. [Request bodies](#stream-a-request-into-a-handler), [source cursor](#how-far-can-a-client-read-from-an-upload), [download](#stream-a-reply), [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -33,19 +33,20 @@ python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-
 
 ### Graceful shutdown adapter
 
-Run the shutdown profile from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.
+Run the shutdown profile from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period unless a third argument specifies a request body budget in milliseconds. That argument selects the streaming request handler for the first generation. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.
 
 ```sh
 python conformance/run.py --case shutdown.mixed.expire shutdown -- ./my-lifecycle-adapter
 python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean --shutdown-action conformance/ShutdownAction.lean
 ```
 
-Start with an empty listener. Once the adapter can stop and restart it, exercise a busy listener. The fourteen schedules share the same control protocol.
+Start with an empty listener. Once the adapter can stop and restart it, exercise a busy listener. The twenty schedules share the same control protocol.
 
 | Cases | State at stop | Expected outcome |
 |---|---|---|
 | `shutdown.empty.finish` | No connections | Drain immediately and restart. |
 | `held`, `stream`, `continue`, `write` | Two clients complete a probe. One stays idle, one starts a partial next head. A third pauses in the named phase. | Close the first two. Let the third finish on release or cancel it on expiry. |
+| `read`, `trailers` | Same two waiting clients. The handler consumed a byte and needs the rest of the body or trailer section. | Finish on release, cancel at grace expiry, or fail under an earlier body deadline while the host drains normally. |
 | `shutdown.full.finish` and `shutdown.full.expire` | Three clients each receive the first chunk. | Release all producers together or expire all three under a single deadline. |
 | `shutdown.writers.finish` | Three 16 MiB writes are pending. | Read 3, 2, 1 in sequence. Each must complete independently. |
 | `shutdown.writers.expire` | Same three pending writes. | Read nothing until all three writes have been interrupted and the host has stopped. |
@@ -59,14 +60,17 @@ Implement the following fixture behavior on top of the public server API. Return
 | GET /held | Print `entered` from the handler. Wait for release before returning `done`. |
 | GET /stream | Write one chunk containing `d`. Wait for release before writing a chunk containing `one` and ending normally. |
 | POST /echo | Accept a four-byte upload with Expect. The client waits for 100 Continue before asking the host to stop. Echo the bytes when received. |
+| POST /pull | Read exactly `d` and print `reading`. For fixed length read the remaining `one`. For chunked input drain through the end of trailers. Print `complete N` with the actual trailer count or `failed` after confirming a failed operation cannot be retried successfully. Try to return `done` in both cases. |
 | GET /write | Write 16 MiB of lowercase `w` while host control remains responsive. Print `writing` when starting the write. Check that the write is still pending at stop and that its final result agrees with the shutdown outcome. |
 | GET /write/N | For N equal to 1, 2 or 3, repeat its ASCII digit for 16 MiB. Print `writing` once per write. Report `written N` on success or `interrupted N` on cancellation, as each operation completes. |
 | GET /next | Count every invocation, including when writing the response fails. |
 
 1. Print `ready` after binding. When stdin says `stop`, close admission and the listener, initiate draining, then print `draining`. Leave the host control pipe operational.
-2. Read `release` or `wait`. Release permits the paused handler or producer to proceed. Wait leaves it paused for the grace period. The client controls upload and socket progress. Run both variants with a five-second grace for release and one second for expiry.
+2. Read `release` or `wait`. Release permits the paused handler or producer to proceed. Wait leaves it paused until the first applicable deadline. The client controls upload and socket progress. Run both variants with a five-second grace for release and one second for expiry.
 3. For numbered writes, start with all operations pending. Keep their results separate. Flush each result before reporting stop. Do not serialize independent writes on the same lock. The observer waits for each complete body, EOF and write report before reading from the next socket in the vector's `resume` list. The `wait` command leaves the grace timer running while the client decides which sockets to read. The interrupted IDs may arrive in any order at expiry.
 4. After every slot exits, print `stopped Drained 0` or `stopped TimedOut 0`. The number is the actual successor count. On `restart`, rebind in the same process, print `ready` and serve the new probe. The last `stop` needs only the final drained report. Exit successfully.
+
+For `read` and `trailers` the observer requires `complete 0` or `complete 1` respectively before accepting a response. Both failed paths require `failed`, silent EOF and zero successor calls. In `.expire` the peer makes progress halfway through a one-second grace period. In `.deadline` the peer makes progress about 500 ms into a one-second body budget, then asks for stop with five seconds of grace and sends `wait`. The read must still fail at the original body deadline. Only grace expiry should report `TimedOut`. Time the lower bound from sending the prefix or stop, allowing 50 ms early. For the upper bound allow 35% over budget from observing `reading` or sending stop, respectively. These wall-clock tolerances assume a responsive host.
 
 A newly serialized final head signals closure. An already committed head stays unchanged. An expired stream must end without a zero chunk. For the fixed write, the observer keeps the receive window small, waits for the shutdown report before reading on expiry and requires a nonempty proper prefix. A platform that buffers the entire write cannot establish this precondition. The timing checks allow 50 ms for early timer granularity and one second for scheduling after the deadline. These are test tolerances. For expiry, the observer watches all paused non-writing peers together for early completion. It relies on the adapter to witness a pending fixed write because the peer already has readable data.
 
@@ -655,7 +659,7 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 | client.close-delimited, client-api.close | [RFC 9112 §§9.3 and 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) govern persistence and closure. A delivered reply can still end the connection. | [ClientReuse.exactly](../lean/ClientReuse.lean) characterizes reuse after one outstanding request. |
 | duplex.stall, duplex.stop, duplex.short, duplex.hint, duplex.early-ok | [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) recommends monitoring for errors. Stopping on every concurrent 4xx and 5xx is a stricter local policy. | [UploadPolicy](../lean/UploadPolicy.lean) separates delivery from reuse. [Duplex](../tla/Duplex.tla) checks bounded interleavings. The early 200 case goes beyond this model. |
 | expect.* | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits a finite wait. [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) controls closure. | [ContinueWait.exactly](../lean/ContinueWait.lean) characterizes permission to start. [TimedContinue](../tla/TimedContinue.tla) checks races with the timer. |
-| shutdown.* | [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) governs closure after signaling close. The stop gate and single deadline are host policy. | [Shutdown.lean](../lean/Shutdown.lean) characterizes the surviving exchanges. Count dispatches at handler entry because even a perfect EOF can hide extra work. |
+| shutdown.* | [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) governs closure after signaling close. The stop gate and single deadline are host policy. | [Shutdown.lean](../lean/Shutdown.lean) characterizes the surviving exchanges. [ReadShutdown](../lean/ReadShutdown.lean) intersects host permission with the preexisting body deadline. Count dispatches at handler entry because even a perfect EOF can hide extra work. |
 | pressure.progress | [RFC 9112 §§9.3.2 and 9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2) cover response order and concurrency. Independent progress, the slot bound and queueing at capacity are local policies. | [Pressure](../lean/Pressure.lean) covers the paused interval. [TLC](../tla/Pressure.tla) explores recovery and disconnect. Real-time scheduling remains open. |
 | admission.producer, admission.producer-abort | [RFC 9112 §§6.3 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-8) distinguish completed from truncated output. Holding a charge until the producer finishes or fails is a local policy. | [BodyBudget.probes](../lean/BodyBudget.lean) characterizes the balance seen by consecutive probes. [Dispatch](../tla/Dispatch.tla) tests whether a release request can run. |
 | admission.overlap, admission.release | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits an immediate final response. [§15.6.4](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) describes temporary overload. Exact charging is local policy. | [BodyBudget.fits](../lean/BodyBudget.lean) assumes atomic debits and one release per live charge. [Admission](../tla/Admission.tla) tests what happens if a caller breaks those assumptions. |

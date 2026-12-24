@@ -3,7 +3,7 @@ namespace checks
 priv const LARGE: u64 = 16777216
 
 @derive(Copy)
-priv enum Event { Entered, Writing, Written(u8), Interrupted(u8) }
+priv enum Event { Entered, Reading, Failed, Complete(u64), Writing, Written(u8), Interrupted(u8) }
 
 priv fn writer_id(path: [u8]) -> u8 {
     if std.bytes.eq(path, b"/write/1") { return 1 }
@@ -23,6 +23,36 @@ priv struct Probe {
 }
 
 impl wire.Handler for Probe {
+    fn stream_request(_app: Probe, req: wire.Request) -> bool {
+        std.bytes.eq(req.path.view_of(), b"/pull")
+    }
+
+    fn handle_stream(app: Probe, _req: wire.Request, mut res: wire.Response, length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        let data = std.bytes.Bytes.new()
+        assert read(mut data, .Read(1)) is .Data(1)
+        assert std.bytes.eq(data.view_of(), b"d")
+        let _ = app.events.try_send(.Reading)
+        let action: wire.BodyRead = if length is .Some(_) { .Read(3) } else { .Drain }
+        loop {
+            match read(mut data, action) {
+                .Data(n) => { assert n > 0 && length is .Some(_) },
+                .End(fields) => {
+                    if length is .Some(_) { assert std.bytes.eq(data.view_of(), b"done") }
+                    let _ = app.events.try_send(.Complete(fields.len()))
+                    break
+                },
+                .Failed => {
+                    assert read(mut data, .Drain) is .Failed
+                    let _ = app.events.try_send(.Failed)
+                    break
+                },
+            }
+        }
+        // A handler ignoring failure must not commit its success response.
+        res.body.push_str("done")
+    }
+
     fn handle(app: Probe, req: wire.Request, mut res: wire.Response) {
         let path = req.path.view_of()
         if std.bytes.eq(path, b"/probe") {
@@ -81,6 +111,9 @@ priv fn generation(options: wire.ServerOptions, grace: u64, fresh: bool) -> bool
                 let event = app.events.recv() catch { std.sync.ChannelClosed {} => break }
                 let line = match event {
                     .Entered => "entered",
+                    .Reading => "reading",
+                    .Failed => "failed",
+                    .Complete(count) => "complete $count",
                     .Writing => "writing",
                     .Written(id) => "written $id",
                     .Interrupted(id) => "interrupted $id",
@@ -116,8 +149,7 @@ priv fn generation(options: wire.ServerOptions, grace: u64, fresh: bool) -> bool
     }
 }
 
-priv fn shutdown_probe(port: u16, grace: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
-    let options = wire.ServerOptions { port, workers: 3 }
+priv fn shutdown_probe(options: wire.ServerOptions, grace: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
     if !generation(options, grace, false) || command() != "restart\n" { return 1 }
     if generation(options, grace, true) { 0 } else { 1 }
 }

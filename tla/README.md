@@ -437,6 +437,14 @@ Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The `swallow` 
 
 The [loopback counterpart](../spec/CLIENT-EOF.md) also cuts heads, interim replies, chunks and trailers. The model does not parse those bytes or simulate a connection pool.
 
+## Which timer ends the read?
+
+[ReadShutdown](ReadShutdown.tla) starts with a pending application read or trailer drain. The body-first case has spent one of two ticks before stop. Grace lasts three ticks. In the grace-first case the body has four ticks left and grace has two. The peer can make progress without finishing. In the successful history the peer finishes before the next tick. One cooperative handler always tries to return a success.
+
+Under weak fairness of the disjunction of work steps, [TLC](ReadShutdown.cfg) visits 42 states and checks deadlock, eventual stop, publication only on completion, time accounting and the two outcomes. Clocks advance in discrete steps. The read result and handler return take no additional ticks. Shutdown, peer progress and the observed return are distinct actions. There is no byte parser or scheduling guarantee for uncooperative code.
+
+Renewing the body timer at stop violates OriginalBudget. Remove that one invariant and the model passes in 44 states. Publishing after a failed read violates Publication. Charging an ordinary read failure to the host violates Accounting. The [portable checker](../conformance/check.py) matches each trace to a [shutdown case](../spec/SHUTDOWN.md#can-a-failed-upload-count-as-drained). The C# control reproduces the renewal error on both input paths.
+
 ## When the handler stops reading
 
 [RequestEnd](RequestEnd.tla) starts after an accepted request head and any Continue. A client produces events, a forwarder passes them in order and a server consumes them. Fixed framing ends at event two. For chunked framing the last three events are a zero chunk, one trailer and the blank line. One branch keeps the client open waiting for a final response after the first byte. The other lets it send any nonempty prefix, ending in EOF on truncation.

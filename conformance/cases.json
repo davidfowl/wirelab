@@ -37,6 +37,36 @@
       "phase": "continue", "expire": true
     },
     {
+      "id": "shutdown.read.finish", "rfc": ["9112#9.3", "9112#8"],
+      "rule": "Stop during a partial fixed-length application read. Complete during grace, then close without dispatching the successor.",
+      "phase": "read", "expire": false
+    },
+    {
+      "id": "shutdown.read.expire", "rfc": ["9112#9.3", "9112#8"],
+      "rule": "Stop during a partial fixed-length application read. Interrupt at grace expiry and suppress application success.",
+      "phase": "read", "expire": true
+    },
+    {
+      "id": "shutdown.read.deadline", "rfc": ["9112#9.3", "9112#8"],
+      "rule": "Stop during a partial fixed-length application read. Preserve the earlier body deadline despite progress and stop. Retire silently and report a drained host.",
+      "phase": "read", "expire": false, "deadline": true
+    },
+    {
+      "id": "shutdown.trailers.finish", "rfc": ["9112#9.3", "9112#8", "9112#7.1"],
+      "rule": "Stop during an application drain with a partial trailer. Complete during grace, then close without dispatching the successor.",
+      "phase": "trailers", "expire": false
+    },
+    {
+      "id": "shutdown.trailers.expire", "rfc": ["9112#9.3", "9112#8", "9112#7.1"],
+      "rule": "Stop during an application drain with a partial trailer. Interrupt at grace expiry and suppress application success.",
+      "phase": "trailers", "expire": true
+    },
+    {
+      "id": "shutdown.trailers.deadline", "rfc": ["9112#9.3", "9112#8", "9112#7.1"],
+      "rule": "Stop during an application drain with a partial trailer. Preserve the earlier body deadline despite progress and stop. Retire silently and report a drained host.",
+      "phase": "trailers", "expire": false, "deadline": true
+    },
+    {
       "id": "shutdown.write.finish", "rfc": ["9112#8"],
       "rule": "Stop during a fixed-length write against a closed receive window. Finish admitted work. Never dispatch a successor.",
       "phase": "write", "expire": false

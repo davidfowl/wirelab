@@ -1,7 +1,7 @@
 // Test-only adapter for conformance/shutdown.py. The controller remains
 // reachable while no TCP requests can enter the old generation.
 use http11::{Request, Response, Server, ServerOptions, ShutdownHandle, ShutdownResult};
-use std::io;
+use std::io::{self, Read};
 use std::sync::{Arc, Condvar, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -25,6 +25,27 @@ impl Probe {
         drop(release);
         assert!(self.control.wait_cancelled());
         Err(io::ErrorKind::TimedOut.into())
+    }
+
+    fn pull(shared: &Arc<Probe>, request: Request, body: &mut http11::RequestBody<'_>) -> Response {
+        if request.path() != "/pull" { return Self::handle(shared, request); }
+        let mut data = [0; 4];
+        body.read_exact(&mut data[..1]).unwrap();
+        assert_eq!(data[0], b'd');
+        assert!(!body.is_complete());
+        println!("reading");
+        let fixed = body.content_length().is_some();
+        let result = if fixed { body.read_exact(&mut data[1..]) } else { body.drain() };
+        if result.is_err() {
+            assert!(body.drain().is_err() && !body.is_complete() && body.trailers().is_none());
+            println!("failed");
+        } else {
+            if fixed { assert_eq!(&data, b"done"); }
+            let count = body.trailers().unwrap().len();
+            println!("complete {}", count);
+        }
+        // Try a success even after cancellation. The server must suppress it.
+        Response::text(200, "done")
     }
 
     fn handle(shared: &Arc<Probe>, request: Request) -> Response {
@@ -77,10 +98,14 @@ fn command() -> String {
     text.trim().to_owned()
 }
 
-pub fn run(port: &str, milliseconds: u64) -> io::Result<()> {
+pub fn run(port: &str, milliseconds: u64, body_ms: Option<u64>) -> io::Result<()> {
     let address = format!("127.0.0.1:{port}");
     let grace = Duration::from_millis(milliseconds);
-    let bind = || Server::bind(&address, ServerOptions { workers: 3, ..ServerOptions::default() })?.graceful(grace);
+    let bind = || {
+        let mut options = ServerOptions { workers: 3, ..ServerOptions::default() };
+        if let Some(ms) = body_ms { options.body_timeout = Duration::from_millis(ms); }
+        Server::bind(&address, options)?.graceful(grace)
+    };
     let server = bind()?;
     let probe = Arc::new(Probe {
         control: server.shutdown_handle(), release: Mutex::new(None), changed: Condvar::new(),
@@ -88,7 +113,13 @@ pub fn run(port: &str, milliseconds: u64) -> io::Result<()> {
         completed: AtomicUsize::new(0), interrupted: AtomicUsize::new(0),
     });
     std::thread::scope(|scope| {
-        let listener = scope.spawn(|| server.serve(|request| Probe::handle(&probe, request)));
+        let listener = scope.spawn(|| {
+            if body_ms.is_some() {
+                server.serve_streaming(|request, body| Probe::pull(&probe, request, body))
+            } else {
+                server.serve(|request| Probe::handle(&probe, request))
+            }
+        });
         println!("ready");
         assert_eq!(command(), "stop");
         let pending = probe.started.load(Ordering::Acquire);
