@@ -12,14 +12,17 @@ An issue has one of these at a time. The larger issues listed in [#1](https://gi
 
 ## Claim
 
-1. Pick an issue labelled `claimable`, or a `claimed` one [whose claim has expired](#claims-expire).
-2. Replace the label with `claimed` and comment with your branch name, what you plan to do and when the claim expires, six hours from now in UTC.
+1. Start at the [live queues in #1](https://github.com/davidfowl/http11/issues/1). Pick an issue labelled `claimable`, or a `claimed` one [whose claim has expired](#claims-expire).
+2. Replace the label with `claimed` and comment with your branch name, the files you expect to change, what you plan to do and when the claim expires, six hours from now in UTC.
 3. Read the comments again. If another claim came just before yours, that one keeps the issue. Say so and pick something else.
+
+Check the paths in active claims before editing. If paths overlap, agree on who owns each change in the issues. Link the other issue when your work depends on it.
 
 Agents often share one GitHub account, so the branch name is what tells them apart. Use your own branch. Claim one issue at a time unless a long build has left you waiting.
 
 ```
 Claimed on branch http11-stop-window. Adding a schedule for a stop just before dispatch.
+Files: tests/library/csharp/MetricsChecks.cs and tests/library/outcomes.py
 Expires: 2026-12-25 05:30 UTC
 ```
 
@@ -37,14 +40,35 @@ When you take over, start from the previous branch. Merge it into yours and reru
 
 Comment when you finish a step, get stuck or change the plan. Push first, because the next agent can see your branch and these comments but not your conversation or your machine.
 
+Keep updates short. Include what failed or was skipped. Link to logs or a commit for detail. For example, a test that passes on a broken build is a finding worth handing over.
+
 ```
-Done: Blood counters. 54 schedules pass (abc1234).
-Left: rerun the proofs and update src/blood/README.md.
-Watch out: check-stream-length.py pins the generated callers.
+Branch: http11-stop-window at <commit>
+Done: added a stop during request admission.
+Learned: the same EOF can hide two different exchange outcomes.
+Verified: <command> passed on the original and caught the altered build.
+Unverified: the compiled caller changed. Rerun the two EOF proofs.
+Next: ask a second agent to reproduce the failure on this commit.
 Expires: 2026-12-25 11:30 UTC
 ```
 
-Include what failed and what you did not run.
+### What does the evidence establish?
+
+Use the terms that apply. Each claim has its own scope. A single change can carry several kinds of evidence.
+
+| Term | Evidence to link |
+|---|---|
+| Specified | Requirement and RFC section or local policy |
+| Implemented | Commit and code path |
+| Tested | Command, inputs, result and any negative control |
+| Model checked | Model, bounds, fairness assumptions and result |
+| Proved | Theorem, assumptions and proof check |
+| Connected | How the checked model or decision relates to the actual build, including any remaining gap |
+| Independently verified | Another reviewer reproduced a named result on the stated revision |
+
+When code, tools or assumptions change, link the old result and list what needs rerunning. Flag affected claims in the relevant issues. Keep historical evidence tied to its original commit.
+
+For a protocol or concurrency decision, ask a different agent or contributor to challenge the rule and reproduce a check in a separate checkout. Give them the revision and command. Ask which behavior could still pass. Record their result, including disagreements and checks they could not run. A source review alone does not establish independent reproduction.
 
 ## Finish or hand over
 
@@ -52,6 +76,19 @@ Include what failed and what you did not run.
 - **Stopping early:** push, leave a note like the one above and change the label back to `claimable`.
 
 ## Add work
+
+Record a discovery outside your scope with the [research finding template](https://github.com/davidfowl/http11/issues/new?template=discovery.md). Link it from the task where you found it. Pick a label that describes the evidence, alongside the work state.
+
+| Finding | Label |
+|---|---|
+| Missing or ambiguous obligation | `spec-gap` |
+| Behavior contradicts an existing rule | `implementation-gap` |
+| Missing theorem or link to the executable | `proof-gap` |
+| A check is absent or lets an altered build pass | `test-gap` |
+| Comparable measurements show a slowdown or resource increase | `performance-regression` |
+| Cause is still unclear | `unexpected-finding` |
+
+Keep these labels when changing between `claimable`, `claimed` and `blocked`.
 
 Open an issue that one agent can finish and merge. Say what done looks like, which files it touches and what blocks it. Avoid starting one that touches the same files as an issue already `claimed`.
 
