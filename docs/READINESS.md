@@ -33,7 +33,7 @@ The [public API comparison](../comparison/PARITY.md) distinguishes mandatory beh
 
 All six hosts rejected an occupied port and served a fresh request after release. [Native Rattle](../spec/SHUTDOWN.md#when-is-a-listener-ready) also passed 15 forced worker launch failures. Each trial verified the port was reusable while the failed host was still alive. Blood and C# have different startup mechanisms. Their bind tests leave failures during task creation open.
 
-One C# `shutdown.read.deadline` run failed while the server and observer shared a single CPU during concurrent builds. The original diagnostic could not identify which event became readable. Twelve isolated repeats of that schedule on the same CPU passed. [The journal](JOURNAL.md#161--did-shutdown-end-the-read-early) records the unresolved observation. The deadline checks remain unchanged.
+One C# `shutdown.read.deadline` run failed while the server and observer shared a single CPU during concurrent builds. The original diagnostic could not identify which event became readable. Twelve isolated repeats of that schedule on the same CPU passed. [The journal](JOURNAL.md#161--did-shutdown-end-the-read-early) records the observation. We later [reproduced the same message](JOURNAL.md#162--was-the-observer-late) from an unmodified host by pausing only the observer across the deadline. The observer now reports that case as inconclusive and still fails the run. The original log cannot confirm that this is what happened.
 
 ### Why a passing concurrency test isn't enough
 

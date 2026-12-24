@@ -1960,3 +1960,13 @@ We changed the [host](../src/rattle/checks/shutdown.rs) to wait for permission t
 During concurrent builds we pinned the server suite to CPU 0. The C# fixed-length upload schedule reported an active exchange ending before release or deadline. Several checks shared that error message. It could have come from the host control pipe or a peer socket. We cannot reconstruct the event from the old log.
 
 We instrumented the [observer](../conformance/shutdown.py) to name the stage and every readable descriptor and report the elapsed wait. We kept the one-second body budget, the original 50 ms allowance and the failure condition. Twelve repetitions of that single schedule on CPU 0 passed. The time from the observer's paused checkpoint to its read result ranged from 994.9 to 1,058.9 ms. The body's timer starts earlier than the checkpoint. We have no evidence to attribute the initial failure to either the listener or the observer.
+
+## 162 · Was the observer late?
+
+The [previous check](#161--did-shutdown-end-the-read-early) waits until 50 ms before the deadline and fails if anything is readable when it wakes. It never compared the wake time with the deadline. An observer descheduled for longer than 50 ms sees a punctual host and reports it as early.
+
+We left the C# host unmodified and stopped only the observer with SIGSTOP for 150 ms across the body deadline. All eight runs of `shutdown.read.deadline` and `shutdown.trailers.deadline` failed with the old message, about 1,084 ms after the request was sent against a budget of 1,000 ms. All eight runs without the pause passed. Six busy loops per CPU did not trigger it in 80 runs.
+
+The [observer](../conformance/shutdown.py) now fails such a run as inconclusive. It does not pass it, because a late observer cannot rule out an early host either. With the pause, all eight runs reported inconclusive. A host given an 850 ms budget was still rejected as early in all eight runs. The budgets and the 50 ms allowance are unchanged.
+
+This shows one way to produce the original message without a listener defect. The old log has no timing, so it cannot tell us whether that is what happened. We ran this against C# only.

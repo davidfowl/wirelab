@@ -371,6 +371,19 @@ class ObserverTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "after idle EOF.*host"):
                 shutdown.check_grace([first], status, 0, "after idle EOF")
 
+    def test_shutdown_late_observer_is_inconclusive(self):
+        peer, other = socket.socketpair()
+        status, host = socket.socketpair()
+        with peer, other, status, host:
+            other.shutdown(socket.SHUT_WR)
+            # check_grace samples the clock before select and after waking.
+            for woke, error, message in ((9.999, ValueError, "readable before release or deadline"),
+                                         (10.0, TimeoutError, "inconclusive.*0.0 ms after.*peer 1"),
+                                         (10.1, TimeoutError, "inconclusive.*100.0 ms after.*peer 1")):
+                with self.subTest(woke=woke), patch.object(shutdown.time, "monotonic", side_effect=[9.5, woke]):
+                    with self.assertRaisesRegex(error, message):
+                        shutdown.check_grace([peer], status, 0, "body deadline", 9, 10)
+
     def test_shutdown_descriptors(self):
         samples = {"ready": ["runtime", "listener"],
                    "paused": ["runtime", "listener", "a", "a", "b", "c"],
