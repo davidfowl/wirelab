@@ -1,9 +1,30 @@
-load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+
+HTTP_DEPS = ["@rattle//library/std", "//lines:lines", "//framing:framing", "//chain:chain", "//reset:reset"]
+COMPAT = ["src/gate.rs", "src/line_table.rs", "src/coding_table.rs"]
+
 rattle_binary(
     name = "wire",
     proved = True,
-    srcs = glob(["src/*.rs"], exclude = ["src/gate.rs", "src/line_table.rs", "src/coding_table.rs"]),
+    srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/lib.rs"]),
     crate_features = ["contracts"],
     root = "src/main.rs",
-    deps = ["@rattle//library/std", "//grant:grant", "//lines:lines", "//framing:framing", "//chain:chain", "//reset:reset"],
+    deps = HTTP_DEPS + ["//grant:grant"],
+)
+
+rattle_library(
+    name = "http11",
+    proved = True,
+    root = "src/lib.rs",
+    srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/main.rs"]),
+    crate_features = ["contracts"],
+    deps = HTTP_DEPS,
+)
+
+rattle_binary(
+    name = "hello",
+    proved = True,
+    root = "examples/hello.rs",
+    srcs = ["examples/hello.rs"],
+    deps = ["@rattle//library/std", ":http11"],
 )

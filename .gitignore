@@ -17,3 +17,6 @@ src/blood/wire
 *.pyc
 .env
 .env.*
+
+# Standalone consumer builds
+/examples/blood/hello

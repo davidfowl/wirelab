@@ -13,6 +13,9 @@ sealed partial class Wire
         rangeValue = null; repeatedRange = false; multipartRange = false;
         int status = Status(start);
         if (status == 101) throw new InvalidDataException("Unexpected switch");
+        // RFC 9110 §15.3.6 forbids content on 205. RFC 9112 §6.3 still
+        // requires ordinary framing for GET. Grouping 205 with 204 passes a
+        // zero-length check but leaves the last chunk unread (evidence/RESET.md).
         bool empty = headOnly || status is < 200 or 204 or 304;
         var negotiation = new Negotiation();
         int budget = 65536 - start.Length - 2;
@@ -79,6 +82,9 @@ sealed partial class Wire
         {
             var (status, mode, size, stop) = await Head(method == "HEAD");
             close |= stop;
+            // A 103 leaves the same request outstanding (RFC 9112 §9.2). Retiring
+            // HEAD early also preserved our old queue invariant, but made the next
+            // 200 look like a GET response. See evidence/OUTSTANDING.md.
             if (status < 200) continue;
             if (live && status != 200) throw new InvalidDataException("Expected 200");
             using var stage = live ? null : new MemoryStream();

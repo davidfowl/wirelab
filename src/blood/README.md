@@ -1,5 +1,9 @@
 # HTTP/1.1 in Blood
 
+[application.blood](application.blood) exports Request, Response, ServerOptions and listen. The [example](../../examples/blood) uses the package directly. The listener handles one connection at a time. Header, body and write deadlines apply to I/O. Handler execution has no deadline. [limits.blood](limits.blood) defines the profile ceilings.
+
+## Protocol fixture
+
 [main.blood](main.blood) starts the listener on `127.0.0.1:18095` or dispatches a client command. Build with `blood build -o wire` in this directory and run `./wire serve`.
 
 - [server.blood](server.blood) owns each connection. Start in `session`, then follow `fields` and `body_in`.

@@ -1,0 +1,44 @@
+using System;
+using System.Net;
+
+namespace Http11;
+
+public sealed record ServerOptions
+{
+    public IPAddress Address { get; init; } = IPAddress.Loopback;
+    public int Port { get; init; } = 8080;
+    public int Workers { get; init; } = 4;
+    public int Backlog { get; init; } = 128;
+    public TimeSpan HeaderTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    public TimeSpan BodyTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan HandlerTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromMilliseconds(100);
+    public int MaxBodyBytes { get; init; } = Limits.BodyBytes;
+    public int MaxRequests { get; init; } = Limits.Requests;
+
+    internal void Validate()
+    {
+        ArgumentNullException.ThrowIfNull(Address);
+        if (Port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(Port));
+        if (Workers is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(Workers));
+        if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
+        if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
+        if (MaxRequests is < 1 or > Limits.Requests) throw new ArgumentOutOfRangeException(nameof(MaxRequests));
+        foreach (var timeout in new[] { HeaderTimeout, BodyTimeout, HandlerTimeout, WriteTimeout, DrainTimeout })
+            if (timeout.TotalMilliseconds is < 1 or > int.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(timeout));
+    }
+}
+
+// Shared parser ceilings. Changing these requires reviewing the proof bounds.
+internal static class Limits
+{
+    internal const int Requests = 100;
+    internal const int Fields = 100;
+    internal const int SectionBytes = 64 * 1024;
+    internal const int LineBytes = 8 * 1024;
+    internal const int ChunkOverhead = 1024 * 1024;
+    internal const int BodyBytes = 16 * 1024 * 1024;
+    internal const int DrainReads = 8;
+}

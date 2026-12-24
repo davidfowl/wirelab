@@ -1,5 +1,7 @@
 # HTTP/1.1 tests
 
+Run the [library tests](library) to exercise standalone applications across languages.
+
 Run tests as Python modules from the repository root. The [verification script](../verify.sh) builds the binaries and runs the suites in order. Individual checks assume those binaries already exist.
 
 ```sh

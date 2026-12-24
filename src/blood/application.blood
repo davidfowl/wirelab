@@ -1,0 +1,131 @@
+namespace wire
+
+@derive(Copy)
+pub struct ServerOptions {
+    pub port: u16 = 8080,
+    pub backlog: i32 = 128,
+    pub max_requests: u64 = MAX_REQUESTS,
+    pub max_body_bytes: u64 = MAX_BODY_BYTES,
+    pub header_timeout_ms: u64 = 10000,
+    pub body_timeout_ms: u64 = 30000,
+    pub write_timeout_ms: u64 = 30000,
+}
+
+pub struct Field {
+    pub name: std.bytes.Bytes,
+    pub value: std.bytes.Bytes,
+}
+
+pub struct Request {
+    pub method: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub target: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub path: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub authority: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub headers: Vec<Field> = [],
+    pub trailers: Vec<Field> = [],
+    pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+pub struct Response {
+    pub status: u16 = 200,
+    pub headers: Vec<Field> = [],
+    pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+pub fn port_number(s: str) -> Option<u16> {
+    let raw = std.bytes.Bytes.new()
+    raw.push_str(s)
+    let .Some(n) = number(raw.view_of()) else { return .None }
+    if n == 0 || n > 65535 { return .None }
+    .Some(n.to_u16())
+}
+
+priv fn deadline(ms: u64) -> u64 needs { std.sys.Clock } {
+    std.sys.Clock.now() + ms * 1000000
+}
+
+priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, close: bool) -> bool needs { std.sys.Clock } {
+    let code = res.status
+    if code < 200 || code > 599 { return false }
+    let size = res.body.len()
+    if (code == 204 || code == 205 || code == 304) && size != 0 { return false }
+    // RFC 9110 §8.6 forbids Content-Length on 204 and constrains it on 304.
+    // We omit it on both. A persistent 205 gets an explicit zero so the peer
+    // can locate the next response (RFC 9112 §6.3, evidence/RESET.md).
+    let length = code != 204 && code != 304
+    let count: u64 = 1
+    if length { count += 1 }
+    if close { count += 1 }
+    if count + res.headers.len() > MAX_FIELDS { return false }
+    reply_start(mut tx, code, close)
+    for i in 0..res.headers.len() {
+        let name = res.headers[i].name.view_of()
+        let value = res.headers[i].value.view_of()
+        if !custom_name(name) || same(name, "date") || name.len + value.len + 2 > MAX_LINE_BYTES { return false }
+        for b in value { if b != 9 && (b < 32 || b > 126) { return false } }
+        tx.push_bytes(name)
+        tx.push_str(": ")
+        tx.push_bytes(value)
+        tx.push_str("\r\n")
+        if tx.len() > MAX_SECTION_BYTES { return false }
+    }
+    if length { tx.push_str("Content-Length: $size\r\n") }
+    tx.push_str("\r\n")
+    if tx.len() > MAX_SECTION_BYTES { return false }
+    if !head { tx.push_bytes(res.body.view_of()) }
+    true
+}
+
+priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: fn(Request, mut Response)) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    let rx = std.bytes.Bytes.new()
+    let tx = std.bytes.Bytes.new()
+    for i in 0..options.max_requests {
+        let req = Incoming { capture: true, max_body: options.max_body_bytes, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), close: i+1 == options.max_requests }
+        let status = fields(peer, mut rx, mut req, false, deadline(options.header_timeout_ms))?
+        if status == 1 { return }
+        if status == 0 && req.route == .Connect { status = 501 }
+        if status == 0 && req.length > options.max_body_bytes { status = 413 }
+        let data = std.bytes.Bytes.new()
+        if status == 0 {
+            if req.expect && (req.chunked || req.length > 0) {
+                tx.clear()
+                tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
+                transmit(peer, tx, deadline(options.write_timeout_ms))?
+            }
+            // RFC 9112 §9.3 requires reading the whole request or closing. Even an
+            // application that ignores the body must never inherit a partial read
+            // as the next request (CVE-2022-22720, evidence/DRAIN.md).
+            status = body_in(peer, mut rx, mut req, mut data, deadline(options.body_timeout_ms))?
+        }
+        if status == 0 {
+            req.request.authority.push_bytes(req.host.view_of())
+            req.request.body = move data
+            let res = Response {}
+            handle(req.request, mut res)
+            if !encode_response(mut tx, res, req.head_only, req.close) { status = 500 }
+        }
+        if status != 0 {
+            reply_start(mut tx, status, true)
+            tx.push_str("Content-Length: 0\r\n\r\n")
+        }
+        transmit(peer, tx, deadline(options.write_timeout_ms))?
+        if status != 0 || req.close { return }
+    }
+}
+
+pub fn listen(options: ServerOptions, handle: fn(Request, mut Response)) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    if options.port == 0 || options.backlog <= 0 || options.max_requests == 0 || options.max_requests > MAX_REQUESTS || options.max_body_bytes > MAX_BODY_BYTES {
+        fail std.sys.io_of(std.os.EINVAL, "")
+    }
+    for ms in [options.header_timeout_ms, options.body_timeout_ms, options.write_timeout_ms] {
+        if ms == 0 || ms > 2147483647 { fail std.sys.io_of(std.os.EINVAL, "") }
+    }
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(options.port), std.sys.ListenOptions { backlog: options.backlog })?
+    defer { std.sys.Net.close(move listener) ?? () }
+    while true {
+        let peer = std.sys.Net.accept_nonblocking(listener)?
+        serve_application(peer, options, handle) ?? ()
+        finish_output(peer) ?? ()
+        std.sys.Net.close(move peer) ?? ()
+    }
+}

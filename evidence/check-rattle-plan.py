@@ -56,7 +56,7 @@ def audit(graph,project):
         args=a['arguments']
         require(args[1:4]==[name,'--crate-name','wire'],'Wrong crate or step')
         require(not {'--axiom','--unproved','--trial'}.intersection(args),'Unexpected proof option')
-    sources={p.relative_to(project).as_posix() for p in (project/'src').rglob('*') if p.suffix in ('.rs','.rt')}
+    sources={p.relative_to(project).as_posix() for p in (project/'src').rglob('*') if p.suffix in ('.rs','.rt') and p!=project/'src/lib.rs'}
     args=theorem['arguments']
     require(('--feature','wire/contracts') in zip(args,args[1:]),'Missing native feature')
     for crate,compat in [('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs')]:
@@ -95,12 +95,14 @@ def main():
         work=Path(tmp)/'rattle'
         work.mkdir()
         shutil.copytree(PROJECT/'src',work/'src')
+        shutil.copytree(PROJECT/'examples',work/'examples')
         for crate in ('grant','lines','framing','chain','reset'): shutil.copytree(PROJECT/crate,work/crate)
         for name in ('.bazelversion','MODULE.bazel','MODULE.bazel.lock'):
             shutil.copy(PROJECT/name,work)
         src=(PROJECT/'BUILD.bazel').read_text()
-        require(src.count('proved = True')==1,'Unexpected build declaration')
-        (work/'BUILD.bazel').write_text(src.replace('proved = True','proved = False'))
+        marker='name = "wire",\n    proved = True'
+        require(src.count(marker)==1,'Unexpected build declaration')
+        (work/'BUILD.bazel').write_text(src.replace(marker, marker.replace('True','False')))
         graph=query(work)
         try: audit(graph,work)
         except ValueError as e:

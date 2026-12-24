@@ -9,7 +9,9 @@ mod reset_content {
 use crate::policy::{self, Length, Mode, Role};
 use std::io::BufRead;
 
-const MAX_BODY: usize = 16777216;
+pub const MAX_BODY: usize = 16 * 1024 * 1024;
+pub const MAX_FIELDS: usize = 100;
+const CHUNK_OVERHEAD: usize = 1024 * 1024;
 
 pub struct Head {
     pub method: String,
@@ -30,8 +32,11 @@ pub struct Head {
 
 // Line content limit excludes CRLF. Section budgets include every delimiter.
 pub const LINE_WIRE: usize = 8192 + 2;
-const SECTION: usize = 65536;
+pub const SECTION: usize = 64 * 1024;
 
+// RFC 9112 §2.2 permits bare LF in heads. Kestrel tests both modes. We
+// require CRLF everywhere so field boundaries agree with the strict chunk
+// reader (§7.1). See CVE-2022-35256 and CVE-2025-22871 in evidence/LINES.md.
 pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Option<bool> {
     out.clear();
     let cap = limit.min(LINE_WIRE).checked_sub(2)?;
@@ -97,7 +102,7 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize) -> Option<Vec<(String, 
         if raw.is_empty() {
             return Some(result);
         }
-        if result.len() >= 100 {
+        if result.len() >= MAX_FIELDS {
             return None;
         }
         let colon = raw.iter().position(|&c| c == b':')?;
@@ -150,6 +155,9 @@ pub fn read_head<R: BufRead>(
         if !(100..=599).contains(&status) {
             return None;
         }
+        // RFC 9110 §15.3.6 forbids content on 205. RFC 9112 §6.3 still
+        // requires ordinary framing for GET. Grouping 205 with 204 passes a
+        // zero-length check but leaves the last chunk unread (evidence/RESET.md).
         role = if status == 101 || (method == "CONNECT" && status / 100 == 2) {
             Role::Handoff
         } else if method == "HEAD" || status < 200 || status == 204 || status == 304 {
@@ -203,6 +211,9 @@ pub fn read_head<R: BufRead>(
                 }
             }
             "te" if response_to.is_none() => preferences.preference(value)?,
+            // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
+            // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
+            // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
             "transfer-encoding" => coding.push(value)?,
             "expect" if response_to.is_none() => expectations.push(value)?,
             "upgrade" if response_to.is_none() || status == 101 => {
@@ -325,12 +336,16 @@ pub fn trailer_block(fields: &Trailers, trace_only: bool) -> Vec<u8> {
 }
 
 pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {
-    if h.unsupported || h.too_large { return None; }
+    pump_bounded(r, h, out, MAX_BODY)
+}
+
+pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize) -> Option<Trailers> {
+    if h.unsupported || h.too_large || (h.mode == Mode::Fixed && h.size > limit) { return None; }
     match h.mode {
         Mode::Empty | Mode::Switch => {}
         Mode::Fixed => forward(r, out, h.size)?,
         Mode::Eof => {
-            let mut remaining = MAX_BODY;
+            let mut remaining = limit;
             loop {
                 let n = r.fill_buf().ok()?.len().min(8192);
                 if n == 0 { break; }
@@ -340,8 +355,8 @@ pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> 
         }
         Mode::Chunks => {
             let mut raw = Vec::new();
-            let mut overhead: usize = 1048576;
-            let mut remaining = MAX_BODY;
+            let mut overhead = CHUNK_OVERHEAD;
+            let mut remaining = limit;
             loop {
                 if !line(r, &mut raw, LINE_WIRE)? {
                     return None;
@@ -349,6 +364,9 @@ pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> 
                 overhead = overhead.checked_sub(raw.len() + 4)?;
                 let count = crate::extensions::size(&raw)?;
                 if count == 0 {
+                    // The zero chunk starts the trailer section (RFC 9112 §7.1). Require
+                    // its final blank line before reuse, even with no fields. CVE-2023-46589,
+                    // spec/TRAILERS.md. A trailer error ends this exchange.
                     let trailers = fields(r, SECTION)?;
                     for (name, _) in &trailers {
                         if matches!(
@@ -364,6 +382,8 @@ pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> 
                 }
                 remaining = remaining.checked_sub(count)?;
                 forward(r, out, count)?;
+                // CVE-2025-43859 (evidence/LINES.md). Even if the payload ends in CRLF,
+                // RFC 9112 §7.1 requires another CRLF exactly here. Accept zero line bytes.
                 if !line(r, &mut raw, 2)? {
                     return None;
                 }

@@ -111,6 +111,9 @@ pub fn exchange(methods: &[String], download: bool, mut pipeline: bool) -> Optio
             if h.status == 101 {
                 return None;
             }
+            // A 103 leaves the same request outstanding (RFC 9112 §9.2). Retiring
+            // HEAD early also preserved our old queue invariant, but made the next
+            // 200 look like a GET response. See evidence/OUTSTANDING.md.
             if h.status >= 200 {
                 break h;
             }

@@ -8,8 +8,8 @@ using System.Threading.Tasks;
 // complete line so the next parser can consume any buffered suffix.
 sealed partial class Wire(Stream transport, CancellationToken token)
 {
-    const int Limit = 16 * 1024 * 1024;
-    readonly byte[] input = new byte[8192];
+    const int Limit = Http11.Limits.BodyBytes;
+    readonly byte[] input = new byte[Http11.Limits.LineBytes];
     int pos, end;
 
     async ValueTask Fill()
@@ -20,8 +20,11 @@ sealed partial class Wire(Stream transport, CancellationToken token)
         if (end == 0) throw new EndOfStreamException();
     }
 
-    ValueTask<string> Line() => ReadLine(8192);
+    ValueTask<string> Line() => ReadLine(Http11.Limits.LineBytes);
 
+    // RFC 9112 §2.2 permits bare LF in heads. Kestrel tests both modes. We
+    // require CRLF everywhere so field boundaries agree with the strict chunk
+    // reader (§7.1). See CVE-2022-35256 and CVE-2025-22871 in evidence/LINES.md.
     async ValueTask<string> ReadLine(int cap)
     {
         var line = new StringBuilder();

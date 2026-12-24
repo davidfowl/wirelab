@@ -1252,3 +1252,11 @@ Without a length or transfer coding, only HEAD can use those bytes for
 the next reply. The GET case needs EOF and zero content before releasing
 the pending requests to another connection. We added the transport event
 and the remaining queue to the [proof and tests](../evidence/RESET.md#what-if-the-205-has-no-framing-fields).
+
+## 75 · A publication check can see the wrong input
+
+A changed reader grouped 205 with 204. It skipped the body and passed zero to the publication check. The predicate correctly accepted zero. We added a check on the earlier role selection in [ReaderIL](../lean/ReaderIL.lean). The [experiment](../evidence/RESET.md) separates deciding what to read from validating what was read.
+
+## 76 · Moving the handler outside the server
+
+The fixture routes chose responses inside the protocol loop. A library lets application code supply headers and content, which adds another place for conflicting lengths to arise. The three libraries now validate the head before writing it and compute framing themselves. The [consumer tests](../tests/library) send another request on the same connection to check the actual boundary. These handlers buffer bodies. The streaming fixture tests exercise a different path.

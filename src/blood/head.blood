@@ -96,6 +96,9 @@ priv fn response_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incomin
     if status < 200 && msg.close { return 0 }
     let coding = transfer_kind(msg)
     if coding == 3 || !allowed_reply(status, msg.sized, msg.coded) { return 0 }
+    // RFC 9110 §15.3.6 forbids content on 205. RFC 9112 §6.3 still
+    // requires ordinary framing for GET. Grouping 205 with 204 passes a
+    // zero-length check but leaves the last chunk unread (evidence/RESET.md).
     let empty = head_only || status < 200 || status == 204 || status == 304
     let mode = select(if empty { 2 } else { 1 }, coding, if msg.sized { 1 } else { 0 })
     if mode == .Reject || mode == .Switch || (!empty && msg.unsupported) { return 0 }

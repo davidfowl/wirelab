@@ -1,0 +1,18 @@
+# What changed as we learned more
+
+Start with a question, then follow the evidence to the implementation. CVE references identify historical cases that prompted a check. A passing test here says nothing about whether the original incident has been reproduced.
+
+| Question | Decision | Evidence and remaining gap |
+| --- | --- | --- |
+| Can a field end with a bare LF? | Kestrel exercises two modes. We require CRLF in all three readers. | [Line grammar and CVEs](../evidence/LINES.md) · [Lean](../lean/StrictLine.lean) · [Rattle](../src/rattle/lines/src/lib.rt). Other recipients may normalize differently. |
+| Can the last Transfer-Encoding field override earlier ones? | Combine values in order, then check framing and decoder support separately. | [Kestrel tests and historical cases](../evidence/CODINGS.md) · [Lean](../lean/Codings.lean) · [Rattle](../src/rattle/chain/src/lib.rt). A token proof assumes correct tokenization. |
+| Does the last chunk finish the request? | Read the complete trailer section before dispatch. Close on incomplete input. | [Trailer policy](../spec/TRAILERS.md) · [Discard experiments](../evidence/DRAIN.md). Live tests sample transport behavior. |
+| Can 103 retire a request? | Keep the current request at the front. Counting outstanding and retired requests missed a wrong assignment. | [Counterexample](../evidence/OUTSTANDING.md) · [Lean](../lean/Outstanding.lean). The queue model assumes parsed events. |
+| Does 205 mean the same thing as 204? | For GET, check both the selected framing and the eventual empty content. | [Reader mutation](../evidence/RESET.md) · [Lean](../lean/ReaderIL.lean) · [Rattle](../src/rattle/reset/src/lib.rt). The Rattle publication check alone cannot establish the read position. |
+| Who owns framing when a handler returns? | The library validates the response head and computes the wire length. | [Example programs](../examples) · [Consumer tests](../tests/library). The buffered callback path has no end-to-end proof. |
+
+## Keeping the record current
+
+When a decision changes, record the observation, the relevant RFC section, the old and new rule, the test or theorem that distinguishes them and the remaining assumption. Link the entry here and add a short comment where the implementation makes the decision. Keep dated or sequential observations in the [journal](JOURNAL.md) and reusable protocol rules in the [specification](../spec).
+
+[Profile](PROFILE.md) · [Coverage](COVERAGE.md) · [Experiments](experiments.md) · [Release criteria](READINESS.md) · [Build guide](guide.md)

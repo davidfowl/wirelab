@@ -1,4 +1,6 @@
 using System;
+using Http11;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -7,26 +9,27 @@ using System.Threading.Tasks;
 
 sealed partial class Wire
 {
-    public static async Task Listen()
+    static readonly TimeSpan FixtureHandoffTimeout = TimeSpan.FromSeconds(5);
+    public static Task Listen() => Listen(new ServerOptions { Port = 18094 }, null, default);
+
+    internal static async Task Listen(ServerOptions settings, RequestHandler? handler, CancellationToken stop)
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 18094);
-        listener.Start(128);
+        using var listener = new TcpListener(settings.Address, settings.Port);
+        listener.Start(settings.Backlog);
         async Task Worker()
         {
             while (true)
             {
-                using var socket = await listener.AcceptTcpClientAsync();
+                using var socket = await listener.AcceptTcpClientAsync(stop);
                 try
                 {
                     socket.NoDelay = true;
-                    using var lifetime = new CancellationTokenSource();
-                    var wire = new Wire(socket.GetStream(), lifetime.Token);
-                    await wire.Session(lifetime);
+                    await RunAsync(socket.GetStream(), settings, handler, stop);
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Client.Shutdown(SocketShutdown.Send);
-                    using var closing = new CancellationTokenSource(100);
-                    var discard = wire.input;
-                    for (int i = 0; i < 8; i++)
+                    using var closing = new CancellationTokenSource(settings.DrainTimeout);
+                    var discard = new byte[Limits.LineBytes];
+                    for (int i = 0; i < Limits.DrainReads; i++)
                     {
                         closing.Token.ThrowIfCancellationRequested();
                         if (await socket.Client.ReceiveAsync(discard.AsMemory(), SocketFlags.None, closing.Token) == 0) break;
@@ -35,7 +38,9 @@ sealed partial class Wire
                 catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException) { }
             }
         }
-        await Task.WhenAll(Worker(), Worker(), Worker(), Worker());
+        var workers = new Task[settings.Workers];
+        for (int i = 0; i < workers.Length; i++) workers[i] = Worker();
+        await Task.WhenAll(workers);
     }
 
     static bool Token(char c) => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c);
@@ -86,7 +91,7 @@ sealed partial class Wire
     {
         if (mode == Mode.Empty) return [];
         if (mode is not (Mode.Fixed or Mode.Chunks or Mode.Eof)) throw new InvalidDataException();
-        int remaining = Limit, overhead = 1048576;
+        int remaining = options.MaxBodyBytes, overhead = Limits.ChunkOverhead;
         while (true)
         {
             if (mode == Mode.Eof)
@@ -105,6 +110,9 @@ sealed partial class Wire
                 overhead -= line.Length + 4;
                 if (overhead < 0) throw new InvalidDataException();
                 size = Chunk(line);
+                // The zero chunk starts the trailer section (RFC 9112 §7.1). Require
+                // its final blank line before reuse, even with no fields. CVE-2023-46589,
+                // spec/TRAILERS.md. A trailer error ends this exchange.
                 if (size == 0) return await ReadTrailers();
             }
             if (size > remaining) throw new Rejection(413);
@@ -130,6 +138,8 @@ sealed partial class Wire
             }
             if (mode == Mode.Eof) continue;
             if (mode != Mode.Chunks) return [];
+            // CVE-2025-43859 (evidence/LINES.md). Even if the payload ends in CRLF,
+            // RFC 9112 §7.1 requires another CRLF exactly here. Accept zero line bytes.
             await ReadLine(0);
         }
     }
@@ -161,7 +171,7 @@ sealed partial class Wire
             bool committed = false;
             try
             {
-                timeout.CancelAfter(10000);
+                timeout.CancelAfter(options.HeaderTimeout);
                 string line = await RequestLine(true);
                 string[] parts = line.Split(' ');
                 if (parts.Length != 3 || parts[0].Length == 0) throw new InvalidDataException();
@@ -181,13 +191,14 @@ sealed partial class Wire
                 bool connect = parts[0] == "CONNECT";
                 var negotiation = new Negotiation();
                 string? host = null;
-                bool close = !Quota.AllowReuse(used);
+                bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests;
                 Tags required = default, excluded = default;
                 Ranges ranges = default;
                 DateField ius = default, ims = default;
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
-                int length = -1, budget = 65536 - line.Length - 2;
+                List<HttpField>? headers = application == null ? null : [];
+                int length = -1, budget = Limits.SectionBytes - line.Length - 2;
                 var chain = new TransferChain();
                 var preferences = new TransferChain();
                 for (int count = 0; ; count++)
@@ -196,8 +207,9 @@ sealed partial class Wire
                     budget -= raw.Length + 2;
                     if (budget < 0) throw new Rejection(431);
                     if (raw == "") break;
-                    if (count >= 100) throw new Rejection(431);
+                    if (count >= Limits.Fields) throw new Rejection(431);
                     var (name, value) = Field(raw);
+                    headers?.Add(new(name, value));
                     switch (name)
                     {
                         case "range": ranges.Push(value); break;
@@ -226,6 +238,9 @@ sealed partial class Wire
                                 length = n;
                             }
                             break;
+                        // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
+                        // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
+                        // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
                         case "transfer-encoding":
                             chain.Push(value);
                             break;
@@ -238,23 +253,25 @@ sealed partial class Wire
                 int error = Capability.Lookup((int)mode, chain.Unsupported ? 1 : 0);
                 if (error != 0) throw new Rejection(error);
                 if (expectations.Refused) throw new Rejection(417);
+                if (application != null && connect) throw new Rejection(501);
+                if (length > options.MaxBodyBytes) throw new Rejection(413);
                 if (connect && parts[1] != "localhost:18094") throw new Rejection(403);
                 bool expect = expectations.Pending;
-                if (connect || (parts[0] == "GET" && path == "/handoff"))
+                if (application == null && (connect || (parts[0] == "GET" && path == "/handoff")))
                 {
                     if (close || expect || length > 0 || coding != Transfer.Absent ||
                         (connect ? host != "localhost:18094" : !negotiation.Nominated || !negotiation.Offered))
                         throw new InvalidDataException();
-                    timeout.CancelAfter(5000);
+                    timeout.CancelAfter(FixtureHandoffTimeout);
                     committed = true;
                     await Write(connect ? Start(200, false) + "\r\n" :
                         "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n");
                     await Opaque(transport);
                     return;
                 }
-                int resource = Resource(path);
-                int routing = path == "*" ? 0 : MethodTable.Step(resource, Verb(parts[0]));
-                bool tagged = path is "/health" or "/status/304";
+                int resource = application == null ? Resource(path) : 0;
+                int routing = application != null || path == "*" ? 0 : MethodTable.Step(resource, Verb(parts[0]));
+                bool tagged = application == null && path is "/health" or "/status/304";
                 if (routing == 0 && resource is 1 or 2)
                     routing = Condition(required, excluded, tagged || path == "/authority", tagged, resource == 2, ius.Stamp, ims.Stamp);
                 int selected = routing == 0 && tagged && parts[0] == "GET" ? ranges.Select(3) : 200;
@@ -265,10 +282,10 @@ sealed partial class Wire
                     await MethodReply(routing, resource, true, tagged);
                     return;
                 }
-                timeout.CancelAfter(30000);
+                timeout.CancelAfter(options.BodyTimeout);
                 if (expect && (mode == Mode.Chunks || length > 0)) await Write("HTTP/1.1 100 Continue\r\n\r\n");
-                bool live = routing == 0 && parts[0] == "POST" && path == "/stream";
-                bool retain = routing == 0 && parts[0] == "POST" && path is "/echo" or "/trailers";
+                bool live = application == null && routing == 0 && parts[0] == "POST" && path == "/stream";
+                bool retain = application != null || routing == 0 && parts[0] == "POST" && path is "/echo" or "/trailers";
                 using var stage = retain ? new MemoryStream() : null;
                 if (live)
                 {
@@ -278,6 +295,9 @@ sealed partial class Wire
                 Trailer[] trailers;
                 try
                 {
+                    // RFC 9112 §9.3 requires reading the whole request or closing. Even an
+                    // application that ignores the body must never inherit a partial read
+                    // as the next request (CVE-2022-22720, evidence/DRAIN.md).
                     trailers = await Pump(mode, Math.Max(0, length), stage, live || retain ? null : Stream.Null);
                 }
                 catch (EndOfStreamException ex) when (!committed)
@@ -286,7 +306,15 @@ sealed partial class Wire
                     // and EOF after response commitment must stay silent.
                     throw new InvalidDataException("Incomplete request body", ex);
                 }
-                if (routing != 0)
+                if (application != null)
+                {
+                    var request = new HttpRequest(parts[0], parts[1], path, SelectAuthority(absolute, host),
+                        headers!, stage!.GetBuffer().AsMemory(0, (int)stage.Length),
+                        Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
+                    committed = true;
+                    if (!await DispatchAsync(request, close, timeout)) return;
+                }
+                else if (routing != 0)
                 {
                     committed = true;
                     await MethodReply(routing, resource, close, tagged);

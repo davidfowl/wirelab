@@ -63,6 +63,7 @@ def builds(work,mode):
             pkg=Path(stage)
             shutil.copytree(work/'src',pkg/'src')
             shutil.copy(project/'BUILD.bazel',pkg)
+            shutil.copytree(project/'examples',pkg/'examples')
             for crate in ('grant','lines','framing','chain','reset'):
                 shutil.copytree(project/crate,pkg/crate)
                 change(pkg/'BUILD.bazel',f'//{crate}:{crate}',f'//{pkg.name}/{crate}:{crate}')

@@ -1,0 +1,27 @@
+namespace example
+
+priv fn handle(req: wire.Request, mut res: wire.Response) {
+    let method = req.method.view_of()
+    let path = req.path.view_of()
+    if (std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")) && std.bytes.eq(path, b"/") {
+        res.body.push_str("Hello World!")
+    } else if std.bytes.eq(method, b"POST") && std.bytes.eq(path, b"/echo") {
+        res.body.push_bytes(req.body.view_of())
+    } else {
+        res.status = 404
+        res.body.push_str("Not found")
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let options = wire.ServerOptions {}
+        if args.len() > 0 {
+            let .Some(port) = wire.port_number(args[0]) else { return 2 }
+            options.port = port
+        }
+        wire.listen(options, handle)?
+        0
+    }
+}

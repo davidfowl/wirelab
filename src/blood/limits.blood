@@ -1,0 +1,9 @@
+namespace wire
+
+// Profile ceilings shared by the wire parser and application settings.
+priv const MAX_REQUESTS: u64 = 100
+priv const MAX_FIELDS: u64 = 100
+priv const MAX_LINE_BYTES: u64 = 8192
+priv const MAX_SECTION_BYTES: u64 = 65536
+priv const MAX_BODY_BYTES: u64 = 16777216
+priv const MAX_CHUNK_OVERHEAD: u64 = 1048576

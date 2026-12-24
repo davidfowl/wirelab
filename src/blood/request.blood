@@ -4,6 +4,9 @@ namespace wire
 priv enum Route { Trace, Options, Connect, Upgrade, Download, Echo, Live, Health, Head, Authority, NoContent, Missing, Reset }
 
 priv struct Incoming {
+    capture: bool = false,
+    request: Request = Request {},
+    max_body: u64 = MAX_BODY_BYTES,
     route: Route = .Missing,
     returned: ReturnedRange = ReturnedRange {},
     ranges: Ranges = Ranges {},
@@ -57,6 +60,11 @@ priv fn start_line(d: [u8], mut req: Incoming) -> u16 {
     if j == d.len || j == i+1 { return 400 }
     let raw = d[i+1..j]
     let method = d[0..i]
+    if req.capture {
+        req.request.method.push_bytes(method)
+        req.request.target.push_bytes(raw)
+        if std.bytes.eq(raw, b"*") { req.request.path.push_byte(42) }
+    }
     let failure = version_error(d[j+1..d.len])
     if failure != 0 {
         if std.bytes.eq(method, b"HEAD") { req.route = .Head }
@@ -87,6 +95,11 @@ priv fn start_line(d: [u8], mut req: Incoming) -> u16 {
     let end = start
     while end < raw.len && raw[end] != 63 { end += 1 }
     let path = raw[start..end]
+    if req.capture {
+        if path.len == 0 { req.request.path.push_byte(47) } else { req.request.path.push_bytes(path) }
+        req.head_only = std.bytes.eq(method, b"HEAD")
+        return 0
+    }
     let route: Route = if std.bytes.eq(path, b"/health") { .Health }
         else if std.bytes.eq(path, b"/authority") { .Authority }
         else if std.bytes.eq(path, b"/status/204") { .NoContent }
@@ -124,6 +137,12 @@ priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 needs { std.sys.
     while lo < hi && whitespace(d[lo]) { lo += 1 }
     while hi > lo && whitespace(d[hi-1]) { hi -= 1 }
     let value = d[lo..hi]
+    if req.capture {
+        let f = Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        f.name.push_bytes(name)
+        f.value.push_bytes(value)
+        if trailer { req.request.trailers.push(move f) } else { req.request.headers.push(move f) }
+    }
     let length = same(name, "content-length")
     let connection = same(name, "connection")
     if trailer {
@@ -165,6 +184,9 @@ priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 needs { std.sys.
         if !upgrade_line(value, mut req) { return 400 }
     } else if same(name, "expect") {
         if !expectation_line(value, mut req) { return 400 }
+    // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
+    // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
+    // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
     } else if same(name, "transfer-encoding") {
         if !coding_line(value, mut req, false) { return 400 }
     } else if length || connection {
@@ -209,7 +231,7 @@ priv fn chunk_size(d: [u8]) -> Option<u64> {
             else if c >= 65 && c <= 70 { c-55 }
             else if c >= 97 && c <= 102 { c-87 }
             else { break }
-        if n <= 16777216 { n = 16*n + digit.to_u64() }
+        if n <= MAX_BODY_BYTES { n = 16*n + digit.to_u64() }
         i += 1
     }
     if i == 0 || !extensions_valid(d[i..d.len]) { return .None }

@@ -2,6 +2,20 @@
 
 Three HTTP/1.1 servers and clients built from scratch over TCP. Each implementation parses the wire format, streams bodies and decides when a connection can carry another request.
 
+## Build an application
+
+| Library | Handler | Run from the repository root |
+| --- | --- | --- |
+| [C# · .NET 11](src/csharp/Http11) | [Program.cs](examples/csharp/Program.cs) | `dotnet run --project examples/csharp -c Release` |
+| [Blood](src/blood/application.blood) | [main.blood](examples/blood/main.blood) | `(cd examples/blood && blood build -o hello && ./hello)` |
+| [Rattle](src/rattle/src/lib.rs) | [hello.rs](src/rattle/examples/hello.rs) | `(cd src/rattle && bazel build :hello && bazel-bin/hello)` |
+
+Run one example, then try `curl --http1.1 http://127.0.0.1:8080/`. Each handler receives a buffered request and returns or fills a response. The library owns framing and connection reuse.
+
+[Example guide](examples) · [Rust compatibility build](src/rattle/examples) · [Consumer tests](tests/library)
+
+## Explore the protocol fixtures
+
 | Implementation | Server | Client | Message parsing |
 | --- | --- | --- | --- |
 | [C# · .NET 11](src/csharp) | [Server.cs](src/csharp/Server.cs) | [RequestOnce.cs](src/csharp/RequestOnce.cs) | [Wire.cs](src/csharp/Wire.cs) · [Response.cs](src/csharp/Response.cs) |
@@ -10,7 +24,7 @@ Three HTTP/1.1 servers and clients built from scratch over TCP. Each implementat
 
 [Follow a request through the code](src) · [Run all three servers](docs/guide.md) · [Browse comparison projects](comparison)
 
-## Run a server
+## Run a protocol fixture
 
 Choose a build below and run it from the repository root. In a second terminal, use the matching port to send a request. Stop the server with Ctrl+C.
 
@@ -72,7 +86,7 @@ The missing rule was simple. **An interim response must leave the same request a
 | What does HTTP/1.1 require, and where do we choose a stricter policy? | [Protocol notes](spec) · [Coverage matrix](docs/COVERAGE.md) |
 | What can we prove about the code we run? | [Rattle contracts](evidence/NATIVE.md) · [Lean proofs](lean) · [Compiled code](evidence/BLOOD-IR.md) |
 | What happens when a client, proxy and server disagree? | [TLA+ models](tla) · [Wire tests](tests) |
-| What have we learned from existing servers? | [Historical cases](evidence/CASES.md) · [Research journal](docs/JOURNAL.md) |
+| What have we learned from existing servers? | [Historical cases](evidence/CASES.md) · [Findings by topic](docs) · [Research journal](docs/JOURNAL.md) |
 
 ## Status
 

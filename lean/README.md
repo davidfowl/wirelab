@@ -1,0 +1,13 @@
+# Lean proofs
+
+Start with a decision and inspect what its theorem takes as input. A proof about parsed tokens assumes that the reader supplied the right tokens.
+
+| Topic | Start here | Connection to executable code |
+| --- | --- | --- |
+| Line endings | [StrictLine](StrictLine.lean) | [LineBridge](LineBridge.lean) · [StrictLineIL](StrictLineIL.lean) |
+| Ordered transfer codings | [Codings](Codings.lean) | [ChainBridge](ChainBridge.lean) · [CodingIL](CodingIL.lean) |
+| Final response ownership | [Outstanding](Outstanding.lean) | [103 counterexample](../evidence/OUTSTANDING.md) |
+| Empty content on 205 | [ResetContent](ResetContent.lean) · [ResetBoundary](ResetBoundary.lean) | [ReaderIL](ReaderIL.lean) · [Changed reader](../evidence/RESET.md) |
+| Permission to upload | [Invitation](Invitation.lean) | [BloodGrant](BloodGrant.lean) · [GrantBridge](GrantBridge.lean) |
+
+The Emit files generate data for other languages. Files ending in IL check selected compiled decisions. Follow the [verification guide](../verification) to reproduce checks with their extracted inputs. See [trust assumptions](../evidence/TRUST.md) for what remains outside each proof and [TLA+](../tla) for interactions between peers.

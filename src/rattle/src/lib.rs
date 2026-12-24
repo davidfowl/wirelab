@@ -1,0 +1,196 @@
+//! Buffered HTTP/1.1 request/response API. The caller owns routing.
+mod capability;
+mod codings;
+mod date;
+mod expectations;
+mod extension_table;
+mod extensions;
+mod guard;
+mod invitation_table;
+mod literal_table;
+mod message;
+mod policy;
+mod target;
+mod upgrade_table;
+mod version_table;
+#[cfg(feature = "contracts")]
+use chain as coding_table;
+#[cfg(not(feature = "contracts"))]
+mod coding_table;
+#[cfg(feature = "contracts")]
+use lines as line_table;
+#[cfg(not(feature = "contracts"))]
+mod line_table;
+
+use std::io::{self, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+
+pub type Fields = Vec<(String, Vec<u8>)>;
+
+pub struct Request {
+    pub method: String,
+    pub target: String,
+    pub authority: String,
+    pub headers: Fields,
+    pub body: Vec<u8>,
+    pub trailers: Fields,
+}
+
+impl Request {
+    pub fn path(&self) -> &str {
+        self.target.split('?').next().unwrap_or("")
+    }
+}
+
+pub struct Response {
+    pub status: usize,
+    pub headers: Fields,
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    pub fn new(status: usize, body: Vec<u8>) -> Self {
+        Self { status, headers: Vec::new(), body }
+    }
+
+    pub fn text(status: usize, text: &str) -> Self {
+        let mut response = Self::new(status, text.as_bytes().to_vec());
+        response.headers.push(("Content-Type".to_string(), b"text/plain; charset=utf-8".to_vec()));
+        response
+    }
+
+    fn head(&self, close: bool) -> Option<Vec<u8>> {
+        if !(200..=599).contains(&self.status)
+            || (matches!(self.status, 204 | 205 | 304) && !self.body.is_empty()) {
+            return None;
+        }
+        // RFC 9110 §8.6 forbids Content-Length on 204 and constrains it on 304.
+        // We omit it on both. A persistent 205 gets an explicit zero so the peer
+        // can locate the next response (RFC 9112 §6.3, evidence/RESET.md).
+        let length = !matches!(self.status, 204 | 304);
+        let reserved = 1 + close as usize + length as usize;
+        if self.headers.len() > message::MAX_FIELDS - reserved { return None; }
+        let status = if self.status == 200 { "200 OK".to_string() } else { format!("{} ", self.status) };
+        let mut bytes = date::start(&status)?.into_bytes();
+        for (name, value) in &self.headers {
+            if name.is_empty() || name.len() + value.len() + 4 > message::LINE_WIRE
+                || !name.bytes().all(message::token)
+                || !value.iter().all(|&c| c == 9 || (32..=126).contains(&c))
+                || matches!(name.to_ascii_lowercase().as_str(), "content-length" | "transfer-encoding" |
+                    "connection" | "date" | "te" | "keep-alive" | "trailer" | "proxy-connection" | "upgrade") {
+                return None;
+            }
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.extend_from_slice(b": ");
+            bytes.extend_from_slice(value);
+            bytes.extend_from_slice(b"\r\n");
+            if bytes.len() > message::SECTION { return None; }
+        }
+        if close { bytes.extend_from_slice(b"Connection: close\r\n"); }
+        if length { write!(bytes, "Content-Length: {}\r\n", self.body.len()).ok()?; }
+        bytes.extend_from_slice(b"\r\n");
+        if bytes.len() > message::SECTION { return None; }
+        Some(bytes)
+    }
+}
+
+const MAX_REQUESTS: usize = 100;
+
+pub struct ServerOptions {
+    pub max_requests: usize,
+    pub max_body_bytes: usize,
+    pub read_timeout: Duration,
+    pub write_timeout: Duration,
+}
+
+impl Default for ServerOptions {
+    fn default() -> Self {
+        Self {
+            max_requests: MAX_REQUESTS,
+            max_body_bytes: message::MAX_BODY,
+            read_timeout: Duration::from_secs(10),
+            write_timeout: Duration::from_secs(30),
+        }
+    }
+}
+
+pub struct Server {
+    listener: TcpListener,
+    options: ServerOptions,
+}
+
+impl Server {
+    pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
+        if !(1..=MAX_REQUESTS).contains(&options.max_requests) || options.max_body_bytes > message::MAX_BODY
+            || options.read_timeout.is_zero() || options.write_timeout.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid server options"));
+        }
+        Ok(Self { listener: TcpListener::bind(address)?, options })
+    }
+
+    pub fn serve(&self, handler: fn(Request) -> Response) -> io::Result<()> {
+        loop {
+            let (socket, _) = self.listener.accept()?;
+            self.serve_connection(socket, handler);
+        }
+    }
+
+    pub fn serve_connection(&self, socket: TcpStream, handler: fn(Request) -> Response) -> Option<()> {
+        socket.set_read_timeout(Some(self.options.read_timeout)).ok()?;
+        socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
+        let mut reader = BufReader::new(socket);
+        for index in 0..self.options.max_requests {
+            let mut line = Vec::new();
+            match message::line(&mut reader, &mut line, message::LINE_WIRE) {
+                Some(false) => return Some(()),
+                None => return date::reject(reader.get_mut(), "400 Bad Request"),
+                Some(true) => {}
+            }
+            if message::unsupported_major(&line) {
+                return date::reject(reader.get_mut(), "505 HTTP Version Not Supported");
+            }
+            let Some(h) = message::read_head(&mut reader, &line, None) else {
+                return date::reject(reader.get_mut(), "400 Bad Request");
+            };
+            let limit = self.options.max_body_bytes;
+            if h.too_large || h.size > limit {
+                return date::reject(reader.get_mut(), "413 Content Too Large");
+            }
+            match capability::request_error(h.mode, h.unsupported) {
+                0 => {}
+                501 => return date::reject(reader.get_mut(), "501 Not Implemented"),
+                _ => return date::reject(reader.get_mut(), "400 Bad Request"),
+            }
+            if h.refused_expectation {
+                return date::reject(reader.get_mut(), "417 Expectation Failed");
+            }
+            if h.method == "CONNECT" {
+                return date::reject(reader.get_mut(), "501 Not Implemented");
+            }
+            if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
+                reader.get_mut().write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
+            }
+            let mut body = Vec::new();
+            // RFC 9112 §9.3 requires reading the whole request or closing. Even an
+            // application that ignores the body must never inherit a partial read
+            // as the next request (CVE-2022-22720, evidence/DRAIN.md).
+            let Some(trailers) = message::pump_bounded(&mut reader, &h, &mut body, limit) else {
+                return date::reject(reader.get_mut(), "400 Bad Request");
+            };
+            let close = h.close || index + 1 == self.options.max_requests;
+            let head_only = h.method == "HEAD";
+            let response = handler(Request {
+                method: h.method, target: h.target, authority: h.authority,
+                headers: h.fields, body, trailers,
+            });
+            let Some(head) = response.head(close) else {
+                return date::reject(reader.get_mut(), "500 Internal Server Error");
+            };
+            reader.get_mut().write_all(&head).ok()?;
+            if !head_only { reader.get_mut().write_all(&response.body).ok()?; }
+            if close { break; }
+        }
+        Some(())
+    }
+}
