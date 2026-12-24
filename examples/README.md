@@ -16,6 +16,8 @@ curl --http1.1 -I http://127.0.0.1:8080/
 curl --http1.1 --data-binary 'hello world' http://127.0.0.1:8080/echo
 ```
 
+[Independent connections](../spec/CONNECTIONS.md) can invoke the same handler concurrently. Protect shared application state and keep locks outside socket I/O. Requests on a single connection run in order.
+
 The handler receives a complete request with ordered fields, decoded body bytes and separate trailers. It selects a status, headers, body and optional trailers. The server writes the date, framing and connection fields, suppresses the body for HEAD and owns connection reuse. Invalid response metadata produces a single 500 and closes the connection.
 
 Supply one entry per field, in order. The buffered response API reserves `Date`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Trailer`, `Upgrade`, `Keep-Alive`, `TE`, `Proxy-Connection`, `Host` and `Expect` regardless of case. Reserving Host and Expect is a local restriction shared with the request writer. The [field guide](../spec/RESPONSE-FIELDS.md) explains what fits and how the three writers preserve repeated entries.

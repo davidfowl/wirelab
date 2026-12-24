@@ -1404,3 +1404,11 @@ One useful distinction emerged from [the new Lean proof](../lean/BufferedLine.le
 ## 96 · When a compiler detail breaks the proof
 
 Rerunning EOF checks exposed two problems with our evidence. A standalone run depended on Lean objects left by a previous build. With fresh imports, the proof then failed because the current Release assembly used different local numbers. We now rebuild the dependencies in isolation and [bind the typed stores](../evidence/HEAD-EOF.md#which-parts-of-the-compiled-code-should-stay-fixed). Lean requires the subsequent loads to read those same slots. A control changes a single reload operand and demonstrates rejection. We kept the original reversed-filter and wrong-caller experiments.
+
+## 97 · A server that passes by waiting
+
+We could explain what happens to the next request on a socket in considerable detail. We had no requirement for the next socket. The standalone fixtures had workers, but the Blood and Rattle library examples each waited for one connection to finish before accepting another. An idle client delayed a second GET in all three trials. Four idle clients did the same in C#.
+
+We tried two deliberately wrong [schedulers](../tla/Isolation.tla). One waited before accept. The other accepted immediately and then waited for a lock. Both passed recovery after release. Leaving release optional and requiring progress with one free slot exposed both mistakes.
+
+The fix also changed the API. Blood rejected sharing the old callback with a mutable capture. A shareable handler and a mutex around the store now make the ownership explicit. Rattle requires a shared callback, while the C# application already used a concurrent dictionary. We [tested the real listeners](../spec/CONNECTIONS.md) by keeping sockets open and reading each other's completed writes. The proof still stops at the scheduler model.

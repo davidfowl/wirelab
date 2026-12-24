@@ -3,6 +3,7 @@ namespace wire
 @derive(Copy)
 pub struct ServerOptions {
     pub port: u16 = 8080,
+    pub workers: u64 = 8,
     pub backlog: i32 = 128,
     pub max_requests: u64 = MAX_REQUESTS,
     pub max_body_bytes: u64 = MAX_BODY_BYTES,
@@ -177,7 +178,11 @@ priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, clos
     true
 }
 
-priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: (Request, mut Response) -> ()) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+pub trait Handler {
+    fn handle(app: Self, req: Request, mut res: Response);
+}
+
+priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
@@ -207,7 +212,7 @@ priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: (Requ
             let res = Response {}
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
-            handle(req.request, mut res)
+            Handler.handle(app, req.request, mut res)
             if !encode_response(mut tx, res, req.head_only, req.close, req.te, req.willing) { status = 500 }
         }
         if status != 0 {
@@ -219,8 +224,8 @@ priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: (Requ
     }
 }
 
-pub fn listen(options: ServerOptions, handle: (Request, mut Response) -> ()) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
-    if options.port == 0 || options.backlog <= 0 || options.max_requests == 0 || options.max_requests > MAX_REQUESTS || options.max_body_bytes > MAX_BODY_BYTES {
+pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    if options.workers == 0 || options.workers > 1024 || options.port == 0 || options.backlog <= 0 || options.max_requests == 0 || options.max_requests > MAX_REQUESTS || options.max_body_bytes > MAX_BODY_BYTES {
         fail std.sys.io_of(std.os.EINVAL, "")
     }
     for ms in [options.header_timeout_ms, options.body_timeout_ms, options.write_timeout_ms] {
@@ -228,9 +233,28 @@ pub fn listen(options: ServerOptions, handle: (Request, mut Response) -> ()) nee
     }
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(options.port), std.sys.ListenOptions { backlog: options.backlog })?
     defer { std.sys.Net.close(move listener) ?? () }
+    workers(listener, options, app, options.workers)
+}
+
+// RFC 9112 §9.3.2 orders responses within each connection. An idle
+// keep-alive must leave other workers free to serve independent clients.
+priv fn workers<H: ?Discard + Handler + std.Shareable>(listener: std.os.Fd, options: ServerOptions, app: H, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    if count > 1 {
+        scope {
+            let other = fork { workers(listener, options, app, count / 2) }
+            workers(listener, options, app, count - count / 2)
+            std.tasks.Task.join_ok(move other)
+        }
+        return
+    }
     while true {
-        let peer = std.sys.Net.accept_nonblocking(listener)?
-        serve_application(peer, options, handle) ?? ()
+        let peer = std.sys.Net.accept_nonblocking(listener) catch {
+            std.sys.IoError { .. } => {
+                std.tasks.sleep(std.time.millis(100)) ?? ()
+                continue
+            }
+        }
+        serve_application(peer, options, app) ?? ()
         finish_output(peer) ?? ()
         std.sys.Net.close(move peer) ?? ()
     }

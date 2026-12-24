@@ -1,8 +1,8 @@
 # HTTP/1.1 in Blood
 
-[application.blood](application.blood) exports Request, Response, ServerOptions and listen. The [example](../../examples/blood) uses the package directly. The listener handles one connection at a time. Header, body and write deadlines apply to I/O. Handler execution has no deadline. [limits.blood](limits.blood) defines the profile ceilings.
+[application.blood](application.blood) exports Request, Response, ServerOptions, Handler and listen. The [example](../../examples/blood) uses the package directly. Set `ServerOptions.workers` to bound simultaneous connections. Eight scoped tasks share the listener by default. Header, body and write deadlines apply to I/O. Handler execution has no deadline. [limits.blood](limits.blood) defines the profile ceilings.
 
-The listener accepts a named handler or a closure. In the [stateful example](../../comparison/boundary/blood/main.blood), the closure captures a map and passes it by mutable borrow to the handler. The map outlives each request, so PUT copies the bytes it needs to keep. [Run the comparison](../../comparison/boundary) to check that the next GET sees those bytes.
+Implement `wire.Handler` on a shareable type and provide `std.tasks.PoolTasks` at the entry point. This replaces the earlier callback API, which accepted closures capturing mutable state. The [stateful example](../../comparison/boundary/blood/main.blood) protects the map with a mutex during handler execution. The lock is released before response I/O. [How we check independent progress](../../spec/CONNECTIONS.md).
 
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 

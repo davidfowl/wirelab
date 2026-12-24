@@ -23,6 +23,7 @@ python -u tla/check.py
 python -u tla/check-duplex.py
 python -u tla/check-pool.py
 python -u tla/check-effects.py
+python -u tla/check-isolation.py
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
 bash evidence/check-metadata.sh
@@ -106,6 +107,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.response_trailers
   python -u evidence/check-trailer-separator.py
   python -u -m tests.library.consumers
+  python -u -m tests.library.isolation
   python -u -m tests.library.boundaries
   python -u -m tests.library.deadlines
 fi

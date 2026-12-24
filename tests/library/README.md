@@ -13,6 +13,19 @@ Pass csharp, blood or rattle to select a subset. BLOOD_EXAMPLE and RATTLE_EXAMPL
 
 [consumers.py](consumers.py) checks HEAD with a successor, 100 Continue, binary echo, trailers, routing, closure and premature EOF. It splits a fixed-length request at every byte offset into two writes. TCP can combine the writes. The check observes responses and their boundaries, without assuming the server made two reads.
 
+## Independent connections
+
+After building the three hello examples above, build the stores and run the [listener checks](isolation.py).
+
+```sh
+dotnet build comparison/boundary/csharp -c Release
+(cd comparison/boundary/blood && blood build -o store)
+(cd src/rattle && bazel build :store)
+python -m tests.library.isolation
+```
+
+[What does the test distinguish?](../../spec/CONNECTIONS.md) It checks progress with idle clients, recovery after freeing one slot and read-after-write visibility in both directions across two live connections.
+
 ## Handler errors and configured limits
 
 The [handler tests](handlers.py) use test applications in [C#](csharp/Program.cs), [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs). Each listener accepts two requests per connection with a three-byte body limit.

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using Http11;
 using System.Collections.Generic;
 using System.IO;
@@ -10,17 +11,26 @@ using System.Threading.Tasks;
 sealed partial class Wire
 {
     static readonly TimeSpan FixtureHandoffTimeout = TimeSpan.FromSeconds(5);
-    public static Task Listen() => Listen(new ServerOptions { Port = 18094 }, null, default);
+    public static Task Listen() => Listen(new ServerOptions { Port = 18094, MaxConnections = 4 }, null, default);
 
     internal static async Task Listen(ServerOptions settings, RequestHandler? handler, CancellationToken stop)
     {
         using var listener = new TcpListener(settings.Address, settings.Port);
         listener.Start(settings.Backlog);
-        async Task Worker()
+        // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
+        // socket so a slow peer holds no lock or thread while waiting for I/O.
+        async Task ConnectionSlot()
         {
             while (true)
             {
-                using var socket = await listener.AcceptTcpClientAsync(stop);
+                TcpClient accepted;
+                try { accepted = await listener.AcceptTcpClientAsync(stop); }
+                catch (SocketException) when (!stop.IsCancellationRequested)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(100), stop);
+                    continue;
+                }
+                using var socket = accepted;
                 try
                 {
                     socket.NoDelay = true;
@@ -28,19 +38,24 @@ sealed partial class Wire
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Client.Shutdown(SocketShutdown.Send);
                     using var closing = new CancellationTokenSource(settings.DrainTimeout);
-                    var discard = new byte[Limits.LineBytes];
-                    for (int i = 0; i < Limits.DrainReads; i++)
+                    byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.LineBytes);
+                    try
                     {
-                        closing.Token.ThrowIfCancellationRequested();
-                        if (await socket.Client.ReceiveAsync(discard.AsMemory(), SocketFlags.None, closing.Token) == 0) break;
+                        var window = discard.AsMemory(0, Limits.LineBytes);
+                        for (int i = 0; i < Limits.DrainReads; i++)
+                        {
+                            closing.Token.ThrowIfCancellationRequested();
+                            if (await socket.Client.ReceiveAsync(window, SocketFlags.None, closing.Token) == 0) break;
+                        }
                     }
+                    finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }
                 }
                 catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException) { }
             }
         }
-        var workers = new Task[settings.Workers];
-        for (int i = 0; i < workers.Length; i++) workers[i] = Worker();
-        await Task.WhenAll(workers);
+        var slots = new Task[settings.MaxConnections];
+        for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot();
+        await Task.WhenAll(slots);
     }
 
     static bool Token(char c) => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c);

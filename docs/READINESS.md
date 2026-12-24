@@ -16,8 +16,9 @@ between the implementation and the [protocol obligations](COVERAGE.md).
 | Build | .NET 11 console SDK, Release | Native, no HTTP dependency | [Compiler stages 4 and 5 match](../evidence/rattle-bootstrap.log). [Native build and loopback results](../evidence/NATIVE.md) |
 | Server | TCP 18094, staged and streamed echo, handoffs | TCP 18095, staged and streamed echo, handoffs | TCP 18092, staged and streamed echo, handoffs |
 | Client | Custom loopback requests, chunked POST, streaming download, byte ranges, HEAD/GET pipelines, handoffs | Custom loopback requests, chunked POST, streaming download, byte ranges, HEAD/GET pipelines, handoffs | Custom loopback requests, chunked POST, streaming download, byte ranges, HEAD/GET pipelines, handoffs |
-| Verification | Direct CIL checks including [interim close](../evidence/EXPECT.md#when-continue-means-stop), [pipeline correlation](../evidence/OUTSTANDING.md#before-the-client-reports-failure), [Upgrade](../spec/HANDOFF.md#offers-and-selections), [IPvFuture](../spec/TARGETS.md), [partial response delivery](../spec/DELIVERY.md), [range](../spec/RANGES.md) and [date decisions](../spec/VALIDATORS.md) plus [ordinary response](../evidence/SWITCHES.md), [101 selection](../spec/HANDOFF.md#offers-and-selections), [upload](../evidence/CALLER.md), [CONNECT](../spec/TARGETS.md#compiled-ordering) and [entity-tag](../spec/CONDITIONS.md) caller checks under restricted semantics | [Three LLVM decision functions](../evidence/BLOOD-IR.md) and native tests | [Six native component libraries](../evidence/NATIVE.md) and separate AnTT models. Full protocol refinement open |
-| Connection isolation | Four asynchronous workers with phase deadlines | Four workers, nonblocking socket operations, absolute deadlines | Eight blocking workers, [head and body read deadlines](../spec/TEARDOWN.md), per-operation write timeouts |
+| Verification | Direct CIL checks including [interim close](../evidence/EXPECT.md#when-continue-means-stop), [pipeline correlation](../evidence/OUTSTANDING.md#before-the-client-reports-failure), [Upgrade](../spec/HANDOFF.md#offers-and-selections), [IPvFuture](../spec/TARGETS.md), [partial response delivery](../spec/DELIVERY.md), [range](../spec/RANGES.md) and [date decisions](../spec/VALIDATORS.md) plus [ordinary response](../evidence/SWITCHES.md), [101 selection](../spec/HANDOFF.md#offers-and-selections), [upload](../evidence/CALLER.md), [CONNECT](../spec/TARGETS.md#compiled-ordering) and [entity-tag](../spec/CONDITIONS.md) caller checks under restricted semantics | [Three LLVM decision functions](../evidence/BLOOD-IR.md) and native tests | [Eight native component libraries](../evidence/NATIVE.md) and separate AnTT models. Full protocol refinement open |
+| [Public library listeners](../spec/CONNECTIONS.md) | 128 asynchronous connection slots by default | 8 scoped tasks by default | 8 blocking workers by default |
+| Standalone fixture listeners | Four asynchronous workers with phase deadlines | Four workers, nonblocking socket operations, absolute deadlines | Eight blocking workers, [head and body read deadlines](../spec/TEARDOWN.md), per-operation write timeouts |
 | Principal integration work | Broader target and response grammar, handoff cancellation, proof of IO loop | General client, origin keys and transfer decoders, proof of wire code | Full proof links, bounded overall deadlines and cancellation |
 
 All three direct clients and servers now expose separate ordered trailers
@@ -26,7 +27,11 @@ the fixture's X-Trace field after checking repeated TE lists and weights.
 Additional transfer coding selection, application integration,
 and the proof that each raw reader implements the model remain open.
 
+The public handler APIs buffer bodies. All three passed the [independent progress and recovery tests](../spec/CONNECTIONS.md). The standalone fixture counts describe different entry points. Neither result establishes sustained service at capacity.
+
 ## Release criteria still open for each implementation
+
+* Measure aggregate memory, CPU and tail latency under mixed concurrency. Check progress with competing waiters, bounded admission under overload and shutdown while handlers and socket I/O are pending.
 
 * Finish the client and server API, including streamed upload and download,
   cancellation, exact message completion, correlated interim responses,

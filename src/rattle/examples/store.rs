@@ -51,6 +51,6 @@ fn handle(items: &mut HashMap<String, Vec<u8>>, request: Request) -> Response {
 fn main() -> std::io::Result<()> {
     let port = std::env::args().nth(1).expect("port");
     let server = Server::bind(&format!("127.0.0.1:{port}"), ServerOptions::default())?;
-    let mut items = HashMap::new();
-    server.serve(|request| handle(&mut items, request))
+    let items = std::sync::Mutex::new(HashMap::new());
+    server.serve(|request| handle(&mut items.lock().unwrap(), request))
 }

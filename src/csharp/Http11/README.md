@@ -2,7 +2,7 @@
 
 Reference [Http11.csproj](Http11.csproj) as in the [example](../../../examples/csharp/Example.csproj). Use [HttpServer.ListenAsync](../HttpServer.cs) to start a TCP listener or ServeConnectionAsync to serve a duplex stream. The caller owns the stream and closes it after the task finishes.
 
-[Messages.cs](../Messages.cs) defines the handler input and output. Keep the returned memory stable until writing completes. Use [ServerOptions](../ServerOptions.cs) to configure workers, backlog, per-phase deadlines and request limits. Cancellation is cooperative. A timeout cannot interrupt synchronous handler code.
+[Messages.cs](../Messages.cs) defines the handler input and output. Keep the returned memory stable until writing completes. Use [ServerOptions](../ServerOptions.cs) to configure backlog, per-phase deadlines and request limits. `MaxConnections` defaults to 128 [asynchronous slots](../../../spec/CONNECTIONS.md). `Workers` remains an alias. No worker thread is reserved for an idle socket. Cancellation is cooperative. A timeout cannot interrupt synchronous handler code.
 
 The [stateful example](../../../comparison/boundary/csharp/Program.cs) keeps request data in a concurrent dictionary. Requests on one connection dispatch serially, while separate workers may access the dictionary concurrently. The handler copies the body before retaining it.
 

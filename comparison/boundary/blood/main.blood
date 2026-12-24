@@ -70,13 +70,25 @@ priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res:
     }
 }
 
+struct Store {
+    items: std.sync.Mutex<Map<str, std.bytes.Bytes>>,
+}
+
+impl wire.Handler for Store {
+    fn handle(app: Store, req: wire.Request, mut res: wire.Response) {
+        app.items.with { items => store.handle(mut items, req, mut res) }
+    }
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if args.len() != 1 { return 2 }
         let .Some(port) = wire.port_number(args[0]) else { return 2 }
         let items: Map<str, std.bytes.Bytes> = Map.new()
-        wire.listen(wire.ServerOptions { port: port }) { req, res => handle(mut items, req, mut res) }?
+        let app = Store { items: std.sync.Mutex.new(move items) }
+        defer { let _ = std.sync.Mutex.into_inner(move app.items) }
+        wire.listen(wire.ServerOptions { port: port }, app)?
         0
     }
 }

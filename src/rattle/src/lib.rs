@@ -194,6 +194,8 @@ fn trailer_name(name: &str) -> bool {
 const MAX_REQUESTS: usize = 100;
 
 pub struct ServerOptions {
+    /// Maximum simultaneous connections. Each blocking worker owns one socket.
+    pub workers: usize,
     pub max_requests: usize,
     pub max_body_bytes: usize,
     /// Absolute budget for the start line and all header fields.
@@ -207,6 +209,7 @@ pub struct ServerOptions {
 impl Default for ServerOptions {
     fn default() -> Self {
         Self {
+            workers: 8,
             max_requests: MAX_REQUESTS,
             max_body_bytes: message::MAX_BODY,
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
@@ -223,7 +226,7 @@ pub struct Server {
 
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
-        if !(1..=MAX_REQUESTS).contains(&options.max_requests) || options.max_body_bytes > message::MAX_BODY
+        if !(1..=1024).contains(&options.workers) || !(1..=MAX_REQUESTS).contains(&options.max_requests) || options.max_body_bytes > message::MAX_BODY
             || [options.header_timeout, options.body_timeout, options.write_timeout]
                 .iter().any(|timeout| timeout.is_zero() || timeout.as_nanos() > u64::MAX as u128) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid server options"));
@@ -231,11 +234,23 @@ impl Server {
         Ok(Self { listener: TcpListener::bind(address)?, options })
     }
 
-    /// Retain application state across connections. The handler runs serially.
-    pub fn serve(&self, mut handler: impl FnMut(Request) -> Response) -> io::Result<()> {
+    /// Share the handler across workers. RFC 9112 §9.3.2 orders responses
+    /// on one connection. Waiting for its next request must not block peers.
+    pub fn serve(&self, handler: impl Fn(Request) -> Response + Sync) -> io::Result<()> {
+        std::thread::scope(|scope| {
+            for _ in 1..self.options.workers {
+                scope.spawn(|| self.worker(&handler));
+            }
+            self.worker(&handler)
+        })
+    }
+
+    fn worker(&self, handler: &impl Fn(Request) -> Response) -> io::Result<()> {
         loop {
-            let (socket, _) = self.listener.accept()?;
-            self.serve_connection(socket, &mut handler);
+            match self.listener.accept() {
+                Ok((socket, _)) => { self.serve_connection(socket, handler); }
+                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            }
         }
     }
 

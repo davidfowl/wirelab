@@ -390,3 +390,7 @@ This is a finite event model of a forwarding decision. The socket replays test t
 | Stop forwarding the second response after an offer is withdrawn | TLC reports deadlock after the first Receive. The origin has already replied twice. |
 
 Run `python tla/offers.py` with the pinned jar. The [checker](offers.py) reads every terminal state from TLC, checks all 48 input choices and projects the offer and reply bits on the origin hop. It verifies that equal origin inputs give equal outputs across relay choices. The [comparison driver](../comparison/boundary#can-an-offer-carry-over-to-the-next-get) selects the observed policy of each handler and sends its four pairs on loopback with `--offers`. This exercises actual origins. The proxy remains modeled and the client replay uses separate captures.
+
+## Independent connections
+
+[Isolation](Isolation.tla) keeps release of idle clients optional. Run `python tla/check-isolation.py` to compare progress after release with progress while another connection stays idle. The [guide](../spec/CONNECTIONS.md) explains the fairness assumptions and native tests.

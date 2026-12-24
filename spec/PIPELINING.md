@@ -1,5 +1,7 @@
 [Specification guide](README.md) / [Production comparison](../comparison/boundary) / **Pipelining**
 
+For ordering across different sockets, see [independent connections](CONNECTIONS.md).
+
 # The replies came back in order. Why did GET return 404?
 
 One fresh URL, one TCP connection, no competing writers. The client sends a PUT and a GET together. The PUT creates the resource. The GET asks for the same three bytes.

@@ -7,7 +7,10 @@ public sealed record ServerOptions
 {
     public IPAddress Address { get; init; } = IPAddress.Loopback;
     public int Port { get; init; } = 8080;
-    public int Workers { get; init; } = 4;
+    /// Each slot awaits accept or serves one connection asynchronously.
+    public int MaxConnections { get; init; } = 128;
+    // Preserve the original option for callers that set an explicit bound.
+    public int Workers { get => MaxConnections; init => MaxConnections = value; }
     public int Backlog { get; init; } = 128;
     public TimeSpan HeaderTimeout { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan BodyTimeout { get; init; } = TimeSpan.FromSeconds(30);
@@ -21,7 +24,7 @@ public sealed record ServerOptions
     {
         ArgumentNullException.ThrowIfNull(Address);
         if (Port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(Port));
-        if (Workers is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(Workers));
+        if (MaxConnections is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(MaxConnections));
         if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
         if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
         if (MaxRequests is < 1 or > Limits.Requests) throw new ArgumentOutOfRangeException(nameof(MaxRequests));
