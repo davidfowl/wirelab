@@ -2,9 +2,9 @@
 
 # Where does the next HTTP/1.1 message begin?
 
-[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Field order and whitespace](#what-happens-to-spaces-and-repeated-fields) · [Response trailers](#can-the-server-send-response-trailers) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
+[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Field order and whitespace](#what-happens-to-spaces-and-repeated-fields) · [Response trailers](#can-the-server-send-response-trailers) · [Offer changes](#can-an-offer-carry-over-to-the-next-get) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
 
-**560 live cases** across seven servers, with the same 80 cases per server. All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
+**588 live cases** across seven servers. Each passed 84 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
 
 ## What we observed
 
@@ -142,7 +142,7 @@ The [driver](run.py) splits a line at its first colon. For production engines it
 
 With `--replay-clients`, we captured both pipelines from each engine and replayed each byte stream unchanged to the three project clients. The [harness](replay.py) requires every field occurrence in order, including generated fields. Its reference calculation lowercases the name, splits at the first colon and removes only outer spaces and tabs from the value. It also checks the status and content for each method.
 
-**42 of 42 field replays passed** across 21 pairings. Each reader returned the same label value from both wire spellings and preserved the two links. With the 270 length replays above and 84 response trailer replays below, that gives **396 complete client replays**. They measure response parsing on loopback. The client fixtures use numbered targets, so this does not exercise routing on the original servers.
+**42 of 42 field replays passed** across 21 pairings. Each reader returned the same label value from both wire spellings and preserved the two links. With the 270 length replays above and 168 response trailer replays below, that gives **480 complete client replays**. They measure response parsing on loopback. The client fixtures use numbered targets, so this does not exercise routing on the original servers.
 
 [Follow a field into the client](../../spec/RESPONSE-FIELDS.md#what-did-the-clients-publish) for the 103, trailer and incomplete-response controls.
 
@@ -161,6 +161,21 @@ The [driver](sections.py) sends a GET with `TE: trailers` and `Connection: TE` f
 Six writers sent the same 18 bytes for the empty case with an offer, `0\r\nX-Note: end\r\n\r\n`. Without the offer only Go, Node and nginx sent them. [RFC 9112 §7.4](https://www.rfc-editor.org/rfc/rfc9112#section-7.4) always allows chunked coding in HTTP/1.1. An offer communicates willingness to preserve trailers. Our handlers attach dispensable metadata, which makes both delivery policies useful comparisons. Kestrel's request trailer API worked in the PUT experiments above. Support depends on direction and protocol.
 
 All three readers preserved the sections and successor in **84 complete replays**. The 28 captures included 18 chunked responses and 10 fixed-length controls. Removing the final LF of each chunked response withheld all output in **54 more checks**. The [proof walkthrough](../../spec/RESPONSE-TRAILERS.md) shows how a merged list can pass the other checks.
+
+## Can an offer carry over to the next GET?
+
+A single GET cannot tell us if the server remembers the last offer. We sent two GETs together on the same socket. Both handlers supply the same optional `X-Note`. The first selects `abc`, the second selects empty content and closes. We vary the offer on each request independently.
+
+| First and second offer | Go, Node, nginx | Kestrel handler | Project C#, Blood, Rattle |
+| --- | --- | --- | --- |
+| Neither | Both notes | Neither | Neither |
+| Second only | Both notes | Neither | Second only |
+| First only | Both notes | Neither | First only |
+| Both | Both notes | Neither | Both notes |
+
+The cells report **trailing** notes. Every response still carried the initial note. These policies describe the applications above. The [TLA+ experiment](../../tla#can-the-second-get-inherit-the-first-offer) produced the pairs by modeling two requests through a relay. We replayed its origin-facing requests directly against each server. A real proxy could choose different offers on its outgoing connections.
+
+All **28 pipelines** preserved the content and field sections. Each captured stream was then replayed to three clients for **84 additional complete replays**. In 18 pipelines the first response was chunked, which gave **54 additional early EOF checks**. The two trailer experiments together account for 168 complete replays and 108 early EOF checks.
 
 ## Can an empty PUT carry a trailer?
 
@@ -202,14 +217,15 @@ bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
-The command above runs 64 cases per production engine. For all 560 cases, including the 16 histories per server and the three project libraries, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
+The command above runs 64 cases per production engine. For all 588 cases, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains). The [TLA+ model](../../tla#can-the-second-get-inherit-the-first-offer) requires Java and the pinned TLC jar. The first Python command below provisions the jar and checks the base models.
 
 ```sh
 source env.sh
+python tla/check.py
 dotnet build comparison/boundary/csharp -c Release
 (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :store)
-python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx" --include-libraries --histories
+python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx" --include-libraries --histories --offers
 ```
 
 To include the three client readers, build the protocol fixtures and add `--replay-clients`. The replays reserve loopback port 18093. Use a fresh nginx build with the rewrite module for the 205 location.
@@ -218,7 +234,7 @@ To include the three client readers, build the protocol fixtures and add `--repl
 dotnet build src/csharp -c Release
 (cd src/blood && blood build -o wire)
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire)
-python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx" --include-libraries --histories --replay-clients
+python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx" --include-libraries --histories --offers --replay-clients
 ```
 
-For the project libraries alone, use `python comparison/boundary/run.py --libraries-only --histories` after building the three stores. The runner uses ports 18121–18124 for production engines and 18125–18127 for the libraries. It creates a temporary nginx document root and stops each listener. The in-memory applications retain test keys for the life of the process. They are loopback fixtures with no persistence or eviction policy.
+For the project libraries alone, use `python comparison/boundary/run.py --libraries-only --histories --offers` after building the three stores. The runner uses ports 18121–18124 for production engines and 18125–18127 for the libraries. It creates a temporary nginx document root and stops each listener. The in-memory applications retain test keys for the life of the process. They are loopback fixtures with no persistence or eviction policy.

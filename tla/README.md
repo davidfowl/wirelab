@@ -19,6 +19,8 @@ The separate [PipelineEffects model](PipelineEffects.tla) checks whether a pipel
 
 The [empty response model](#when-may-a-client-publish-an-empty-response) checks the point at which a client reports a 205.
 
+The trailer studies check [publication after forwarding](#can-a-relay-change-which-fields-arrive) and [per-request negotiation](#can-the-second-get-inherit-the-first-offer).
+
 These are separate bounded models. A property of one need not survive
 composition with the others. The loopback fixtures exercise selected
 projections of their behaviors. None of these checks proves refinement
@@ -370,3 +372,21 @@ The replay observes client output and exit status. The relay is modeled, and no 
 Run `python tla/check-trailer-relay.py` from the repository root with the pinned jar as described above. With [the client fixtures](../tests/client) built, add `--replay`. The [checker](check-trailer-relay.py) reads the terminal streams from TLC's state dump. Two relay choices and six terminal positions give 12 combinations. The streams coincide where the relay has yet to make a visible change, leaving six distinct interrupted streams and two complete ones. Each native client passed all eight. TCP may combine writes. [Lean checks every partition](../spec/RESPONSE-TRAILERS.md) for the modeled serialization.
 
 This is a finite event model of a forwarding decision. The socket replays test the receiving clients. They do not run a proxy or establish correctness of an arbitrary intermediary.
+
+## Can the second GET inherit the first offer?
+
+[TrailerOffers](TrailerOffers.tla) starts one step earlier than [TrailerRelay](TrailerRelay.tla). An HTTP/1.1 client issues two GETs, and a relay decides separately for each request whether to advertise `TE: trailers` to the origin. The relay removes the incoming hop's TE. Our modeled relay sends its own offer only if the client asked and the relay can retain the note. When either is false it omits the optional note on the return path. This is one relay policy under [RFC 9110 §10.1.4](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.4).
+
+**Bounds.** Two client offer bits, two relay capability bits and three origin policies give 48 initial choices. The origin sends a note always, never or only when offered. A request or response advances one hop in a single action. The response carries the request number and a bit recording trailer presence. At most ten work steps advance the two GETs through send, request forwarding, reply, relay and receive. There are no failures, retries, timeouts, framing bytes or other requests in this model.
+
+**Progress.** [The configuration](TrailerOffers.cfg) checks deadlocks and eventual receipt of both replies under weak fairness of the disjunction of work actions. Every work step advances one bounded count. Fairness rules out infinite stuttering while work is enabled. Only a completed run can take the explicit terminal self-loop.
+
+| Change | What TLC observed |
+| --- | --- |
+| Baseline | 1,008 distinct states. Request order, relay promises, origin selection, delivery, deadlock freedom and completion passed. |
+| Use the first offer twice and omit `PerRequest` | All 1,008 states passed. Two of the twelve distinct origin outcomes changed. |
+| Restore `PerRequest` | The second Reply violates the invariant as soon as the offers differ under the conditional policy. |
+| Copy the client's offer despite a relay that cannot honor it | `Promised` fails on the first forwarded request. |
+| Stop forwarding the second response after an offer is withdrawn | TLC reports deadlock after the first Receive. The origin has already replied twice. |
+
+Run `python tla/offers.py` with the pinned jar. The [checker](offers.py) reads every terminal state from TLC, checks all 48 input choices and projects the offer and reply bits on the origin hop. It verifies that equal origin inputs give equal outputs across relay choices. The [comparison driver](../comparison/boundary#can-an-offer-carry-over-to-the-next-get) selects the observed policy of each handler and sends its four pairs on loopback with `--offers`. This exercises actual origins. The proxy remains modeled and the client replay uses separate captures.

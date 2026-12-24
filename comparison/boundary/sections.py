@@ -42,46 +42,49 @@ def read_chunks(reader):
     return bytes(data), block
 
 
+def exchange(port, timeout, batch):
+    with socket.create_connection(("127.0.0.1", port), timeout) as sock, sock.makefile("rb") as stream:
+        sock.sendall(batch)
+        return stream.read()
+
+
+def read_note(reader, engine, body, present):
+    assert reader.readline().startswith(b"HTTP/1.1 200 ")
+    head, initial = read_fields(reader)
+    assert values(head, b"x-note") == [b"start"]
+    if engine == "Kestrel":
+        assert values(head, b"x-trailer-api") == [b"unavailable"]
+    else:
+        assert not values(head, b"x-trailer-api")
+    if present:
+        assert values(head, b"transfer-encoding") == [b"chunked"]
+        assert values(head, b"trailer") == [b"X-Note"]
+        assert b"content-length" not in head
+        data, trailers = read_chunks(reader)
+        assert data == body
+    else:
+        assert b"transfer-encoding" not in head and b"trailer" not in head
+        assert values(head, b"content-length") == [str(len(body)).encode("ascii")]
+        assert reader.read(len(body)) == body
+        trailers = b"\r\n"
+    return initial + trailers + b"200 %d\n" % len(body) + body
+
+
 def check_sections(engine, port, timeout, *, library):
     captures = []
     offer = b"TE: trailers\r\nConnection: TE\r\n"
     for fields, (kind, body) in product((offer, b""), ((b"body", b"abc"), (b"empty", b""))):
         batch = request(b"GET", b"/control/tails/" + kind, fields)
         batch += request(b"GET", b"/control/links", b"Connection: close\r\n")
-        with socket.create_connection(("127.0.0.1", port), timeout) as sock, sock.makefile("rb") as stream:
-            sock.sendall(batch)
-            wire = stream.read()
+        wire = exchange(port, timeout, batch)
         reader = io.BytesIO(wire)
-        assert reader.readline().startswith(b"HTTP/1.1 200 ")
-        head, initial = read_fields(reader)
-        assert values(head, b"x-note") == [b"start"]
-        # Kestrel's HTTP/1.1 handler reports the response API capability.
-        # Its fixed-length fallback is a separate absence control.
-        capability = values(head, b"x-trailer-api")
-        if engine == "Kestrel":
-            assert capability in ([b"available"], [b"unavailable"])
-        else:
-            assert not capability
-        # The project opts in per request. The Go, Node and nginx handlers
-        # explicitly supply optional metadata even without a TE offer.
-        present = bool(fields) if library else capability != [b"unavailable"]
-        if present:
-            assert values(head, b"transfer-encoding") == [b"chunked"]
-            assert values(head, b"trailer") == [b"X-Note"]
-            assert b"content-length" not in head
-            data, trailers = read_chunks(reader)
-            assert data == body
-        else:
-            assert b"transfer-encoding" not in head and b"trailer" not in head
-            assert values(head, b"content-length") == [str(len(body)).encode("ascii")]
-            assert reader.read(len(body)) == body
-            trailers = b"\r\n"
+        present = bool(fields) if library else engine != "Kestrel"
+        expected = read_note(reader, engine, body, present)
         boundary = reader.tell()
         assert reader.readline().startswith(b"HTTP/1.1 200 ")
         head, successor = read_fields(reader)
         assert b"x-note" not in head and b"transfer-encoding" not in head
         assert values(head, b"content-length") == [b"3"] and reader.read() == b"abc"
-        expected = initial + trailers + b"200 %d\n" % len(body) + body
         expected += successor + b"\r\n200 3\nabc"
         # For a chunked response, also end the stream just before the LF
         # completing the trailer section. A buffered client must publish nothing.
@@ -89,4 +92,29 @@ def check_sections(engine, port, timeout, *, library):
         print(engine, "offer" if fields else "no offer", kind.decode(),
               "trailer end" if present else "fixed length",
               "and intact successor", flush=True)
+    return captures
+
+
+def check_offers(engine, port, timeout, cases, policy):
+    """Replay only the origin-facing hop, including both changes of offer."""
+    captures = []
+    offer = b"TE: trailers\r\nConnection: TE\r\n"
+    for (mode, pair), notes in sorted(cases.items()):
+        if mode != policy:
+            continue
+        batch = request(b"GET", b"/control/tails/body", offer if pair[0] else b"")
+        batch += request(b"GET", b"/control/tails/empty",
+                         (offer if pair[1] else b"") + b"Connection: close\r\n")
+        try:
+            wire = exchange(port, timeout, batch)
+            reader = io.BytesIO(wire)
+            expected = read_note(reader, engine, b"abc", notes[0])
+            boundary = reader.tell()
+            expected += read_note(reader, engine, b"", notes[1])
+            assert reader.read() == b""
+            captures.append((wire, expected, boundary - 1 if notes[0] else None))
+        except Exception as error:
+            raise RuntimeError((engine, pair, notes)) from error
+    assert len(captures) == 4
+    print(engine, "passed all four TLC offer pairs with policy", policy, flush=True)
     return captures

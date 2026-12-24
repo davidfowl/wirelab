@@ -1358,3 +1358,11 @@ We added an [ordered trailer collection](../examples#optional-response-trailers)
 The first question was whether to send trailers. [Rattle and Lean](../spec/RESPONSE-TRAILERS.md#what-did-we-prove-about-sending) caught changes to the negotiation and body plan checks. That left a separate question about space. One 8,184-byte name fits on an empty trailer line but overflows the declaration by a byte. Even a short declaration consumes one more header slot. Omitting that charge leaves the negotiation proof intact and breaks [the new budget theorem](../lean/TrailerEnvelope.lean).
 
 The on-wire checks cover 460 handler outcomes per language. The compiled proofs reach selected decisions. The callers still have to validate extension semantics, pass the right flags, assemble the two sections and wait for completion before publication. There is no end-to-end refinement proof of those loops.
+
+## 91 · A relay can hide a decision made on the wrong GET
+
+The [writer proof](../lean/TrailerGate.lean) takes two flags from the current request. What if a caller reuses the first offer on the connection? We made exactly that change in [TLA+](../tla/TrailerOffers.tla). Without the origin selection rule, all 1,008 states passed. In one direction the relay drops the unexpected note. In the other there is no note for the relay to lose. A preservation rule alone cannot require the origin to generate anything.
+
+We added `PerRequest` and checked that the second reply breaks it. The two changing pairs distinguish the faulty conditional writer from the intended one. The two unchanged pairs give controls. We projected 48 terminal choices to twelve origin cases, four for each of the three policies we observed.
+
+All [28 extra pipelines](../comparison/boundary#can-an-offer-carry-over-to-the-next-get) passed. These bring the totals to 588 live cases, 480 complete client replays and 108 early EOF checks. The relay remains a model. The live test sends the projected GETs directly to each origin.

@@ -94,6 +94,29 @@ flowchart TD
 
 An empty GET 200 still qualifies. Its first chunk is the last chunk. A HEAD response with the same selected representation cannot send even that zero line. We choose a zero length for an empty 205. The [body plan](OUTBOUND.md) rejects a nonempty 204, 205 or 304 before the writer chooses framing. Switching protocols and CONNECT have their own [handoff](HANDOFF.md).
 
+### Which request made the offer?
+
+Suppose an application supplies a note on every GET. A writer caches the first offer on the connection. When both requests offer trailers or neither does, this mistake is invisible.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant P as Relay
+    participant S as Origin
+    C->>P: GET A, offers trailers
+    P->>S: GET A, relay offers trailers
+    C->>P: GET B, no offer
+    P->>S: GET B, no offer
+    S-->>P: A, abc and a note
+    P-->>C: A, abc and a note
+    S-->>P: B, empty with an unexpected note
+    P-->>C: B, empty after relay omits the note
+```
+
+The client gets exactly the expected result in this trace. The relay hid the origin's mistake. Reverse the offers and the origin omits the second note even though the relay asked for it. Checking that the relay preserves every promised field still passes because the origin never supplied that field.
+
+The [TLA+ model](../tla#can-the-second-get-inherit-the-first-offer) needs an invariant at the origin. Under our conditional policy, the note in response **i** must match the offer forwarded for request **i**. This catches both changes. [Replay all four pairs](../comparison/boundary#can-an-offer-carry-over-to-the-next-get) to compare actual origins, including handlers with a different policy.
+
 ### Two limits on the same name
 
 Suppose a handler supplies `X-Note: red`, `X-Tag: one` and `x-note: blue`. We define both example fields to allow repeated occurrences in trailers and give neither a merge rule. The first spelling wins in the declaration. Every occurrence survives in the trailer section.

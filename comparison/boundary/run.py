@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from comparison.boundary.histories import histories
-from comparison.boundary.sections import check_sections, read_fields
+from comparison.boundary.sections import check_offers, check_sections, read_fields
 from tests.interop import server
 from tests.library.boundaries import BODY, MARKER, note_cases
 from tests.library.consumers import request
@@ -370,6 +370,7 @@ def main():
     parser.add_argument("--go-origin", type=Path)
     parser.add_argument("--replay-clients", action="store_true", help="replay captured response bytes to each native client")
     parser.add_argument("--histories", action="store_true", help="check and replay the Lean two-key pipelines")
+    parser.add_argument("--offers", action="store_true", help="check and replay TLC trailer offer pairs")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--include-libraries", action="store_true", help="also exercise the three project stores")
     group.add_argument("--libraries-only", action="store_true", help="exercise only the three project stores")
@@ -398,6 +399,9 @@ def main():
             })
         cases = list(examples())
         sequences = histories() if args.histories else []
+        if args.offers:
+            from tla.offers import offer_cases
+            offers = offer_cases()
         for engine, command in commands.items():
             port = PORTS[engine]
             with server(command, port):
@@ -413,6 +417,9 @@ def main():
                 check_empty_trailers(engine, port)
                 links = check_links(engine, port)
                 sections = check_sections(engine, port, TIMEOUT, library=engine in LIBRARIES)
+                if args.offers:
+                    policy = "offered" if engine in LIBRARIES else "never" if engine == "Kestrel" else "always"
+                    sections.extend(check_offers(engine, port, TIMEOUT, offers, policy))
                 for index, rows in enumerate(sequences):
                     try:
                         check_history(port, rows)
