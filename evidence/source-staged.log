@@ -1,0 +1,24 @@
+['dotnet', '/workspace/scratch/source-end.yNB9aY/direct/csharp/bin/Release/net11.0/Direct.dll'] trailers False complete at limit
+['dotnet', '/workspace/scratch/source-end.yNB9aY/direct/csharp/bin/Release/net11.0/Direct.dll'] trailers False waiting for head closed without terminator
+['dotnet', '/workspace/scratch/source-end.yNB9aY/direct/csharp/bin/Release/net11.0/Direct.dll'] trailers False partial response closed without terminator
+['dotnet', '/workspace/scratch/source-end.yNB9aY/direct/csharp/bin/Release/net11.0/Direct.dll'] trailers False full response closed without terminator
+['dotnet', '/workspace/scratch/source-end.yNB9aY/direct/csharp/bin/Release/net11.0/Direct.dll'] trailers True complete at limit
+['dotnet', '/workspace/scratch/source-end.yNB9aY/direct/csharp/bin/Release/net11.0/Direct.dll'] trailers True waiting for head closed without terminator
+['dotnet', '/workspace/scratch/source-end.yNB9aY/direct/csharp/bin/Release/net11.0/Direct.dll'] trailers True partial response closed without terminator
+['dotnet', '/workspace/scratch/source-end.yNB9aY/direct/csharp/bin/Release/net11.0/Direct.dll'] trailers True full response closed without terminator
+['/workspace/scratch/source-end.yNB9aY/direct/blood/wire'] trailers False complete at limit
+['/workspace/scratch/source-end.yNB9aY/direct/blood/wire'] trailers False waiting for head closed without terminator
+['/workspace/scratch/source-end.yNB9aY/direct/blood/wire'] trailers False partial response closed without terminator
+['/workspace/scratch/source-end.yNB9aY/direct/blood/wire'] trailers False full response closed without terminator
+['/workspace/scratch/source-end.yNB9aY/direct/blood/wire'] trailers True complete at limit
+['/workspace/scratch/source-end.yNB9aY/direct/blood/wire'] trailers True waiting for head closed without terminator
+['/workspace/scratch/source-end.yNB9aY/direct/blood/wire'] trailers True partial response closed without terminator
+['/workspace/scratch/source-end.yNB9aY/direct/blood/wire'] trailers True full response closed without terminator
+['rattle/bazel-bin/wire'] trailers False complete at limit
+['rattle/bazel-bin/wire'] trailers False waiting for head closed without terminator
+['rattle/bazel-bin/wire'] trailers False partial response closed without terminator
+['rattle/bazel-bin/wire'] trailers False full response closed without terminator
+['rattle/bazel-bin/wire'] trailers True complete at limit
+['rattle/bazel-bin/wire'] trailers True waiting for head closed without terminator
+['rattle/bazel-bin/wire'] trailers True partial response closed without terminator
+['rattle/bazel-bin/wire'] trailers True full response closed without terminator

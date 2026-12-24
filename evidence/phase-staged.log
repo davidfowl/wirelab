@@ -1,0 +1,9 @@
+18094 direct/csharp/bin/Release/net11.0/Direct.dll 98ee229a3cb02fd18c0502989614ec4a08612028b217e1a3b0d3a801ee274b4a
+18095 direct/blood/wire bc2e09c0e3a00796483e9ba0692a98f3c0463f3fba7d50cd7ec527ef618718ff
+18095 start line and fields 4 workers 10.06 seconds, served next connection
+18094 start line and fields 4 workers 10.15 seconds, served next connection
+18095 body and trailers 4 workers 30.02 seconds, served next connection
+18094 body and trailers 4 workers 30.1 seconds, served next connection
+18092 ../scratch/readlimit.CdDB0d/wire f6c28e6c286fefbcee2ba74e7fc96ecb368f6cb5d62b102cc7da968d0f74db96
+18092 start line and fields 8 workers 10.26 seconds, served next connection
+18092 body and trailers 8 workers 30.13 seconds, served next connection

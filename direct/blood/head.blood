@@ -1,0 +1,110 @@
+namespace wire
+
+priv fn token(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        || std.bytes.find_byte_opt(b"!#$%&'*+-.^_`|~", b) is .Some(_)
+}
+
+priv fn number(d: [u8]) -> Option<u64> {
+    if d.len == 0 { return .None }
+    let n: u64 = 0
+    for b in d {
+        if b < 48 || b > 57 { return .None }
+        n = n * 10 + b.to_u64() - 48
+        if n > 16777216 { return .None }
+    }
+    .Some(n)
+}
+
+// Compare normalized decimal strings before any bounded numeric conversion.
+// HEAD and 304 can describe a representation much larger than our body cap.
+priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> bool needs { std.sys.Clock } {
+    let i: u64 = 0
+    while i < d.len && token(d[i]) { i += 1 }
+    if i == 0 || i == d.len || d[i] != 58 { return false }
+    let name = d[0..i]
+    if same(name, "content-type") {
+        let lo = i+1
+        while lo < d.len && whitespace(d[lo]) { lo += 1 }
+        let hi = lo
+        while hi < d.len && d[hi] != 59 { hi += 1 }
+        while hi > lo && whitespace(d[hi-1]) { hi -= 1 }
+        if same(d[lo..hi], "multipart/byteranges") { msg.returned.multipart = true }
+        return true
+    }
+    if same(name, "content-range") {
+        let lo = i+1
+        let hi = d.len
+        while lo < hi && whitespace(d[lo]) { lo += 1 }
+        while hi > lo && whitespace(d[hi-1]) { hi -= 1 }
+        let valid = !msg.returned.seen && returned_range(d[lo..hi], mut msg.returned)
+        msg.returned.valid = valid
+        msg.returned.seen = true
+        return true
+    }
+    let length = same(name, "content-length")
+    if !length && !same(name, "connection") && !same(name, "transfer-encoding") { return true }
+    if !length { return field(d, mut msg, false) == 0 }
+    let lo = i+1
+    loop {
+        while lo < d.len && whitespace(d[lo]) { lo += 1 }
+        let stop = lo
+        while stop < d.len && d[stop] >= 48 && d[stop] <= 57 { stop += 1 }
+        if stop == lo { return false }
+        while lo+1 < stop && d[lo] == 48 { lo += 1 }
+        if msg.sized {
+            if !std.bytes.eq(digits.view_of(), d[lo..stop]) { return false }
+        } else {
+            digits.push_bytes(d[lo..stop])
+            msg.sized = true
+        }
+        while stop < d.len && whitespace(d[stop]) { stop += 1 }
+        if stop == d.len { return true }
+        if d[stop] != 44 { return false }
+        lo = stop + 1
+    }
+}
+
+priv fn version_error(d: [u8]) -> u16 {
+    if d.len != 8 || !std.bytes.eq(d[0..5], b"HTTP/") || d[6] != 46 { return 400 }
+    if d[5] < 48 || d[5] > 57 || d[7] < 48 || d[7] > 57 { return 400 }
+    version_step(d[5]-48, d[7]-48)
+}
+
+priv fn status_code(d: [u8]) -> u64 {
+    if d.len < 13 || version_error(d[0..8]) != 0 || d[8] != 32 || d[12] != 32 { return 0 }
+    let .Some(n) = number(d[9..12]) else { return 0 }
+    if n < 100 || n > 599 { return 0 }
+    n
+}
+
+priv fn response_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incoming, head_only: bool, until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    if line(peer, mut rx, mut buf, until)? != 0 { return 0 }
+    let status = status_code(buf.view_of())
+    if status == 0 || status == 101 { return 0 }
+    let digits = std.bytes.Bytes.new()
+    let budget = 65536u64 - buf.len() - 2
+    for count in 0..101 {
+        if line(peer, mut rx, mut buf, until)? != 0 { return 0 }
+        if buf.len()+2 > budget { return 0 }
+        budget -= buf.len()+2
+        if buf.len() == 0 { break }
+        if count == 100 || !reply_field(buf.view_of(), mut msg, mut digits) { return 0 }
+    }
+    // RFC 9112 section 9.6. A 1xx ends at the blank line.
+    if status < 200 && msg.close { return 0 }
+    let coding = transfer_kind(msg)
+    if coding == 3 || !allowed_reply(status, msg.sized, msg.coded) { return 0 }
+    let empty = head_only || status < 200 || status == 204 || status == 304
+    let mode = select(if empty { 2 } else { 1 }, coding, if msg.sized { 1 } else { 0 })
+    if mode == .Reject || mode == .Switch || (!empty && msg.unsupported) { return 0 }
+    if mode == .Fixed {
+        let .Some(n) = number(digits.view_of()) else { return 0 }
+        msg.length = n
+    }
+    msg.chunked = mode == .Chunks
+    msg.until_close = mode == .Eof
+    if msg.until_close { msg.close = true }
+    status
+}

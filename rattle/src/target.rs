@@ -1,0 +1,92 @@
+// URI octets stay encoded. Never turn encoded separators into routing syntax.
+use std::net::Ipv6Addr;
+
+fn component(bytes: &[u8], path_query: bool) -> bool {
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'%' {
+            if bytes.len() - i < 3
+                || !bytes[i + 1].is_ascii_hexdigit()
+                || !bytes[i + 2].is_ascii_hexdigit()
+            {
+                return false;
+            }
+            i += 3;
+        } else if c.is_ascii_alphanumeric()
+            || b"-._~!$&'()*+;=".contains(&c)
+            || (path_query && b",:@/?".contains(&c))
+        {
+            i += 1;
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+fn authority(value: &str, require_port: bool) -> Option<()> {
+    let suffix = if value.starts_with('[') {
+        let end = value.find(']')?;
+        let literal = &value[1..end];
+        if literal.starts_with('v') || literal.starts_with('V') {
+            if !crate::literal_table::accepts(literal.as_bytes()) { return None; }
+        } else {
+            literal.parse::<Ipv6Addr>().ok()?;
+        }
+        &value[end + 1..]
+    } else {
+        let end = value.find(':').unwrap_or(value.len());
+        if end == 0 || !component(&value.as_bytes()[..end], false) {
+            return None;
+        }
+        &value[end..]
+    };
+    if suffix.is_empty() && !require_port {
+        return Some(());
+    }
+    let port = suffix.strip_prefix(':')?;
+    if port.is_empty() { return (!require_port).then_some(()); }
+    if !port.bytes().all(|x| x.is_ascii_digit()) {
+        return None;
+    }
+    port.parse::<u16>().ok()?;
+    Some(())
+}
+
+pub fn resolve(method: &str, raw: &str, host: &str) -> Option<(String, String)> {
+    authority(host, false)?;
+    if method == "CONNECT" {
+        authority(raw, true)?;
+        return Some((raw.to_string(), raw.to_string()));
+    }
+    if raw == "*" {
+        if method != "OPTIONS" {
+            return None;
+        }
+        return Some((raw.to_string(), host.to_string()));
+    }
+    if raw.starts_with('/') {
+        if !component(raw.as_bytes(), true) {
+            return None;
+        }
+        return Some((raw.to_string(), host.to_string()));
+    }
+    let (scheme, rest) = raw.split_once("://")?;
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")) {
+        return None;
+    }
+    let end = rest.find(|c| c == '/' || c == '?').unwrap_or(rest.len());
+    let origin = &rest[..end];
+    authority(origin, false)?;
+    let path = &rest[end..];
+    if !component(path.as_bytes(), true) {
+        return None;
+    }
+    let target = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!("/{}", path)
+    };
+    Some((target, origin.to_string()))
+}

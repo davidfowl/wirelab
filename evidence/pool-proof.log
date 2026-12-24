@@ -1,0 +1,1548 @@
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+'BudgetGateIL.decoded' does not depend on any axioms
+'BudgetGateIL.quota' does not depend on any axioms
+'BudgetGateIL.rule' depends on axioms: [propext]
+'BudgetGateIL.late' does not depend on any axioms
+'BudgetGateIL.exactly' depends on axioms: [propext, Quot.sound]
+'BudgetGateIL.onceOnly' depends on axioms: [propext, Quot.sound]
+'GrantBridge.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.driver' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.release' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ambiguous' depends on axioms: [propext]
+Lean rejected agreement without the hint clause and checked two results for the same 103.
+'GrantBridge.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.driver' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.release' depends on axioms: [propext, Classical.choice, Quot.sound]
+emit-ir: 46 shards -> /workspace/scratch/tmpogdpvmaf/original
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+gate internal ece4b1c596fbd9ad7a488f88e87fbce0f5744f43536bfb8980586163690d1277
+Blood grant thresholds [16, 100, 102, 200] table [1, 0, 2, 0, 0, 2]
+'BloodGrant.address' does not depend on any axioms
+'BloodGrant.decision' depends on axioms: [propext]
+'BloodGrant.contract' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodGrant.driver' depends on axioms: [propext, Quot.sound]
+'BloodGrant.release' depends on axioms: [propext, Quot.sound]
+'BloodGrant.trace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ExpectPool.skipFinal' does not depend on any axioms
+'ExpectPool.witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ExpectPool.noRelease' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ExpectPool.across' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ExpectPool.front' does not depend on any axioms
+'ExpectPool.back' depends on axioms: [propext, Quot.sound]
+Grant count argument saved dd36465a2dba6bf3352320889a59e35bd815c45edb8392e30c81277525eac525
+'GrantPhases.both' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantPhases.resetCount' does not depend on any axioms
+'UploadHistory.reconstruct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UploadHistory.checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "pipe"
+  Window = 1
+  Size = 4
+  Fault = "none"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 8 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 902912] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmp1drq5wkx/UploadRace.tla
+Parsing file /tmp/tlc-11669670751334754852/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-11669670751334754852/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-11669670751334754852/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-11669670751334754852/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-11669670751334754852/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-11669670751334754852/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-11669670751334754852/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:58:54)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:58:54.
+Progress(11) at 2026-12-23 16:58:54: 14 states generated, 11 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 11 total distinct states at (2026-12-23 16:58:54)
+Finished checking temporal properties in 00s at 2026-12-23 16:58:54
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.8E-18
+14 states generated, 11 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+Finished in 01s at (2026-12-23 16:58:54)
+
+Terminal states [('"failed"', 1, 1, 1)]
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "pipe"
+  Window = 2
+  Size = 4
+  Fault = "none"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 71 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 902936] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpnrsmki8p/UploadRace.tla
+Parsing file /tmp/tlc-4340596727750733608/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-4340596727750733608/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-4340596727750733608/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-4340596727750733608/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-4340596727750733608/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-4340596727750733608/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-4340596727750733608/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:58:56)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:58:56.
+Progress(11) at 2026-12-23 16:58:56: 14 states generated, 11 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 11 total distinct states at (2026-12-23 16:58:56)
+Finished checking temporal properties in 00s at 2026-12-23 16:58:56
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.8E-18
+14 states generated, 11 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+Finished in 01s at (2026-12-23 16:58:56)
+
+Terminal states [('"failed"', 1, 1, 1)]
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "file"
+  Window = 1
+  Size = 4
+  Fault = "none"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 119 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 902964] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpd2g4dzwi/UploadRace.tla
+Parsing file /tmp/tlc-13470522625505064208/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-13470522625505064208/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-13470522625505064208/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-13470522625505064208/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-13470522625505064208/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-13470522625505064208/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-13470522625505064208/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:58:58)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:58:58.
+Progress(10) at 2026-12-23 16:58:58: 20 states generated, 14 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 14 total distinct states at (2026-12-23 16:58:58)
+Finished checking temporal properties in 00s at 2026-12-23 16:58:58
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 4.6E-18
+20 states generated, 14 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 10.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
+Finished in 01s at (2026-12-23 16:58:58)
+
+Terminal states [('"failed"', 1, 1, 1), ('"failed"', 2, 1, 1)]
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "file"
+  Window = 2
+  Size = 4
+  Fault = "none"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 114 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 902988] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpgv39samj/UploadRace.tla
+Parsing file /tmp/tlc-16611448904428949874/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-16611448904428949874/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-16611448904428949874/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-16611448904428949874/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-16611448904428949874/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-16611448904428949874/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-16611448904428949874/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:58:59)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:58:59.
+Progress(11) at 2026-12-23 16:58:59: 30 states generated, 20 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 20 total distinct states at (2026-12-23 16:58:59)
+Finished checking temporal properties in 00s at 2026-12-23 16:58:59
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.1E-17
+30 states generated, 20 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
+Finished in 00s at (2026-12-23 16:58:59)
+
+Terminal states [('"failed"', 1, 1, 1), ('"failed"', 2, 1, 1), ('"failed"', 3, 1, 1)]
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "finite"
+  Window = 1
+  Size = 4
+  Fault = "none"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 89 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903011] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmp82hctunc/UploadRace.tla
+Parsing file /tmp/tlc-8344704150663698671/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-8344704150663698671/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-8344704150663698671/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-8344704150663698671/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-8344704150663698671/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-8344704150663698671/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-8344704150663698671/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:01)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:01.
+Progress(15) at 2026-12-23 16:59:01: 21 states generated, 15 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 15 total distinct states at (2026-12-23 16:59:01)
+Finished checking temporal properties in 00s at 2026-12-23 16:59:01
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 4.9E-18
+21 states generated, 15 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 15.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+Finished in 01s at (2026-12-23 16:59:01)
+
+Terminal states [('"success"', 4, 4, 1)]
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "finite"
+  Window = 2
+  Size = 4
+  Fault = "none"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 19 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903035] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpumiy01a4/UploadRace.tla
+Parsing file /tmp/tlc-1096134381444768046/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-1096134381444768046/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-1096134381444768046/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-1096134381444768046/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-1096134381444768046/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-1096134381444768046/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-1096134381444768046/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:02)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:03.
+Progress(15) at 2026-12-23 16:59:04: 28 states generated, 18 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 18 total distinct states at (2026-12-23 16:59:04)
+Finished checking temporal properties in 00s at 2026-12-23 16:59:04
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 9.8E-18
+28 states generated, 18 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 15.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
+Finished in 02s at (2026-12-23 16:59:04)
+
+Terminal states [('"success"', 4, 4, 1)]
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "pipe"
+  Window = 1
+  Size = 4
+  Fault = "serial"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 120 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903060] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpou5y0ibq/UploadRace.tla
+Parsing file /tmp/tlc-18031773672481169504/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-18031773672481169504/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-18031773672481169504/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-18031773672481169504/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-18031773672481169504/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-18031773672481169504/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-18031773672481169504/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:06)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:06.
+Error: Deadlock reached.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 4: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 5: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 6: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 7: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 8: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+8 states generated, 8 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 8.
+Finished in 01s at (2026-12-23 16:59:06)
+Trace exploration spec path: ./UploadRace_TTrace_1798073944.tla
+
+Deadlock projection pipe serial (103, 100) (100, 417)
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "pipe"
+  Window = 1
+  Size = 4
+  Fault = "join"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 2 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903083] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpzejx5qww/UploadRace.tla
+Parsing file /tmp/tlc-11828816693631956372/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-11828816693631956372/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-11828816693631956372/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-11828816693631956372/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-11828816693631956372/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-11828816693631956372/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-11828816693631956372/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:07)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:08.
+Error: Deadlock reached.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 4: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 5: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 6: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 7: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 8: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 9: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 3
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 10: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 4
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = TRUE
+
+12 states generated, 10 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 10.
+Finished in 01s at (2026-12-23 16:59:08)
+Trace exploration spec path: ./UploadRace_TTrace_1798073947.tla
+
+Deadlock projection pipe join (103, 100) (100, 417)
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "file"
+  Window = 1
+  Size = 4
+  Fault = "serial"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 26 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903107] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpnb5p3sjg/UploadRace.tla
+Parsing file /tmp/tlc-5828379926820419404/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-5828379926820419404/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-5828379926820419404/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-5828379926820419404/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-5828379926820419404/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-5828379926820419404/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-5828379926820419404/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:09)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:09.
+Error: Deadlock reached.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 4: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 5: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 6: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 7: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 8: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 2
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+13 states generated, 10 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 8.
+Finished in 00s at (2026-12-23 16:59:09)
+Trace exploration spec path: ./UploadRace_TTrace_1798073948.tla
+
+Deadlock projection file serial (100,) (417,)
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "file"
+  Window = 1
+  Size = 4
+  Fault = "join"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 67 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903129] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpgbh5erfo/UploadRace.tla
+Parsing file /tmp/tlc-16143798923579589934/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-16143798923579589934/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-16143798923579589934/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-16143798923579589934/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-16143798923579589934/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-16143798923579589934/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-16143798923579589934/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:10)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:11.
+Error: Deadlock reached.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 4: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 5: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 6: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 7: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 8: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = TRUE
+
+16 states generated, 12 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 9.
+Finished in 01s at (2026-12-23 16:59:11)
+Trace exploration spec path: ./UploadRace_TTrace_1798073949.tla
+
+Deadlock projection file join (100,) (417,)
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "pipe"
+  Window = 1
+  Size = 4
+  Fault = "hint"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 45 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903153] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpe7j6soue/UploadRace.tla
+Parsing file /tmp/tlc-8776577064431842581/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-8776577064431842581/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-8776577064431842581/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-8776577064431842581/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-8776577064431842581/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-8776577064431842581/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-8776577064431842581/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:12)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:13.
+Error: Invariant Granted is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+3 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+Finished in 01s at (2026-12-23 16:59:13)
+Trace exploration spec path: ./UploadRace_TTrace_1798073951.tla
+
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "pipe"
+  Window = 1
+  Size = 4
+  Fault = "twice"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 89 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903175] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmp2n389xvx/UploadRace.tla
+Parsing file /tmp/tlc-12470814471406086547/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-12470814471406086547/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-12470814471406086547/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-12470814471406086547/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-12470814471406086547/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-12470814471406086547/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-12470814471406086547/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:14)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:16.
+Error: Invariant Once is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 4: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 5: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 6: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 7: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 8: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 9: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 3
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 2
+/\ stopped = FALSE
+
+11 states generated, 9 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 9.
+Finished in 03s at (2026-12-23 16:59:16)
+Trace exploration spec path: ./UploadRace_TTrace_1798073953.tla
+
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "pipe"
+  Window = 1
+  Size = 4
+  Fault = "publish"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 64 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903213] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmprch5o06a/UploadRace.tla
+Parsing file /tmp/tlc-15364565420586817977/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-15364565420586817977/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-15364565420586817977/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-15364565420586817977/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-15364565420586817977/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-15364565420586817977/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-15364565420586817977/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:19)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:19.
+Error: Invariant Complete is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 4: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 5: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 6: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 7: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 8: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 9: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 3
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 10: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 4
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = TRUE
+
+State 11: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 4
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "success"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = TRUE
+
+13 states generated, 11 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+Finished in 02s at (2026-12-23 16:59:19)
+Trace exploration spec path: ./UploadRace_TTrace_1798073957.tla
+
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Unfair
+CONSTANTS
+  Source = "pipe"
+  Window = 1
+  Size = 4
+  Fault = "unfair"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 29 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903237] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpe6270p36/UploadRace.tla
+Parsing file /tmp/tlc-871966021287216016/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-871966021287216016/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-871966021287216016/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-871966021287216016/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-871966021287216016/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-871966021287216016/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-871966021287216016/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:21)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:22.
+Progress(11) at 2026-12-23 16:59:22: 14 states generated, 11 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 11 total distinct states at (2026-12-23 16:59:22)
+Error: Temporal property Progress was violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 4: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 5: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 6: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 7: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 8: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 9: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 3
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 10: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 4
+/\ wire = <<103, 100, 100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = TRUE
+
+State 11: Stuttering
+Finished checking temporal properties in 00s at 2026-12-23 16:59:23
+14 states generated, 11 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+Finished in 02s at (2026-12-23 16:59:23)
+Trace exploration spec path: ./UploadRace_TTrace_1798073960.tla
+
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "file"
+  Window = 1
+  Size = 4
+  Fault = "write"
+INVARIANTS Bound Once Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 37 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903285] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpzbo3cjy5/UploadRace.tla
+Parsing file /tmp/tlc-11543694062923645098/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-11543694062923645098/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-11543694062923645098/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-11543694062923645098/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-11543694062923645098/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-11543694062923645098/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-11543694062923645098/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:24)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:24.
+Error: Action property NoMoreWrites is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = 0
+/\ wire = <<>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 2: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 0
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 0
+/\ stopped = FALSE
+
+State 3: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 0
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 4: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 0
+/\ grants = 1
+/\ stopped = FALSE
+
+State 5: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 0
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 6: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 7: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 1
+/\ wire = <<100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = FALSE
+
+State 8: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 1
+/\ taken = 1
+/\ grants = 1
+/\ stopped = TRUE
+
+State 9: <Work line 50, col 9 to line 50, col 83 of module UploadRace>
+/\ seen = 2
+/\ wire = <<100, 417>>
+/\ final = 417
+/\ outcome = "pending"
+/\ sent = 2
+/\ taken = 1
+/\ grants = 1
+/\ stopped = TRUE
+
+22 states generated, 12 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 9.
+Finished in 01s at (2026-12-23 16:59:24)
+Trace exploration spec path: ./UploadRace_TTrace_1798073963.tla
+
+UploadRace 7d0766df9e03547454329caa263743be4755816bcc0cfcff434e6ba025186b17 SPECIFICATION Spec
+CONSTANTS
+  Source = "pipe"
+  Window = 1
+  Size = 4
+  Fault = "twice"
+INVARIANTS Bound Granted Complete
+PROPERTIES Progress NoMoreWrites
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 69 and seed 1 with 1 worker on 4 cores with 184MB heap and 64MB offheap memory [pid: 903308] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpb7mpl0_w/UploadRace.tla
+Parsing file /tmp/tlc-15328535217234271741/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-15328535217234271741/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-15328535217234271741/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-15328535217234271741/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-15328535217234271741/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-15328535217234271741/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-15328535217234271741/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module UploadRace
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module UploadRace
+Starting... (2026-12-23 16:59:26)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 16:59:26.
+Progress(11) at 2026-12-23 16:59:26: 14 states generated, 11 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 11 total distinct states at (2026-12-23 16:59:26)
+Finished checking temporal properties in 00s at 2026-12-23 16:59:26
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.8E-18
+14 states generated, 11 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+Finished in 01s at (2026-12-23 16:59:26)
+
+Terminal states [('"failed"', 1, 1, 2)]
+Normal projections [((), 0, False, False), ((100,), 1, False, False), ((100, 200), 1, False, True), ((100, 417), 1, True, False), ((103,), 0, False, False), ((103, 100), 1, False, False), ((103, 100, 100), 1, False, False), ((103, 100, 100, 417), 1, True, False)] Changed projections [((103, 100, 100), 2, False, False), ((103, 100, 100, 417), 2, True, False)]
+'allChecked' does not depend on any axioms
+'linked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'escaped' does not depend on any axioms
+
+emit-ir: 46 shards -> /workspace/scratch/tmpogdpvmaf/reset
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+gate internal ece4b1c596fbd9ad7a488f88e87fbce0f5744f43536bfb8980586163690d1277
+Blood grant thresholds [16, 100, 102, 200] table [1, 0, 2, 0, 0, 2]
+'BloodGrant.address' does not depend on any axioms
+'BloodGrant.decision' depends on axioms: [propext]
+'BloodGrant.contract' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodGrant.driver' depends on axioms: [propext, Quot.sound]
+'BloodGrant.release' depends on axioms: [propext, Quot.sound]
+'BloodGrant.trace' depends on axioms: [propext, Classical.choice, Quot.sound]
+Grant count argument zero fb1bc23a0555d900e54692b02d8736cf1ad579895f45f04459319bd3cc4988cc
+Lean rejected restarting the count after a grant.
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+Reader rejected different quota callee
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+Reader rejected changed index
+emit-ir: 46 shards -> /workspace/scratch/tmpogdpvmaf/quota
+upload_limit internal baad32fda365ba63ec249949c0de3ea14527d7e8d83671499dadcddb8011e0ce
+gate internal ece4b1c596fbd9ad7a488f88e87fbce0f5744f43536bfb8980586163690d1277
+Blood grant thresholds [17, 100, 102, 200] table [1, 0, 2, 0, 0, 2]
+'BloodGrant.witness' depends on axioms: [propext]
+Lean rejected quota and checked false 100 16 Blood 1 C# and Rattle 2
+emit-ir: 46 shards -> /workspace/scratch/tmpogdpvmaf/switch
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+gate internal deb6e9e0113374ba00fb5ee790ae6c5f02aa298fab3794d7d45ed1e95a31665d
+Blood grant thresholds [16, 100, 101, 200] table [1, 0, 2, 0, 0, 2]
+'BloodGrant.witness' depends on axioms: [propext]
+Lean rejected switch and checked false 101 0 Blood 0 C# and Rattle 2
+emit-ir: 46 shards -> /workspace/scratch/tmpogdpvmaf/repeat
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+gate internal b491c5ff1956078a5143efce092ef5f0ef09d568dd938eb5b3ef4630514197ba
+Blood grant thresholds [16, 100, 102, 200] table [1, 0, 2, 1, 0, 2]
+'BloodGrant.witness' depends on axioms: [propext]
+Lean rejected repeat and checked true 100 1 Blood 1 C# and Rattle 0

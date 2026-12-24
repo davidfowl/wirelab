@@ -1,0 +1,4 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] trailers False waiting for head waiting for response after source failure
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] trailers True waiting for head waiting for response after source failure
+['direct/blood/wire'] trailers False waiting for head EOF sent, still waiting after source failure
+['direct/blood/wire'] trailers True waiting for head EOF sent, still waiting after source failure

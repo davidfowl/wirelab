@@ -1,0 +1,1359 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When is a request finished? · HTTP/1.1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f5ec;color:#142e2b;font:clamp(17px,1.5vw,24px)/1.48 system-ui,sans-serif}
+main{max-width:1450px;margin:auto;padding:3vh 6vw;min-height:100svh;display:flex;flex-direction:column}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:1em}
+header,footer,small,code,b.label{font:600 14px/1.5 ui-monospace,monospace;letter-spacing:.04em}
+header{border-bottom:1px solid #abb8a8;padding-bottom:1.2em}footer{margin-top:auto;border-top:1px solid #abb8a8;padding-top:1em}
+section{padding:2vh 0; margin:auto 0}section[hidden]{display:none}h1,h2{font-family:Georgia,serif;font-weight:normal;line-height:1.04;letter-spacing:-.04em;margin:.28em 0 .4em}h1{font-size:clamp(50px,6.9vw,116px)}h2{font-size:clamp(38px,4.6vw,74px)}
+p{max-width:65ch;margin:.6em 0}small,.label{color:#116052;text-transform:uppercase}a{color:#13685b}
+button{background:#153d37;color:white;border:0;border-radius:5px;font:inherit;padding:.68em 1.05em;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}button:hover:enabled{background:#23665b}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:4vw;align-items:center}
+.dark{background:#102f2b;color:#fafaf2;padding:clamp(20px,3vw,44px);border-radius:8px}
+.dark small{color:#aae5c5}.dark b{color:#d7f987}.dark p{font-size:.89em}
+.bar{display:flex;gap:4px;margin:1em 0}.bar i{flex:1;height:55px;background:#54726a;border-radius:3px}.bar i.used{background:#d7f987}.bar i.over{background:#ff956b}
+input{width:100%;accent-color:#13584c}label{display:block;margin:1em 0}
+strong{font-weight:650}.note{font-size:.77em;color:#405d53;margin-top:1.6em}
+table{width:100%;border-collapse:collapse;font-size:.89em}td,th{padding:.65em .4em;text-align:left;border-bottom:1px solid #bbc7ba;vertical-align:top}th{color:#116052}
+code{white-space:pre-wrap;overflow-wrap:anywhere;display:block;padding:1em 0;font-size:.79em}.tag{border:1px solid #a4b8ae;padding:5px 10px;border-radius:24px}
+#controls{display:flex;gap:6px}#move{display:flex;flex:1;min-width:0;gap:4px}#move span{flex:1;height:5px;background:#d3dace}#move .on{background:#226c55}output{font-weight:bold}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding:18px 5vw}header,footer,small{font-size:11px}#move{display:none}section{padding:8px 0}.dark{padding:16px}body{font-size:16px}label{margin:.45em 0}.bar i{height:32px}.note{margin-top:1em}table{font-size:.82em}.row{flex-wrap:wrap}}
+@media print{section[hidden],section{display:block;break-after:page}main{display:block}footer,button{display:none}.dark{print-color-adjust:exact}}
+</style>
+<main>
+<header><span>HTTP/1.1 &nbsp; / &nbsp; ENGINEERING STUDY</span><span class="tag">Research prototype</span></header>
+<section>
+<small>01 &nbsp; The problem</small>
+<h1>When is a request<br>finished?</h1>
+<p>A server may send its response before it finishes reading the request. If that read fails, what happens to the next request on the same connection?</p>
+<p><strong>Write the answer as a rule the build can check.</strong></p>
+<p class="note"><a href="https://www.cve.org/CVERecord?id=CVE-2022-22720">Apache HTTP Server · CVE-2022-22720</a> &nbsp; / &nbsp; <a href="https://www.rfc-editor.org/rfc/rfc9112#section-9.3">RFC 9112 §9.3</a></p>
+</section>
+<section hidden>
+<small>02 &nbsp; From a test to a rule</small>
+<h2>What if draining fails?</h2>
+<div class="grid"><div><p>nginx has a test for EOF while discarding a body. The HTTP specification already requires a server to read the entire request body or close the connection after responding.</p>
+<p>Our stronger model makes failure permanent. <strong>No later event can make that connection reusable.</strong></p>
+<p class="note">Toggle the transition to see the recorded result of a Lean check. The browser illustrates the model. It does not run Lean.</p></div>
+<div class="dark"><small>Lean &nbsp; / &nbsp; Ingress.drainError</small>
+<code id="rule"></code><p id="outcome" aria-live="polite"></p>
+<button id="flip">Introduce a mistake</button></div></div>
+</section>
+<section hidden>
+<small>03 &nbsp; The part left to implementers</small>
+<h2>How much overhead is too much?</h2>
+<div class="grid"><div><p><a href="https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1">RFC 9112 §7.1.1</a> recommends a reasonable limit on chunk extensions. The server chooses the number. Our rule counts the whole message, across reads.</p>
+<label>First read &nbsp; <output id="v1"></output><input type="range" id="a" min="0" max="8" value="5"></label>
+<label>Second read &nbsp; <output id="v2"></output><input type="range" id="b" min="0" max="8" value="4"></label>
+</div><div class="dark"><small>Illustration &nbsp; / &nbsp; 8-byte allowance</small><div class="bar" id="bar"></div>
+<p id="total"></p><p id="wrong"></p><code>remaining = limit − sum(charges)</code></div></div>
+<p class="note">Lean proves the accounting rule for every natural-number limit and every finite list of charges. Each parser must still prove it charged the right bytes.</p>
+</section>
+<section hidden>
+<small>04 &nbsp; Independent observations</small><h2>Three different meanings of “done”</h2>
+<table><thead><tr><th>Upstream example</th><th>General rule</th><th>Checked model</th></tr></thead>
+<tbody><tr><td>Kestrel · empty write</td><td>An empty application write anywhere leaves the encoded body unchanged.</td><td>Lean<br>Writes.emptyWrite</td></tr>
+<tr><td>Go · missing trailer ending</td><td>Delivering the last payload byte does not prove that the message ended.</td><td>Lean + AnTT<br>Incomplete trailers</td></tr>
+<tr><td>h11 · cycle reset</td><td>Reuse needs both sides finished, an open connection, permission and a remaining request budget.</td><td>Lean<br>Cycle.nextIff</td></tr></tbody></table>
+<p class="note">These are properties of our models. The upstream projects supplied test ideas. Their programs have not been verified here.</p>
+</section>
+<section hidden>
+<small>05 &nbsp; Crossing the compiler boundary</small>
+<h2>Check the compiled method</h2>
+<div class="grid"><div><p>For one C# method, we extracted the release assembly’s instruction bytes and its table. Lean checked every combination of message role, transfer coding and length classification.</p>
+<p><strong>48 of 48 decisions agreed.</strong> A deliberately changed row stride broke the proof.</p></div>
+<div class="dark"><small>Policy.Select &nbsp; / &nbsp; CIL</small>
+<code>index = role × 12 + coding × 3 + length
+return table[index]</code>
+<p><b>Checked</b> &nbsp; The selector under a small CIL model and a captured table.</p>
+<p>Still trusted &nbsp; Header classification, extraction, the runtime, the JIT and socket behavior.</p></div></div>
+<p class="note">Reproduce with <strong>./verify-cil.sh</strong>. Separate checks cover transfer coding, decimal arithmetic and three request quota methods.</p>
+</section>
+<section hidden>
+<small>06 &nbsp; From an upstream test to a compiled rule</small>
+<h2>Who gets request 101?</h2>
+<div class="grid"><div><p>nginx and Node tests inspired a local limit of 100 requests per connection. HTTP leaves the limit to us.</p>
+<p>Lean checks the compiled admission, reuse and debit instructions. In a serial model, every batch split yields the same first 100 requests, in order.</p>
+<p class="note">The model assumes correct connection state and middleware sequencing. All three local servers returned 100 ordered responses to a pipeline of 101 requests.</p></div>
+<div class="dark"><small>Recorded experiment &nbsp; / &nbsp; C# release build</small>
+<code id="quotaCode"></code><p id="quotaResult" aria-live="polite"></p>
+<button id="quotaFlip">Raise the limit by one</button></div></div>
+<p class="note">Run <strong>./verify-cil.sh</strong> to compile both versions and check their actual instruction bytes.</p>
+</section>
+<section hidden>
+<small>07 &nbsp; A counterexample at the boundary</small>
+<h2>What did the proof miss?</h2>
+<div class="grid"><div><p>Go’s tests ask whether HTTP permits a signed length. The grammar requires digits. Our first arithmetic proof passed even as the .NET 8 adapter accepted a plus sign.</p>
+<p>By the time the middleware checked the number, the sign was gone. We checked digits before conversion. Kestrel 11 now enforces the rule by default.</p>
+<p class="note">Lean checks the compiled digit predicate. The same wire result can come from two different checks.</p></div>
+<div class="dark"><small>Recorded local experiment &nbsp; / &nbsp; HTTP/1.1</small>
+<code>Content-Length: +3</code>
+<p id="lengthOutcome" aria-live="polite"></p><button id="lengthFlip">Show .NET 11 results</button></div></div>
+<p class="note">Check the .NET 11 builds and a test-only decoder with <strong>python evidence/length-demo.py</strong>. See the <a href="evidence/LENGTHS.md">proof boundary and logs</a>.</p>
+</section>
+<section hidden>
+<small>08 &nbsp; Evidence and uncertainty</small>
+<h2>Would this prevent more defects?</h2>
+<div class="grid"><div>
+<p><strong>433,205</strong> published CVE records screened<br><strong>1,490</strong> candidates for review<br><strong>24</strong> selected records in the <a href="evidence/CASES.md">case ledger</a><br><strong>0</strong> end-to-end prevention proofs</p>
+<p class="note">The <a href="https://github.com/CVEProject/cvelistV5/releases/tag/cve_2026-12-23_0500Z">CVE Program snapshot</a> was screened by metadata. The <a href="evidence/SWITCHES.md">handoff screen</a> added 96 candidates. The <a href="spec/TEARDOWN.md">timeout screen</a> added 72. The <a href="evidence/INTERIM.md">interim screen</a> added 16.</p>
+</div><div><p>We can show that selected changes break a proof. To estimate prevention, freeze the rules and evaluate them on previously unseen historical fixes.</p><p>Count misses and false alarms. The <a href="evidence/case-index.json">machine-readable index</a> lists proof gaps for each case.</p></div></div>
+<p class="note">Eight records link to <a href="evidence/NATIVE.md">native Rattle component proofs</a>. Proving the entire server and measuring prevention remain open.</p>
+</section>
+<section hidden>
+<small>09 &nbsp; Field notes · Streaming</small>
+<h2>All five bytes arrived. Can we commit?</h2>
+<div class="grid"><div>
+<p>The origin sends two bytes and waits until the client writes them to a pipe. Then it sends the last three bytes, a zero chunk and a trailer line.</p>
+<button id="endToggle">Send the final empty line</button>
+</div><div>
+<pre id="ending"></pre>
+<p id="decision" aria-live="polite"></p>
+</div></div>
+<p class="note">Replay of the local checks. All three client paths delivered the prefix and detected the missing terminator. Lean rejects a change that accepts EOF here. The proof assumes correct decoder events.</p>
+</section>
+<section hidden>
+<small>10 &nbsp; Field notes · Small writes</small>
+<h2>Where did 44 milliseconds go?</h2>
+<div class="grid"><div>
+<p>The server sent the headers and three body bytes in separate writes. We changed one socket option and replayed the same requests.</p>
+<button id="speedFlip">Enable TCP_NODELAY</button>
+</div><div aria-live="polite"><strong id="speed"></strong><p id="tailSpeed"></p>
+<p>Both runs checked all 200 responses and required closure on every hundredth request.</p></div></div>
+<p class="note">One connection on loopback, rustc compatibility build. Short runs during compiler bootstrap. The timing is consistent with delayed acknowledgments. No packet trace or native ranking. <a href="bench/before.csv">Before</a> · <a href="bench/after.csv">After</a></p>
+</section>
+<section hidden>
+<small>11 &nbsp; Field notes · The sender’s obligation</small>
+<h2>All nine pairings passed. What did we miss?</h2>
+<div class="grid"><div>
+<p>Every listener echoed an empty upload. Our clients still asked for 100 Continue when they had no content. RFC 9110 §10.1.1 forbids that.</p>
+<button id="sourceFlip">Supply a nonempty block</button>
+</div><div>
+<pre id="requestHead"></pre>
+<p id="release" aria-live="polite"></p>
+</div></div>
+<p class="note">Direct TCP clients now check a bounded first read. Kestrel and Blood’s HTTP package serve as comparisons. <a href="evidence/EXPECT.md">Source notes from six repositories</a> · <a href="direct/README.md">Implementation coverage</a></p>
+</section>
+<section hidden>
+<small>12 &nbsp; Direct servers · Resource accounting</small>
+<h2>128 payload bytes. How much framing?</h2>
+<div class="grid"><div>
+<p>Keep all 128 data chunks unchanged. Add one byte to the last extension and see whether the next request can run.</p>
+<button id="metaFlip">Add one extension byte</button></div>
+<div aria-live="polite">
+<strong id="metaBytes"></strong>
+<code id="metaFormula"></code>
+<p id="metaOutcome"></p>
+</div></div>
+<p class="note">Replay of the staged /echo test. The 1 MiB ceiling is local policy. C# and Blood ran directly over TCP. The dialect ran under rustc. <a href="evidence/METADATA.md">Proof scope and sources</a></p>
+</section>
+<section hidden>
+<small>13 &nbsp; The proof that still passed</small>
+<h2>Every request accounted for. Wrong response.</h2>
+<div class="grid"><div>
+<p>Send A (HEAD), then B (GET). The server sends 103 Early Hints, then a 200 with Content-Length 5.</p>
+<button id="queueFlip">Retire A on 103</button>
+</div><div class="dark" aria-live="polite">
+<small>Queue after 103</small>
+<code id="queueTrace"></code>
+<b>Conservation passes</b>
+<p id="queueResult"></p>
+</div></div>
+<p class="note">The AnTT control changes both lists consistently. A second theorem requires 103 to leave the front request untouched. <a href="evidence/OUTSTANDING.md">Review the proofs and socket tests</a></p>
+</section>
+<section hidden>
+<small>14 &nbsp; Changing protocols</small>
+<h2>Who owns the next byte?</h2>
+<div class="grid"><div>
+<p>The switching response ends in a blank line. The same read contains two bytes for the new protocol. Give the next reader the socket alone and those bytes disappear.</p>
+<button id="handoffFlip">Switch one byte early</button>
+</div><div class="dark" aria-live="polite">
+<small>Last header · blank line · payload</small>
+<code>… 0D 0A 0D 0A 00 FF</code>
+<b id="handoffBytes"></b>
+<p id="handoffNote"></p>
+</div></div>
+<p class="note">The direct clients and servers exchanged binary streams through a loopback echo endpoint. The delimiter proofs assume a valid handshake. <a href="spec/HANDOFF.md">Source review and limits</a></p>
+</section>
+<section hidden>
+<small>15 &nbsp; Routing</small>
+<h2>Which name wins?</h2>
+<div class="grid"><div>
+<p>One valid Host field is required. With an absolute URL, the server takes the destination from that URL. Remove Host and the server must reject the request.</p>
+<button id="hostFlip">Remove Host</button>
+<button id="choiceFlip">Always use Host</button>
+</div><div class="dark" aria-live="polite">
+<code>GET http://a.test/authority HTTP/1.1<br><span id="hostLine">Host: b.test</span></code>
+<b id="destination"></b><p id="choiceNote"></p>
+</div></div>
+<p class="note">Lean checks the compiled C# choice given validated inputs. The live tests cover field validation. <a href="spec/TARGETS.md">How nginx, Go and Kestrel handle this</a></p>
+</section>
+<section hidden>
+<small>16 &nbsp; Transfer codings</small>
+<h2>Can we read this upload?</h2>
+<div class="grid"><div>
+<code>Transfer-Encoding: custom, chunked<br>Expect: 100-continue</code>
+<p>Chunked tells us where the body ends. The server would still need a decoder for the custom coding. What should the client hear first?</p>
+<button id="capFlip">Remove the guard</button>
+</div><div class="dark" aria-live="polite">
+<small>First response</small>
+<b id="capStatus">501 Not Implemented</b>
+<p id="capNote">The client can stop before sending any body bytes.</p>
+</div></div>
+<p class="note">Four C# builds have identical lookup snapshots. Checking the compiled caller in Lean distinguishes them. <a href="evidence/CALLER.md">Proof and live observations</a></p>
+</section>
+<section hidden>
+<small>17 &nbsp; Trailers</small>
+<h2>When can the application see these fields?</h2>
+<div class="grid"><div>
+<code>0 CR LF
+X-Trace: first CR LF
+X-Trace: second CR LF
+CR <span id="trailerTail">…</span></code>
+<button id="sendLF">Deliver LF and next request</button>
+<button id="endInput">End input instead</button>
+</div><div class="dark" aria-live="polite">
+<small>Published trailers</small>
+<b id="traceValues"></b>
+<p id="traceState"></p>
+</div></div>
+<p class="note">The zero chunk ends the payload. One more blank line completes the message. <a href="spec/TRAILERS.md">Round-trip proofs and nine client/server pairings</a></p>
+</section>
+<section hidden>
+<small>18 &nbsp; Negotiation · Go reverse-proxy test</small>
+<h2>Did the client opt in?</h2>
+<div class="grid"><div>
+<code>Connection: TE
+TE: foo
+TE: <span id="offerWire"></span></code>
+<button id="offerFlip">Next example</button>
+</div><div class="dark" aria-live="polite">
+<small>POST /trailers · simulated decision</small>
+<b id="offerResult"></b>
+<p id="offerReason"></p>
+</div></div>
+<p class="note">Lean caught three changes to the model. Each direct listener accepted all 1,117 legal quality values. <a href="spec/TRAILERS.md#negotiating-trailer-delivery">Proof scope and live tests</a></p>
+</section>
+<section hidden>
+<small>19 &nbsp; Response dates · Calendar arithmetic</small>
+<h2>What comes after 28 February 2100?</h2>
+<div class="grid"><div>
+<code>HTTP/1.1 204 No Content
+Date: <span id="utcValue"></span></code>
+<button id="leapFlip">Use only the four-year rule</button>
+</div><div class="dark" aria-live="polite">
+<small>Compatibility test · same Unix second</small>
+<b id="leapResult"></b>
+<p id="leapReason"></p>
+</div></div>
+<p class="note">A clock-equipped origin owes the client a Date even on a 204. Lean checks the calendar model. An independent test covers 2,932,897 days. <a href="spec/DATE.md">Check the evidence</a></p>
+</section>
+<section hidden>
+<small>20 &nbsp; Expect · Compiled C# experiment</small>
+<h2>Can a second field undo a refusal?</h2>
+<div class="grid"><div>
+<code>POST /echo HTTP/1.1
+Host: local.test
+Expect: a-pony
+Expect: 100-continue
+Content-Length: 1</code>
+<button id="inviteFlip">Change one table entry</button>
+</div><div class="dark" aria-live="polite">
+<small>First status on loopback</small>
+<b id="inviteStatus"></b>
+<p id="inviteProof"></p>
+</div></div>
+<p class="note">The RFC permits 417. Our policy requires it here. Lean checks the compiled transition for every classified list. Parsing and the final write remain separate obligations. <a href="evidence/EXPECT.md#which-request-heads-qualify">Proof and live control</a></p>
+</section>
+<section hidden>
+<small>21 &nbsp; Recovery · Four GET requests</small>
+<h2>How many times did we send request 3?</h2>
+<div class="grid"><div>
+<code>Socket A   Send 1 2 3 4
+           Reply 1 · EOF
+Socket B   Retry 2
+           Reply 2 · close
+Socket C   Retry 3 · EOF</code>
+<button id="retryFlip">Forget the first window</button>
+</div><div class="dark" aria-live="polite">
+<small>After socket C closes</small>
+<b id="retryStatus"></b>
+<p id="retryProof"></p>
+</div></div>
+<p class="note">The client knows which replies finished. It cannot know whether an unanswered request ran on the server. Only bodyless GET and HEAD enter this retry path. <a href="evidence/RETRY.md">Trace and proof limits</a></p>
+</section>
+<section hidden>
+<small>22 &nbsp; Chunk boundaries · Compiled C# experiment</small>
+<h2>Which line ending belongs to the payload?</h2>
+<div class="grid"><div>
+<code>1 CR LF
+a <span id="wireEnd">CR LF</span>
+0 CR LF
+CR LF</code>
+<button id="omitCR">Remove the second CR</button>
+<button id="lineMutate">Change one decision</button>
+</div><div class="dark" aria-live="polite">
+<small>One byte of application data</small>
+<b id="lineVerdict"></b>
+<p id="lineReason"></p>
+</div></div>
+<p class="note">The payload ends at a. Both following bytes are required. Lean checks all 512 state and octet combinations. <a href="evidence/LINES.md">Go and Kestrel tests, CVE records and evidence</a></p>
+</section>
+<section hidden>
+<small>23 &nbsp; Version policy · Source comparison</small>
+<h2>What should HTTP/1.2 mean?</h2>
+<div class="grid"><div>
+<code>GET /health <span id="receiveVer">HTTP/1.2</span>
+Host: local.test</code>
+<button id="changeVer">Try another version</button>
+</div><div class="dark" aria-live="polite">
+<small>Our HTTP/1.1 response</small>
+<b id="verResult"></b>
+<p id="verWhy"></p></div></div>
+<p class="note">Kestrel’s request test expects 505 for 1.2. Go’s response reader accepts 1.2. RFC 9110 §6.2 recommends compatible handling of higher minor versions. <a href="spec/START-LINES.md">Sources and proofs</a></p>
+</section>
+<section hidden>
+<small>24 &nbsp; Method policy · Two compiled lookups</small>
+<h2>Can a 405 contradict itself?</h2>
+<div class="grid"><div>
+<code>POST /health HTTP/1.1
+Host: local.test
+Expect: 100-continue
+Content-Length: 3</code>
+<button id="allowFlip">Change only Allow</button>
+</div><div class="dark" aria-live="polite">
+<small>HTTP/1.1 405 · Connection closes</small>
+<b id="allowedText">Allow: GET, HEAD, OPTIONS</b>
+<p id="allowProof">Both checks pass. The server refuses POST before inviting the upload.</p>
+</div></div>
+<p class="note">The routing decision is identical in both builds. The second proof checks the advertised methods against every decision for the resource. <a href="spec/METHODS.md">Go tests, C# mutation and Lean proof</a></p>
+</section>
+<section hidden>
+<small>25 &nbsp; Conditional requests · A caller mistake</small>
+<h2>Which condition wins?</h2>
+<div class="grid"><div>
+<code>GET /health HTTP/1.1
+Host: local.test
+If-Match: W/"ok,v1"
+If-None-Match: "ok,v1"</code>
+<button id="strengthFlip">Change the caller</button>
+</div><div class="dark" aria-live="polite">
+<small>Current ETag &nbsp; "ok,v1"</small>
+<b id="tagStatus">412 Precondition Failed</b>
+<p id="tagReason">If-Match needs a strong match. The weak tag fails first, even though the second field contains the current tag.</p>
+</div></div>
+<p class="note">The two lookup tables and the next response boundary are identical in both builds. The caller proof checks the comparison flag. <a href="spec/CONDITIONS.md">Wire experiment and proof scope</a></p>
+</section>
+<section hidden>
+<small>26 &nbsp; Obsolete dates · A moving cutoff</small>
+<h2>One second, two centuries</h2>
+<div class="grid"><div>
+<p>Freeze the clock at 1 March 2026, 12:34:56 UTC. Read the year 76 in an RFC 850 date.</p>
+<code id="yearInput">01-Mar-76 12:34:56 GMT</code>
+<button id="yearFlip">Add one second</button>
+</div><div class="dark" aria-live="polite">
+<small>Interpreted year</small>
+<b id="yearValue">2076</b>
+<p id="yearWhy">Exactly 50 years ahead is allowed. Changing ≤ to &lt; would select 1976 here.</p>
+</div></div>
+<p class="note">Both status lookups still pass with the wrong comparison. Lean rejects the compiled branch. <a href="spec/VALIDATORS.md">Frozen-clock experiment</a></p>
+</section>
+<section hidden>
+<small>27 &nbsp; Byte ranges · Information lost</small>
+<h2>Which comparison comes first?</h2>
+<div class="grid"><div>
+<code>GET /health HTTP/1.1
+Host: local.test
+Range: bytes=1-1,99-98</code>
+<p>There are three octets. Both large offsets clip to 3.</p>
+<button id="clipFlip">Compare clipped offsets</button>
+</div><div class="dark" aria-live="polite">
+<small id="clipRule">Compare 99 and 98</small>
+<b id="clipStatus">200 OK</b>
+<p id="clipWhy">99 exceeds 98. The reversed member invalidates the set. Our policy returns all three bytes.</p>
+</div></div>
+<p class="note">Both builds pass the status lookup proof. The decimal theorem preserves order for arbitrarily long inputs. <a href="spec/RANGES.md">See the counterexample</a></p>
+</section>
+<section hidden>
+<small>28 &nbsp; Receiving a range · Permission to publish</small>
+<h2>Two bytes have arrived. Can we use them?</h2>
+<div class="grid"><div>
+<code>HTTP/1.1 206 Partial Content
+Content-Range: bytes 1-2/3
+Transfer-Encoding: chunked</code>
+<div class="row"><button id="finishRange">Finish trailers</button><button id="swapRange">Swap offsets</button></div>
+</div><div class="dark" aria-live="polite">
+<small id="deliveryStage">Staged · xy</small>
+<b id="deliveryOutput">Withhold output</b>
+<p id="deliveryWhy">Both payload bytes arrived. The trailer section still needs a final CRLF.</p>
+</div></div>
+<p class="note">The length check passes in both builds. Lean checks the offsets handed to the writer as well. <a href="spec/DELIVERY.md">Three rebuilt clients and their results</a></p>
+</section>
+<section hidden>
+<small>29 &nbsp; Authority · A single table entry</small>
+<h2>Where may a percent sign appear?</h2>
+<div class="grid"><div>
+<code id="literalInput"></code>
+<p>In a registered name, %41 can stand for A. Inside an IPvFuture address the grammar excludes percent escapes.</p>
+<div class="row"><button id="literalFlip">Use A</button><button id="cellFlip">Change cell</button></div>
+</div><div class="dark" aria-live="polite">
+<small id="cellState"></small>
+<b id="literalResult"></b>
+<p id="literalWhy"></p>
+</div></div>
+<p class="note">The illustration replays observed results. Lean checked all 768 C# table entries and the compiled lookup. <a href="spec/TARGETS.md">Read the proof boundary</a></p>
+</section>
+<section hidden>
+<small>30 &nbsp; CONNECT · An underspecified proof</small>
+<h2>Both servers refuse. Which one is right?</h2>
+<div class="grid"><div>
+<code>CONNECT other:80 HTTP/1.1
+<span id="tunnelHost">Host: other:80</span></code>
+<p>The local policy forbids this destination. Neither build opens a tunnel.</p>
+<button id="tunnelFlip">Remove Host</button>
+</div><div class="dark" aria-live="polite">
+<small>Destination checked first</small>
+<b>403 Forbidden</b><br>
+<small>Host validated first</small>
+<b id="tunnelStatus">403 Forbidden</b>
+<p id="tunnelWhy">A valid request reaches destination policy.</p>
+</div></div>
+<p class="note">Lean proves both orders grant exactly the same tunnels. The stronger theorem checks which error takes precedence. <a href="spec/TARGETS.md#when-a-refusal-proof-is-too-weak">C# and Blood experiment</a></p>
+</section>
+<section hidden>
+<small>31 &nbsp; Upgrade · Two readings of one list</small>
+<h2>What does this list authorize?</h2>
+<div class="grid"><div>
+<code>Connection: Upgrade
+Upgrade: <span id="extraLayer">other, </span>FiXtUrE/1</code>
+<p>Our client offered only fixture/1.</p>
+<button id="layerFlip">Remove other</button>
+</div><div class="dark" aria-live="polite">
+<small>As a request</small>
+<b>Server can choose fixture/1</b><br>
+<small>As a 101 response</small>
+<b id="layerResult">Client refuses</b>
+<p id="layerWhy">The response selects both layers. The client never offered other.</p>
+</div></div>
+<p class="note">Using the server’s rule in the client let both layers through. The lookup stayed identical. Lean caught the changed call. <a href="spec/HANDOFF.md#offers-and-selections">See the two controls</a></p>
+</section>
+<section hidden>
+<small>32 &nbsp; Two published cases · One pair of fields</small>
+<h2>Who asked to switch?</h2>
+<div class="grid"><div>
+<code>HTTP/1.1 <span id="intentCode">200 OK</span>
+Connection: Upgrade
+Upgrade: fixture/1</code>
+<p id="intentRequest">The client requested fixture/1.</p>
+<button id="intentFlip">Send ordinary GET</button>
+<button id="codeFlip">Reply with 101</button>
+</div><div class="dark" aria-live="polite">
+<small>Direct client</small>
+<b id="intentResult">Handoff refused</b>
+<p id="intentWhy">A 200 advertises support. The changed handoff client switched anyway. Lean caught the broader status test.</p>
+</div></div>
+<p class="note">Local experiments informed by <a href="evidence/SWITCHES.md">Envoy and Gun records</a>. The demonstrations use our own builds.</p>
+</section>
+<section hidden>
+<small>33 &nbsp; A failed request can still publish bytes</small>
+<h2>Whose five bytes are these?</h2>
+<div class="grid"><div>
+<p id="dispatchRequest">HEAD, then GET. A 103 precedes the first final reply.</p>
+<code>HTTP/1.1 <span id="dispatchStatus">200 OK</span>
+Content-Length: 5
+
+<span id="dispatchPrefix">HTTP/</span><span id="dispatchTail">…</span></code>
+<button id="dispatchCase">Try a 304</button>
+<button id="dispatchFinish">Send the rest</button>
+</div><div class="dark" aria-live="polite">
+<small>Original client</small>
+<b id="dispatchOriginal">Empty body · waiting</b>
+<p id="dispatchCause">Changed client reads the last method sent instead of the first unanswered one.</p>
+<small>Changed client</small>
+<code id="dispatchOutput">200 5
+HTTP/</code>
+<b id="dispatchEffect">Five bytes already published</b>
+</div></div>
+<p class="note">Replay of two .NET 11 builds per case. We read stdout while the last status line was incomplete. <a href="evidence/OUTSTANDING.md#before-the-client-reports-failure">See the experiment</a></p>
+</section>
+<section hidden>
+<small>34 &nbsp; A defect in our own clients</small>
+<h2>Can 100 Continue mean stop?</h2>
+<div class="grid"><div>
+<p>Six bytes are waiting for permission to send.</p>
+<code>HTTP/1.1 100 Continue
+<span id="interimOption">Connection: close</span></code>
+<button id="closeFlip">Remove close</button>
+</div><div class="dark" aria-live="polite">
+<small>Earlier build</small>
+<b>6 payload bytes sent</b><br>
+<small>Corrected build</small>
+<b id="closeBytes">0 bytes · connection closed</b>
+<p id="closeWhy">This response ends at the blank line. The close rule applies there, before the upload decision.</p>
+</div></div>
+<p class="note">The earlier gate proof still held. It started after the reader classified the message. <a href="evidence/EXPECT.md#when-continue-means-stop">Read the before and after evidence</a></p>
+</section>
+<section hidden>
+<small>35 &nbsp; Upload policy · The last slot</small>
+<h2>Which reply gets the last slot?</h2>
+<div class="grid"><div>
+<p>Our client accepts 16 informational replies. A 100 Continue counts toward that limit.</p>
+<code id="grantSequence">16 × 103 Early Hints
+ 1 × 100 Continue</code>
+<button id="grantFlip">Remove one hint</button>
+</div><div class="dark" aria-live="polite">
+<small>Earlier build</small>
+<b id="grantOld">6 bytes sent · failure</b><br>
+<small>Corrected build</small>
+<b id="grantNew">0 bytes sent · failure</b>
+<p id="grantWhy">Both report failure. Only the wire reveals which one released the payload.</p>
+</div></div>
+<p class="note">This limit is local policy. The final 200 has its own slot. <a href="evidence/EXPECT.md#the-last-slot">Inspect the proof and wire tests</a></p>
+</section>
+<section hidden>
+<small>36 &nbsp; A cut at every byte</small>
+<h2>All the data arrived. Is it complete?</h2>
+<div class="grid"><div>
+<p>Three chunks carry 26 bytes. The payload itself contains what looks like the end of a message.</p>
+<label>Cut the input after <b id="cutAt"></b> wire bytes
+<input id="cutInput" type="range" min="0" max="47" value="46"></label>
+<code id="cutWire"></code>
+</div><div class="dark" aria-live="polite">
+<small id="cutPayload"></small>
+<p>Buffered response<br><b id="cutEcho"></b></p>
+<p>Streaming response already started<br><b id="cutStream"></b></p>
+</div></div>
+<p class="note">Drag to byte 47 to supply the last LF. The 400 is local policy. <a href="spec/STREAMING.md#every-cut">See all 48 observations and the proof</a></p>
+</section>
+<section hidden>
+<small>37 &nbsp; Quoted chunk extensions</small>
+<h2>Does this quote close the value?</h2>
+<div class="grid"><div>
+<p>A chunk carries three payload bytes. Its size line also carries a quoted extension.</p>
+<label>Backslashes before the quote · <b id="slashCount">1</b>
+<input type="range" id="slashes" min="0" max="8" value="1"></label>
+<code id="quoteLine"></code>
+</div><div class="dark" aria-live="polite">
+<small>At the end of the size line</small>
+<p><b id="quoteResult"></b></p>
+<p id="quoteDetail"></p>
+</div></div>
+<p class="note">Lean checks the grammar and two compiled C# lookups. AnTT checks all even and odd runs. <a href="spec/EXTENSIONS.md">Read the evidence and limits</a></p>
+</section>
+<section hidden>
+<small>38 &nbsp; A contract on executable code</small>
+<h2>What if we change one comparison?</h2>
+<div class="grid"><div>
+<p>The client has received 16 hints. A 100 Continue arrives. The body is still waiting.</p>
+<code id="grantGuard"></code>
+<button id="grantMutate">Allow one extra reply</button>
+</div><div class="dark" aria-live="polite">
+<small>Native Rattle · upload decision</small>
+<p><b id="grantVerdict"></b></p>
+<code>result ≡ 1 → seen &lt; 16
+16 ≤ seen → result ≡ 2</code>
+<p id="grantExplanation"></p>
+</div></div>
+<p class="note">Replay of the <a href="evidence/native-grant.log">theorem and typing checks</a> on the <a href="rattle/grant/src/lib.rt">decision function</a>. The caller still has to supply the right count.</p>
+</section>
+<section hidden>
+<small>39 &nbsp; Testing the specification</small>
+<h2>What if we delete a requirement?</h2>
+<div class="grid"><div>
+<p>Our client is waiting to send a body. The first reply is <strong>103 Early Hints</strong>. A 100 Continue may follow.</p>
+<code id="hintClause">Wait on hints within the reply budget.</code>
+<button id="hintToggle">Delete the hint rule</button>
+</div><div class="dark" aria-live="polite">
+<small>Same function · different contract</small>
+<p id="hintChecked"></p>
+<p><b id="hintAllowed"></b></p>
+<p id="hintWhy"></p>
+</div></div>
+<p class="note">Replay the <a href="evidence/native-grant.log">native proof</a> and <a href="evidence/grant-bridge.log">Lean comparison</a>. Only the contract changes. The running client still waits.</p>
+</section>
+<section hidden>
+<small>40 &nbsp; Reading upstream tests and source</small>
+<h2>What did the existing code teach us?</h2>
+<div class="grid"><div>
+<label>Choose a source
+<select id="sourcePick" style="display:block;width:100%;font:inherit;padding:.6em;margin-top:.4em"></select></label>
+<p id="sourceQuestion"></p>
+<a id="sourceLink" target="_blank" rel="noopener">Read the pinned source ↗</a>
+<p><small>What Lean proves in our model</small><br><a id="sourceProof" target="_blank" rel="noopener"></a></p>
+<p id="sourceScope"></p>
+</div><div class="dark" aria-live="polite">
+<small>What the source says</small>
+<p id="sourceFinding"></p>
+<small>Our design decision</small>
+<p id="sourceRule"></p>
+</div></div>
+<p class="note">These are source readings at fixed commits. <a href="evidence/TESTS.md">Follow the examples into the proofs and local tests.</a></p>
+</section>
+<section hidden>
+<small>41 &nbsp; Repeated Transfer-Encoding fields</small>
+<h2>Does the line break matter?</h2>
+<div class="grid"><div>
+<p>Try merging the fields. Then change the coding order. Each request has no Content-Length.</p>
+<button id="mergeFields">Merge lines</button>
+<button id="changeCoding">Change codings</button>
+<p>Our listeners understand chunked framing. They cannot decode the custom coding.</p>
+</div><div class="dark" aria-live="polite">
+<code id="codingWire"></code>
+<small>Request framing</small>
+<p id="codingDecision"></p>
+<small>Listener response</small>
+<p id="codingReply"></p>
+</div></div>
+<p class="note">Lean allows three different partitions of the same ordered tokens. <a href="evidence/BLOOD-IR.md">Follow the Rattle contracts, Blood IR and C# bytecode.</a></p>
+</section>
+<section hidden>
+<small>42 &nbsp; A test that changed the implementation</small>
+<h2>The status was right. Then came a reset.</h2>
+<div class="grid"><div>
+<p>We expected an empty error response and EOF. Blood sent the expected headers, then our client saw a TCP reset.</p>
+<p>We changed all three listeners to end output first and discard late bytes within a budget.</p>
+<button id="lateFlip">Move the last read to 100 ms</button>
+</div><div class="dark" aria-live="polite">
+<small>Illustration · time since half-close</small>
+<code id="lateReads"></code>
+<p id="lateOutcome"></p>
+<small>No further HTTP dispatch</small>
+</div></div>
+<p class="note">Our cutoff applies to starting a read. It cannot guarantee delivery. <a href="spec/TEARDOWN.md">Compare the observed reset, model and worker tests.</a></p>
+</section>
+<section hidden>
+<small>43 &nbsp; A counterexample · TLA+</small>
+<h2>Right length. Right boundary. Wrong body.</h2>
+<div class="grid"><div>
+<p>We made a relay swap two bytes. Both sides still agreed on where the next request began.</p>
+<p>Which checks would catch it?</p>
+<button id="orderCheck">Require the same bytes in order</button>
+</div><div class="dark" aria-live="polite">
+<small>Recorded TLC trace · state 11</small>
+<code>Client    01 02  |  next request
+Origin    02 01  |  next request</code>
+<b id="orderVerdict">Pass · length and boundary</b>
+<p id="orderReason">TLC explored 188 states and found no violation of the weaker rules.</p>
+</div></div>
+<p class="note">The swap is deliberate. <a href="evidence/tlc.log">TLC trace</a> · <a href="lean/Reframe.lean">Lean witness</a> · <a href="evidence/reframe-native.log">192 loopback checks on unchanged endpoints</a></p>
+</section>
+<section hidden>
+<small>44 &nbsp; Three actors · Two views of time</small>
+<h2>Who knows the upload was refused?</h2>
+<div class="grid"><div>
+<p>A proxy sends its own 100 Continue. The origin refuses the request. The client has only seen the proxy’s reply.</p>
+<button id="advanceGrant">Deliver the 417</button>
+</div><div class="dark" aria-live="polite">
+<small>One possible ordering · illustrative replay</small>
+<code id="grantKnowledge">Origin    417 sent
+Proxy     100 sent to client
+Client    100 received</code>
+<b id="grantEffect">The client can start sending.</b>
+</div></div>
+<p class="note">This robustness case assumes a proxy that believes the next server only speaks HTTP/1.0. <a href="tla/README.md">Read the model assumptions</a> · <a href="evidence/continue-native.log">Client tests</a></p>
+</section>
+<section hidden>
+<small>45 &nbsp; Trust boundaries</small>
+<h2>Do we have to prove the GC?</h2>
+<div class="grid"><div>
+<p>Consider one decision. A second 100 Continue must never release the same body twice.</p>
+<p>What do we have to trust to apply that proof to a running program?</p>
+<button id="trustNext">Show native Rattle</button>
+</div><div class="dark" aria-live="polite">
+<small id="trustLayer">C# · .NET 11</small>
+<p id="trustClaim">Lean checks a model of selected compiled instructions. We trust the extraction, the instruction model, the JIT, the GC and the libraries the program uses.</p>
+<b>Both paths rely on the caller supplying the correct state.</b>
+</div></div>
+<p class="note"><a href="lean/GrantBridge.lean">Lean agreement</a> · <a href="evidence/native-grant.log">Rattle mutation results</a> · <a href="evidence/TRUST.md">Assumptions by implementation</a></p>
+</section>
+<section hidden>
+<small>46 &nbsp; EOF · A five-server comparison</small>
+<h2>Did the parser even see it?</h2>
+<div class="grid"><div>
+<p>Send part of a GET, stop writing and listen. Try three bytes, then four. Go checks for four buffered bytes before starting the next request.</p>
+<label for="eofMode">Connection schedule</label>
+<select id="eofMode" style="font:inherit;max-width:100%">
+<option value="pipelined">After a GET in the same write</option>
+<option value="serial">After reading a 200</option>
+<option value="fresh">Fresh connection</option>
+</select>
+<label for="eofCut">Request bytes sent · <output id="eofNumber">3</output> of 50</label>
+<input id="eofCut" type="range" min="0" max="50" value="3">
+</div><div class="dark" aria-live="polite">
+<small>Three trials per listener · recorded</small>
+<code id="eofResults"></code>
+<p id="eofExplain"></p>
+</div></div>
+<p class="note">50 bytes is a complete GET. Silent means no reply to this request. An incomplete request may get an error under RFC 9112 §8. <a href="evidence/HEAD-EOF.md">Read the source comparison and limitations.</a></p>
+</section>
+<section hidden>
+<small>47 &nbsp; A proof that lets one request through</small>
+<h2>Can a verified client send 101 fields?</h2>
+<div class="grid"><div>
+<p>Our limit is 100. An empty POST adds three fields to the caller’s 98. Change the sender to forget the slot for Content-Length.</p>
+<label for="slotRun">Replay a recorded experiment</label>
+<select id="slotRun" style="font:inherit;max-width:100%">
+<option value="baseline">Original sender</option>
+<option value="strict">Faulty sender</option>
+<option value="weak">Remove one clause too</option>
+<option value="caller">Change the C# caller</option>
+</select>
+</div><div class="dark" aria-live="polite">
+<small id="slotLayer"></small>
+<code>98 supplied + Host + Connection
++ Content-Length: 0 = 101</code>
+<b id="slotWire"></b>
+<p id="slotWhy"></p>
+</div></div>
+<p class="note">The field limit is local policy. Lean identifies the one input where the weaker contract allows both answers. <a href="evidence/REQUEST-FIELDS.md">Inspect the experiment</a> · <a href="evidence/request-weak.log">Native build record</a></p>
+</section>
+<section hidden>
+<small>48 &nbsp; Following a call</small>
+<h2>Same function hash. Different decision.</h2>
+<div class="grid"><div>
+<p>Sixteen hints arrive before the first 100 Continue. Our policy says to stop. The Blood function that decides whether to send calls a helper for the limit.</p>
+<button id="helperFlip">Change the helper to 17</button>
+</div><div class="dark" aria-live="polite">
+<small>Blood · emitted LLVM · abbreviated SHA-256</small>
+<code id="quotaHash"></code>
+<b id="quotaAnswer"></b>
+<p id="quotaWhy"></p>
+</div></div>
+<p class="note">Lean checks the extracted decision against the Rattle clauses and C# model. A separate socket test observed six bytes from the changed build. <a href="evidence/BLOOD-GRANT.md">See the controls</a> · <a href="evidence/blood-grant.log">Compare hashes</a></p>
+</section>
+<section hidden>
+<small>49 &nbsp; Message boundaries</small>
+<h2>Where did the G in GET go?</h2>
+<div class="grid"><div>
+<p>The first response looks right either way. Our deliberately faulty receiver drops any bytes buffered after the end of the chunked message.</p>
+<button id="moveG">Read G with the terminator</button>
+</div><div class="dark" aria-live="polite">
+<small>Same wire bytes · different reads</small>
+<code id="readG"></code>
+<b id="nextG"></b>
+<p id="proofG"></p>
+</div></div>
+<p class="note">Lean checks this counterexample and proves the reference receiver preserves all remaining bytes for arbitrary read splits. The three servers passed 315 two-write schedules. TCP chooses the actual reads. <a href="evidence/STREAMING-REFUSAL.md">Inspect the evidence</a></p>
+</section>
+<section hidden>
+<small>50 &nbsp; A failed upload</small>
+<h2>Can a 200 arrive too soon?</h2>
+<div class="grid"><div>
+<p>Our echo client allows 16 MiB. At the limit the writer has to read again. Only EOF means the body is complete.</p>
+<label for="sourceSchedule">Replay a recorded exchange</label>
+<select id="sourceSchedule" style="font:inherit;max-width:100%">
+<option value="limit">At the limit</option>
+<option value="silent">One byte over · no reply</option>
+<option value="short">One byte over · part of a 200</option>
+<option value="early">One byte over · whole 200</option>
+</select>
+</div><div class="dark" aria-live="polite">
+<small id="producerState"></small>
+<code id="sourceWire"></code>
+<b id="sourceResult"></b>
+<p id="sourceLesson"></p>
+</div></div>
+<p class="note">All three clients ran each schedule with and without trailers. Lean proves the modeled budget rule. TLC reproduces both earlier stalls. <a href="evidence/SOURCE-END.md">Inspect the experiment</a> · <a href="evidence/source-staged.log">24 exchanges</a></p>
+</section>
+<section hidden>
+<small>51 &nbsp; Connection reuse · Two separate decisions</small>
+<h2>Who finished reading the request?</h2>
+<div class="grid"><div>
+<p>A proxy received all three bytes and forwarded them. The origin sent a complete final response. Neither side asked to close.</p>
+<label for="originTaken">Bytes the origin consumed &nbsp; <output id="poolCount"></output></label>
+<input type="range" min="0" max="3" value="1" id="originTaken">
+<p class="note">Move the slider to compare possible histories. A real proxy may have no way to observe this count.</p>
+</div><div class="dark" aria-live="polite">
+<small>Client → proxy</small><p>3 of 3 &nbsp; <b>Eligible for reuse</b></p>
+<small>Proxy → origin</small><p id="poolDecision"></p>
+<p id="poolReason"></p>
+</div></div>
+<p class="note">The <a href="tla/ExpectPool.tla">bounded model</a> checks 80 terminal decisions. Our <a href="evidence/INTERIM.md">direct clients</a> close after an early final. They have no connection pool.</p>
+</section>
+<section hidden>
+<small>52 &nbsp; Progress · After a complete response</small>
+<h2>Every move is legal. Why are we stuck?</h2>
+<div class="grid"><div>
+<p>A client owes three bytes after an early final. Each hop holds one byte. The only possible next step is for the origin to read.</p>
+<div class="row"><button id="omitDrain">Remove the read</button><button id="stepDrain">Advance</button></div>
+<p id="drainDetail" aria-live="polite"></p>
+</div><div class="dark">
+<small>Client sent · Proxy forwarded · Origin read</small>
+<h2 id="drainCounts"></h2>
+<p id="drainAction"></p>
+<p id="drainVerdict"></p>
+</div></div>
+<p class="note">Lean compared 45 sets of available byte moves with the <a href="tla/AfterFinal.tla">TLA+ model</a>. This is one schedule. <a href="evidence/AFTER-FINAL.md">See the two deadlocks and socket comparisons</a>.</p>
+</section>
+<section hidden>
+<small>53 &nbsp; 205 Reset Content · Two ways to report zero</small>
+<h2>Zero content. Five bytes to read.</h2>
+<div class="grid"><div>
+<p>A chunked 205 response has no content. Its zero chunk and final blank line still occupy five bytes.</p>
+<p>Both readers report <strong>0 content bytes</strong>. Only one leaves the next response intact.</p>
+<button id="resetToggle">Treat 205 like 204</button>
+</div><div class="dark" aria-live="polite">
+<small>GET · Two responses in one read</small>
+<code>HTTP/1.1 205 Reset Content\r\n
+Transfer-Encoding: chunked\r\n\r\n
+<span id="resetMarker"></span></code>
+<b id="resetNext"></b>
+<p id="resetResult"></p>
+</div></div>
+<p class="note"><a href="evidence/RESET.md">Kestrel tests and the RFC</a> led to a new Rattle contract. Lean checks the full remaining suffix across modeled packet splits. HEAD and CONNECT have their own rules.</p>
+</section>
+<section hidden>
+<small>54 &nbsp; Field notes · Engineering judgment</small>
+<h2>Could a new server lead on both?</h2>
+<div class="grid"><div>
+<strong>Security</strong>
+<p>A smaller HTTP/1.1 state machine can rule out specific mistakes. A fresh implementation also loses years of hardening. Compare held-out failures, resource bounds and the code we still trust.</p>
+</div><div>
+<strong>Speed</strong>
+<p>Prove a fast path equivalent to a simple parser. Then measure correct responses per second at a fixed tail-latency target, under the same limits and connection policy.</p>
+</div></div>
+<p class="note">Plausible for a defined workload and threat model. Neither a global lead nor production readiness is established. See <a href="JOURNAL.md">research notes</a> and the <a href="bench/README.md">benchmark protocol</a>.</p>
+</section>
+<footer><span id="count"></span><div id="move"></div><div id="controls"><button id="prev">← Back</button><button id="next">Next →</button></div></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), pages=[...document.querySelectorAll("section")];let i=0,bad=false;
+let skipReset=false;
+function renderReset(){
+ const end='0\\r\\n\\r\\n', next='HTTP/1.1 200 OK…';
+ const cursor=document.createElement('mark');
+ cursor.textContent=skipReset?'0':'H';
+ el('resetMarker').replaceChildren(skipReset?'':end,cursor,skipReset?end.slice(1)+next:next.slice(1));
+ el('resetNext').textContent=skipReset?'Next byte · 0':'Next byte · H';
+ el('resetResult').textContent=skipReset?'The next reader encounters the zero chunk where it expects HTTP.':'The next reader starts exactly at the status line.';
+ el('resetToggle').textContent=skipReset?'Consume the chunk terminator':'Treat 205 like 204';
+}
+el('resetToggle').onclick=()=>{skipReset=!skipReset;renderReset()};
+renderReset();
+const drainStory=[
+ ['2 · 1 · 0','Read the first byte','Both buffers are full.'],
+ ['2 · 1 · 1','Forward the second byte','The second hop has a free slot.'],
+ ['2 · 2 · 1','Send the third byte','The first hop has a free slot.'],
+ ['3 · 2 · 1','Queue the next request','The sender has finished writing the body.'],
+ ['3 · 2 · 1','Read the second byte','The successor is queued. The origin still owes two reads.'],
+ ['3 · 2 · 2','Forward the third byte','One byte remains in transit.'],
+ ['3 · 3 · 2','Read the third byte','The proxy has finished forwarding. The origin is still reading.'],
+ ['3 · 3 · 3','Parse the next request','Both readers have reached the boundary.'],
+ ['3 · 3 · 3','Successor parsed','A legal early final and an ordered successor.']
+];
+let drainIndex=0, drainMissing=false;
+function renderDrain(){
+ const [counts,action,detail]=drainStory[drainIndex];
+ el('drainCounts').textContent=counts;
+ el('drainAction').textContent=drainMissing?'No move available':action;
+ el('drainDetail').textContent=drainMissing?'The origin waits for the next request. The sender needs space to finish this one.':detail;
+ el('drainVerdict').textContent=drainMissing?'Every remaining move passes. Equality fails. TLC reports deadlock.':'The available byte moves match the contract.';
+ el('stepDrain').disabled=drainMissing;
+ el('stepDrain').textContent=drainIndex===drainStory.length-1?'Reset':'Advance';
+ el('omitDrain').textContent=drainMissing?'Restore the read':drainIndex?'Replay deadlock':'Remove the read';
+}
+el('stepDrain').onclick=()=>{drainIndex=(drainIndex+1)%drainStory.length;renderDrain()};
+el('omitDrain').onclick=()=>{drainIndex=0;drainMissing=!drainMissing;renderDrain()};
+renderDrain();
+function renderPool(){
+ const n=Number(el('originTaken').value);
+ el('poolCount').textContent=n;
+ el('poolDecision').textContent=n+' of 3 · '+(n===3?'Eligible for reuse':'Close');
+ el('poolReason').textContent=n===3?'Both readers reached the request boundary.':'The origin still has '+(3-n)+' unread '+(n===2?'byte.':'bytes.');
+}
+el('originTaken').oninput=renderPool;renderPool();
+let quotaRaised=false;
+function showQuota(){
+ el('quotaHash').textContent='gate          ece4b1c596fb\nupload_limit  '+(quotaRaised?'baad32fda365':'d672259d0715')+'\ntable         1 0 2 / 0 0 2';
+ el('quotaAnswer').textContent=quotaRaised?'17 · Send':'16 · Stop';
+ el('quotaWhy').textContent=quotaRaised?'Lean rejects the decision. Only the helper hash changed here.':'All three decision models agree on reply seventeen.';
+ el('helperFlip').textContent=quotaRaised?'Restore the limit of 16':'Change the helper to 17';
+}
+el('helperFlip').onclick=()=>{quotaRaised=!quotaRaised;showQuota()};showQuota();
+let groupedG=false;
+function showG(){
+ el('readG').textContent='Read 1   0\\r\\n\\r\\n'+(groupedG?'G':'')+'\nRead 2   '+(groupedG?'ET':'GET')+' /health …';
+ el('nextG').textContent='Faulty receiver sees '+(groupedG?'ET':'GET');
+ el('proofG').textContent=groupedG?'One byte disappeared. The reference receiver retains G and reconstructs GET.':'Nothing followed the terminator in the first read. Both receivers see GET.';
+ el('moveG').textContent=groupedG?'Move G to the second read':'Read G with the terminator';
+}
+el('moveG').onclick=()=>{groupedG=!groupedG;showG()};showG();
+const producerCases={
+ limit:['200 after the last chunk','One extra read finds EOF. The client sends the terminator and can publish the reply.'],
+ silent:['No final response','C# used to wait for the reply. Blood signaled EOF to the peer but kept its own reader waiting.'],
+ short:['200 with one byte missing','The reader is waiting for more response content. The writer must be able to interrupt that wait.'],
+ early:['Complete 200 OK','The response is complete. The upload failed. Publishing the echo would report a success the client never achieved.']
+};
+function showProducer(){
+ const key=el('sourceSchedule').value, ok=key==='limit';
+ const [reply,note]=producerCases[key];
+ el('producerState').textContent=ok?'16,777,216 input bytes':'16,777,217 input bytes';
+ el('sourceWire').textContent='100 Continue\n'+reply+'\n'+(ok?'Last chunk sent':'No last chunk');
+ el('sourceResult').textContent=ok?'Success · output “ok”':'Failure · output withheld';
+ el('sourceLesson').textContent=note;
+}
+el('sourceSchedule').onchange=showProducer;showProducer();
+function show(n){i=Math.max(0,Math.min(n,pages.length-1));pages.forEach((p,k)=>p.hidden=k!==i);el('count').textContent=String(i+1).padStart(2,'0')+' / '+pages.length;el('prev').disabled=!i;el('next').textContent=i===pages.length-1?'Restart ↺':'Next →';el('move').innerHTML=pages.map((_,k)=>'<span class="'+(k===i?'on':'')+'"></span>').join('');window.scrollTo(0,0)}
+el('prev').onclick=()=>show(i-1);el('next').onclick=()=>show((i+1)%pages.length);
+document.onkeydown=e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;if(e.key==='ArrowRight')show(i+1);if(e.key==='ArrowLeft')show(i-1)}
+const eofRecords={"Go":{"fresh":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}],"pipelined":[{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}],"serial":[{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}]},"Kestrel":{"fresh":[{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"400":1,"silent":2},{"silent":3},{"silent":1,"400":2},{"400":2,"silent":1},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":2,"400":1},{"silent":3},{"400":1,"silent":2},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":2,"400":1},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":2,"400":1},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3},{"silent":3}],"pipelined":[{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":2,"400":1},{"no first response":3},{"no first response":3},{"no first response":3},{"400":1,"no first response":2},{"400":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":2,"400":1},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":2,"400":1},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":3},{"no first response":2,"400":1},{"no first response":3},{"no first response":3}],"serial":[{"silent":3},{"400":3},{"400":3},{"silent":2,"400":1},{"silent":1,"400":2},{"silent":1,"400":2},{"400":2,"silent":1},{"400":3},{"400":2,"silent":1},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":1,"silent":2},{"silent":1,"400":2},{"400":3},{"silent":1,"400":2},{"400":3},{"400":3},{"400":3},{"400":2,"silent":1},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"silent":1,"400":2},{"400":2,"silent":1},{"silent":1,"400":2},{"400":3},{"400":2,"silent":1},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":2,"silent":1},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"silent":2,"400":1},{"silent":1,"400":2},{"400":3},{"silent":1,"400":2},{"silent":1,"400":2},{"silent":2,"400":1},{"400":3},{"silent":1,"200":2}]},"C#":{"fresh":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}],"pipelined":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}],"serial":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}]},"Blood":{"fresh":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}],"pipelined":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}],"serial":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}]},"Rattle":{"fresh":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}],"pipelined":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}],"serial":[{"silent":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"400":3},{"200":3}]}};
+function renderSlot(){
+ const [layer,wire,why]={
+  baseline:['Native Rattle · original contract','Refused before connecting.','The sender reserves a slot for the length, even when the body has zero bytes.'],
+  strict:['Native Rattle · original contract','Proof failed. No client built.','The contract requires rejection when there are 98 caller fields and a generated length. The changed code accepts.'],
+  weak:['Native Rattle · one clause removed','Proof passed. The peer received 101 fields.','The same changed code now satisfies the contract. Lean proved the remaining clauses allow both answers here.'],
+  caller:['C# · original method','Method proof passed. The peer received 101 fields.','The caller passed false, then wrote the length anyway. A separate check of the compiled caller caught the mismatch.']
+ }[el('slotRun').value];
+ el('slotLayer').textContent=layer;
+ el('slotWire').textContent=wire;
+ el('slotWhy').textContent=why;
+}
+el('slotRun').onchange=renderSlot;
+renderSlot();
+function renderEof(){
+ const mode=el('eofMode').value, cut=Number(el('eofCut').value);
+ el('eofNumber').textContent=cut;
+ const trials=Object.entries(eofRecords).map(([name,runs])=>{
+   const summary=Object.entries(runs[mode][cut]).map(([label,n])=>n+' × '+label).join(', ');
+   return name.padEnd(9)+summary;
+ });
+ el('eofResults').textContent=trials.join('\n');
+ el('eofExplain').textContent=eofRecords.Kestrel[mode][cut]['no first response']?
+   'A missing first response leaves us unable to tell whether the next request reached the parser.':
+   cut===50?'The request is complete. Shutdown can still interrupt delivery.':
+   cut===0?'No bytes of a new request have arrived.':
+   'The application can choose 400. The socket can still close before the client receives it.';
+}
+el('eofMode').onchange=renderEof;
+el('eofCut').oninput=renderEof;
+renderEof();
+function toggleStudy(id,action){
+ const button=el(id), initial=button.textContent;
+ let active=false;
+ button.onclick=()=>{active=!active;action(active);if(!active)button.textContent=initial};
+}
+toggleStudy('orderCheck',strong=>{
+ el('orderCheck').textContent='Remove the order check';
+ el('orderVerdict').textContent=strong?'Fail · Content violated':'Pass · length and boundary';
+ el('orderReason').textContent=strong?'TLC found the first byte was 02. The client sent 01.':'TLC explored 188 states and found no violation of the weaker rules.';
+});
+toggleStudy('advanceGrant',arrived=>{
+ el('advanceGrant').textContent='Rewind to the grant';
+ el('grantKnowledge').textContent='Origin    417 sent\nProxy     100 sent to client\nClient    '+(arrived?'100 then 417 received':'100 received');
+ el('grantEffect').textContent=arrived?'The client reports failure. Bytes already sent cannot be recalled.':'The client can start sending.';
+});
+const trustDefault=el('trustClaim').textContent;
+toggleStudy('trustNext',native=>{
+ el('trustNext').textContent='Show C#';
+ el('trustLayer').textContent=native?'Rattle · x86-64 Linux':'C# · .NET 11';
+ el('trustClaim').textContent=native?'Rattle checks the contract on its intermediate code. The verified backend targets a machine model. We still trust the frontend, proof checker, build and model assumptions.':trustDefault;
+});
+let escapedLiteral=true, changedCell=false;
+function renderLiteral(){
+ const host='[v1.'+(escapedLiteral?'%41':'A')+']';
+ el('literalInput').textContent='GET /authority HTTP/1.1\nHost: '+host;
+ el('literalFlip').textContent=escapedLiteral?'Use A':'Use %41';
+ el('cellFlip').textContent=changedCell?'Restore cell':'Change cell';
+ el('cellState').textContent=changedCell?'Changed table · Lean rejects':'Original table · Lean accepts';
+ el('literalResult').textContent=escapedLiteral&&!changedCell?'400 Bad Request':'200 OK';
+ el('literalWhy').textContent=!escapedLiteral?'Both builds accept A. This test alone misses the defect.':
+   changedCell?'The changed entry treats a leading percent sign as an address character. The server now accepts this invalid Host.':
+   'The scanner stops at the first percent sign. The application never sees this request.';
+}
+el('literalFlip').onclick=()=>{escapedLiteral=!escapedLiteral;renderLiteral()};
+el('cellFlip').onclick=()=>{changedCell=!changedCell;renderLiteral()};
+renderLiteral();
+let tunnelHost=true;
+function showQuote(){
+ const n=+el('slashes').value,closed=n%2===0;
+ el('slashCount').textContent=n;
+ el('quoteLine').textContent='3;x="a'+'\\'.repeat(n)+'"  ⟨CRLF⟩';
+ el('quoteResult').textContent=closed?'Complete · read 3 bytes':'Incomplete · reject the line';
+ el('quoteDetail').textContent=closed?'Each pair encodes one backslash. The quote ends the value.':'The last backslash escapes the quote. A closing quote is still required.';
+}
+el('slashes').oninput=showQuote;showQuote();
+const upstream=[
+ [
+  "Go · final reply",
+  "A final response arrives before 100 Continue. Does the client send the body anyway?",
+  "It can. If neither side requests closure, Go signals its writer to send the body so the connection can be reused.",
+  "Either finish the declared request body or abandon reuse. Our single-use command closes on early refusal.",
+  "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L2120-L2176",
+  "GrantBridge.release",
+  "A trace satisfying our Rattle contract grants at most one upload. A final reply before 100 ends the wait without a grant."
+ ],
+ [
+  "Go · trailers",
+  "Two successful reads return “foo” and “bar”. All six bytes arrived. What does the third read return?",
+  "An error. Go’s TestBodyReadBadTrailer supplies no trailer terminator.",
+  "Keep delivery separate from successful completion. A streamed consumer needs a final outcome.",
+  "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer_test.go#L19-L43",
+  "ChunkStream.properPrefix",
+  "For a complete message accepted by our decoder, ending the stream at any earlier byte fails to finish, however reads are split."
+ ],
+ [
+  "nginx · discard",
+  "The server has responded. The client shuts down its write side while the server is discarding the request. What does nginx test?",
+  "The test waits for the socket to become readable within three seconds. That observation alone cannot establish every future reuse decision.",
+  "Our stronger rule makes a failed drain permanently disqualify that connection from reuse.",
+  "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_keepalive.t#L134-L146",
+  "Ingress.drainError",
+  "Once a framing error occurs during a drain, no later sequence of model events lets the reader advance to another request."
+ ],
+ [
+  "Kestrel · empty write",
+  "An app writes “Hello ”, an empty buffer and “World!”. Does the middle write end the response?",
+  "Kestrel expects two six-byte chunks and a single terminating zero chunk at the end.",
+  "Inserting an empty application write must preserve the payload. It may still flush headers.",
+  "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedResponseTests.cs#L310-L343",
+  "Writes.emptyWrite",
+  "Inserting an empty application write anywhere preserves every byte of the modeled chunk encoding, including its suffix."
+ ],
+ [
+  "ASP.NET Core · ranges",
+  "What if a client asks for several separate parts of one file?",
+  "The static-file helper ignores a repeated Range field or a comma before parsing the unit. Its comments cite the cost of pathological ranges.",
+  "Specify the cost of serving a request alongside its syntax. A valid range list need not force multipart output.",
+  "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Shared/RangeHelper/RangeHelper.cs#L40-L63",
+  "RangeBudget.oneRepresentation",
+  "For any list of ranges, our policy bounds body bytes by the size of the file. CPU time and headers are outside that bound."
+ ],
+ [
+  "Node · pipeline",
+  "A fourth request is already on the wire when the three-request connection budget runs out. What does the Node test expect?",
+  "A 503 with Connection: close and no Hello World payload for that extra request.",
+  "Bound application dispatch independently of the status sent for excess work. A 503 is one possible policy.",
+  "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/test/parallel/test-http-keep-alive-pipeline-max-requests.js#L73-L80",
+  "Cycle.orderedPrefix",
+  "For any request limit, the model dispatches exactly the requests up to that limit in order. The response to excess work is a separate decision."
+ ]
+];
+upstream.forEach(([label],index)=>el('sourcePick').add(new Option(label,String(index))));
+function showSource(){
+ const [,question,finding,rule,url,proof,scope]=upstream[+el('sourcePick').value];
+ el('sourceQuestion').textContent=question;
+ el('sourceFinding').textContent=finding;
+ el('sourceRule').textContent=rule;
+ el('sourceLink').href=url;
+ el('sourceProof').textContent=proof;
+ el('sourceProof').href='lean/'+proof.split('.')[0]+'.lean';
+ el('sourceScope').textContent=scope;
+}
+el('sourcePick').onchange=showSource;showSource();
+let merged=false, pair=0;
+function renderCoding(){
+ const tokens=[['chunked','chunked'],['custom','chunked'],['chunked','custom']][pair];
+ const fields=merged?[tokens.join(', ')]:tokens;
+ el('codingWire').textContent=fields.map(v=>'Transfer-Encoding: '+v).join('\n');
+ el('mergeFields').textContent=merged?'Split lines':'Merge lines';
+ el('codingDecision').textContent=['Reject repeated chunked','Chunked boundary','Reject nonfinal chunked'][pair];
+ el('codingReply').textContent=pair===1?'501 Not Implemented':'400 Bad Request';
+}
+el('mergeFields').onclick=()=>{merged=!merged;renderCoding()};
+el('changeCoding').onclick=()=>{pair=(pair+1)%3;renderCoding()};
+renderCoding();
+let late=false;
+function renderLate(){
+ el('lateReads').textContent='  5 ms   8,192 bytes\n 98 ms   1 byte\n'+(late?'100':' 99')+' ms   1 byte';
+ el('lateOutcome').textContent=late?'8,193 bytes discarded. The cutoff prevents the third read.':'8,194 bytes discarded. All three reads start within the budget.';
+ el('lateFlip').textContent='Move the last read to '+(late?'99':'100')+' ms';
+}
+el('lateFlip').onclick=()=>{late=!late;renderLate()};
+renderLate();
+let hintDeleted=false;
+function showHint(){
+ el('hintClause').style.textDecoration=hintDeleted?'line-through':'none';
+ el('hintToggle').textContent=hintDeleted?'Restore the hint rule':'Delete the hint rule';
+ el('hintChecked').textContent=hintDeleted?'Rattle proves all 9 clauses.':'Rattle proves all 10 clauses.';
+ el('hintAllowed').textContent=hintDeleted?'Allowed · wait or stop':'Allowed · wait';
+ el('hintWhy').textContent=hintDeleted?'Lean finds two permitted answers. Another implementation could abandon the upload and still pass.':'Lean proves the contract determines the same decision as the C# lookup and budget check.';
+}
+el('hintToggle').onclick=()=>{hintDeleted=!hintDeleted;showHint()};showHint();
+let changedGuard=false;
+function showGrant(){
+ el('grantGuard').textContent='if seen '+(changedGuard?'>':'>=')+' MAX_INTERIM { return 2; }';
+ el('grantVerdict').textContent=changedGuard?'Two obligations failed':'All ten clauses checked';
+ el('grantMutate').textContent=changedGuard?'Restore the guard':'Allow one extra reply';
+ el('grantExplanation').textContent=changedGuard?'The changed function returns 1 and releases the upload. Both clauses fail at 16.':'The function returns 2 and stops. The upload stays private.';
+}
+el('grantMutate').onclick=()=>{changedGuard=!changedGuard;showGrant()};showGrant();
+const cutTrace=[[0,false],[0,false],[0,false],[0,false],[1,false],[2,false],[3,false],[4,false],[4,false],[4,false],[4,false],[4,false],[4,false],[4,false],[5,false],[6,false],[7,false],[8,false],[9,false],[10,false],[11,false],[12,false],[13,false],[14,false],[15,false],[16,false],[17,false],[18,false],[19,false],[20,false],[21,false],[22,false],[23,false],[24,false],[25,false],[25,false],[25,false],[25,false],[25,false],[25,false],[26,false],[26,false],[26,false],[26,false],[26,false],[26,false],[26,false],[26,true]];
+const cutBytes=[52,13,10,0,255,13,10,13,10,49,53,13,10,48,13,10,13,10,71,69,84,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10,49,13,10,10,13,10,48,13,10,13,10];
+function renderCut(){
+ const n=+el('cutInput').value,[count,complete]=cutTrace[n];
+ el('cutAt').textContent=n;
+ el('cutWire').textContent='Last bytes in hex · '+(cutBytes.slice(Math.max(n-8,0),n).map(b=>b.toString(16).padStart(2,'0')).join(' ')||'none');
+ el('cutPayload').textContent=count+' of 26 payload bytes';
+ el('cutEcho').textContent=complete?'200 · echo 26 bytes':'400 · close';
+ el('cutStream').textContent=complete?'Send final chunk · reuse':'Close without a final chunk';
+}
+el('cutInput').oninput=renderCut;renderCut();
+let exhausted=true;
+el('grantFlip').onclick=()=>{
+ exhausted=!exhausted;
+ el('grantFlip').textContent=exhausted?'Remove one hint':'Restore one hint';
+ el('grantSequence').textContent=(exhausted?'16':'15')+' × 103 Early Hints\n 1 × 100 Continue';
+ el('grantOld').textContent=exhausted?'6 bytes sent · failure':'6 bytes sent · success';
+ el('grantNew').textContent=exhausted?'0 bytes sent · failure':'6 bytes sent · success';
+ el('grantWhy').textContent=exhausted?'Both report failure. Only the wire reveals which one released the payload.':'Continue uses slot 16. Both clients send once and accept the final 200.';
+};
+let closing100=true;
+el('closeFlip').onclick=()=>{
+ closing100=!closing100;
+ el('interimOption').textContent=closing100?'Connection: close':'';
+ el('closeFlip').textContent=closing100?'Remove close':'Restore close';
+ el('closeBytes').textContent=closing100?'0 bytes · connection closed':'6 payload bytes sent';
+ el('closeWhy').textContent=closing100?'This response ends at the blank line. The close rule applies there, before the upload decision.':'With an open connection the pending upload can start. Another 100 cannot send the body again.';
+};
+let dispatch304=false,dispatchDone=false;
+function showDispatch(){
+ el('dispatchRequest').textContent=(dispatch304?'GET, then GET.':'HEAD, then GET.')+' A 103 precedes the first final reply.';
+ el('dispatchStatus').textContent=dispatch304?'304 Not Modified':'200 OK';
+ el('dispatchCase').textContent=dispatch304?'Try HEAD':'Try a 304';
+ el('dispatchTail').textContent=dispatchDone?'1.1 204 No Content':'…';
+ el('dispatchFinish').textContent=dispatchDone?'Pause after five bytes':'Send the rest';
+ el('dispatchCause').textContent=dispatch304?'Changed client checks 305 instead of 304 when deciding whether a response can have a body.':'Changed client reads the last method sent instead of the first unanswered one.';
+ el('dispatchOriginal').textContent=dispatchDone?'Empty body · 204 preserved':'Empty body · waiting';
+ el('dispatchOutput').textContent=(dispatch304?'304':'200')+' 5\nHTTP/';
+ el('dispatchEffect').textContent=dispatchDone?'Parse failed · bytes still published':'Five bytes already published';
+}
+el('dispatchCase').onclick=()=>{dispatch304=!dispatch304;showDispatch()};
+el('dispatchFinish').onclick=()=>{dispatchDone=!dispatchDone;showDispatch()};
+let askedForSwitch=true, reply101=false;
+function showIntent(){
+ el('intentRequest').textContent=askedForSwitch?'The client requested fixture/1.':'The client sent an ordinary GET.';
+ el('intentCode').textContent=reply101?'101 Switching Protocols':'200 OK';
+ el('intentFlip').textContent=askedForSwitch?'Send ordinary GET':'Request fixture/1';
+ el('codeFlip').textContent=reply101?'Reply with 200':'Reply with 101';
+ const [action,why]=askedForSwitch?
+  (reply101?['Switch protocols','The client offered the selected layer. After the final LF the new owner receives the buffered suffix.']:
+   ['Handoff refused','A 200 advertises support. The changed handoff client switched anyway. Lean caught the broader status test.']):
+  (reply101?['Reject unsolicited switch','The changed ordinary reader skipped the 101 and published later replies. Lean caught the changed constant.']:
+   ['Stay with HTTP','The response advertises support. Read the payload and keep the next response separate.']);
+ el('intentResult').textContent=action;
+ el('intentWhy').textContent=why;
+}
+el('intentFlip').onclick=()=>{askedForSwitch=!askedForSwitch;showIntent()};
+el('codeFlip').onclick=()=>{reply101=!reply101;showIntent()};
+el('layerFlip').onclick=()=>{
+ const extra=el('extraLayer').textContent==='';
+ el('extraLayer').textContent=extra?'other, ':'';
+ el('layerFlip').textContent=extra?'Remove other':'Restore other';
+ el('layerResult').textContent=extra?'Client refuses':'Client accepts';
+ el('layerWhy').textContent=extra?'The response selects both layers. The client never offered other.':'The name matches without regard to case. The version matches exactly.';
+};
+el('tunnelFlip').onclick=()=>{
+ tunnelHost=!tunnelHost;
+ el('tunnelFlip').textContent=tunnelHost?'Remove Host':'Restore Host';
+ el('tunnelHost').textContent=tunnelHost?'Host: other:80':'';
+ el('tunnelStatus').textContent=tunnelHost?'403 Forbidden':'400 Bad Request';
+ el('tunnelWhy').textContent=tunnelHost?'A valid request reaches destination policy.':
+   'RFC 9112 requires 400 for missing Host. Checking permission first hides this error.';
+};
+let wrongStrength=false;
+let framed=false, swapped=false;
+function showDelivery(){
+ el('finishRange').textContent=framed?'Pause before CRLF':'Finish trailers';
+ el('swapRange').textContent=swapped?'Restore offsets':'Swap offsets';
+ el('deliveryStage').textContent=framed?'Framing complete · xy':'Staged · xy';
+ el('deliveryOutput').textContent=framed?(swapped?'206 2 2-1':'206 2 1-2'):'Withhold output';
+ el('deliveryWhy').textContent=!framed?'Both payload bytes arrived. The trailer section still needs a final CRLF.':
+  swapped?'The caller gave the writer reversed offsets. Lean rejects this build although its length check is unchanged.':
+  'The client reports status, length and positions 1–2 before writing xy.';
+}
+el('finishRange').onclick=()=>{framed=!framed;showDelivery()};
+el('swapRange').onclick=()=>{swapped=!swapped;showDelivery()};
+let clipped=false;
+el('clipFlip').onclick=()=>{
+ clipped=!clipped;
+ el('clipFlip').textContent=clipped?'Compare original offsets':'Compare clipped offsets';
+ el('clipRule').textContent=clipped?'Compare 3 and 3':'Compare 99 and 98';
+ el('clipStatus').textContent=clipped?'206 Partial Content':'200 OK';
+ el('clipWhy').textContent=clipped?'The reversed member now looks valid but out of bounds. Only byte 1 survives. The client receives “k”.':'99 exceeds 98. The reversed member invalidates the set. Our policy returns all three bytes.';
+};
+let pastCutoff=false;
+el('yearFlip').onclick=()=>{
+ pastCutoff=!pastCutoff;
+ el('yearInput').textContent='01-Mar-76 12:34:'+(pastCutoff?'57':'56')+' GMT';
+ el('yearValue').textContent=pastCutoff?'1976':'2076';
+ el('yearWhy').textContent=pastCutoff?'2076 is now more than 50 years ahead. The latest permitted year ending in 76 is 1976.':'Exactly 50 years ahead is allowed. Changing ≤ to < would select 1976 here.';
+ el('yearFlip').textContent=pastCutoff?'Subtract one second':'Add one second';
+};
+el('strengthFlip').onclick=()=>{
+ wrongStrength=!wrongStrength;
+ el('tagStatus').textContent=wrongStrength?'304 Not Modified':'412 Precondition Failed';
+ el('tagReason').textContent=wrongStrength?'The changed caller accepts a weak match. The second field now produces 304. Lean rejects the changed flag.':'If-Match needs a strong match. The weak tag fails first, even though the second field contains the current tag.';
+ el('strengthFlip').textContent=wrongStrength?'Restore strong comparison':'Change the caller';
+};
+let falseOffer=false;
+el('allowFlip').onclick=()=>{
+ falseOffer=!falseOffer;
+ el('allowedText').textContent=falseOffer?'Allow: GET, HEAD, POST, OPTIONS':'Allow: GET, HEAD, OPTIONS';
+ el('allowProof').textContent=falseOffer?'Lean rejects the header. It advertises POST while refusing that very method.':'Both checks pass. The server refuses POST before inviting the upload.';
+ el('allowFlip').textContent=falseOffer?'Restore the list':'Change only Allow';
+};
+const versionExamples=[
+ ['1.2','200 OK','A higher minor version uses 1.1 semantics. A second request can follow.'],
+ ['2.0','505','A different major version gets an explanation and the connection closes.'],
+ ['1.02','400','Each component must be one digit. Reject the spelling before comparing the numbers.'],
+ ['1.0','400','The grammar allows this version. Our HTTP/1.1-only service declines it.']
+];
+let verIndex=0;
+function setVersion(){
+ const [version,result,why]=versionExamples[verIndex];
+ el('receiveVer').textContent='HTTP/'+version;
+ el('verResult').textContent='HTTP/1.1 '+result;
+ el('verWhy').textContent=why;
+}
+el('changeVer').onclick=()=>{verIndex=(verIndex+1)%versionExamples.length;setVersion()};setVersion();
+let changed=false;
+function quota(){
+ el('quotaCode').textContent='Admit(used) => used < '+(changed?101:100)+'u\nCIL   02 1F '+(changed?'65':'64')+' FE 05 2A';
+ el('quotaResult').textContent=changed?'Build succeeded. Lean rejected it. After 100 admissions this method still returns true.':'Build succeeded. Lean proved the method refuses another request after 100 admissions.';
+ el('quotaFlip').textContent=changed?'Restore the limit':'Raise the limit by one';
+}
+el('quotaFlip').onclick=()=>{changed=!changed;quota()};quota();
+function finishTrace(state){
+ el('trailerTail').textContent=['…','LF  GET /health …','EOF'][state];
+ el('traceValues').textContent=['None yet','first, second','None'][state];
+ el('traceState').textContent=['Both fields are buffered. The reader still needs a line feed.',
+ 'Both fields are available in order. The next reader starts at GET.',
+ 'The message is incomplete. Discard the pending fields and close the connection.'][state];
+ el('sendLF').textContent=state===1?'Pause before LF':'Deliver LF and next request';
+ el('endInput').textContent=state===2?'Pause before LF':'End input instead';
+ el('sendLF').onclick=()=>finishTrace(state===1?0:1);
+ el('endInput').onclick=()=>finishTrace(state===2?0:2);
+}
+finishTrace(0);
+const examples=[
+ ['bar, trailers','Send X-Trace','Go’s test revealed a gap. Comparing each field with the single word trailers missed this list member.'],
+ ['bar;p="a,trailers,b"','Omit X-Trace','A comma inside a quoted parameter belongs to the value. Splitting on every comma would grant permission here.'],
+ ['trailers, bar;q=1.001','400 · Close','A weight above one invalidates the offer under our policy. An earlier opt-in cannot override that error.'],
+ ['trailers, bar;q=0.0000','400 · Close','Even zero has a precision limit. The grammar allows at most three fractional digits.']
+];
+function presentOffer(n){
+ const [wire,result,reason]=examples[n];
+ el('offerWire').textContent=wire;
+ el('offerResult').textContent=result;
+ el('offerReason').textContent=reason;
+ el('offerFlip').onclick=()=>presentOffer((n+1)%examples.length);
+}
+presentOffer(0);
+function leapCase(mutated){
+ el('utcValue').textContent=mutated?'Mon, 29 Feb 2100 00:00:00 GMT':'Mon, 01 Mar 2100 00:00:00 GMT';
+ el('leapResult').textContent=mutated?'Invented date':'Valid date';
+ el('leapReason').textContent=mutated?'The test detected the first wrong calendar day after removing the century exception.':'A century year is a leap year only when divisible by 400. The year 2000 qualifies. The year 2100 does not.';
+ el('leapFlip').textContent=mutated?'Restore Gregorian rules':'Use only the four-year rule';
+ el('leapFlip').onclick=()=>leapCase(!mutated);
+}
+leapCase(false);
+function inviteCase(changed){
+ el('inviteStatus').textContent=changed?'100 Continue':'417 Expectation Failed';
+ el('inviteProof').textContent=changed?'The second field revived the upload. Lean rejected this build. The client had sent no content.':'The first field asks for unsupported behavior. The compiled transition keeps the refusal through every later member.';
+ el('inviteFlip').textContent=changed?'Restore the refusal':'Change one table entry';
+ el('inviteFlip').onclick=()=>inviteCase(!changed);
+}
+inviteCase(false);
+function showRetry(changed){
+ el('retryStatus').textContent=changed?'Three sends · retry again':'Two sends · stop';
+ el('retryProof').textContent=changed?'Remembering only socket B makes 3 appear new when socket C fails. The changed client opens socket D.':'Socket A sent through 4. Socket B cannot erase that fact. Request 3 has already used its one retry.';
+ el('retryFlip').textContent=changed?'Restore the largest window':'Forget the first window';
+ el('retryFlip').onclick=()=>showRetry(!changed);
+}
+showRetry(false);
+function showEnding(short,changed){
+ el('wireEnd').textContent=short?'LF':'CR LF';
+ el('lineVerdict').textContent=short&&!changed?'400 · Invalid delimiter':'200 · Accepted';
+ el('lineReason').textContent=changed?
+   (short?'The changed build accepts a lone LF. Lean rejected the new transition.':'The changed build still accepts a correct ending. A positive example alone misses the defect.'):
+   (short?'The original build rejects LF before CR. It closes the connection.':'The original build consumes one byte, then requires an empty CRLF line.');
+ el('omitCR').textContent=short?'Restore the second CR':'Remove the second CR';
+ el('lineMutate').textContent=changed?'Restore the decision':'Change one decision';
+ el('omitCR').onclick=()=>showEnding(!short,changed);
+ el('lineMutate').onclick=()=>showEnding(short,!changed);
+}
+showEnding(false,false);
+let callerCase=0;
+function showCaller(){
+ const notes=[
+  'The guard throws on 501. Only the zero branch can reach the invitation.',
+  'Guard removed. Lean rejects the changed instructions that discard the lookup result.',
+  'Guard intact. A jump adds a second path to the invitation. Lean rejects that path.',
+  'The same guard receives the opposite flag. Lean rejects the argument instructions.'
+ ];
+ el('capFlip').textContent=['Remove the guard','Jump around the guard','Invert the support flag','Restore the caller'][callerCase];
+ el('capStatus').textContent=callerCase?'100 Continue':'501 Not Implemented';
+ el('capNote').textContent=notes[callerCase];
+}
+el('capFlip').onclick=()=>{callerCase=(callerCase+1)%4;showCaller()};showCaller();
+let present=true, override=false;
+function route(){
+ el('hostLine').textContent=present?'Host: b.test':'';
+ el('hostFlip').textContent=present?'Remove Host':'Restore Host';
+ el('choiceFlip').textContent=override?'Restore precedence':'Always use Host';
+ el('destination').textContent=!present?'400 Bad Request':override?'b.test':'a.test';
+ el('choiceNote').textContent=!present?'Validation stops before selection.':override?'Lean rejected this rebuilt selector.':'The supplied Host cannot redirect this request.';
+}
+el('hostFlip').onclick=()=>{present=!present;route()};
+el('choiceFlip').onclick=()=>{override=!override;route()};route();
+let early=false;
+function handoff(){
+ const bytes=['0D','0A','0D','0A','00','FF'];
+ el('handoffBytes').textContent='Delivered · '+bytes.slice(early?3:4).join(' ');
+ el('handoffNote').textContent=early?'The HTTP line feed leaked into the payload. Both proof controls fail.':'The final LF stays in HTTP. Both payload bytes reach the new owner.';
+ el('handoffFlip').textContent=early?'Wait for the final LF':'Switch one byte early';
+}
+el('handoffFlip').onclick=()=>{early=!early;handoff()};handoff();
+let moved=false;
+function queue(){
+ el('queueTrace').textContent=moved?'[A] + [B] = [A, B]':'[] + [A, B] = [A, B]';
+ el('queueResult').textContent=moved?'Front check fails. The client assigns 200 to GET and consumes five bytes of the next response.':'Front check passes. The 200 belongs to HEAD. The next status line stays intact.';
+ el('queueFlip').textContent=moved?'Keep A pending':'Retire A on 103';
+}
+el('queueFlip').onclick=()=>{moved=!moved;queue()};queue();
+let extraByte=false;
+function metadata(){
+ const size=8187+Number(extraByte);
+ el('metaFormula').textContent='127 × 8,192 + '+size.toLocaleString('en-US')+' + 5';
+ el('metaBytes').textContent=(127*8192+size+5).toLocaleString('en-US')+' bytes of framing';
+ el('metaOutcome').textContent=extraByte?'400 and close. The next request is never dispatched.':'200 and exactly 128 bytes. The next request succeeds.';
+ el('metaFlip').textContent=extraByte?'Remove one byte':'Add one extension byte';
+}
+el('metaFlip').onclick=()=>{extraByte=!extraByte;metadata()};metadata();
+let content=false;
+function sourceBlock(){
+ el('requestHead').textContent=content?'Expect: 100-continue\nTransfer-Encoding: chunked':'Content-Length: 0';
+ el('release').textContent=content?'Our policy waits through 103, sends once on 100 and closes on early refusal.':'Send the empty request without an expectation.';
+ el('sourceFlip').textContent=content?'Supply empty input':'Supply a nonempty block';
+}
+el('sourceFlip').onclick=()=>{content=!content;sourceBlock()};sourceBlock();
+let immediate=false;
+function speed(){
+ el('speed').textContent=immediate?'19.2 µs median':'44.0 ms median';
+ el('tailSpeed').textContent=immediate?'225.2 µs at p99':'52.0 ms at p99';
+ el('speedFlip').textContent=immediate?'Restore default socket setting':'Enable TCP_NODELAY';
+}
+el('speedFlip').onclick=()=>{immediate=!immediate;speed()};speed();
+let terminated=false;
+function ending(){
+ el('ending').textContent='5 · five payload bytes\\r\\n\n0\\r\\n\nX-End: yes\\r\\n\n'+(terminated?'\\r\\n':'[EOF]');
+ el('decision').textContent=terminated?'Complete. The trailer section ended.':'Incomplete. Keep the five bytes provisional.';
+ el('endToggle').textContent=terminated?'Drop the final empty line':'Send the final empty line';
+}
+el('endToggle').onclick=()=>{terminated=!terminated;ending()};ending();
+let strict=false;
+function lengthResult(){
+ el('lengthOutcome').textContent=strict?'After · 400 and close. On .NET 11, both the default parser and the build with our decoder reject the sign.':'Before · 200. On .NET 8 without the decoder, the middleware saw the number 3. Its arithmetic check passed.';
+ el('lengthFlip').textContent=strict?'Show original result':'Show .NET 11 results';
+}
+el('lengthFlip').onclick=()=>{strict=!strict;lengthResult()};lengthResult();
+function rule(){el('rule').textContent='| .reading _, .framingError => .'+(bad?'settled':'failed');el('outcome').textContent=bad?'Proof failed. A failed drain can now authorize reuse.':'Proof checked. Later events cannot undo failure.';el('flip').textContent=bad?'Restore the rule':'Introduce a mistake'}
+el('flip').onclick=()=>{bad=!bad;rule()};
+function update(){let a=+el('a').value,b=+el('b').value,t=a+b;el('v1').value=a+' bytes';el('v2').value=b+' bytes';el('bar').innerHTML=Array.from({length:Math.max(8,t)},(_,j)=>'<i class="'+(j>=8?'over':j<t?'used':'')+'"></i>').join('');el('total').textContent='Cumulative accounting · '+t+' bytes · '+(t>8?'reject':'accept');el('wrong').textContent='If the budget resets on each read · accept'+(t>8?' (incorrect)':'')}
+el('a').oninput=el('b').oninput=update;update();rule();show(0)
+</script>
+</html>

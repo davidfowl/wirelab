@@ -1,0 +1,85 @@
+840ef244b30bf3467d0850937423082d2300d97102455e106f9a09767398a0bc  direct/csharp/bin/Release/net11.0/Direct.dll
+fad6a02c513e416acb44d602ebc2387db9e5312c1681e7801515bd34a090d8bd  direct/blood/wire
+185dbb3d708d559bc183361c1586401e65e1d29026da78c8d2cdcb3ee81f0ab9  rattle/wire
+'BudgetGateIL.decoded' does not depend on any axioms
+'BudgetGateIL.quota' does not depend on any axioms
+'BudgetGateIL.rule' depends on axioms: [propext]
+'BudgetGateIL.late' does not depend on any axioms
+'BudgetGateIL.exactly' depends on axioms: [propext, Quot.sound]
+'BudgetGateIL.onceOnly' depends on axioms: [propext, Quot.sound]
+'GrantBridge.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.driver' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.release' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ambiguous' depends on axioms: [propext]
+Lean rejected agreement without the hint clause and checked two results for the same 103.
+'InterruptedUpload.sizeAppend' depends on axioms: [propext, Quot.sound]
+'InterruptedUpload.extend' depends on axioms: [propext, Quot.sound]
+'InterruptedUpload.interrupted' depends on axioms: [propext, Quot.sound]
+'InterruptedUpload.permissionWithLoss' depends on axioms: [propext, Quot.sound]
+'InterruptedTrailers.appendFields' depends on axioms: [propext, Quot.sound]
+'InterruptedTrailers.appendInput' depends on axioms: [propext, Quot.sound]
+'InterruptedTrailers.everyCut' depends on axioms: [propext, Quot.sound]
+C# upload refused with stdin open, no second release or last chunk
+C# upload refused with full socket after at least 64 KiB
+C# trailers refused with stdin open, no second release or last chunk
+C# trailers refused with full socket after at least 64 KiB
+Blood upload refused with stdin open, no second release or last chunk
+Blood upload refused with full socket after at least 64 KiB
+Blood trailers refused with stdin open, no second release or last chunk
+Blood trailers refused with full socket after at least 64 KiB
+Rattle upload refused with stdin open, no second release or last chunk
+Rattle upload refused with full socket after at least 64 KiB
+Rattle trailers refused with stdin open, no second release or last chunk
+Rattle trailers refused with full socket after at least 64 KiB
+18094 16 proper cuts refused after 100 and one complete echo, trailers False
+18094 48 proper cuts refused after 100 and one complete echo, trailers True
+18095 16 proper cuts refused after 100 and one complete echo, trailers False
+18095 48 proper cuts refused after 100 and one complete echo, trailers True
+18092 16 proper cuts refused after 100 and one complete echo, trailers False
+18092 48 proper cuts refused after 100 and one complete echo, trailers True
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] eight histories passed including 100 then 417 and duplicate 100
+['direct/blood/wire'] eight histories passed including 100 then 417 and duplicate 100
+['rattle/wire'] eight histories passed including 100 then 417 and duplicate 100
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['direct/blood/wire'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['rattle/wire'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed gated streaming, repeated 100, refusal, switch and short final
+['direct/blood/wire'] passed gated streaming, repeated 100, refusal, switch and short final
+['rattle/wire'] passed gated streaming, repeated 100, refusal, switch and short final
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18094
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18094
+['rattle/wire'] passed fixed empty and chunked binary uploads to 18094
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18095
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18095
+['rattle/wire'] passed fixed empty and chunked binary uploads to 18095
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18092
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18092
+['rattle/wire'] passed fixed empty and chunked binary uploads to 18092
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['direct/blood/wire'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['rattle/wire'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+18094 passed four negotiation and timing cases and 14 trailer refusals
+18094 preserved maximum line, embedded colon and empty value, then cleared trailers
+18094 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18094 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18094 ['rattle/wire'] passed empty, binary and multi-chunk trailer exchange
+18095 passed four negotiation and timing cases and 14 trailer refusals
+18095 preserved maximum line, embedded colon and empty value, then cleared trailers
+18095 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18095 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18095 ['rattle/wire'] passed empty, binary and multi-chunk trailer exchange
+18092 passed four negotiation and timing cases and 14 trailer refusals
+18092 preserved maximum line, embedded colon and empty value, then cleared trailers
+18092 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18092 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18092 ['rattle/wire'] passed empty, binary and multi-chunk trailer exchange
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+['direct/blood/wire'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+['rattle/wire'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+'SegmentedTrailers.segmentation' depends on axioms: [propext, Quot.sound]
+'SegmentedTrailers.roundTripPackets' depends on axioms: [propext, Quot.sound]
+'SegmentedTrailers.interruptedPackets' depends on axioms: [propext, Quot.sound]
+'SegmentedTrailers.lostG' depends on axioms: [propext, Quot.sound]
+18094 105 two-write splits after 100 preserved next request
+18095 105 two-write splits after 100 preserved next request
+18092 105 two-write splits after 100 preserved next request

@@ -1,0 +1,8 @@
+/workspace/scratch/fastline.xLMGac/direct/blood/wire 24cbacad5b7cc9457f4b3786be84d9db9ec517f1ef53a12eae65847a7e35f4d0
+18095 rejected 4 bare CR head splits immediately after the non-LF octet
+18095 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18095 2601 sender cuts across 18 requests, exact final status, no grant, empty response and EOF
+18095 served nine connections while client write sides stayed open, one reply per pair
+18095 {('head', 400): 395, ('head', 200): 383, ('trailer', 400): 395, ('trailer', 200): 383} one exact follow-up on success and EOF in every case
+18095 31 section and delimiter cases with pipeline isolation
+18095 697 coding chains with Expect, final status, close or exact reuse

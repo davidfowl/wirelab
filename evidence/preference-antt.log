@@ -1,0 +1,17 @@
+src/Lib.antt: 92 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 92 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 92 declaration(s) admitted, 0 not, in 2.67 s
+Negative control passed: AnTT refused premature trailer completion
+Negative control passed: AnTT refused duplicate Host acceptance
+Negative control passed: AnTT refused a missing pipeline debit
+Negative control passed: AnTT refused repeated chunked acceptance
+Negative control passed: AnTT refused conflicting length acceptance
+Negative control passed: AnTT refused loss of trailer state after a field
+Negative control passed: AnTT refused release on hints before a final
+Negative control passed: AnTT conserved the mutated queue but rejected retirement on a notice
+Negative control passed: AnTT refused sending the last HTTP LF to the new owner
+Negative control passed: AnTT refused replacing absolute authority with Host
+Negative control passed: AnTT refused decoding a chain based only on final chunked
+Negative control passed: AnTT refused a one-byte section terminator budget
+Negative control passed: AnTT refused publication after a trailer abort
+Negative control passed: AnTT refused opting in across an invalid preference

@@ -1,0 +1,21 @@
+// Generated from lean/Methods.lean. GET, HEAD, POST, OPTIONS, unsupported.
+namespace wire
+
+priv fn method_step(resource: u64, verb: u64) -> u16 {
+    let cells: [u16; 20] = [
+        404, 404, 404, 404, 501,
+        0, 0, 405, 204, 501,
+        405, 405, 0, 204, 501,
+        0, 405, 405, 204, 501
+    ]
+    cells[resource*5 + verb]
+}
+
+priv fn allow_value(resource: u64) -> str {
+    match resource {
+        1 => "GET, HEAD, OPTIONS",
+        2 => "POST, OPTIONS",
+        3 => "GET, OPTIONS",
+        _ => "",
+    }
+}

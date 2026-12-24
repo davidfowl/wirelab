@@ -1,0 +1,100 @@
+"""Re-run native Rattle on the native contract libraries and temporary mutations.
+
+Uses the checked logic and core contracts prepared by Bazel. The independent
+run checks theorem and typing, but only the full wire build links a verdict.
+"""
+from pathlib import Path
+import hashlib,os,subprocess,tempfile,sys
+ROOT=Path(__file__).resolve().parents[1]
+TOOL=ROOT.parent/'.tools/rattle/rattle/build/rattle'
+CRATE='reset' if '--reset' in sys.argv else 'chain' if '--chain' in sys.argv else 'framing' if '--framing' in sys.argv else 'lines' if '--lines' in sys.argv else 'grant'
+PACKAGE=ROOT/'rattle'/CRATE
+SOURCE=PACKAGE/'src/lib.rt'
+PROOFS=PACKAGE/'proofs/Lib.antt'
+def digest(p):
+    h=hashlib.sha256()
+    with p.open('rb') as f:
+        for chunk in iter(lambda:f.read(1048576),b''): h.update(chunk)
+    return h.hexdigest()
+
+def run(work,base):
+    out=base/'bazel-out/k8-fastbuild/bin/external/rattle+'
+    logic=out/'bazel'
+    core=out/'library/core/core'
+    flags=['--crate-name',CRATE,'--threads','2','--logic-hashes',str(logic/'logic.hashes'),
+           '--checked-logic',str(logic/'checked_logic')]
+    for mapping in (ROOT/'evidence/rattle-logic.txt').read_text().splitlines():
+        # Bazel rebuilds the execroot external/ links during analysis.
+        # Resolve each mapping once before running the original and controls.
+        name,path=mapping.split('=',1)
+        resolved=(base/path).resolve(strict=True)
+        flags+=['--logic',f'{name}={resolved}']
+    flags+=['--contracts',str(core)+'.contracts']
+    for path in (TOOL,SOURCE,PROOFS,logic/'logic.hashes'):
+        print(path.name,digest(path))
+    def theorem(source,output):
+        return subprocess.run([str(TOOL),'theorem',*flags,'--output',str(output),
+            '--interface',str(core)+'.rti','--codegen-interface',str(core)+'.rtc',
+            '--antt','Lib.antt='+str(PROOFS),'--untracked',str(source)],
+            cwd=base,capture_output=True,text=True)
+    first=work/(CRATE+'.theorem')
+    p=theorem(SOURCE,first)
+    if p.returncode: raise RuntimeError(p.stdout+p.stderr)
+    print('theorem',digest(first))
+    typed=work/(CRATE+'.typed')
+    subprocess.run([str(TOOL),'typing',*flags,'--output',str(typed),str(first)],cwd=base,check=True)
+    print('typing',digest(typed))
+    if CRATE=='reset':
+        # Removing the positive clause lets a reader reject every 205.
+        positive='    ensures { size ≡ 0 → result ≡ 1 }\n'
+        weak=work/'weak.rt'
+        weak.write_text(SOURCE.read_text().replace(positive,'').replace(' && size > 0',''))
+        out=work/'weak.theorem'
+        p=theorem(weak,out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout+p.stderr)
+        print('Rattle proved rejecting all 205 responses under the weakened contract',digest(out))
+        controls=[
+            ('allow_one','size > 0','size > 1',['status ≡ 205 → 0 < size → result ≡ 0']),
+            ('omit_empty',' && size > 0','',['size ≡ 0 → result ≡ 1'])]
+    elif CRATE=='chain':
+        controls=[
+            ('forget','state >= 4','state > 4',['4 ≤ state → result ≡ 4']),
+            ('nonfinal','state < 2 {','state < 3 {',['chunked ≡ false → result ≡ 3','chunked ≡ true → result ≡ 4'])]
+    elif CRATE=='framing':
+        controls=[
+            ('missing_slot','if extra < 98 {','if extra <= 98 {',['length ≡ true → result ≡ 0']),
+            ('wasted_slot','else if extra <= 98 {','else if extra < 98 {',['length ≡ false → result ≡ 1']),
+            ('ambiguous_length','if te == 0 { 1 } else { 5 }','if te == 0 { 1 } else { 1 }',['0 < cl → result ≡ 5']),
+            ('until_eof','else if role == 1 {','else if role == 0 {',['role ≡ 0 → te ≡ 0 → cl ≡ 0 → result ≡ 0'])]
+    elif CRATE=='lines':
+        controls=[
+            ('wrong_lf','octet == 10','octet == 13',['octet ≡ 10 → result ≡ 3']),
+            ('allow_del','octet != 127','octet != 126',['octet ≡ 127 → result ≡ 0'])]
+    else:
+        weaker=work/"weaker.rt"
+        hint="    ensures { seen < 16 → 102 ≤ status → status < 200 → result ≡ 0 }\n"
+        assert SOURCE.read_text().count(hint)==1
+        weaker.write_text(SOURCE.read_text().replace(hint,""))
+        proof=work/"weaker.theorem"
+        p=theorem(weaker,proof)
+        if p.returncode or not proof.exists(): raise RuntimeError(p.stdout+p.stderr)
+        print("Rattle also proved the weaker contract without the hint clause",digest(proof))
+        controls=[
+            ('late','seen >= MAX_INTERIM','seen > MAX_INTERIM',['result ≡ 1 → seen < 16','16 ≤ seen → result ≡ 2']),
+            ('repeat','if sent { 0 }','if sent { 1 }',['result ≡ 1 → sent ≡ false','sent ≡ true → result ≡ 0'])]
+    for name,old,new,failed in controls:
+        changed=work/(name+'.rt')
+        original=SOURCE.read_text()
+        assert original.count(old)==1
+        changed.write_text(original.replace(old,new))
+        result=work/(name+'.theorem')
+        p=theorem(changed,result)
+        goals=[s.strip() for s in (p.stdout+p.stderr).splitlines() if s.strip().startswith('goal ')]
+        if p.returncode!=1 or result.exists() or not all(any(prop in line for line in goals) for prop in failed):
+            raise RuntimeError(p.stdout+p.stderr)
+        print('Rattle rejected',name,'with no theorem')
+        for g in goals: print(g.split(' where ')[0])
+
+args=[a for a in sys.argv[1:] if a not in ("--lines","--framing","--chain","--reset")]
+base=Path(args[0]).resolve() if args else (ROOT/'rattle/bazel-out').resolve().parent
+with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as tmp: run(Path(tmp),base)

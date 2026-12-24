@@ -1,0 +1,7 @@
+// Generated from lean/DateGate.lean. Rows: absent, passes, fails. Columns: date inactive, active.
+namespace wire
+
+priv fn date_gate_step(tag: u64, date: bool) -> u16 {
+    let cells: [u16; 6] = [0, 1, 0, 0, 1, 1]
+    cells[tag*2 + (if date { 1 } else { 0 })]
+}

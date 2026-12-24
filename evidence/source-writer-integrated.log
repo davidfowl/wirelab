@@ -1,0 +1,54 @@
+fbc4f300dec209c52db6fdc26dec93397d17f40104c54bff90b8dba8d3be9c91  direct/csharp/bin/Release/net11.0/Direct.dll
+6bb54d9f0abe106efaa2d14d190ecff792c2bd67fdc4de1656c1f95d0e791c8e  direct/blood/wire
+185dbb3d708d559bc183361c1586401e65e1d29026da78c8d2cdcb3ee81f0ab9  rattle/bazel-bin/wire
+Upload 755 776 bytes 21
+Upload 1035 1056 bytes 21
+'WriterPath.both' does not depend on any axioms
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpz0qt1uss/Direct.csproj (in 141 ms).
+  Direct -> /workspace/scratch/tmpz0qt1uss/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.04
+Upload 755 771 bytes 16
+Upload 1030 1051 bytes 21
+Lean identified missing writer at head original closed without terminator changed waiting for response after source failure
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmpz0qt1uss/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.08
+Upload 755 776 bytes 21
+Upload 1035 1051 bytes 16
+Lean identified missing writer at body original closed without terminator changed waiting for response after source failure
+
+C# server   http://127.0.0.1:18094
+  GET /health  HTTP/1.1 200 OK  b'ok\n'
+  POST /echo  HTTP/1.1 200 OK  b'hello world'
+  C# client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Blood client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Rattle client   HEAD returned no body   chunked POST echoed all 15 bytes
+
+Blood server   http://127.0.0.1:18095
+  GET /health  HTTP/1.1 200 OK  b'ok\n'
+  POST /echo  HTTP/1.1 200 OK  b'hello world'
+  C# client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Blood client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Rattle client   HEAD returned no body   chunked POST echoed all 15 bytes
+
+Rattle server   http://127.0.0.1:18092
+  GET /health  HTTP/1.1 200 OK  b'ok\n'
+  POST /echo  HTTP/1.1 200 OK  b'hello world'
+  C# client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Blood client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Rattle client   HEAD returned no body   chunked POST echoed all 15 bytes
+
+All 24 exchanges passed. Demo listeners stopped.
+Writer call controls and live demo passed

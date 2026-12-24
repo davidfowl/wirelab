@@ -1,0 +1,39 @@
+"""Project the local grant-to-upload_reply operand path in emitted Blood IR."""
+from pathlib import Path
+import hashlib,re,sys
+from direct.blood_grant import definitions
+
+def project(folder):
+    modules={p:p.read_text() for p in Path(folder).glob('*.ll')}
+    gate,_=definitions(modules,'gate')
+    bodies={}
+    for text in modules.values():
+        for m in re.finditer(r'^define (?:internal|hidden) fastcc void (@blood\$wire_wire\.(upload(?:_reply)?)_[a-f0-9]+\$[a-f0-9]{32})\([^\n]*\n.*?^}',text,re.S|re.M):
+            if m[2] in bodies: raise ValueError('Duplicate upload caller')
+            bodies[m[2]]=(m[1],m[0])
+    reply=bodies['upload_reply'][0]
+    out=[]
+    for name,slots,regs in [('upload','15|20|24','211|212|214|215|220|221|223|224|234|235|489'),
+                            ('upload_reply','4|6|8|10|11','0|4|5|9|10|11|12|89|90|92|121')]:
+        out.append(name)
+        body=bodies[name][1]
+        block=None
+        for line in body.splitlines():
+            if re.match(r'^\w+:$',line): block=line
+            if not re.search(r'%(?:slot_(?:'+slots+r')|r_(?:'+regs+r'))\b|@blood\$wire_wire\.(?:gate\$|upload_reply_)|%arg_4\b',line):continue
+            if line.startswith('define '):
+                if 'i64 noundef %arg_4, i64 noundef %arg_5)' not in line: raise ValueError('reply signature')
+                continue
+            if block is None: raise ValueError('No block')
+            cleaned=line.replace(reply+'(','@reply(').replace('@blood$wire_wire.gate$'+gate+'(','@gate(')
+            out.append(block+' '+cleaned.strip())
+    return '\n'.join(out)+'\n'
+
+def extract(folder,dest):
+    text=project(folder)
+    expected=Path(__file__).with_name('ir').joinpath('count.template').read_text()
+    reset=expected.replace('i64 %r_489, i64 %r_490)','i64 0, i64 %r_490)')
+    reset=re.sub(r'^.*%r_489 = load .*\n','',reset,flags=re.M)
+    if text not in (expected,reset): raise ValueError('Unexpected upload count operand path')
+    print('Grant count argument', 'zero' if text==reset else 'saved',hashlib.sha256(text.encode()).hexdigest())
+    Path(dest).write_text('def savedCount : Bool := '+('false' if text==reset else 'true')+'\n')

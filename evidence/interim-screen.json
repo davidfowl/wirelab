@@ -1,0 +1,184 @@
+{
+  "archive_sha256": "f82a10e2b6bd5c247bacbe2c4c07f625f9627b19a8a682fca28ce6d57013c81a",
+  "published": 433205,
+  "records": {
+    "CVE-2006-3918": {
+      "baseline": false,
+      "record_sha256": "20ca12d95fc5889a5663bc89d72294439e6ea71d2e70f2840a2037729ca821fc",
+      "signals": [
+        "expect-field"
+      ]
+    },
+    "CVE-2007-0514": {
+      "baseline": false,
+      "record_sha256": "09750aa4a0bd8683f0f656f1887859cd8eacbea39774ca03509459e8e178d238",
+      "signals": [
+        "expect-field"
+      ]
+    },
+    "CVE-2007-3623": {
+      "baseline": false,
+      "record_sha256": "29c6185e61484cb7c6f8f632f8d3c2b3fa41876a7a20e931dc21a65bf2607697",
+      "signals": [
+        "expect-field"
+      ]
+    },
+    "CVE-2007-5944": {
+      "baseline": false,
+      "record_sha256": "44056bebe2b9ab91f798fdb64aab78213f2f3e5d33a9601475cb3bbd45f5a4a2",
+      "signals": [
+        "expect-field"
+      ]
+    },
+    "CVE-2008-0694": {
+      "baseline": false,
+      "record_sha256": "e10b8eefa8281a6b5a545d2ce6cb6e85fe1b932b3cb3b7558988006ad83756a0",
+      "signals": [
+        "expect-field"
+      ]
+    },
+    "CVE-2008-2364": {
+      "baseline": false,
+      "record_sha256": "c67a10904c474d1f1974bf555358cfb22530f91b65ad0dedae1ed4a97823b895",
+      "signals": [
+        "interim"
+      ]
+    },
+    "CVE-2012-3863": {
+      "baseline": false,
+      "record_sha256": "0971bd527447e08e8ec34d11d0eff285ff4b4a9b949532c9ac35f0841062f301",
+      "signals": [
+        "interim"
+      ]
+    },
+    "CVE-2020-10705": {
+      "baseline": false,
+      "record_sha256": "e7a8d13320002bef98bcf10dd10e1f7df44068fb91f9b517b9829a1c56c93edb",
+      "signals": [
+        "continue"
+      ]
+    },
+    "CVE-2024-24791": {
+      "baseline": false,
+      "record_sha256": "4b594e9790ed36876d092a319299dd6dd34a956a418b582a2ad66d4847e8c500",
+      "signals": [
+        "continue",
+        "interim"
+      ]
+    },
+    "CVE-2024-53271": {
+      "baseline": false,
+      "record_sha256": "fc8535acdc0ee6f3fa8d05ba6321178d03db409abc3c68cb57bdf0adf2d30be9",
+      "signals": [
+        "interim"
+      ]
+    },
+    "CVE-2024-56202": {
+      "baseline": false,
+      "record_sha256": "1bab1cb688e684dfd3dd659126beac33484c83d2a3d5de9234768b3d3d1b727d",
+      "signals": [
+        "expect-field"
+      ]
+    },
+    "CVE-2024-7708": {
+      "baseline": false,
+      "record_sha256": "f6ebb2ae14375bcfed01de43bde0e179422b0892035a697ad39a6375327e5931",
+      "signals": [
+        "continue"
+      ]
+    },
+    "CVE-2025-31699": {
+      "baseline": true,
+      "record_sha256": "fe8f7ad3725a957acf01da8425be5a94bf6dcfe3b73f0b9017784dc44d7b9cdb",
+      "signals": [
+        "continue"
+      ]
+    },
+    "CVE-2025-32094": {
+      "baseline": true,
+      "record_sha256": "5ec59a4c8a823aecb49444763fb1fcd5d6e21085f91a620e1c834bcfbb1efa58",
+      "signals": [
+        "continue"
+      ]
+    },
+    "CVE-2025-55702": {
+      "baseline": true,
+      "record_sha256": "8daa48e699cff2548da521a3348c18fa5a6232dd21a7407abedb472aa462d0a2",
+      "signals": [
+        "continue"
+      ]
+    },
+    "CVE-2026-100666": {
+      "baseline": true,
+      "record_sha256": "8ebf41f29ae22f3cafe0b75bfabb3833acb3d111530c2640a70c1a62d8ebfbf3",
+      "signals": [
+        "continue",
+        "interim"
+      ]
+    },
+    "CVE-2026-103399": {
+      "baseline": true,
+      "record_sha256": "441ea1b8d15c28b1090d9bc68b9f368e975a446e7e86320010b0baa204122b6a",
+      "signals": [
+        "continue"
+      ]
+    },
+    "CVE-2026-142814": {
+      "baseline": false,
+      "record_sha256": "932a4659b04c829205a7df031dfb751ce8daa04b4819a51bbbf160db565b4186",
+      "signals": [
+        "interim"
+      ]
+    },
+    "CVE-2026-144881": {
+      "baseline": true,
+      "record_sha256": "b4c1bba02f367742565e2179e5841ed266670e1e0f56f2ca9a6d775c9382572b",
+      "signals": [
+        "interim"
+      ]
+    },
+    "CVE-2026-147420": {
+      "baseline": true,
+      "record_sha256": "9406b577cba6b10ef8f5ca4b57830c4dc51fdda9bac522837a6b30ff0c189342",
+      "signals": [
+        "continue",
+        "expect-field"
+      ]
+    },
+    "CVE-2026-148141": {
+      "baseline": false,
+      "record_sha256": "58c08ef184994604c8518c4507f2119c19066e403d2bc3391bf97176f38bd085",
+      "signals": [
+        "early-hints"
+      ]
+    },
+    "CVE-2026-153831": {
+      "baseline": true,
+      "record_sha256": "5b86dd30897e4cd8e059b9cfbc173920d5a8c9817fb26200ad96d866adc59c01",
+      "signals": [
+        "interim"
+      ]
+    },
+    "CVE-2026-59899": {
+      "baseline": false,
+      "record_sha256": "03aa70f5b3921e61a05c7d2b60dffd937de419fa2c01a0633ad90bb7804629dd",
+      "signals": [
+        "interim"
+      ]
+    },
+    "CVE-2026-92390": {
+      "baseline": false,
+      "record_sha256": "61b00328ddae0eab2546f7c662fc2ffc4abadbe6ed6c67e2b5f2950ef13cf5a1",
+      "signals": [
+        "early-hints"
+      ]
+    }
+  },
+  "rules": {
+    "continue": "\\b100[\\s-]+continue\\b",
+    "early-hints": "\\b103[\\s-]+early hints\\b",
+    "expect-field": "\\bexpect[\\x22\\x27`]?(?: HTTP)? (?:field|header)s?\\b",
+    "interim": "\\b(?:1xx|interim|informational|provisional)[ -]+(?:HTTP(?:/1[.]1)?[ -]+)?responses?\\b",
+    "status-class": "\\b(?:HTTP[ -]+)?1xx[ -]+(?:status|codes?)\\b"
+  }
+}

@@ -1,0 +1,6 @@
+'StrictLineIL.completeIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StrictLineIL.payloadDelimiter' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LineBridge.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LineBridge.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LineBridge.scanner' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LineBridge.delimiter' depends on axioms: [propext, Classical.choice, Quot.sound]

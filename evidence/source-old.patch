@@ -1,0 +1,152 @@
+--- a/direct/csharp/Program.cs
++++ b/direct/csharp/Program.cs
+@@ -210,22 +210,6 @@
+         }
+     }
+ 
+-    // A failed producer cannot emit the last chunk. A peer waiting for
+-    // that delimiter may never send a response, even after sending 100.
+-    async Task<T> WhileSending<T>(Task<T> read, Task? writer) {
+-        if (writer != null && !writer.IsCompletedSuccessfully &&
+-            await Task.WhenAny(read, writer) == writer && !writer.IsCompletedSuccessfully) {
+-            // This one-shot connection cannot be reused. Unblock the read
+-            // and observe its completion before propagating the writer error.
+-            transport.Dispose();
+-            try { await read; }
+-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or
+-                                       OperationCanceledException or InvalidDataException or SocketException) { }
+-            await writer;
+-        }
+-        return await read;
+-    }
+-
+     public async Task Upload(string port, bool trace, Stream source, Stream output) {
+         Task? writer=null;
+         var buf = new byte[8192];
+@@ -238,7 +222,7 @@
+             if (sent) await SendBody(source,buf,0,true);
+         } else await Write($"POST /echo HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{framing}\r\nConnection: close\r\n\r\n");
+         for (int i = 0; i <= Gate.MaximumInterim; i++) {
+-            var (status, mode, size, _) = await WhileSending(Head(false),writer);
++            var (status, mode, size, _) = await Head(false);
+             int action = Gate.Step(sent,status,i);
+             if (action == 1) {
+                 writer=SendBody(source,buf,first,trace);
+@@ -247,7 +231,7 @@
+             if (action != 2) continue;
+             if (status != 200 || !sent) throw new InvalidDataException("Upload refused");
+             using var stage = new MemoryStream();
+-            var trailers=await WhileSending(Pump(mode, size, stage),writer);
++            var trailers=await Pump(mode, size, stage);
+             if (writer!=null) await writer;
+             if (trace) await output.WriteAsync(Encoding.ASCII.GetBytes($"{stage.Length}\n"),token);
+             await output.WriteAsync(stage.GetBuffer().AsMemory(0,(int)stage.Length),token);
+--- a/direct/blood/upload.blood
++++ b/direct/blood/upload.blood
+@@ -73,34 +73,24 @@
+             if action == 1 { start = i+1; break }
+         }
+         if start == 0 { return 1 }
+-        // Keep the cancellation token alive until the inner writer has joined.
+-        // A half-close wakes the peer but cannot wake our own response reader.
+-        let complete: bool = scope {
+-            let cancel = std.tasks.scope_token()
+-            scope {
+-                let writer = fork {
+-                    let block = std.bytes.Bytes.new()
+-                    block.push_bytes(buf.view_of())
+-                    let ok = send_source(peer, until, mut block, trace) ?? false
+-                    if !ok {
+-                        std.sys.Net.shutdown_write(peer) ?? ()
+-                        cancel.cancel()
+-                    }
+-                    ok
+-                }
+-                if !(upload_reply(peer, mut rx, mut stage, mut tails, start, until) ?? false) {
+-                    std.sys.Net.shutdown_write(peer) ?? ()
+-                    std.tasks.Task.cancel(move writer)
+-                    false
+-                } else {
+-                    match std.tasks.Task.join<bool, std.tasks.NoError>(move writer) {
+-                        .Ok(ok) => ok,
+-                        .Err(_) => false,
+-                    }
+-                }
++        scope {
++            let writer = fork {
++                let block = std.bytes.Bytes.new()
++                block.push_bytes(buf.view_of())
++                let ok = send_source(peer, until, mut block, trace) ?? false
++                if !ok { std.sys.Net.shutdown_write(peer) ?? () }
++                ok
++            }
++            if !(upload_reply(peer, mut rx, mut stage, mut tails, start, until) ?? false) {
++                std.sys.Net.shutdown_write(peer) ?? ()
++                std.tasks.Task.cancel(move writer)
++                return 1
++            }
++            match std.tasks.Task.join<bool, std.tasks.NoError>(move writer) {
++                .Ok(ok) => { if !ok { return 1 } },
++                .Err(_) => { return 1 },
+             }
+         }
+-        if !complete { return 1 }
+     }
+     if trace { std.sys.Stdio.write_out("${stage.len()}\n")? }
+     std.sys.Stdio.write_out(stage.view_of())?
+--- a/direct/blood/transport.blood
++++ b/direct/blood/transport.blood
+@@ -10,8 +10,7 @@
+     let events: Vec<std.sys.PollEvent> = []
+     loop {
+         let now = std.sys.Clock.now()
+-        // Poll.wait can report zero events when the enclosing task is cancelled.
+-        if std.tasks.scope_cancelled() || now >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
++        if now >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+         if std.sys.Poll.wait(mut poll, mut events, .Some(until - now))? > 0 { return }
+     }
+ }
+--- a/direct/blood_count.py
++++ b/direct/blood_count.py
+@@ -13,7 +13,7 @@
+             bodies[m[2]]=(m[1],m[0])
+     reply=bodies['upload_reply'][0]
+     out=[]
+-    for name,slots,regs in [('upload','15|20|24','211|212|214|215|220|221|223|224|234|235|489'),
++    for name,slots,regs in [('upload','15|20|24','211|212|214|215|220|221|223|224|234|235|471'),
+                             ('upload_reply','4|6|8|10|11','0|4|5|9|10|11|12|89|90|92|121')]:
+         out.append(name)
+         body=bodies[name][1]
+@@ -32,8 +32,8 @@
+ def extract(folder,dest):
+     text=project(folder)
+     expected=Path(__file__).with_name('ir').joinpath('count.template').read_text()
+-    reset=expected.replace('i64 %r_489, i64 %r_490)','i64 0, i64 %r_490)')
+-    reset=re.sub(r'^.*%r_489 = load .*\n','',reset,flags=re.M)
++    reset=expected.replace('i64 %r_471, i64 %r_472)','i64 0, i64 %r_472)')
++    reset=re.sub(r'^.*%r_471 = load .*\n','',reset,flags=re.M)
+     if text not in (expected,reset): raise ValueError('Unexpected upload count operand path')
+     print('Grant count argument', 'zero' if text==reset else 'saved',hashlib.sha256(text.encode()).hexdigest())
+     Path(dest).write_text('def savedCount : Bool := '+('false' if text==reset else 'true')+'\n')
+--- a/direct/ir/count.template
++++ b/direct/ir/count.template
+@@ -3,7 +3,7 @@
+ entry_alloca: %slot_20 = alloca i64, align 8
+ entry_alloca: %slot_24 = alloca i8, align 1
+ bb_53: store i64 0, ptr %slot_15, align 8
+-bb_67: call fastcc void @reply(ptr sret(%E_R_t_7a0eb732dc53d36d6f57c8f68f5dee2046b8fd69bf8b5e5e3c4d60d943f54e53) align 8 %areg_736, ptr %slot_6, ptr %slot_12, ptr %slot_13, ptr %slot_14, i64 0, i64 %r_114)
++bb_67: call fastcc void @reply(ptr sret(%E_R_t_7a0eb732dc53d36d6f57c8f68f5dee2046b8fd69bf8b5e5e3c4d60d943f54e53) align 8 %areg_752, ptr %slot_6, ptr %slot_12, ptr %slot_13, ptr %slot_14, i64 0, i64 %r_114)
+ bb_79: store i64 %r_230, ptr %slot_20, align 8
+ bb_92: %r_211 = load i64, ptr %slot_20, align 8
+ bb_92: %r_212 = call fastcc i8 @gate(i1 false, i64 %r_210, i64 %r_211)
+@@ -20,8 +20,8 @@
+ bb_103: %r_234 = load i64, ptr %slot_15, align 8
+ bb_103: %r_235 = icmp eq i64 %r_234, 0
+ bb_103: br i1 %r_235, label %bb_105, label %bb_106
+-bb_133: %r_489 = load i64, ptr %slot_15, align 8
+-bb_133: call fastcc void @reply(ptr sret(%E_R_t_7a0eb732dc53d36d6f57c8f68f5dee2046b8fd69bf8b5e5e3c4d60d943f54e53) align 8 %areg_744, ptr %slot_6, ptr %slot_12, ptr %slot_13, ptr %slot_14, i64 %r_489, i64 %r_490)
++bb_133: %r_471 = load i64, ptr %slot_15, align 8
++bb_133: call fastcc void @reply(ptr sret(%E_R_t_7a0eb732dc53d36d6f57c8f68f5dee2046b8fd69bf8b5e5e3c4d60d943f54e53) align 8 %areg_760, ptr %slot_6, ptr %slot_12, ptr %slot_13, ptr %slot_14, i64 %r_471, i64 %r_472)
+ upload_reply
+ entry_alloca: %slot_4 = alloca i64, align 8
+ entry_alloca: %slot_6 = alloca i64, align 8

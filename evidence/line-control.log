@@ -1,0 +1,22 @@
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp2877088e/original/Direct.csproj (in 159 ms).
+  Direct -> /workspace/scratch/tmp2877088e/original/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.09
+original b'\r\n' after one byte of data 200
+original b'\n' after one byte of data 400
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp2877088e/changed/Direct.csproj (in 435 ms).
+  Direct -> /workspace/scratch/tmp2877088e/changed/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:11.87
+changed b'\r\n' after one byte of data 200
+changed b'\n' after one byte of data 200

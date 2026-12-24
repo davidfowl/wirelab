@@ -1,0 +1,7 @@
+src/Lib.antt: 32 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 32 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 32 declaration(s) admitted, 0 not, in 1.36 s
+Negative control passed: AnTT refused premature trailer completion
+Negative control passed: AnTT refused duplicate Host acceptance
+Negative control passed: AnTT refused a missing pipeline debit
+Negative control passed: AnTT refused repeated chunked acceptance

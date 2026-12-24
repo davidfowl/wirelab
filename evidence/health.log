@@ -1,0 +1,6 @@
+C# .NET 11 18094 /health HTTP/1.1 200 OK b'ok\n'
+C# .NET 11 18094 /echo HTTP/1.1 200 OK b'hello world'
+Blood 18095 /health HTTP/1.1 200 OK b'ok\n'
+Blood 18095 /echo HTTP/1.1 200 OK b'hello world'
+native Rattle 18092 /health HTTP/1.1 200 OK b'ok\n'
+native Rattle 18092 /echo HTTP/1.1 200 OK b'hello world'

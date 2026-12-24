@@ -1,0 +1,83 @@
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: closecheckb5mzahaa
+Loading: 0 packages loaded
+    currently loading: closecheckb5mzahaa
+Loading: 0 packages loaded
+    currently loading: closecheckb5mzahaa
+Analyzing: target //closecheckb5mzahaa:wire (1 packages loaded)
+Analyzing: target //closecheckb5mzahaa:wire (1 packages loaded)
+Analyzing: target //closecheckb5mzahaa:wire (1 packages loaded)
+Analyzing: target //closecheckb5mzahaa:wire (5 packages loaded)
+Analyzing: target //closecheckb5mzahaa:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //closecheckb5mzahaa:wire (5 packages loaded, 6 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (8 packages loaded, 51 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (15 packages loaded, 75 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (25 packages loaded, 451 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (40 packages loaded, 1049 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (55 packages loaded, 2607 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (58 packages loaded, 4529 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (76 packages loaded, 4531 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (133 packages loaded, 4727 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (139 packages loaded, 5217 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (171 packages loaded, 7600 targets configured)
+
+Analyzing: target //closecheckb5mzahaa:wire (178 packages loaded, 8209 targets configured)
+
+INFO: Analyzed target //closecheckb5mzahaa:wire (178 packages loaded, 8336 targets configured).
+[1 / 1] no actions running
+[8 / 83] checking cached actions
+[10 / 83] [Prepa] Running the interface step of //closecheckb5mzahaa/grant:grant
+[31 / 83] Running the bodies step of //closecheckb5mzahaa:wire; 0s processwrapper-sandbox
+[34 / 83] checking cached actions
+[36 / 83] [Prepa] Checking the contracts of //closecheckb5mzahaa/framing:framing
+[38 / 83] Checking the theorem of //closecheckb5mzahaa/grant:grant.tests; 1s processwrapper-sandbox ... (3 actions running)
+[39 / 83] Checking the contracts of //closecheckb5mzahaa/framing:framing; 4s processwrapper-sandbox ... (3 actions, 2 running)
+[39 / 83] Checking the contracts of //closecheckb5mzahaa/framing:framing; 6s processwrapper-sandbox ... (3 actions running)
+[41 / 83] Checking the contracts of //closecheckb5mzahaa/chain:chain; 9s processwrapper-sandbox ... (2 actions, 1 running)
+[43 / 83] Checking the theorem of //closecheckb5mzahaa/framing:framing; 1s processwrapper-sandbox ... (4 actions, 3 running)
+[44 / 83] Checking the theorem of //closecheckb5mzahaa/framing:framing; 3s processwrapper-sandbox ... (3 actions running)
+[46 / 83] Checking the theorem of //closecheckb5mzahaa/framing:framing; 4s processwrapper-sandbox ... (4 actions, 3 running)
+[46 / 83] Checking the theorem of //closecheckb5mzahaa/framing:framing; 6s processwrapper-sandbox ... (4 actions running)
+[48 / 83] Checking the theorem of //closecheckb5mzahaa/chain:chain; 4s processwrapper-sandbox ... (4 actions running)
+[49 / 83] Checking the theorem of //closecheckb5mzahaa/chain:chain; 8s processwrapper-sandbox ... (4 actions, 3 running)
+[51 / 83] Checking the theorem of //closecheckb5mzahaa/lines:lines; 5s processwrapper-sandbox ... (4 actions running)
+[52 / 83] Checking the theorem of //closecheckb5mzahaa/lines:lines; 9s processwrapper-sandbox ... (3 actions running)
+[66 / 83] Checking the theorem of //closecheckb5mzahaa/grant:grant; 8s processwrapper-sandbox ... (3 actions, 2 running)
+[66 / 83] Checking the theorem of //closecheckb5mzahaa/grant:grant; 10s processwrapper-sandbox ... (3 actions running)
+[69 / 83] Checking the typing of //closecheckb5mzahaa/chain:chain; 11s processwrapper-sandbox ... (3 actions, 2 running)
+[75 / 83] Checking the typing of //closecheckb5mzahaa/grant:grant; 1s processwrapper-sandbox ... (3 actions, 2 running)
+[76 / 83] Checking the typing of //closecheckb5mzahaa/grant:grant; 2s processwrapper-sandbox ... (2 actions running)
+[77 / 83] Checking the theorem of //closecheckb5mzahaa:wire; 5s processwrapper-sandbox
+[79 / 83] Checking the theorem of //closecheckb5mzahaa:wire; 19s processwrapper-sandbox
+[80 / 83] [Prepa] Checking the verdict of //closecheckb5mzahaa:wire
+[80 / 83] Checking the verdict of //closecheckb5mzahaa:wire; 1s processwrapper-sandbox
+[80 / 83] Checking the verdict of //closecheckb5mzahaa:wire; 11s processwrapper-sandbox
+[81 / 83] [Prepa] RattlePublish closecheckb5mzahaa/wire
+INFO: Found 1 target...
+Target //closecheckb5mzahaa:wire up-to-date:
+  bazel-bin/closecheckb5mzahaa/wire
+INFO: Elapsed time: 154.012s, Critical Path: 88.84s
+INFO: 34 processes: 49 action cache hit, 5 internal, 29 processwrapper-sandbox.
+INFO: Build completed successfully, 34 total actions

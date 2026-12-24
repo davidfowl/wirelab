@@ -1,0 +1,217 @@
+namespace wire
+
+@derive(Copy, std.Eq)
+priv enum Route { Trace, Options, Connect, Upgrade, Download, Echo, Live, Health, Head, Authority, NoContent, Missing, Reset }
+
+priv struct Incoming {
+    route: Route = .Missing,
+    returned: ReturnedRange = ReturnedRange {},
+    ranges: Ranges = Ranges {},
+    ims: DateField = DateField {},
+    ius: DateField = DateField {},
+    required: Tags = Tags {},
+    excluded: Tags = Tags {},
+    bad_tags: bool = false,
+    resource: u64 = 0,
+    routing: u16 = 0,
+    head_only: bool = false,
+    close: bool = false,
+    expect: bool = false,
+    invitation: u64 = 0,
+    empty_expectations: u64 = 0,
+    nominated: bool = false,
+    protocols: u64 = 0,
+    empty_protocols: u64 = 0,
+    empty_options: u64 = 0,
+    sized: bool = false,
+    length: u64 = 0,
+    coded: bool = false,
+    coding: u64 = 0,
+    empty_items: u64 = 0,
+    empty_preferences: u64 = 0,
+    unsupported: bool = false,
+    chunked: bool = false,
+    until_close: bool = false,
+    seen_host: bool = false,
+    tunnel_allowed: bool = false,
+    trailers: std.bytes.Bytes,
+    ready: bool = false,
+    te: bool = false,
+    willing: bool = false,
+    local_trace: bool = false,
+    host: std.bytes.Bytes,
+}
+
+priv fn whitespace(b: u8) -> bool { b == 32 || b == 9 }
+priv fn same(d: [u8], s: str) -> bool { std.bytes.eq_ignore_ascii_case(d, 0, d.len, s) }
+
+priv fn start_line(d: [u8], mut req: Incoming) -> u16 {
+    let i: u64 = 0
+    while i < d.len && token(d[i]) { i += 1 }
+    if i == 0 || i + 1 >= d.len || d[i] != 32 { return 400 }
+    let j = i+1
+    while j < d.len && d[j] != 32 {
+        if d[j] < 33 || d[j] > 126 || d[j] == 35 { return 400 }
+        j += 1
+    }
+    if j == d.len || j == i+1 { return 400 }
+    let raw = d[i+1..j]
+    let method = d[0..i]
+    let failure = version_error(d[j+1..d.len])
+    if failure != 0 {
+        if std.bytes.eq(method, b"HEAD") { req.route = .Head }
+        return failure
+    }
+    if std.bytes.eq(method, b"CONNECT") {
+        if !valid_host(raw, true) { return 400 }
+        req.tunnel_allowed = std.bytes.eq(raw, b"localhost:18095")
+        req.route = .Connect
+        return 0
+    }
+    if std.bytes.eq(raw, b"*") && std.bytes.eq(method, b"OPTIONS") {
+        req.route = .Options
+        return 0
+    }
+    if raw.len == 0 { return 400 }
+    let start: u64 = 0
+    if raw[0] != 47 {
+        let first: u64 = if raw.len >= 7 && same(raw[0..7], "http://") { 7 }
+            else if raw.len >= 8 && same(raw[0..8], "https://") { 8 }
+            else { return 400 }
+        start = first
+        while start < raw.len && raw[start] != 47 && raw[start] != 63 { start += 1 }
+        if !valid_host(raw[first..start], false) { return 400 }
+        req.host.push_bytes(raw[first..start])
+    }
+    if !component(raw[start..raw.len], true) { return 400 }
+    let end = start
+    while end < raw.len && raw[end] != 63 { end += 1 }
+    let path = raw[start..end]
+    let route: Route = if std.bytes.eq(path, b"/health") { .Health }
+        else if std.bytes.eq(path, b"/authority") { .Authority }
+        else if std.bytes.eq(path, b"/status/204") { .NoContent }
+        else if std.bytes.eq(path, b"/status/205") { .Reset }
+        else if std.bytes.eq(path, b"/status/304") { .Health }
+        else if std.bytes.eq(path, b"/trailers") { .Trace }
+        else if std.bytes.eq(path, b"/echo") { .Echo }
+        else if std.bytes.eq(path, b"/stream") { .Live }
+        else if std.bytes.eq(path, b"/handoff") { .Upgrade }
+        else { .Missing }
+    req.resource = match route {
+        .Health => 1, .Authority => 1, .NoContent => 1, .Reset => 1,
+        .Trace => 2, .Echo => 2, .Live => 2, .Upgrade => 3, _ => 0,
+    }
+    let verb: u64 = if std.bytes.eq(method, b"GET") { 0 }
+        else if std.bytes.eq(method, b"HEAD") { 1 }
+        else if std.bytes.eq(method, b"POST") { 2 }
+        else if std.bytes.eq(method, b"OPTIONS") { 3 }
+        else { 4 }
+    req.routing = method_step(req.resource, verb)
+    req.head_only = verb == 1
+    if req.routing == 0 {
+        req.route = if req.head_only && route == .Health { .Head } else { route }
+    }
+    0
+}
+
+priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 needs { std.sys.Clock } {
+    let i: u64 = 0
+    while i < d.len && token(d[i]) { i += 1 }
+    if i == 0 || i == d.len || d[i] != 58 { return 400 }
+    let name = d[0..i]
+    let lo = i+1
+    let hi = d.len
+    while lo < hi && whitespace(d[lo]) { lo += 1 }
+    while hi > lo && whitespace(d[hi-1]) { hi -= 1 }
+    let value = d[lo..hi]
+    let length = same(name, "content-length")
+    let connection = same(name, "connection")
+    if trailer {
+        if length || connection || same(name, "range") || same(name, "if-range") || same(name, "if-modified-since") || same(name, "if-unmodified-since")
+            || same(name, "if-match") || same(name, "if-none-match") || same(name, "host") || same(name, "transfer-encoding")
+            || same(name, "te") || same(name, "trailer") || same(name, "upgrade") || same(name, "expect")
+            || same(name, "authorization") || same(name, "proxy-authorization")
+            || same(name, "content-type") || same(name, "content-encoding") { return 400 }
+        for c in name {
+            req.trailers.push_byte(if c >= 65 && c <= 90 { c+32 } else { c })
+        }
+        req.trailers.push_byte(58)
+        req.trailers.push_bytes(value)
+        req.trailers.push_str("\r\n")
+        return 0
+    }
+    if same(name, "host") {
+        if req.seen_host || !valid_host(value, false) { return 400 }
+        req.seen_host = true
+        if req.host.len() == 0 { req.host.push_bytes(value) }
+    } else if req.route == .Health && same(name, "range") {
+        let plan: u64 = if req.ranges.seen { 0 } else { range_plan(value, 3, mut req.ranges) }
+        req.ranges.plan = plan
+        req.ranges.seen = true
+    } else if req.route == .Health && same(name, "if-range") {
+        req.ranges.enabled = !req.ranges.guarded && (std.bytes.eq(value, b"\"ok,v1\"") || read_date(value) == 20000229123456)
+        req.ranges.guarded = true
+    } else if req.resource == 1 && same(name, "if-modified-since") {
+        date_line(value, mut req.ims)
+    } else if req.resource == 1 && same(name, "if-unmodified-since") {
+        date_line(value, mut req.ius)
+    } else if req.resource != 0 && same(name, "if-match") {
+        if !tag_line(value, true, mut req.required) { req.bad_tags = true }
+    } else if req.resource != 0 && same(name, "if-none-match") {
+        if !tag_line(value, false, mut req.excluded) { req.bad_tags = true }
+    } else if same(name, "te") {
+        if !coding_line(value, mut req, true) { return 400 }
+    } else if same(name, "upgrade") {
+        if !upgrade_line(value, mut req) { return 400 }
+    } else if same(name, "expect") {
+        if !expectation_line(value, mut req) { return 400 }
+    } else if same(name, "transfer-encoding") {
+        if !coding_line(value, mut req, false) { return 400 }
+    } else if length || connection {
+        loop {
+            let stop = lo
+            while stop < hi && d[stop] != 44 { stop += 1 }
+            let last = stop
+            while last > lo && whitespace(d[last-1]) { last -= 1 }
+            let member = d[lo..last]
+            if length {
+                if member.len == 0 { return 400 }
+                for b in member { if b < 48 || b > 57 { return 400 } }
+                let .Some(n) = number(member) else { return 413 }
+                if req.sized && n != req.length { return 400 }
+                req.sized = true
+                req.length = n
+            } else {
+                if member.len == 0 {
+                    req.empty_options += 1
+                    if req.empty_options > 16 { return 400 }
+                }
+                for b in member { if !token(b) { return 400 } }
+                if same(member, "te") { req.te = true }
+                if same(member, "x-trace") { req.local_trace = true }
+                if same(member, "upgrade") { req.nominated = true }
+                if same(member, "close") { req.close = true }
+            }
+            if stop == hi { break }
+            lo = stop+1
+            while lo < hi && whitespace(d[lo]) { lo += 1 }
+        }
+    }
+    0
+}
+
+priv fn chunk_size(d: [u8]) -> Option<u64> {
+    let i: u64 = 0
+    let n: u64 = 0
+    while i < d.len {
+        let c = d[i]
+        let digit: u8 = if c >= 48 && c <= 57 { c-48 }
+            else if c >= 65 && c <= 70 { c-55 }
+            else if c >= 97 && c <= 102 { c-87 }
+            else { break }
+        if n <= 16777216 { n = 16*n + digit.to_u64() }
+        i += 1
+    }
+    if i == 0 || !extensions_valid(d[i..d.len]) { return .None }
+    .Some(n)
+}

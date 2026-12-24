@@ -1,0 +1,5 @@
+ok: built wire.main -> probe
+probe sha256 10c1d0ade1df40d40f6f0de28ee5dffff92bf0ce8708c2d2d23c10ce9d8bdb09
+head median paired ratio 4.1 range 2.34 7.49 process CPU median 2.89 range 2.11 4.62
+long median paired ratio 4.47 range 2.45 21.81 process CPU median 4.38 range 2.42 19.94
+many median paired ratio 3.16 range 2.24 10.12 process CPU median 2.77 range 2.21 9.35

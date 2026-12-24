@@ -1,0 +1,25 @@
+// 0 rejects, 1 appends content, 2 waits for LF, 3 completes a line.
+#[total]
+pub fn step(octet: u8, after: bool) -> u8
+    ensures { after ≡ true → octet < 10 → result ≡ 0 }
+    ensures { after ≡ true → octet ≡ 10 → result ≡ 3 }
+    ensures { after ≡ true → 10 < octet → result ≡ 0 }
+    ensures { after ≡ false → octet < 9 → result ≡ 0 }
+    ensures { after ≡ false → octet ≡ 9 → result ≡ 1 }
+    ensures { after ≡ false → 9 < octet → octet < 13 → result ≡ 0 }
+    ensures { after ≡ false → octet ≡ 13 → result ≡ 2 }
+    ensures { after ≡ false → 13 < octet → octet < 32 → result ≡ 0 }
+    ensures { after ≡ false → 32 ≤ octet → octet < 127 → result ≡ 1 }
+    ensures { after ≡ false → octet ≡ 127 → result ≡ 0 }
+    ensures { after ≡ false → 127 < octet → result ≡ 1 }
+{
+    if after {
+        if octet == 10 { 3 } else { 0 }
+    } else if octet == 13 {
+        2
+    } else if octet == 9 || (octet >= 32 && octet != 127) {
+        1
+    } else {
+        0
+    }
+}

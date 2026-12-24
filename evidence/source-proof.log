@@ -1,0 +1,3 @@
+'SourceEnd.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SourceEnd.over' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SourceEnd.within' depends on axioms: [propext, Classical.choice, Quot.sound]

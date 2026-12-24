@@ -1,0 +1,6 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll', 'serve'] 10 model outcomes and 32 proper trailer prefixes passed
+['direct/blood/wire', 'serve'] 10 model outcomes and 32 proper trailer prefixes passed
+['rattle/bazel-bin/wire'] 10 model outcomes and 32 proper trailer prefixes passed
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 32 incomplete response trailers withheld, complete message and successor published
+['direct/blood/wire'] 32 incomplete response trailers withheld, complete message and successor published
+['rattle/bazel-bin/wire'] 32 incomplete response trailers withheld, complete message and successor published

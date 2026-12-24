@@ -1,0 +1,36 @@
+18094 passed 46 authority and target cases
+18094 passed bodyless pipeline and exact 100-request lifetime
+18094 passed ordered 100-response prefix of 101 pipelined requests
+18094 preserved header-like payload and rejected signed next length in both pipelines
+18094 matched 13 fixed length expectations
+18094 echoed exact 16 MiB and preserved next response
+18094 passed 300 two-write schedules with exact next response
+18094 closed on eight invalid messages without dispatching the suffix
+18094 preserved one ordered 100-request budget across mixed routes and framing
+18094 completed an independent exchange during two stalled uploads
+18094 did not complete a response after EOF in trailers
+18094 passed fixed and chunked streaming, Expect and interruption
+18095 passed 46 authority and target cases
+18095 passed bodyless pipeline and exact 100-request lifetime
+18095 passed ordered 100-response prefix of 101 pipelined requests
+18095 preserved header-like payload and rejected signed next length in both pipelines
+18095 matched 13 fixed length expectations
+18095 echoed exact 16 MiB and preserved next response
+18095 passed 300 two-write schedules with exact next response
+18095 closed on eight invalid messages without dispatching the suffix
+18095 preserved one ordered 100-request budget across mixed routes and framing
+18095 completed an independent exchange during two stalled uploads
+18095 did not complete a response after EOF in trailers
+18095 passed fixed and chunked streaming, Expect and interruption
+18092 passed 46 authority and target cases
+18092 passed bodyless pipeline and exact 100-request lifetime
+18092 passed ordered 100-response prefix of 101 pipelined requests
+18092 preserved header-like payload and rejected signed next length in both pipelines
+18092 matched 13 fixed length expectations
+18092 echoed exact 16 MiB and preserved next response
+18092 passed 300 two-write schedules with exact next response
+18092 closed on eight invalid messages without dispatching the suffix
+18092 preserved one ordered 100-request budget across mixed routes and framing
+18092 completed an independent exchange during two stalled uploads
+18092 did not complete a response after EOF in trailers
+18092 passed fixed and chunked streaming, Expect and interruption

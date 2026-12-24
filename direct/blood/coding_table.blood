@@ -1,0 +1,8 @@
+// Generated from lean/Codings.lean via generate.py. Columns are other, chunked.
+namespace wire
+
+pub fn coding_step(state: u64, column: u64) -> u64 {
+    if state >= 5 || column >= 2 { return 4 }
+    let cells: [u64; 10] = [1, 2, 1, 2, 3, 4, 3, 4, 4, 4]
+    cells[state * 2 + column]
+}

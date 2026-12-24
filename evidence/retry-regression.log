@@ -1,0 +1,31 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['direct/blood/wire'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['rattle/compat'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['direct/blood/wire'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['rattle/compat'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 4096
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 1
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 7
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] rejected 4 truncations without delivering a partial message
+['blood-http/wire'] passed 8 responses on 3 connections, write size 4096
+['blood-http/wire'] passed 8 responses on 3 connections, write size 1
+['blood-http/wire'] passed 8 responses on 3 connections, write size 7
+['blood-http/wire'] rejected 4 truncations without delivering a partial message
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 4096
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 1
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 7
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] rejected 4 truncations without delivering a partial message
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 4096
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 1
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 7
+['direct/blood/wire'] rejected 4 truncations without delivering a partial message
+['rattle/compat'] passed 8 responses on 3 connections, write size 4096
+['rattle/compat'] passed 8 responses on 3 connections, write size 1
+['rattle/compat'] passed 8 responses on 3 connections, write size 7
+['rattle/compat'] rejected 4 truncations without delivering a partial message
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] delivered all prefixes, completed 3, rejected 3 truncations
+['blood-http/wire'] delivered all prefixes, completed 3, rejected 3 truncations
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] delivered all prefixes, completed 3, rejected 3 truncations
+['direct/blood/wire'] delivered all prefixes, completed 3, rejected 3 truncations
+['rattle/compat'] delivered all prefixes, completed 3, rejected 3 truncations

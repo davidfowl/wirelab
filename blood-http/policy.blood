@@ -1,0 +1,28 @@
+// Generated from lean/Policy.lean via generate.py.
+namespace wire
+
+@derive(Copy, std.Eq)
+pub enum Mode { Empty, Fixed, Chunks, Eof, Switch, Reject }
+
+pub fn select(role: u64, transfer: u64, length: u64) -> Mode {
+    if role >= 4 || transfer >= 4 || length >= 3 { return .Reject }
+    let table: [Mode; 48] = [
+    .Empty, .Fixed, .Reject,
+    .Chunks, .Reject, .Reject,
+    .Reject, .Reject, .Reject,
+    .Reject, .Reject, .Reject,
+    .Eof, .Fixed, .Reject,
+    .Chunks, .Reject, .Reject,
+    .Eof, .Reject, .Reject,
+    .Reject, .Reject, .Reject,
+    .Empty, .Empty, .Empty,
+    .Empty, .Empty, .Empty,
+    .Empty, .Empty, .Empty,
+    .Empty, .Empty, .Empty,
+    .Switch, .Switch, .Switch,
+    .Switch, .Switch, .Switch,
+    .Switch, .Switch, .Switch,
+    .Switch, .Switch, .Switch,
+    ]
+    table[role * 12 + transfer * 3 + length]
+}

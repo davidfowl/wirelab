@@ -1,0 +1,86 @@
+namespace wire
+
+priv fn hex_char(c: u8) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+}
+
+priv fn component(d: [u8], path: bool) -> bool {
+    let i: u64 = 0
+    while i < d.len {
+        let c = d[i]
+        if c == 37 {
+            if i+2 >= d.len || !hex_char(d[i+1]) || !hex_char(d[i+2]) { return false }
+            i += 3
+            continue
+        }
+        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || c == 45 || c == 46 || c == 95 || c == 126 || c == 33 || c == 36
+            || c == 38 || (c >= 39 && c <= 43) || c == 59 || c == 61
+            || (path && (c == 44 || c == 58 || c == 64 || c == 47 || c == 63))) { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn dotted_tail(d: [u8]) -> bool {
+    let i: u64 = 0
+    for part in 0..4 {
+        let start = i
+        while i < d.len && d[i] != 46 { i += 1 }
+        let .Some(n) = number(d[start..i]) else { return false }
+        if n > 255 || (i > start+1 && d[start] == 48) { return false }
+        if part == 3 { return i == d.len }
+        if i == d.len { return false }
+        i += 1
+    }
+    false
+}
+
+priv fn ipv6(d: [u8]) -> bool {
+    let i: u64 = 0
+    let groups: u64 = 0
+    let compressed = false
+    if d.len >= 2 && d[0] == 58 && d[1] == 58 { compressed = true; i = 2 }
+    while i < d.len {
+        let start = i
+        while i < d.len && hex_char(d[i]) { i += 1 }
+        if i == start || i > start+4 { return false }
+        if i < d.len && d[i] == 46 {
+            if !dotted_tail(d[start..d.len]) { return false }
+            groups += 2
+            break
+        }
+        groups += 1
+        if i == d.len { break }
+        if d[i] != 58 || i+1 == d.len { return false }
+        i += 1
+        if d[i] == 58 {
+            if compressed { return false }
+            compressed = true
+            i += 1
+        }
+    }
+    if compressed { groups < 8 } else { groups == 8 }
+}
+
+priv fn valid_host(d: [u8], require_port: bool) -> bool {
+    if d.len == 0 { return false }
+    let i: u64 = 0
+    if d[0] == 91 {
+        i = 1
+        while i < d.len && d[i] != 93 { i += 1 }
+        if i == d.len || i == 1 { return false }
+        if d[1] == 118 || d[1] == 86 {
+            if !ipv_future(d[1..i]) { return false }
+        } else if !ipv6(d[1..i]) { return false }
+        i += 1
+    } else {
+        while i < d.len && d[i] != 58 { i += 1 }
+        if i == 0 || !component(d[0..i], false) { return false }
+    }
+    if i == d.len { return !require_port }
+    if d[i] != 58 { return false }
+    if i+1 == d.len { return !require_port }
+    let .Some(port) = number(d[i+1..d.len]) else { return false }
+    port <= 65535
+}

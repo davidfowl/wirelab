@@ -1,0 +1,27 @@
+Upload 755 776 bytes 21
+Upload 1035 1056 bytes 21
+'WriterPath.both' does not depend on any axioms
+  Determining projects to restore...
+  Restored /workspace/scratch/scratch/tmp7ihn_b_z/Direct.csproj (in 131 ms).
+  Direct -> /workspace/scratch/scratch/tmp7ihn_b_z/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.97
+Upload 755 771 bytes 16
+Upload 1030 1051 bytes 21
+Lean identified missing writer at head original closed without terminator changed waiting for response after source failure
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/scratch/tmp7ihn_b_z/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:10.75
+Upload 755 776 bytes 21
+Upload 1035 1051 bytes 16
+Lean identified missing writer at body original closed without terminator changed waiting for response after source failure

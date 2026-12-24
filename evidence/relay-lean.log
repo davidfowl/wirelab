@@ -1,0 +1,12 @@
+'Handoff.segmentation' depends on axioms: [propext]
+'Handoff.boundary' depends on axioms: [propext]
+'Handoff.badEnding' depends on axioms: [propext]
+Lean rejected transferring ownership before the LF
+'Handoff.segmentation' depends on axioms: [propext]
+'Handoff.boundary' depends on axioms: [propext]
+'Handoff.badEnding' depends on axioms: [propext]
+'Relay.noEarly' depends on axioms: [propext]
+'Relay.twoHops' depends on axioms: [propext, Quot.sound]
+Lean rejected output expression later
+Lean rejected output expression later ++ r.2
+Lean rejected output expression r.2 ++ r.2 ++ later

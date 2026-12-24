@@ -1,0 +1,6 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] serial recovery for all four unanswered suffixes, preserved retry limit through closes and window boundary
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] kept completed prefix and refused recovery at 86 nonempty incomplete response prefixes
+['direct/blood/wire'] serial recovery for all four unanswered suffixes, preserved retry limit through closes and window boundary
+['direct/blood/wire'] kept completed prefix and refused recovery at 86 nonempty incomplete response prefixes
+['rattle/compat'] serial recovery for all four unanswered suffixes, preserved retry limit through closes and window boundary
+['rattle/compat'] kept completed prefix and refused recovery at 86 nonempty incomplete response prefixes

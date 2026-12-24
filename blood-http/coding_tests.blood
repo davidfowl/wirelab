@@ -1,0 +1,10 @@
+namespace wire
+
+test "all coding transitions and terminal duplicate" {
+    assert coding_step(0, 0) == 1 && coding_step(0, 1) == 2
+    assert coding_step(1, 0) == 1 && coding_step(1, 1) == 2
+    assert coding_step(2, 0) == 3 && coding_step(2, 1) == 4
+    assert coding_step(3, 0) == 3 && coding_step(3, 1) == 4
+    assert coding_step(4, 0) == 4 && coding_step(4, 1) == 4
+    assert coding_step(5, 1) == 4 && coding_step(0, 2) == 4
+}

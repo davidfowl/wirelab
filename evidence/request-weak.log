@@ -1,0 +1,63 @@
+original framing 2ca03e212b9b6b33ad7f43df134699626df0e0c3a04586369f9faef6aef7cc4c
+Full 2ca03e212b9b6b33ad7f43df134699626df0e0c3a04586369f9faef6aef7cc4c 546512213f642059ca6e96f73efae10f70c1f17263222033214f5efa3b2b4123
+Weak d45c873eb6d38f8d7f16d29345f650cc60a0bbb3e063929a6128682e8c4382dd 7e2f8a566275fdc715be7b68f2f03dcae6dd75fa23d1dfa0a57e6f5747cb8153
+'RequestWeak.strong' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RequestWeak.gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RequestWeak.twoAnswers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RequestWeak.badSender' depends on axioms: [propext, Classical.choice, Quot.sound]
+Observed refusal before connect
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: framing ... (5 packages)
+Analyzing: 5 targets (5 packages loaded)
+Analyzing: 5 targets (9 packages loaded, 6 targets configured)
+Analyzing: 5 targets (25 packages loaded, 480 targets configured)
+Analyzing: 5 targets (51 packages loaded, 1907 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (60 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (76 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (137 packages loaded, 5124 targets configured)
+Analyzing: 5 targets (152 packages loaded, 6437 targets configured)
+Analyzing: 5 targets (173 packages loaded, 8019 targets configured)
+Analyzing: 5 targets (178 packages loaded, 8243 targets configured)
+INFO: Analyzed 5 targets (178 packages loaded, 8336 targets configured).
+ no actions running
+INFO: Found 5 targets...
+INFO: Elapsed time: 18.852s, Critical Path: 0.00s
+INFO: 0 processes.
+INFO: Build completed successfully, 0 total actions
+grant contracts reach wire theorem and typed library reaches verdict
+lines contracts reach wire theorem and typed library reaches verdict
+framing contracts reach wire theorem and typed library reaches verdict
+chain contracts reach wire theorem and typed library reaches verdict
+25 source files declared for wire.theorem, consumed by wire.verdict, published as wire
+Bazel graph only. No compiler execution or proof result.
+strict framing Interface
+framing.rti caf089ece0b4d3be0e16e965b44f87da47704f5da4c8c75a130c78734a643b8a
+strict framing Bodies
+framing.rtb eb2db1e83a61a725732c4d7f8b65820fe7a8b9cf0af4a35767806a984892577f
+strict framing Contracts
+framing.contracts 3f66a65ed495f501ac108e14f8109ec0bc021eb9d44304cd0e65d74e910ca2c7
+strict framing Theorem
+Rejected     goal returns-clause-unnamed-3, line 50 : ⟦extra ≡ 98 → length ≡ true → result ≡ 0⟧ where extra = args.extra, length = args.length, result = if-length.value
+weakened framing Interface
+framing.rti caf089ece0b4d3be0e16e965b44f87da47704f5da4c8c75a130c78734a643b8a
+weakened framing Bodies
+framing.rtb eb2db1e83a61a725732c4d7f8b65820fe7a8b9cf0af4a35767806a984892577f
+weakened framing Contracts
+framing.contracts 1cb14f3b32fbfb0042e21910c04ff157df4a7a39c8fff8147882ab673c8bc7ee
+weakened framing Theorem
+framing.theorem f91544a28f416189ff518d30a66e08f293dba19023a6a3c827ffd7ed6d40572e
+weakened framing Typing
+framing.typing deed2e6bd62b774fd24eca130e6de9728cfdccf3dbb29e7f01ce14cbd888f55f
+weakened wire Bodies
+wire.rtb df5b3fa9466753da959f77d01c650a2751a0cbe550856f73b2a31758572c97ba
+weakened wire Theorem
+wire.theorem cb6aab9b1277c8c80996e6064059bb79624f725bdbb1dd9e1766156c3d9d5ffd
+weakened wire Verdict
+wire.verdict 8187aa90404cf804185d82a7a2d6b6404eb177b13ab7eb7a9e987171a28f7775
+Observed 101 fields on loopback

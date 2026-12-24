@@ -1,0 +1,21 @@
+18094 CONNECT preserved buffered data
+18094 Upgrade preserved buffered data
+18094 accepted list negotiation and refused nine ineligible requests
+18094 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18094 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18094 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+18095 CONNECT preserved buffered data
+18095 Upgrade preserved buffered data
+18095 accepted list negotiation and refused nine ineligible requests
+18095 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18095 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18095 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+18092 CONNECT preserved buffered data
+18092 Upgrade preserved buffered data
+18092 accepted list negotiation and refused nine ineligible requests
+18092 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18092 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18092 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs
+['direct/blood/wire'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs
+['rattle/compat'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs

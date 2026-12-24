@@ -1,0 +1,64 @@
+18094 331 method, Allow, Expect, HEAD and reuse cases passed
+18094 248 two-write schedules through early 405 or drained reuse passed
+18095 331 method, Allow, Expect, HEAD and reuse cases passed
+18095 248 two-write schedules through early 405 or drained reuse passed
+18092 331 method, Allow, Expect, HEAD and reuse cases passed
+18092 248 two-write schedules through early 405 or drained reuse passed
+18094 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18095 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18092 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+C# 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+Blood 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+Rattle 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+C# to C# 6 exchanges passed
+Blood to C# 6 exchanges passed
+Rattle to C# 6 exchanges passed
+C# to Blood 6 exchanges passed
+Blood to Blood 6 exchanges passed
+Rattle to Blood 6 exchanges passed
+C# to Rattle 6 exchanges passed
+Blood to Rattle 6 exchanges passed
+Rattle to Rattle 6 exchanges passed
+18094 four persistent 205 responses, exact next status line
+18095 four persistent 205 responses, exact next status line
+18092 four persistent 205 responses, exact next status line
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes
+['direct/blood/wire'] 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes
+['/workspace/scratch/progress.rWC5LK/native/bazel-out/k8-fastbuild/bin/wire'] 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes
+18094 66 completed with exact successor, 66 interrupted without final chunk
+18095 66 completed with exact successor, 66 interrupted without final chunk
+18092 66 completed with exact successor, 66 interrupted without final chunk
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 24 early finals closed without release or output
+['direct/blood/wire'] 24 early finals closed without release or output
+['/workspace/scratch/progress.rWC5LK/native/bazel-out/k8-fastbuild/bin/wire'] 24 early finals closed without release or output
+18094 18 early method refusals closed across fixed and chunked cuts
+18095 18 early method refusals closed across fixed and chunked cuts
+18092 18 early method refusals closed across fixed and chunked cuts
+Upload 755 776 bytes 21
+Upload 1035 1056 bytes 21
+'WriterPath.both' does not depend on any axioms
+  Determining projects to restore...
+  Restored /workspace/scratch/tmprvrpj1kw/Direct.csproj (in 216 ms).
+  Direct -> /workspace/scratch/tmprvrpj1kw/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.10
+Upload 755 771 bytes 16
+Upload 1030 1051 bytes 21
+Lean identified missing writer at head original closed without terminator changed waiting for response after source failure
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmprvrpj1kw/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.89
+Upload 755 776 bytes 21
+Upload 1035 1051 bytes 16
+Lean identified missing writer at body original closed without terminator changed waiting for response after source failure
+Staged native focused checks passed

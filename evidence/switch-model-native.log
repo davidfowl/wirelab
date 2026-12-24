@@ -1,0 +1,12 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 15 classified responses passed
+['direct/blood/wire'] 15 classified responses passed
+['rattle/bazel-bin/wire'] 15 classified responses passed
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 18094 both handoffs with zero, one and all marker bytes buffered passed
+['direct/blood/wire'] 18094 both handoffs with zero, one and all marker bytes buffered passed
+['rattle/bazel-bin/wire'] 18094 both handoffs with zero, one and all marker bytes buffered passed
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 18095 both handoffs with zero, one and all marker bytes buffered passed
+['direct/blood/wire'] 18095 both handoffs with zero, one and all marker bytes buffered passed
+['rattle/bazel-bin/wire'] 18095 both handoffs with zero, one and all marker bytes buffered passed
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 18092 both handoffs with zero, one and all marker bytes buffered passed
+['direct/blood/wire'] 18092 both handoffs with zero, one and all marker bytes buffered passed
+['rattle/bazel-bin/wire'] 18092 both handoffs with zero, one and all marker bytes buffered passed

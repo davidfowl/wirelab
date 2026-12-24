@@ -1,0 +1,51 @@
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 516fc5e2a59fd381aca3a74741018318e28bcc277db0a12c0cba4548aebb1a05
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem 78289543613a657e98df168cac67bc980908d569deb3fdd81cd3da2997f33dbf
+typing 175d1a8ef7be5cc8bb016ea153eac48a1702910e12a632bcb3b5d69dd966c71d
+Rattle also proved the weaker contract without the hint clause e098253509ee0adac32cbfaebee84ec2fa2115468af530b6c4b6a8817f59d969
+Rattle rejected late with no theorem
+goal returns-clause-unnamed-4, line 24 : ⟦result ≡ 1 → seen < 16⟧
+goal returns-clause-unnamed-6, line 24 : ⟦16 ≤ seen → result ≡ 2⟧
+Rattle rejected repeat with no theorem
+goal returns-clause-unnamed-2, line 24 : ⟦result ≡ 1 → sent ≡ false⟧
+goal returns-clause-unnamed-10, line 24 : ⟦seen < 16 → status ≡ 100 → sent ≡ true → result ≡ 0⟧
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 92d2c4a25cb4e155e02f9bfc618cb4c2b805f6793fb0dc965e33fcd7fb3ccbf1
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem af133abf60ad933d0811d3c091af2e52beccc28adf14a1b6025ab96cd141c028
+typing 5e6510881d0739ece4af1f1840a0a4dc7173e963e5a7aeb6e59af0d7673d9038
+Rattle rejected wrong_lf with no theorem
+goal returns-clause-unnamed-2, line 24 : ⟦after ≡ true → octet ≡ 10 → result ≡ 3⟧
+goal returns-clause-unnamed-3, line 24 : ⟦after ≡ true → 10 < octet → result ≡ 0⟧
+Rattle rejected allow_del with no theorem
+goal returns-clause-unnamed-9, line 24 : ⟦after ≡ false → 32 ≤ octet → octet < 127 → result ≡ 1⟧
+goal returns-clause-unnamed-10, line 24 : ⟦after ≡ false → octet ≡ 127 → result ≡ 0⟧
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 7c03ff1a6bfb6717d37716a1429fe3a420c86a9332ea30fe84b22427c841a2d5
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem 16745b0c5b0d519a01b4161050ccc3a3652b687c64419f20439a35e07d05e397
+typing 3d2556b01ec9f59550296cd37ea4305cd85a1bc12205d09521a1256e41ad3f20
+Rattle rejected ambiguous_length with no theorem
+goal returns-clause-unnamed-5, line 32 : ⟦role < 2 → 0 < te → 0 < cl → result ≡ 5⟧
+goal returns-clause-unnamed-10, line 32 : ⟦role ≡ 0 → te ≡ 2 → result ≡ 5⟧
+Rattle rejected until_eof with no theorem
+goal returns-clause-unnamed-9, line 32 : ⟦role ≡ 0 → te ≡ 0 → cl ≡ 0 → result ≡ 0⟧
+goal returns-clause-unnamed-10, line 32 : ⟦role ≡ 0 → te ≡ 2 → result ≡ 5⟧
+goal returns-clause-unnamed-11, line 32 : ⟦role ≡ 1 → te ≡ 0 → cl ≡ 0 → result ≡ 3⟧
+goal returns-clause-unnamed-12, line 32 : ⟦role ≡ 1 → te ≡ 2 → cl ≡ 0 → result ≡ 3⟧
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 668fd0e611e56c2fc808d4b3baba2e97dd793dd6750f4efedd1eaa5e96874347
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem 23411bf5ed04b54a4b460a6e7c9d9e14137cea9cd4acc2bdc964b3a976c7b0bc
+typing 9520e9445b02c334a6391fc5bdc7844edb5310cba1e840057a12da6a88023640
+Rattle rejected forget with no theorem
+goal returns-clause-unnamed-5, line 17 : ⟦4 ≤ state → result ≡ 4⟧
+Rattle rejected nonfinal with no theorem
+goal returns-clause-unnamed-3, line 17 : ⟦2 ≤ state → state < 4 → chunked ≡ false → result ≡ 3⟧
+goal returns-clause-unnamed-4, line 17 : ⟦2 ≤ state → chunked ≡ true → result ≡ 4⟧
+Four native checks and all controls passed using resolved logic paths

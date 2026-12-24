@@ -1,0 +1,673 @@
+11.0.101
+Microsoft.AspNetCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.AspNetCore.App]
+Microsoft.NETCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.NETCore.App]
+'Writes.streamRoundTrip' depends on axioms: [propext, Quot.sound]
+'Writes.interruption' depends on axioms: [propext, Quot.sound]
+'Writes.unfinishedTrailers' depends on axioms: [propext, Quot.sound]
+'Pump.exactRelay' depends on axioms: [propext, Quot.sound]
+'Pump.premature' depends on axioms: [propext, Quot.sound]
+'Pump.split' depends on axioms: [propext]
+'Download.correct' depends on axioms: [propext, Quot.sound]
+'Download.segmentation' depends on axioms: [propext, Quot.sound]
+Negative control passed: Lean rejected premature completion
+Negative control passed: Lean rejected EOF as a substitute for the trailer terminator
+'Writes.streamRoundTrip' depends on axioms: [propext, Quot.sound]
+'Writes.interruption' depends on axioms: [propext, Quot.sound]
+'Writes.unfinishedTrailers' depends on axioms: [propext, Quot.sound]
+'ChunkStream.exactDecode' depends on axioms: [propext, Quot.sound]
+'ChunkStream.segmented' depends on axioms: [propext, Quot.sound]
+'ChunkStream.roundTrip' depends on axioms: [propext, Quot.sound]
+'ChunkStream.incomplete' depends on axioms: [propext, Quot.sound]
+'ChunkStream.irrevocable' depends on axioms: [propext]
+'ChunkStream.properPrefix' depends on axioms: [propext, Quot.sound]
+Lean rejected the early mutation of the incremental decoder
+Lean rejected the suffix mutation of the incremental decoder
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+Lean rejected hint release rule
+Lean rejected replay release rule
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+Negative control passed: Lean rejected retiring the front request on a hint
+'Handoff.segmentation' depends on axioms: [propext]
+'Handoff.boundary' depends on axioms: [propext]
+'Handoff.badEnding' depends on axioms: [propext]
+Lean rejected transferring ownership before the LF
+'Metadata.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected charging only one CRLF per chunk
+'Chunks.sizeTerminated' depends on axioms: [propext, Quot.sound]
+'Chunks.validDecode' depends on axioms: [propext, Quot.sound]
+'Ingress.account' depends on axioms: [propext, Quot.sound]
+'Ingress.drainError' does not depend on any axioms
+'Ingress.noReset' depends on axioms: [propext, Quot.sound]
+Negative control: drainError rejected | .reading _, .framingError => .settled
+Negative control: account rejected if n ≤ left then .reading left
+Negative control: account rejected if n < left then .reading (left-n)
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+Negative control: absoluteWins rejected | _,.absolute a => some h
+Negative control: starIff rejected | _,.star => some h
+Negative control: projectedHosts rejected | .host (some h) => .host (some h)
+'Sections.exactCharge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sections.noRecovery' depends on axioms: [propext, Classical.choice, Quot.sound]
+Negative control: exactCharge rejected decide (1 ≤ q.bytes)
+Negative control: exactCharge rejected b.slots
+'Trailers.roundTrip' depends on axioms: [propext, Quot.sound]
+'Trailers.hidden' depends on axioms: [propext, Quot.sound]
+'Trailers.badEnding' depends on axioms: [propext, Quot.sound]
+Negative control: roundTrip rejected then .done rev []
+Negative control: hidden rejected | .afterCR rev _ => some (rev.reverse,[])
+  | _ => none
+src/Lib.antt: 208 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 208 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 208 declaration(s) admitted, 0 not, in 4.24 s
+Negative control passed: AnTT refused premature trailer completion
+Negative control passed: AnTT refused duplicate Host acceptance
+Negative control passed: AnTT refused a missing pipeline debit
+Negative control passed: AnTT refused repeated chunked acceptance
+Negative control passed: AnTT refused conflicting length acceptance
+Negative control passed: AnTT refused loss of trailer state after a field
+Negative control passed: AnTT refused release on hints before a final
+Negative control passed: AnTT conserved the mutated queue but rejected retirement on a notice
+Negative control passed: AnTT refused sending the last HTTP LF to the new owner
+Negative control passed: AnTT refused replacing absolute authority with Host
+Negative control passed: AnTT refused decoding a chain based only on final chunked
+Negative control passed: AnTT refused a one-byte section terminator budget
+Negative control passed: AnTT refused publication after a trailer abort
+Negative control passed: AnTT refused opting in across an invalid preference
+Negative control passed: AnTT refused reviving an unsupported expectation
+Negative control passed: AnTT refused forgetting a longer pipeline window
+Negative control passed: AnTT refused LF without preceding CR
+Negative control passed: AnTT refused rejecting a compatible minor version
+Negative control passed: AnTT refused reopening an early 405
+Negative control passed: AnTT refused weak equality for If-Match
+Negative control passed: AnTT refused an older date superseding If-Match
+Negative control passed: AnTT refused a 206 after a failed If-Range
+Negative control passed: AnTT refused publication of a short partial response
+Negative control passed: AnTT refused selecting a part beyond the member quota
+Negative control passed: AnTT refused defaulting an empty CONNECT port
+Negative control passed: AnTT refused duplicate layer selection
+Negative control passed: AnTT refused an unauthorized switch at onlyAdvertisement
+Negative control passed: AnTT refused an unauthorized switch at noUnsolicited
+Negative control passed: AnTT refused skipping the first unanswered request
+Negative control passed: AnTT refused processing a closing 100
+Negative control passed: AnTT refused releasing a body after the quota
+Negative control passed: AnTT refused counting 100 as final on premature EOF
+Negative control passed: AnTT refused termination on an escaped quote
+'Preferences.exact' depends on axioms: [propext, Quot.sound]
+'Preferences.next' depends on axioms: [propext]
+'Preferences.grant' depends on axioms: [propext, Quot.sound]
+Lean detected a fourth fractional digit
+Lean detected a nonzero fraction above one
+Lean detected ignoring malformed offers
+'Calendar.inverse' depends on axioms: [propext, Quot.sound]
+'Calendar.valid' depends on axioms: [propext, Quot.sound]
+'Calendar.yearLength' depends on axioms: [propext, Quot.sound]
+'Calendar.supported' depends on axioms: [propext, Quot.sound]
+'Calendar.clock' depends on axioms: [propext, Quot.sound]
+Lean rejected keeping day one of the next month in the previous month
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.ninetyNine' depends on axioms: [propext]
+'ByteRanges.reversedExact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.delivered' depends on axioms: [propext, Quot.sound]
+'ByteRanges.roundTrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.capTotal' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected omission of the inclusive last byte
+Lean rejected equating satisfiability with a nonempty slice for empty representations
+Lean rejected comparison after clipping to three octets
+Lean rejected delivery with one missing octet
+'RangeBudget.overLimit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.limits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.contained' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.oneRepresentation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.intermediate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.tailBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.exactGap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.successful' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.terminal' depends on axioms: [propext, Quot.sound]
+Lean rejected allowing a 64-octet gap
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.ordinary' does not depend on any axioms
+'Port.noDefault' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.permits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.sameGrant' depends on axioms: [propext]
+'Port.grants' depends on axioms: [propext]
+'Port.forbiddenIff' depends on axioms: [propext, Quot.sound]
+Lean rejected silently choosing 80 for CONNECT without digits
+Lean preserved the binary grant theorem and rejected 403 before Host validation
+16 mapped records. Source sets and referenced declaration names agree. Proof execution is separate.
+433205 published, 115 matched, 19 overlap, 96 additional
+1402 unique candidates across both screens, 2 supplemental matches already in case index
+switch 8
+upgrade-field 11
+http-upgrade 56
+connect-method 46
+Rejected a changed overlap flag
+'Codings.ordered' depends on axioms: [propext, Quot.sound]
+'Codings.requestBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.duplicateReject' depends on axioms: [propext, Quot.sound]
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'ReplyGuard.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ReplyGuard.gap' depends on axioms: [propext]
+'ReplyGuard.metadata' depends on axioms: [propext, Quot.sound]
+'StrictLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'StartLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StartLine.classOf' depends on axioms: [propext, Quot.sound]
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'DateGate.latest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.ordered' depends on axioms: [propext]
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TagSyntax.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Literal.exactSyntax' depends on axioms: [propext, Quot.sound]
+'Literal.segment' depends on axioms: [propext, Quot.sound]
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/http11/direct/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.00
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Inspect -> /workspace/http11/direct/inspect/bin/Release/net11.0/Inspect.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:04.19
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+Head.MoveNext status store 151 guard constant 101 throw 176
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext flag 177 store 231 final status comparison 304 Select 1018
+Receive 26 45 bytes 19
+Receive 148 227 bytes 79
+Receive status limit 200 notice edge 222 805 guard 823 quota 16 back to 45 or throw 846
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Closing throw 940
+Upload 733 740 bytes 7
+Upload 1732 1748 bytes 16
+Upload 1748 1756 bytes 8
+Upload 881 949 bytes 68
+Session.MoveNext feba3e566e69198865682f2f964a3cba264b8da3bdbabc145a786ae7ac89abfa lookup 1993 branch 2002 continuation 2012 100 write 3028 region 177 incoming [(2002, 2012)]
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+'Literal.exactSyntax' depends on axioms: [propext, Quot.sound]
+'Literal.segment' depends on axioms: [propext, Quot.sound]
+'TagSyntax.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.latest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.ordered' depends on axioms: [propext]
+'StartLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StartLine.classOf' depends on axioms: [propext, Quot.sound]
+'StrictLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'Codings.ordered' depends on axioms: [propext, Quot.sound]
+'Codings.requestBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.duplicateReject' depends on axioms: [propext, Quot.sound]
+'Cycle.orderedPrefix' depends on axioms: [propext]
+'Cycle.dispatchSplit' depends on axioms: [propext]
+'Cycle.nextIff' depends on axioms: [propext]
+'Cycle.noBodyOctets' does not depend on any axioms
+'Cycle.exactLimit' depends on axioms: [propext, Quot.sound]
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'ReplyGuard.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ReplyGuard.gap' depends on axioms: [propext]
+'ReplyGuard.metadata' depends on axioms: [propext, Quot.sound]
+'Observed.selectorCorrect' does not depend on any axioms
+'AuthorityIL.implementsAbsolute' depends on axioms: [propext]
+'AuthorityIL.implementsOrigin' depends on axioms: [propext]
+'LiteralIL.observed' does not depend on any axioms
+'LiteralIL.compiled' depends on axioms: [propext, Quot.sound]
+'LiteralIL.accepts' depends on axioms: [propext, Quot.sound]
+'Port.ordinary' does not depend on any axioms
+'Port.noDefault' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.permits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.sameGrant' depends on axioms: [propext]
+'Port.grants' depends on axioms: [propext]
+'Port.forbiddenIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.transition' does not depend on any axioms
+'UpgradeIL.offeredIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.singleIff' depends on axioms: [propext]
+'SwitchIL.shape' does not depend on any axioms
+'SwitchIL.exitIff' depends on axioms: [propext, Quot.sound]
+'SwitchIL.selection' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'Handoff.segmentation' depends on axioms: [propext]
+'Handoff.boundary' depends on axioms: [propext]
+'Handoff.badEnding' depends on axioms: [propext]
+'SwitchBoundary.flatten' depends on axioms: [propext]
+'SwitchBoundary.exactOwner' depends on axioms: [propext, Quot.sound]
+'SwitchBoundary.incomplete' depends on axioms: [propext]
+Lean rejected granting an empty stream on refusal or incomplete CRLF
+'InvitationIL.requestIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InvitationIL.refuseIff' depends on axioms: [propext]
+'StrictLineIL.completeIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StrictLineIL.payloadDelimiter' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LineBridge.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LineBridge.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LineBridge.scanner' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LineBridge.delimiter' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FramingBridge.meaning' depends on axioms: [propext]
+'FramingBridge.agreement' depends on axioms: [propext]
+'FramingBridge.noRequestEof' depends on axioms: [propext]
+'FramingBridge.conflictingFields' depends on axioms: [propext]
+'FramingBridge.handoff' depends on axioms: [propext]
+'ChunkExtIL.observedClasses' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedStates' does not depend on any axioms
+'ChunkExtIL.transition' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.terminates' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.grammarIff' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.stopped' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.layout' does not depend on any axioms
+'ChunkCaller.endSymbol' does not depend on any axioms
+'ChunkCaller.earlyThrow' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.exactCaller' depends on axioms: [propext, Quot.sound]
+'StartLineIL.lookup' depends on axioms: [propext, Quot.sound]
+'StartLineIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MethodsIL.implementsContract' depends on axioms: [propext]
+'MethodsIL.inviteOnlyAllowed' depends on axioms: [propext]
+'ConditionsIL.outcome' depends on axioms: [propext, Quot.sound]
+'DateGateIL.compiled' depends on axioms: [propext, Quot.sound]
+'RangeGateIL.lookup' does not depend on any axioms
+'RangeGateIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TagSyntaxIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryIL.history' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryIL.noThird' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryIL.fresh' depends on axioms: [propext, Quot.sound]
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'ReaderIL.shape' does not depend on any axioms
+'ReaderIL.comparison' does not depend on any axioms
+'ReaderIL.unsolicited' depends on axioms: [propext]
+'ReaderIL.classified' depends on axioms: [propext, Quot.sound]
+'ReaderIL.correlated' depends on axioms: [propext, Quot.sound]
+'CloseIL.shape' does not depend on any axioms
+'CloseIL.operand' does not depend on any axioms
+'CloseIL.exactRule' depends on axioms: [propext, Quot.sound]
+'CloseIL.noGrant' depends on axioms: [propext, Quot.sound]
+'NoticeIL.shape' does not depend on any axioms
+'NoticeIL.limit' does not depend on any axioms
+'NoticeIL.capacity' does not depend on any axioms
+'NoticeIL.prefixRule' depends on axioms: [propext, Quot.sound]
+'NoticeIL.terminalClose' depends on axioms: [propext, Quot.sound]
+'NoticeIL.noSwitch' depends on axioms: [propext]
+'RetryPlan.once' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryPlan.suffix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CodingIL.uniqueFinal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChainBridge.meaning' depends on axioms: [propext]
+'ChainBridge.agreement' depends on axioms: [propext, Quot.sound]
+'ChainBridge.request' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChainBridge.duplicate' depends on axioms: [propext, Quot.sound]
+emit-ir: 46 shards -> /workspace/scratch/tmpe82njeu7/original
+select 2 definitions checked 48 cells f5e3a785179e098f33c8da7ebdaca93366c88f2e08b79fb107433aea6a882252
+coding_step 1 definitions checked 10 cells 04cb07ba535205847c8319e930179292def443b3a0274d7821a91f8cc87535e9
+line_step 1 definitions checked 512 cells 339ab0a9fc175a25f493ca1cfe06e9315e4933f54c1f3393995410d5d106470c
+'BloodIR.framing' does not depend on any axioms
+'BloodIR.sameDecision' depends on axioms: [propext]
+'BloodIR.satisfies' depends on axioms: [propext]
+'BloodIR.ordered' depends on axioms: [propext, Quot.sound]
+'BloodIR.request' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodIR.raw' does not depend on any axioms
+'BloodIR.byte' depends on axioms: [propext, Quot.sound]
+'BloodIR.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodIR.regroup' depends on axioms: [propext, Quot.sound]
+'BloodIR.duplicate' depends on axioms: [propext, Quot.sound]
+'BloodIR.orderMatters' does not depend on any axioms
+bootstrap: linked blood0 from 46 objects
+All 48 modes from linked IR match Lean 86edff1c2c2d366c2ae4fb76ac4310a3c8a94a9b5adb75ddda7c3542a2fcb99d
+emit-ir: 46 shards -> /workspace/scratch/tmpe82njeu7/wrong_cells
+select 2 definitions checked 48 cells 71cc66e2204076d8610a438083037df46f998b358c4fbf66d3569c529c73581a
+coding_step 1 definitions checked 10 cells 535940691a7ae7ca49eca02713e8e47c6ceb9a974792d71a113dad37ebaf879d
+line_step 1 definitions checked 512 cells fa7e7ff5fb3eb964c4711b9dc308b78b320708d0639d543ada3377d812c17bac
+Lean rejected altered fixed framing, duplicate chunked and bare LF decisions
+emit-ir: 46 shards -> /workspace/scratch/tmpe82njeu7/wrong_stride
+select 2 definitions checked 48 cells 71cc66e2204076d8610a438083037df46f998b358c4fbf66d3569c529c73581a
+The LLVM reader rejected the changed indexing instructions
+'Admission.readIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Admission.unsupportedIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Admission.rejectIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.success' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.unsupported' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.malformed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.admitted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.refuses' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.malformed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.mustCross' depends on axioms: [propext, Quot.sound]
+'CallerIL.safeInvitation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.serialPrefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.firstHundred' depends on axioms: [propext, Quot.sound]
+'Quota.batch' depends on axioms: [propext, Quot.sound]
+'Quota.terminal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+'BudgetGateIL.decoded' does not depend on any axioms
+'BudgetGateIL.quota' does not depend on any axioms
+'BudgetGateIL.rule' depends on axioms: [propext]
+'BudgetGateIL.late' does not depend on any axioms
+'BudgetGateIL.exactly' depends on axioms: [propext, Quot.sound]
+'BudgetGateIL.onceOnly' depends on axioms: [propext, Quot.sound]
+'GrantBridge.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.driver' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.release' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ambiguous' depends on axioms: [propext]
+Lean rejected agreement without the hint clause and checked two results for the same 103.
+'CloseUpload.grantIff' depends on axioms: [propext, Quot.sound]
+'GuardIL.lookup' does not depend on any axioms
+'GuardIL.correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+HTTP/1.1 501
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp__2d_rto/Direct.csproj (in 131 ms).
+  Direct -> /workspace/scratch/tmp__2d_rto/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:10.66
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext a098344656be29da3839e55942bc06ae8abb2f5c7b497e0e8f2992621070a52e lookup 1993 branch 2002 continuation 2012 100 write 3028 region 177 incoming [(2002, 2012)]
+Lean rejected the caller at arguments
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp2gp9p95_/Direct.csproj (in 725 ms).
+  Direct -> /workspace/scratch/tmp2gp9p95_/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:16.68
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext ce9cae2c657b9fa00908b2c917ddda27b372af6e12811eb1aca89430ae2901ed lookup 1993 branch 2002 continuation 2012 100 write 3015 region 173 incoming [(2010, 2023)]
+Lean rejected the caller at savedResult
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp_9cxyq1g/Direct.csproj (in 645 ms).
+  Direct -> /workspace/scratch/tmp_9cxyq1g/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:21.70
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext 3014632830f8b334ef64ba78fc5be01dbbf1a0ff325b6b9387e3e9cc0fac0809 lookup 2006 branch 2015 continuation 2025 100 write 3041 region 177 incoming [(1984, 2025), (2015, 2025)]
+Lean rejected the caller at cut
+  Determining projects to restore...
+  Restored /workspace/scratch/direct-proof.PDSO1z/csharp/Direct.csproj (in 584 ms).
+  Direct -> /workspace/scratch/direct-proof.PDSO1z/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:28.00
+Lean rejected the rebuilt C# method forgetting a longer abandoned window
+Changed C# build sent request 3 three times after a shorter second window
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/direct-proof.PDSO1z/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:13.26
+Lean rejected the recompiled direct C# upload gate on an early hint
+Lean rejected the recompiled direct C# guard allowing a framing field on 103
+Lean rejected the recompiled direct C# selector that always returns Host
+Lean rejected the recompiled direct C# transition accepting repeated chunked
+Lean rejected the recompiled direct C# lookup allowing an unsupported upload
+Lean rejected the recompiled direct C# transition reviving a refused expectation
+Lean rejected the recompiled direct C# transition accepting LF without CR
+Lean rejected the rebuilt HTTP/1.2 refusal and incorrect hundreds multiplier
+Lean rejected the rebuilt C# method admitting POST on a read-only resource
+Lean rejected returning 304 when both preconditions fail
+Lean rejected the rebuilt entity-tag reader classifying SP as data
+Lean rejected a date overriding a passing tag condition
+Lean rejected a 206 after a failed If-Range
+ok: check
+ok: 0 lint findings
+ok: built wire.main -> wire
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Wire -> /workspace/http11/kestrel/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.37
+'Observed.selectorCorrect' does not depend on any axioms
+'Codings.ordered' depends on axioms: [propext, Quot.sound]
+'Codings.requestBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.duplicateReject' depends on axioms: [propext, Quot.sound]
+'CodingIL.uniqueFinal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.appendExact' depends on axioms: [propext, Quot.sound]
+'Decimal.parseIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.disagreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.boundary' depends on axioms: [propext, Quot.sound]
+'Decimal.exactDecimal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.countBytes' depends on axioms: [propext, Quot.sound]
+'Digit.isDigit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Digit.gateIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Digit.noSign' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Digit.transparent' depends on axioms: [propext, Classical.choice, Quot.sound]
+Kestrel length decoder passed all 256 interior octets and nine boundary cases
+Negative control passed: Lean rejected the modified selector
+'Cycle.orderedPrefix' depends on axioms: [propext]
+'Cycle.dispatchSplit' depends on axioms: [propext]
+'Cycle.nextIff' depends on axioms: [propext]
+'Cycle.noBodyOctets' does not depend on any axioms
+'Cycle.exactLimit' depends on axioms: [propext, Quot.sound]
+'Quota.serialPrefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.firstHundred' depends on axioms: [propext, Quot.sound]
+'Quota.batch' depends on axioms: [propext, Quot.sound]
+'Quota.terminal' depends on axioms: [propext, Classical.choice, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/quota.d38vT6/kestrel/Wire.csproj (in 120 ms).
+  Wire -> /workspace/scratch/quota.d38vT6/kestrel/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:10.78
+Negative control passed: Lean rejected the recompiled C# 101-request quota
+Negative control passed: Lean rejected a table snapshot accepting repeated chunked
+Negative control passed: Lean rejected decimal multiplication by nine
+Negative control passed: Lean rejected an eleventh decimal digit
+Connection.lean:61:4: warning: The `grind` tactic is experimental and still under development. Avoid using it in production projects.
+Connection.lean:61:4: warning: The `grind` tactic is experimental and still under development. Avoid using it in production projects.
+Connection.lean:61:4: warning: The `grind` tactic is experimental and still under development. Avoid using it in production projects.
+Connection.lean:61:4: warning: The `grind` tactic is experimental and still under development. Avoid using it in production projects.
+'Session.failedDrain' depends on axioms: [propext]
+'Session.continuationIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+48 C# policy outputs agree with Lean
+ok: check
+ok listed=0 picked=1 executed=0 passed=1 failed=0 skipped=0 refused=0 cached=1
+ok: 0 lint findings
+ok: built wire.main -> wire
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: lines ... (5 packages)
+Analyzing: 5 targets (5 packages loaded)
+Analyzing: 5 targets (9 packages loaded, 6 targets configured)
+Analyzing: 5 targets (25 packages loaded, 515 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (64 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (73 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (105 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (127 packages loaded, 4694 targets configured)
+Analyzing: 5 targets (157 packages loaded, 6531 targets configured)
+Analyzing: 5 targets (178 packages loaded, 8191 targets configured)
+INFO: Analyzed 5 targets (178 packages loaded, 8336 targets configured).
+ no actions running
+INFO: Found 5 targets...
+INFO: Elapsed time: 24.937s, Critical Path: 0.00s
+INFO: 0 processes.
+INFO: Build completed successfully, 0 total actions
+grant contracts reach wire theorem and typed library reaches verdict
+lines contracts reach wire theorem and typed library reaches verdict
+framing contracts reach wire theorem and typed library reaches verdict
+chain contracts reach wire theorem and typed library reaches verdict
+25 source files declared for wire.theorem, consumed by wire.verdict, published as wire
+Bazel graph only. No compiler execution or proof result.
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: 
+Analyzing: target //:wire (1 packages loaded)
+Analyzing: target //:wire (1 packages loaded)
+Analyzing: target //:wire (5 packages loaded)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+
+Analyzing: target //:wire (17 packages loaded, 94 targets configured)
+
+Analyzing: target //:wire (35 packages loaded, 973 targets configured)
+
+Analyzing: target //:wire (52 packages loaded, 3730 targets configured)
+
+Analyzing: target //:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //:wire (60 packages loaded, 4531 targets configured)
+
+Analyzing: target //:wire (91 packages loaded, 4531 targets configured)
+
+Analyzing: target //:wire (135 packages loaded, 4956 targets configured)
+
+Analyzing: target //:wire (160 packages loaded, 7045 targets configured)
+
+Analyzing: target //:wire (178 packages loaded, 8216 targets configured)
+
+INFO: Analyzed target //:wire (178 packages loaded, 8336 targets configured).
+[1 / 1] no actions running
+[30 / 83] [Prepa] Running the bodies step of //:wire
+[35 / 83] checking cached actions
+[76 / 83] [Prepa] Checking the theorem of //:wire.tests
+[76 / 83] Checking the theorem of //:wire.tests; 1s processwrapper-sandbox ... (2 actions running)
+[79 / 83] Checking the theorem of //:wire; 5s processwrapper-sandbox
+[79 / 83] Checking the theorem of //:wire; 16s processwrapper-sandbox
+[80 / 83] [Prepa] Checking the verdict of //:wire
+[80 / 83] Checking the verdict of //:wire; 1s processwrapper-sandbox
+[80 / 83] Checking the verdict of //:wire; 11s processwrapper-sandbox
+[81 / 83] [Prepa] RattlePublish wire
+INFO: Found 1 target...
+Target //:wire up-to-date:
+  bazel-bin/wire
+INFO: Elapsed time: 98.408s, Critical Path: 74.03s
+INFO: 7 processes: 76 action cache hit, 2 internal, 5 processwrapper-sandbox.
+INFO: Build completed successfully, 7 total actions
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 516fc5e2a59fd381aca3a74741018318e28bcc277db0a12c0cba4548aebb1a05
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem 78289543613a657e98df168cac67bc980908d569deb3fdd81cd3da2997f33dbf
+typing 175d1a8ef7be5cc8bb016ea153eac48a1702910e12a632bcb3b5d69dd966c71d
+Rattle also proved the weaker contract without the hint clause e098253509ee0adac32cbfaebee84ec2fa2115468af530b6c4b6a8817f59d969
+Rattle rejected late with no theorem
+goal returns-clause-unnamed-4, line 24 : ⟦result ≡ 1 → seen < 16⟧
+goal returns-clause-unnamed-6, line 24 : ⟦16 ≤ seen → result ≡ 2⟧
+Traceback (most recent call last):
+  File "/workspace/http11/evidence/check-native-grant.py", line 82, in <module>
+    with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as tmp: run(Path(tmp),base)
+                                                                        ^^^^^^^^^^^^^^^^^^^
+  File "/workspace/http11/evidence/check-native-grant.py", line 76, in run
+    raise RuntimeError(p.stdout+p.stderr)
+RuntimeError: error: /workspace/scratch/cache/bazel/5a040aed8595baaf3beecb97cc160b8e/execroot/_main/bazel-out/k8-fastbuild/bin/external/rattle+/bazel/logic.hashes doesn't cover external/rattle+/antt/lib/src/; a library's line has to list each `.antt` file, and antt's other files can't be there
+

@@ -1,0 +1,6 @@
+'Decimal.appendExact' depends on axioms: [propext, Quot.sound]
+'Decimal.parseIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.disagreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.boundary' depends on axioms: [propext, Quot.sound]
+'Decimal.exactDecimal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.countBytes' depends on axioms: [propext, Quot.sound]

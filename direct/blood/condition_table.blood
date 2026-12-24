@@ -1,0 +1,7 @@
+// Generated from lean/Conditions.lean. Bits: failed If-Match, excluded, write.
+namespace wire
+
+priv fn condition_step(predicates: u64, write: bool) -> u16 {
+    let cells: [u16; 8] = [0, 0, 304, 412, 412, 412, 412, 412]
+    cells[predicates*2 + (if write { 1 } else { 0 })]
+}

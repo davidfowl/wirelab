@@ -1,0 +1,6 @@
+18094 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18095 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18092 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['direct/blood/wire'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['rattle/compat'] rejected 23 invalid endings and preserved payload CRLF and following 204

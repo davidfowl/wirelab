@@ -1,0 +1,18 @@
+'Cycle.orderedPrefix' depends on axioms: [propext]
+'Cycle.dispatchSplit' depends on axioms: [propext]
+'Cycle.nextIff' depends on axioms: [propext]
+'Cycle.noBodyOctets' does not depend on any axioms
+'Cycle.exactLimit' depends on axioms: [propext, Quot.sound]
+src/Lib.antt: 23 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 23 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 23 declaration(s) admitted, 0 not, in 1.19 s
+Negative control passed: AnTT refused premature trailer completion
+Negative control passed: AnTT refused duplicate Host acceptance
+Negative control passed: AnTT refused a missing pipeline debit
+Compatibility binaries from ./verify.sh compat
+18090 passed 8 authority and target cases
+18090 passed ordered 100-response prefix of 101 pipelined requests
+18091 passed 8 authority and target cases
+18091 passed ordered 100-response prefix of 101 pipelined requests
+18092 passed 8 authority and target cases
+18092 passed ordered 100-response prefix of 101 pipelined requests

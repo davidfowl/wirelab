@@ -1,0 +1,598 @@
+Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
+SPECIFICATION Spec
+CONSTANTS
+Size = 3
+Window = 1
+Fault = "none"
+INVARIANTS Order StreamEnd Persistence Written Consumed
+PROPERTY Progress
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 0 and seed 1 with 1 worker on 4 cores with 245MB heap and 64MB offheap memory [pid: 904989] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpa4kzza0k/AfterFinal.tla
+Parsing file /tmp/tlc-6437237632870149584/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-6437237632870149584/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-6437237632870149584/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-6437237632870149584/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-6437237632870149584/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-6437237632870149584/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-6437237632870149584/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module AfterFinal
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module AfterFinal
+Starting... (2026-12-23 17:06:47)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-23 17:06:48.
+Progress(14) at 2026-12-23 17:06:48: 70 states generated, 52 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 52 total distinct states at (2026-12-23 17:06:48)
+Finished checking temporal properties in 00s at 2026-12-23 17:06:48
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 5.1E-17
+70 states generated, 52 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 14.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
+Finished in 01s at (2026-12-23 17:06:48)
+
+FixedDrain 1a024b10d05ad9eb57ad8dcefeb3b876a2b68c8ec3dee7560b88570cb047bb46 'FixedDrain.omitted' depends on axioms: [propext, Quot.sound]
+'FixedDrain.exact' depends on axioms: [propext, Quot.sound]
+'FixedDrain.afterHead' depends on axioms: [propext, Quot.sound]
+'FixedDrain.premature' depends on axioms: [propext, Quot.sound]
+
+AfterFinal 631c5dc8815de1918213f55fc87ce73a593929b8d9d93f14306fb3b3cd59587f 'AfterFinal.enumerates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AfterFinal.advance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AfterFinal.enabled' depends on axioms: [propext, Quot.sound]
+'AfterFinal.maximal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AfterFinal.bounded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AfterFinal.successor' depends on axioms: [propext, Quot.sound]
+
+Graph b6f5f103ba8a76e38cf88186b0a24a639361b5677032ae6206801f559dbe5d13 
+Lean checked 52 TLC states, 45 available move sets, 42 byte edges
+One-way inclusion accepted an empty edge set. Lean rejected equality after removing the sole drain.
+Queued successor with origin counts [1, 2, 3] terminal projections [('empty', False, 3, 3, 'parsed'), ('empty', True, 0, 0, 'closed'), ('stream', False, 3, 3, 'parsed'), ('stream', True, 3, 3, 'closed')]
+Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
+SPECIFICATION Spec
+CONSTANTS
+Size = 3
+Window = 1
+Fault = "suppress"
+INVARIANTS Order StreamEnd Persistence Written Consumed
+PROPERTY Progress
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 112 and seed 1 with 1 worker on 4 cores with 245MB heap and 64MB offheap memory [pid: 905098] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpp2ewm04h/AfterFinal.tla
+Parsing file /tmp/tlc-5553043741398762585/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-5553043741398762585/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-5553043741398762585/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-5553043741398762585/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-5553043741398762585/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-5553043741398762585/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-5553043741398762585/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module AfterFinal
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module AfterFinal
+Starting... (2026-12-23 17:06:57)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-23 17:06:58.
+Error: Deadlock reached.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ relayed = 0
+/\ seen = FALSE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 2: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+11 states generated, 10 distinct states found, 3 states left on queue.
+The depth of the complete state graph search is 3.
+Finished in 01s at (2026-12-23 17:06:58)
+Trace exploration spec path: ./AfterFinal_TTrace_1798074416.tla
+
+Changed schedule suppress {'relayed': '0', 'seen': 'TRUE', 'queued': 'FALSE', 'complete': 'TRUE', 'read': '0', 'close': 'FALSE', 'outcome': 'open', 'sent': '0', 'kind': 'empty'}
+Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
+SPECIFICATION Spec
+CONSTANTS
+Size = 3
+Window = 1
+Fault = "wait"
+INVARIANTS Order StreamEnd Persistence Written Consumed
+PROPERTY Progress
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 1 and seed 1 with 1 worker on 4 cores with 245MB heap and 64MB offheap memory [pid: 905122] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpnboi0sn7/AfterFinal.tla
+Parsing file /tmp/tlc-4416716862653304383/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-4416716862653304383/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-4416716862653304383/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-4416716862653304383/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-4416716862653304383/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-4416716862653304383/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-4416716862653304383/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module AfterFinal
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module AfterFinal
+Starting... (2026-12-23 17:06:59)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-23 17:07:00.
+Error: Deadlock reached.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ relayed = 0
+/\ seen = FALSE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 2: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 3: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 1
+/\ kind = "empty"
+
+State 4: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 1
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 1
+/\ kind = "empty"
+
+State 5: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 1
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 2
+/\ kind = "empty"
+
+28 states generated, 22 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 6.
+Finished in 01s at (2026-12-23 17:07:00)
+Trace exploration spec path: ./AfterFinal_TTrace_1798074419.tla
+
+Changed schedule wait {'relayed': '1', 'seen': 'TRUE', 'queued': 'FALSE', 'complete': 'TRUE', 'read': '0', 'close': 'FALSE', 'outcome': 'open', 'sent': '2', 'kind': 'empty'}
+Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
+SPECIFICATION Spec
+CONSTANTS
+Size = 3
+Window = 1
+Fault = "skip"
+INVARIANTS Order StreamEnd Persistence Written Consumed
+PROPERTY Progress
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 111 and seed 1 with 1 worker on 4 cores with 245MB heap and 64MB offheap memory [pid: 905146] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpjja_2uy_/AfterFinal.tla
+Parsing file /tmp/tlc-782662898971365571/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-782662898971365571/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-782662898971365571/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-782662898971365571/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-782662898971365571/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-782662898971365571/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-782662898971365571/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module AfterFinal
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module AfterFinal
+Starting... (2026-12-23 17:07:03)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-23 17:07:03.
+Error: Invariant Written is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ relayed = 0
+/\ seen = FALSE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 2: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 3: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = TRUE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+13 states generated, 12 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 3.
+Finished in 02s at (2026-12-23 17:07:03)
+Trace exploration spec path: ./AfterFinal_TTrace_1798074421.tla
+
+Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
+SPECIFICATION Spec
+CONSTANTS
+Size = 3
+Window = 1
+Fault = "head"
+INVARIANTS Order StreamEnd Persistence Written Consumed
+PROPERTY Progress
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 76 and seed 1 with 1 worker on 4 cores with 245MB heap and 64MB offheap memory [pid: 905180] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpgsghkrwe/AfterFinal.tla
+Parsing file /tmp/tlc-17565572740254126014/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-17565572740254126014/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-17565572740254126014/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-17565572740254126014/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-17565572740254126014/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-17565572740254126014/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-17565572740254126014/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module AfterFinal
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module AfterFinal
+Starting... (2026-12-23 17:07:04)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-23 17:07:05.
+Error: Invariant StreamEnd is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ relayed = 0
+/\ seen = FALSE
+/\ queued = FALSE
+/\ complete = FALSE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "stream"
+
+State 2: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = FALSE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "stream"
+
+7 states generated, 6 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 01s at (2026-12-23 17:07:05)
+Trace exploration spec path: ./AfterFinal_TTrace_1798074424.tla
+
+Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
+SPECIFICATION Spec
+CONSTANTS
+Size = 3
+Window = 1
+Fault = "eager"
+INVARIANTS Order StreamEnd Persistence Written Consumed
+PROPERTY Progress
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 19 and seed 1 with 1 worker on 4 cores with 245MB heap and 64MB offheap memory [pid: 905213] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpfs37xnol/AfterFinal.tla
+Parsing file /tmp/tlc-444286231672043372/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-444286231672043372/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-444286231672043372/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-444286231672043372/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-444286231672043372/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-444286231672043372/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-444286231672043372/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module AfterFinal
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module AfterFinal
+Starting... (2026-12-23 17:07:06)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-23 17:07:07.
+Error: Invariant Consumed is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ relayed = 0
+/\ seen = FALSE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 2: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 3: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 1
+/\ kind = "empty"
+
+State 4: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 1
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 1
+/\ kind = "empty"
+
+State 5: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 1
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 2
+/\ kind = "empty"
+
+State 6: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 1
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 1
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 2
+/\ kind = "empty"
+
+State 7: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 2
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 1
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 2
+/\ kind = "empty"
+
+State 8: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 2
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 1
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 3
+/\ kind = "empty"
+
+State 9: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 2
+/\ seen = TRUE
+/\ queued = TRUE
+/\ complete = TRUE
+/\ read = 1
+/\ close = FALSE
+/\ outcome = "open"
+/\ sent = 3
+/\ kind = "empty"
+
+State 10: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 2
+/\ seen = TRUE
+/\ queued = TRUE
+/\ complete = TRUE
+/\ read = 1
+/\ close = FALSE
+/\ outcome = "parsed"
+/\ sent = 3
+/\ kind = "empty"
+
+55 states generated, 42 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 10.
+Finished in 01s at (2026-12-23 17:07:07)
+Trace exploration spec path: ./AfterFinal_TTrace_1798074425.tla
+
+Changed schedule eager {'relayed': '2', 'seen': 'TRUE', 'queued': 'TRUE', 'complete': 'TRUE', 'read': '1', 'close': 'FALSE', 'outcome': 'parsed', 'sent': '3', 'kind': 'empty'}
+Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
+SPECIFICATION Spec
+CONSTANTS
+Size = 3
+Window = 1
+Fault = "persist"
+INVARIANTS Order StreamEnd Persistence Written Consumed
+PROPERTY Progress
+
+TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)
+Running breadth-first search Model-Checking with fp 78 and seed 1 with 1 worker on 4 cores with 245MB heap and 64MB offheap memory [pid: 905237] (Linux 6.18.64 amd64, Debian 21.0.13 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpdkkrka3r/AfterFinal.tla
+Parsing file /tmp/tlc-9994103249981539144/Naturals.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-9994103249981539144/_TLCTrace.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-9994103249981539144/TLC.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-9994103249981539144/TLCExt.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-9994103249981539144/Sequences.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-9994103249981539144/FiniteSets.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-9994103249981539144/Integers.tla (jar:file:/workspace/scratch/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module AfterFinal
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module AfterFinal
+Starting... (2026-12-23 17:07:09)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-23 17:07:09.
+Error: Invariant Persistence is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ relayed = 0
+/\ seen = FALSE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = TRUE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 2: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = FALSE
+/\ complete = TRUE
+/\ read = 0
+/\ close = TRUE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+State 3: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
+/\ relayed = 0
+/\ seen = TRUE
+/\ queued = TRUE
+/\ complete = TRUE
+/\ read = 0
+/\ close = TRUE
+/\ outcome = "open"
+/\ sent = 0
+/\ kind = "empty"
+
+13 states generated, 12 distinct states found, 3 states left on queue.
+The depth of the complete state graph search is 3.
+Finished in 01s at (2026-12-23 17:07:09)
+Trace exploration spec path: ./AfterFinal_TTrace_1798074428.tla
+
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll', 'serve'] 16 stream exchanges, four acknowledged prefixes, both close and reuse, with and without 100
+['direct/blood/wire', 'serve'] 16 stream exchanges, four acknowledged prefixes, both close and reuse, with and without 100
+['rattle/bazel-bin/wire'] 16 stream exchanges, four acknowledged prefixes, both close and reuse, with and without 100
+go version go1.27.5 linux/amd64
+Go comparison, six early empty responses, exact request content and same-connection successor or EOF

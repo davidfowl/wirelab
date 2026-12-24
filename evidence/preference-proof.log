@@ -1,0 +1,6 @@
+'Preferences.exact' depends on axioms: [propext, Quot.sound]
+'Preferences.next' depends on axioms: [propext]
+'Preferences.grant' depends on axioms: [propext, Quot.sound]
+Lean detected a fourth fractional digit
+Lean detected a nonzero fraction above one
+Lean detected ignoring malformed offers

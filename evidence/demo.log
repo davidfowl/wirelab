@@ -1,0 +1,23 @@
+
+C# server   http://127.0.0.1:18094
+  GET /health  HTTP/1.1 200 OK  b'ok\n'
+  POST /echo  HTTP/1.1 200 OK  b'hello world'
+  C# client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Blood client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Rattle client   HEAD returned no body   chunked POST echoed all 15 bytes
+
+Blood server   http://127.0.0.1:18095
+  GET /health  HTTP/1.1 200 OK  b'ok\n'
+  POST /echo  HTTP/1.1 200 OK  b'hello world'
+  C# client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Blood client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Rattle client   HEAD returned no body   chunked POST echoed all 15 bytes
+
+Rattle server   http://127.0.0.1:18092
+  GET /health  HTTP/1.1 200 OK  b'ok\n'
+  POST /echo  HTTP/1.1 200 OK  b'hello world'
+  C# client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Blood client   HEAD returned no body   chunked POST echoed all 15 bytes
+  Rattle client   HEAD returned no body   chunked POST echoed all 15 bytes
+
+All 24 exchanges passed. Demo listeners stopped.

@@ -1,0 +1,30 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Wire -> /workspace/http11/kestrel/bin/Release/net8.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.37
+'Observed.selectorCorrect' does not depend on any axioms
+Negative control passed: Lean rejected the modified selector
+'Cycle.orderedPrefix' depends on axioms: [propext]
+'Cycle.dispatchSplit' depends on axioms: [propext]
+'Cycle.nextIff' depends on axioms: [propext]
+'Cycle.noBodyOctets' does not depend on any axioms
+'Cycle.exactLimit' depends on axioms: [propext, Quot.sound]
+'Quota.serialPrefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.firstHundred' depends on axioms: [propext, Quot.sound]
+'Quota.batch' depends on axioms: [propext, Quot.sound]
+'Quota.terminal' depends on axioms: [propext, Classical.choice, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/quota.GH2G0W/kestrel/Wire.csproj (in 106 ms).
+  Wire -> /workspace/scratch/quota.GH2G0W/kestrel/bin/Release/net8.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.58
+Negative control passed: Lean rejected the recompiled C# 101-request quota

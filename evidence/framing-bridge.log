@@ -1,0 +1,6 @@
+'Observed.selectorCorrect' does not depend on any axioms
+'FramingBridge.meaning' depends on axioms: [propext]
+'FramingBridge.agreement' depends on axioms: [propext]
+'FramingBridge.noRequestEof' depends on axioms: [propext]
+'FramingBridge.conflictingFields' depends on axioms: [propext]
+'FramingBridge.handoff' depends on axioms: [propext]

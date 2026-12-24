@@ -1,0 +1,10 @@
+// Called only after HTTP framing has completed. Count decoded content octets.
+#[total]
+pub fn publish(status: usize, size: usize) -> u8
+    ensures { status < 205 → result ≡ 1 }
+    ensures { 205 < status → result ≡ 1 }
+    ensures { size ≡ 0 → result ≡ 1 }
+    ensures { status ≡ 205 → 0 < size → result ≡ 0 }
+{
+    if status == 205 && size > 0 { 0 } else { 1 }
+}

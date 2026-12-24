@@ -1,0 +1,31 @@
+SDK 11.0.101
+  Determining projects to restore...
+  Restored /workspace/scratch/tmphvrvr3tq/Wire.csproj (in 98 ms).
+  Wire -> /workspace/scratch/tmphvrvr3tq/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.06
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Wire -> /workspace/scratch/tmphvrvr3tq/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.02
+Same CIL for IsDigit and Append in both builds
+Without hook 400 With hook 400
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Wire -> /workspace/scratch/tmphvrvr3tq/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.24
+Test-only decoder rejecting digit 3. Length 2 200 Length 3 400

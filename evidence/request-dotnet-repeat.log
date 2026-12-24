@@ -1,0 +1,30 @@
+SDK 11.0.101
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp9s9dod97/first/Direct.csproj (in 143 ms).
+  Direct -> /workspace/scratch/tmp9s9dod97/first/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:11.46
+first Direct 81f9ee5af5b18e78fc1f65356bf39d28778bf0187a1e949bcb093bf0cebbf6dd
+first Direct.deps.json 5bfc93f710abf87a6b7474fad358bf11201592c10f820d5da880e62f901c3b83
+first Direct.dll aea542fe6f94e25b08b6f936f6db57e151a33c6eb701aef839f464a6c4e2efe3
+first Direct.pdb 3fe81152eaebe28db07395c28b944eaaeceb74d6369df074579af3db401b73b7
+first Direct.runtimeconfig.json 8c019e2c7c9acc0440d8b263897f7b0079b1c6895307921604be20e732900366
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp9s9dod97/different-root/Direct.csproj (in 388 ms).
+  Direct -> /workspace/scratch/tmp9s9dod97/different-root/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:13.11
+different-root Direct 81f9ee5af5b18e78fc1f65356bf39d28778bf0187a1e949bcb093bf0cebbf6dd
+different-root Direct.deps.json 5bfc93f710abf87a6b7474fad358bf11201592c10f820d5da880e62f901c3b83
+different-root Direct.dll aea542fe6f94e25b08b6f936f6db57e151a33c6eb701aef839f464a6c4e2efe3
+different-root Direct.pdb 3fe81152eaebe28db07395c28b944eaaeceb74d6369df074579af3db401b73b7
+different-root Direct.runtimeconfig.json 8c019e2c7c9acc0440d8b263897f7b0079b1c6895307921604be20e732900366
+Two clean roots, identical .NET outputs and 48 modes.

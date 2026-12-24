@@ -1,0 +1,195 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Collections.Generic;
+
+if (args is ["reset",var resetPath]) {
+    var pub=Assembly.LoadFile(Path.GetFullPath(resetPath)).GetType("Wire",true)!
+        .GetMethod("MayPublish",BindingFlags.Static|BindingFlags.NonPublic)!;
+    var il=pub.GetMethodBody()!;
+    if (pub.ReturnType!=typeof(bool) || pub.IsGenericMethod || il.ExceptionHandlingClauses.Count!=0 ||
+        !pub.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[] {typeof(int),typeof(long)}))
+        throw new InvalidDataException();
+    Console.WriteLine(Convert.ToHexString(il.GetILAsByteArray()!));
+    return;
+}
+
+if (args is ["request-fields",var assembly]) {
+    var gate=Assembly.LoadFile(Path.GetFullPath(assembly)).GetType("Wire",true)!
+        .GetMethod("RequestFields",BindingFlags.Static|BindingFlags.Public)!;
+    var gateBody=gate.GetMethodBody()!;
+    if (gate.ReturnType!=typeof(bool) || gate.IsGenericMethod || gateBody.ExceptionHandlingClauses.Count!=0 ||
+        !gate.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[] {typeof(uint),typeof(bool)}))
+        throw new InvalidDataException();
+    Console.WriteLine(Convert.ToHexString(gateBody.GetILAsByteArray()!));
+    return;
+}
+
+if (args is ["allow",var path]) {
+    var type=Assembly.LoadFile(Path.GetFullPath(path)).GetType("MethodTable",true)!;
+    var read=type.GetMethod("Allow", BindingFlags.Public|BindingFlags.Static)!;
+    var storage=type.GetField("Methods", BindingFlags.NonPublic|BindingFlags.Static)!;
+    var il=read.GetMethodBody()!;
+    if (read.ReturnType!=typeof(string) || read.IsGenericMethod || !storage.IsInitOnly ||
+        storage.FieldType!=typeof(string[]) || read.Module!=storage.Module ||
+        !read.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[]{typeof(int)}) ||
+        il.ExceptionHandlingClauses.Count!=0 || !BitConverter.IsLittleEndian)
+        throw new InvalidDataException("Unexpected Allow metadata");
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        code=Convert.ToHexString(il.GetILAsByteArray()!),
+        token=Convert.ToHexString(BitConverter.GetBytes(storage.MetadataToken)),
+        values=(string[])storage.GetValue(null)!
+    }));
+    return;
+}
+
+bool delivery=args is ["delivery",_];
+bool switching=args is ["switch",_];
+bool ordinary=args is ["ordinary",_];
+bool step=args is ["step",_];
+bool chunk=args is ["chunk",_];
+bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload",_];
+var asm=Assembly.LoadFile(Path.GetFullPath(delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
+var wire=asm.GetType("Wire",true)!;
+MethodInfo method;
+if (chunk) {
+    method=wire.GetMethod("Chunk",BindingFlags.NonPublic|BindingFlags.Static)!;
+    if (method.ReturnType!=typeof(int) || method.GetMethodBody()!.ExceptionHandlingClauses.Count!=0 ||
+        !method.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[]{typeof(string)}))
+        throw new InvalidDataException();
+} else if (step) {
+    method=asm.GetType("Gate",true)!.GetMethod("Step",BindingFlags.Public|BindingFlags.Static)!;
+    if (method.ReturnType!=typeof(int) || method.GetMethodBody()!.ExceptionHandlingClauses.Count!=0 ||
+        !method.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[]{typeof(bool),typeof(int),typeof(int)}))
+        throw new InvalidDataException();
+} else if (delivery) {
+    method=wire.GetMethod("PublishPartial",BindingFlags.NonPublic|BindingFlags.Static)!;
+} else {
+    var sessionName=dispatch ? args[0] : switching ? "AcceptSwitch" : ordinary ? "Head" : "Session";
+    var visibility=sessionName=="Upload" ? BindingFlags.Public|BindingFlags.Instance : sessionName is "RequestOnce" or "Exchange" ? BindingFlags.Public|BindingFlags.Static :
+        BindingFlags.NonPublic|BindingFlags.Instance;
+    var session=wire.GetMethod(sessionName,visibility)!;
+    var machine=session.GetCustomAttribute<AsyncStateMachineAttribute>()!.StateMachineType;
+    method=machine.GetInterfaceMap(typeof(IAsyncStateMachine)).TargetMethods.Single(m=>m.Name.EndsWith("MoveNext"));
+}
+var body=method.GetMethodBody()!;
+var bytes=body.GetILAsByteArray()!;
+var ops=typeof(OpCodes).GetFields(BindingFlags.Static|BindingFlags.Public)
+    .Select(f=>(OpCode)f.GetValue(null)!).ToDictionary(o=>o.Value);
+var rows=new List<object>();
+for(int pc=0;pc<bytes.Length;) {
+    int start=pc;
+    int code=bytes[pc++];
+    if(code==0xfe) code=0xfe00|bytes[pc++];
+    var op=ops[unchecked((short)code)];
+    int width=op.OperandType switch {
+        OperandType.InlineNone=>0,
+        OperandType.ShortInlineI or OperandType.ShortInlineVar or OperandType.ShortInlineBrTarget=>1,
+        OperandType.InlineVar=>2,
+        OperandType.InlineI8 or OperandType.InlineR=>8,
+        OperandType.InlineSwitch=>checked(4+4*BitConverter.ToInt32(bytes,pc)),
+        OperandType.InlineI or OperandType.InlineBrTarget or OperandType.InlineMethod or
+        OperandType.InlineField or OperandType.InlineType or OperandType.InlineString or
+        OperandType.InlineSig or OperandType.InlineTok or OperandType.ShortInlineR=>4,
+        _=>throw new InvalidDataException()
+    };
+    int end=checked(pc+width);
+    var targets=new List<int>();
+    string? symbol=null;
+    if(op.OperandType==OperandType.InlineSwitch) {
+        for(int j=pc+4;j<end;j+=4) targets.Add(end+BitConverter.ToInt32(bytes,j));
+    } else if(op.OperandType==OperandType.ShortInlineBrTarget) targets.Add(end+(sbyte)bytes[pc]);
+    else if(op.OperandType==OperandType.InlineBrTarget) targets.Add(end+BitConverter.ToInt32(bytes,pc));
+    else if(op.OperandType==OperandType.InlineString) symbol=method.Module.ResolveString(BitConverter.ToInt32(bytes,pc));
+    else if(op.OperandType==OperandType.InlineType) symbol=method.Module.ResolveType(BitConverter.ToInt32(bytes,pc)).FullName;
+    else if(op.OperandType is OperandType.InlineMethod or OperandType.InlineField) {
+        var member=method.Module.ResolveMember(BitConverter.ToInt32(bytes,pc))!;
+        symbol=member.DeclaringType+"::"+member;
+    }
+    rows.Add(new {start,end,name=op.Name,flow=op.FlowControl.ToString(),targets,symbol});
+    pc=end;
+}
+var roots=new List<int> {0};
+foreach(var clause in body.ExceptionHandlingClauses) {
+    roots.Add(clause.HandlerOffset);
+    if(clause.Flags==ExceptionHandlingClauseOptions.Filter) roots.Add(clause.FilterOffset);
+}
+if (delivery) {
+    var fits=wire.GetMethod("Fits",BindingFlags.NonPublic|BindingFlags.Static)!;
+    var emit=wire.GetMethod("Emit",BindingFlags.NonPublic|BindingFlags.Static)!;
+    Type i=typeof(int), flag=typeof(bool), cancel=typeof(System.Threading.CancellationToken);
+    Type stream=typeof(Stream), stage=typeof(MemoryStream), task=typeof(System.Threading.Tasks.Task);
+    void Signature(MethodInfo m,Type result,params Type[] args) {
+        if (!m.IsStatic || m.IsGenericMethod || m.Module!=method.Module || m.ReturnType!=result ||
+            !m.GetParameters().Select(p=>p.ParameterType).SequenceEqual(args))
+            throw new InvalidDataException("Delivery signature changed");
+    }
+    Signature(method,task,stream,stage,i,i,i,i,i,flag,cancel);
+    Signature(fits,flag,i,i,i,i,typeof(long),i,flag);
+    Signature(emit,task,stream,stage,i,i,i,cancel);
+    var check=fits.GetMethodBody()!;
+    if (!BitConverter.IsLittleEndian || body.ExceptionHandlingClauses.Count!=0 ||
+        check.ExceptionHandlingClauses.Count!=0 || body.LocalVariables.Count!=0 ||
+        check.LocalVariables.Count!=0 || body.MaxStackSize<7 || check.MaxStackSize<2)
+        throw new InvalidDataException("Unexpected guard metadata");
+    string Reference(int offset,MethodBase expected) {
+        if (method.Module.ResolveMethod(BitConverter.ToInt32(bytes,offset))!=expected)
+            throw new InvalidDataException("Unexpected call target");
+        return Convert.ToHexString(bytes,offset,4);
+    }
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        caller=Convert.ToHexString(bytes),
+        check=Convert.ToHexString(check.GetILAsByteArray()!),
+        length=Reference(8,stream.GetProperty("Length")!.GetMethod!),
+        fits=Reference(17,fits),
+        error=Reference(24,typeof(InvalidDataException).GetConstructor(Type.EmptyTypes)!),
+        emit=Reference(43,emit)
+    }));
+    return;
+}
+if (ordinary || (dispatch && args[0]!="RequestLine") || step || chunk) {
+    var options=asm.GetType("Wire+Negotiation",true)!;
+    int Flag(string name) {
+        var field=options.GetField(name,BindingFlags.Public|BindingFlags.Instance)!;
+        if (field.FieldType!=typeof(bool) || field.Module!=method.Module || !BitConverter.IsLittleEndian)
+            throw new InvalidDataException();
+        return field.MetadataToken;
+    }
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        bytes=Convert.ToHexString(bytes),rows,roots,closing=Flag("Closing"),nomination=Flag("Nominated")
+    }));
+    return;
+}
+if (switching) {
+    var negotiation=asm.GetType("Wire+Negotiation",true)!;
+    var selected=negotiation.GetProperty("Selected")!.GetMethod!;
+    var slot=negotiation.GetField("protocols",BindingFlags.Instance|BindingFlags.NonPublic)!;
+    var nominated=negotiation.GetField("Nominated")!;
+    var getter=selected.GetMethodBody()!;
+    if(slot.FieldType!=typeof(int) || nominated.FieldType!=typeof(bool) ||
+       selected.ReturnType!=typeof(bool) || selected.IsStatic || !negotiation.IsValueType ||
+       getter.ExceptionHandlingClauses.Count!=0 || !BitConverter.IsLittleEndian)
+        throw new InvalidDataException();
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        bytes=Convert.ToHexString(bytes),rows,roots,
+        selected=selected.MetadataToken,slot=slot.MetadataToken,nominated=nominated.MetadataToken,
+        getter=Convert.ToHexString(getter.GetILAsByteArray()!)
+    }));
+    return;
+}
+var lookup=asm.GetType("Capability",true)!.GetMethod("Lookup",new[]{typeof(int),typeof(int)})!;
+var rejection=asm.GetType("Wire+Rejection",true)!.GetConstructor(new[]{typeof(int)})!;
+if(!lookup.IsStatic || lookup.ReturnType!=typeof(int) || lookup.Module!=method.Module ||
+   rejection.Module!=method.Module) throw new InvalidDataException();
+Console.WriteLine(JsonSerializer.Serialize(new {
+    bytes=Convert.ToHexString(bytes),rows,roots,
+    catches=body.ExceptionHandlingClauses.Where(c=>c.Flags==ExceptionHandlingClauseOptions.Clause)
+        .Select(c=>new {c.TryOffset,c.TryLength,c.HandlerOffset,c.HandlerLength,type=c.CatchType!.FullName}),
+    filters=body.ExceptionHandlingClauses.Where(c=>c.Flags==ExceptionHandlingClauseOptions.Filter)
+        .Select(c=>new {c.TryOffset,c.TryLength,c.FilterOffset,c.HandlerOffset,c.HandlerLength}),
+    lookup=lookup.MetadataToken, rejection=rejection.MetadataToken
+}));

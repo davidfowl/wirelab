@@ -1,0 +1,147 @@
+namespace wire
+
+// One decoder owns the inbound boundary for both delivery strategies.
+// A zero return indicates successful completion. Errors after commitment
+// close without a last chunk, while staged requests can still get an error.
+priv fn pump(peer: std.os.Fd, mut rx: std.bytes.Bytes, head: http.RequestHead, live: bool, mut staged: std.bytes.Bytes, until: u64) -> u16 needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let remaining: u64 = head.content_length
+    let budget: u64 = 16777216
+    let overhead: u64 = 1048576
+    let decoder = http.ChunkedDecoder.new()
+    let part = std.bytes.Bytes.new()
+    let tx = std.bytes.Bytes.new()
+    loop {
+        if head.chunked {
+            if decoder.is_done() { break }
+        } else if remaining == 0 { break }
+        if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 400 }
+        part.clear()
+        let used: u64 = if head.chunked {
+            try { decoder.feed_bounded(rx.view_of(), mut part, budget)? } catch {
+                http.BadReply { .. } => { return 400 },
+                http.BodyTooLarge { .. } => { return 413 },
+            }
+        } else {
+            let take = if rx.len() < remaining { rx.len() } else { remaining }
+            part.push_bytes(rx.view_range(0, take))
+            remaining -= take
+            take
+        }
+        if used == 0 || used < part.len() || used - part.len() > overhead || part.len() > budget { return 400 }
+        overhead -= used - part.len()
+        budget -= part.len()
+        rx.consume(used)
+        if !live { staged.push_bytes(part.view_of()) } else if part.len() > 0 {
+            tx.clear()
+            tx.push_hex(part.len(), 0, .Lower)
+            tx.push_str("\r\n")
+            tx.push_bytes(part.view_of())
+            tx.push_str("\r\n")
+            transmit(peer, tx, until)?
+        }
+    }
+    if live {
+        tx.clear()
+        tx.push_str("0\r\n\r\n")
+        transmit(peer, tx, until)?
+    }
+    0
+}
+
+priv fn refuse(peer: std.os.Fd, status: u16, until: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let tx = std.bytes.Bytes.new()
+    let date = http.date_header(std.sys.Clock.wall())
+    http.write_response(mut tx, http.Response.status(status), date, true, .Full)
+    transmit(peer, tx, until)?
+}
+
+// This fixture becomes the only reader after a successful switch. First
+// drain the suffix already held by HTTP, then receive more opaque bytes.
+priv fn handoff(peer: std.os.Fd, mut rx: std.bytes.Bytes, tunnel: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let until = std.sys.Clock.now() + 5_000_000_000u64
+    let tx = std.bytes.Bytes.new()
+    if tunnel {
+        tx.push_str("HTTP/1.1 200 Connection Established\r\n\r\n")
+    } else {
+        tx.push_str("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n")
+    }
+    transmit(peer, tx, until)?
+    while true {
+        if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return }
+        transmit(peer, rx, until)?
+        rx.clear()
+    }
+}
+
+priv fn connection(peer: std.os.Fd, router: http.Router) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, http.App } fails { std.sys.IoError } {
+    let rx = std.bytes.Bytes.new()
+    for index in 0..100 {
+        let scanned: u64 = 0
+        let deadline = std.sys.Clock.now() + 10_000_000_000u64
+        loop {
+            match http.next_head(rx.view_of(), mut scanned) {
+                .More => { if receive(peer, mut rx, deadline)? == 0 { return } },
+                .Refused { status, at: _ } => { refuse(peer, status, deadline)?; return },
+                .Whole { head, end } => {
+                    if head.minor != 1 { refuse(peer, 505, deadline)?; return }
+                    if head.content_length > 16777216 { refuse(peer, 413, deadline)?; return }
+                    let tunnel = head.method is .Connect && http.target(rx.view_of(), head) == "localhost:18091"
+                    let upgrade = head.method is .Get && std.bytes.eq(http.path_bytes(rx.view_of(), head), b"/handoff")
+                        && (head.upgrade_protocol(rx.view_of()) ?? "") == "fixture/1"
+                    if tunnel || upgrade {
+                        if head.chunked || head.content_length > 0 || !head.keep_alive {
+                            refuse(peer, 400, deadline)?
+                            return
+                        }
+                        rx.consume(end)
+                        handoff(peer, mut rx, tunnel)?
+                        return
+                    }
+                    let live = head.method is .Post && std.bytes.eq(http.path_bytes(rx.view_of(), head), b"/stream")
+                    let staged = std.bytes.Bytes.new()
+                    if !live { staged.push_bytes(rx.view_range(0, end)) }
+                    rx.consume(end)
+                    let close = !head.keep_alive || index == 99
+                    let until = std.sys.Clock.now() + 30_000_000_000u64
+                    let tx = std.bytes.Bytes.new()
+                    if head.expect_continue && (head.chunked || head.content_length > 0) {
+                        tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
+                        transmit(peer, tx, until)?
+                        tx.clear()
+                    }
+                    if live {
+                        tx.push_str("HTTP/1.1 200 OK\r\n")
+                        tx.push_bytes(http.date_header(std.sys.Clock.wall()))
+                        if close { tx.push_str("Connection: close\r\n") }
+                        tx.push_str("Transfer-Encoding: chunked\r\n\r\n")
+                        transmit(peer, tx, until)?
+                    }
+                    let error = pump(peer, mut rx, head, live, mut staged, until)?
+                    if error != 0 {
+                        if !live { refuse(peer, error, until)? }
+                        return
+                    }
+                    if !live {
+                        let span = std.bytes.Span { off: end.to_u32(), len: (staged.len() - end).to_u32() }
+                        let req = http.Request.from_wire(http.WireRequest { head, body: span }, move staged)
+                        req.head.keep_alive = !close
+                        let date = http.date_header(std.sys.Clock.wall())
+                        let stop = http.response_service(router, mut req, date, mut tx)
+                        transmit(peer, tx, until)?
+                        if stop { return }
+                    }
+                    if close { return }
+                    break
+                },
+            }
+        }
+    }
+}
+
+priv fn worker(listener: std.os.Fd, router: http.Router) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, http.App } fails { std.sys.IoError } {
+    while true {
+        let peer = std.sys.Net.accept_nonblocking(listener)?
+        connection(peer, router) ?? ()
+        std.sys.Net.close(move peer) ?? ()
+    }
+}

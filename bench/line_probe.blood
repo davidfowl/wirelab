@@ -1,0 +1,39 @@
+namespace wire
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        for i in 0..256 {
+            let b = i.to_u8()
+            if by_table(b,false) != line_step(b,false) || by_table(b,true) != line_step(b,true) { return 1 }
+        }
+        let args = std.os.args()
+        if args.len() != 2 || args[1].len == 0 { return 2 }
+        let storage = std.bytes.Bytes.new()
+        storage.push_str(args[1])
+        let text = storage.view_of()
+        let n = text.len
+        let sum: u64 = 0
+        let after = false
+        let start = std.sys.Clock.now()
+        if args[0] == "table" {
+            for pass in 0..20000 {
+                for i in 0..n {
+                    let action = by_table(text[i],after)
+                    sum += action.to_u64()
+                    after = action == 2
+                }
+            }
+        } else if args[0] == "range" {
+            for pass in 0..20000 {
+                for i in 0..n {
+                    let action = line_step(text[i],after)
+                    sum += action.to_u64()
+                    after = action == 2
+                }
+            }
+        } else { return 2 }
+        let elapsed = std.sys.Clock.now() - start
+        std.sys.Stdio.write_out("$elapsed $sum\n")?
+    }
+    0
+}

@@ -1,0 +1,27 @@
+18094 Host first missing, duplicate, malformed, valid Host [400, 400, 400, 403]
+18095 Host first missing, duplicate, malformed, valid Host [400, 400, 400, 403]
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+MoveNext Host branch 1965 403 throw 2074 region 28 incoming [(1965, 1973)]
+'TunnelIL.noBypass' does not depend on any axioms
+'TunnelIL.cut' depends on axioms: [propext, Quot.sound]
+'TunnelIL.destinationDenial' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpv1yf37en/Direct.csproj (in 353 ms).
+  Direct -> /workspace/scratch/tmpv1yf37en/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:13.05
+C# IPvFuture and selection snapshots are identical
+18094 destination first missing, duplicate, malformed, valid Host [403, 403, 403, 403]
+MoveNext Host branch 2004 403 throw 738 region 1 incoming [(733, 738)]
+Lean rejected the path to the earlier 403 despite identical selector and literal snapshots
+ok: built wire.main -> changed
+18095 destination first missing, duplicate, malformed, valid Host [403, 403, 403, 403]

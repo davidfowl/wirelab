@@ -1,0 +1,50 @@
+namespace wire
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "request" {
+            provide { std.tasks.PoolTasks } { return request_once(args)? }
+        }
+        if args.len() == 1 && args[0] == "policy" {
+            for role in 0..4 {
+                for te in 0..4 {
+                    for cl in 0..3 {
+                        let name = match select(role, te, cl) {
+                            .Empty => "Empty", .Fixed => "Fixed", .Chunks => "Chunks",
+                            .Eof => "Eof", .Switch => "Switch", .Reject => "Reject",
+                        }
+                        std.sys.Stdio.write_out("$name\n")?
+                    }
+                }
+            }
+            return 0
+        }
+        if args.len() == 4 && args[0] == "range" { return range_client(args[1], args[2], args[3])? }
+        if args.len() == 3 && args[0] == "handoff" {
+            provide { std.tasks.PoolTasks } { return switch_client(args[1], args[2])? }
+        }
+        if args.len() == 1 && args[0] == "download" { return exchanges(args, true)? }
+        if args.len() > 1 && (args[0] == "exchange" || args[0] == "pipeline") { return exchanges(args, false)? }
+        if args.len() == 1 && args[0] == "serve" {
+            provide { std.tasks.PoolTasks } {
+                let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(18095), std.sys.ListenOptions { backlog: 128 })?
+                defer { std.sys.Net.close(move listener) ?? () }
+                scope {
+                    let a = fork { worker(listener) ?? () }
+                    let b = fork { worker(listener) ?? () }
+                    let c = fork { worker(listener) ?? () }
+                    worker(listener) ?? ()
+                    let _ = std.tasks.Task.join<(), std.tasks.NoError>(move a)
+                    let _ = std.tasks.Task.join<(), std.tasks.NoError>(move b)
+                    let _ = std.tasks.Task.join<(), std.tasks.NoError>(move c)
+                }
+            }
+            return 0
+        }
+        if args.len() == 2 && (args[0] == "upload" || args[0] == "trailers") {
+            provide { std.tasks.PoolTasks } { return upload(args[1], args[0] == "trailers")? }
+        }
+    }
+    2
+}

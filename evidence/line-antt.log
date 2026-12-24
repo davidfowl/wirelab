@@ -1,0 +1,4 @@
+src/Lib.antt: 112 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 112 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 112 declaration(s) admitted, 0 not, in 2.30 s
+Negative control passed: AnTT refused LF without preceding CR

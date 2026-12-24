@@ -1,0 +1,3 @@
+Clearing pending CR invalidated sameState and exactBoundary.
+'BloodIR.lostCR' depends on axioms: [propext]
+Checked witness for the mutated scanner. Two reads fail, one read completes.

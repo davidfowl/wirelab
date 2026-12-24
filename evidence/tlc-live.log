@@ -1,0 +1,3 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] six HEAD/GET histories with zero to two 103s passed
+['direct/blood/wire'] six HEAD/GET histories with zero to two 103s passed
+['rattle/compat'] six HEAD/GET histories with zero to two 103s passed

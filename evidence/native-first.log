@@ -1,0 +1,1443 @@
+11.0.101
+Microsoft.AspNetCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.AspNetCore.App]
+Microsoft.NETCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.NETCore.App]
+'Writes.streamRoundTrip' depends on axioms: [propext, Quot.sound]
+'Writes.interruption' depends on axioms: [propext, Quot.sound]
+'Writes.unfinishedTrailers' depends on axioms: [propext, Quot.sound]
+'Pump.exactRelay' depends on axioms: [propext, Quot.sound]
+'Pump.premature' depends on axioms: [propext, Quot.sound]
+'Pump.split' depends on axioms: [propext]
+'Download.correct' depends on axioms: [propext, Quot.sound]
+'Download.segmentation' depends on axioms: [propext, Quot.sound]
+Negative control passed: Lean rejected premature completion
+Negative control passed: Lean rejected EOF as a substitute for the trailer terminator
+'Writes.streamRoundTrip' depends on axioms: [propext, Quot.sound]
+'Writes.interruption' depends on axioms: [propext, Quot.sound]
+'Writes.unfinishedTrailers' depends on axioms: [propext, Quot.sound]
+'ChunkStream.exactDecode' depends on axioms: [propext, Quot.sound]
+'ChunkStream.segmented' depends on axioms: [propext, Quot.sound]
+'ChunkStream.roundTrip' depends on axioms: [propext, Quot.sound]
+'ChunkStream.incomplete' depends on axioms: [propext, Quot.sound]
+'ChunkStream.irrevocable' depends on axioms: [propext]
+'ChunkStream.properPrefix' depends on axioms: [propext, Quot.sound]
+Lean rejected the early mutation of the incremental decoder
+Lean rejected the suffix mutation of the incremental decoder
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+Lean rejected hint release rule
+Lean rejected replay release rule
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+Negative control passed: Lean rejected retiring the front request on a hint
+'Handoff.segmentation' depends on axioms: [propext]
+'Handoff.boundary' depends on axioms: [propext]
+'Handoff.badEnding' depends on axioms: [propext]
+Lean rejected transferring ownership before the LF
+'Metadata.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected charging only one CRLF per chunk
+'Chunks.sizeTerminated' depends on axioms: [propext, Quot.sound]
+'Chunks.validDecode' depends on axioms: [propext, Quot.sound]
+'Ingress.account' depends on axioms: [propext, Quot.sound]
+'Ingress.drainError' does not depend on any axioms
+'Ingress.noReset' depends on axioms: [propext, Quot.sound]
+Negative control: drainError rejected | .reading _, .framingError => .settled
+Negative control: account rejected if n ≤ left then .reading left
+Negative control: account rejected if n < left then .reading (left-n)
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+Negative control: absoluteWins rejected | _,.absolute a => some h
+Negative control: starIff rejected | _,.star => some h
+Negative control: projectedHosts rejected | .host (some h) => .host (some h)
+'Sections.exactCharge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sections.noRecovery' depends on axioms: [propext, Classical.choice, Quot.sound]
+Negative control: exactCharge rejected decide (1 ≤ q.bytes)
+Negative control: exactCharge rejected b.slots
+'Trailers.roundTrip' depends on axioms: [propext, Quot.sound]
+'Trailers.hidden' depends on axioms: [propext, Quot.sound]
+'Trailers.badEnding' depends on axioms: [propext, Quot.sound]
+Negative control: roundTrip rejected then .done rev []
+Negative control: hidden rejected | .afterCR rev _ => some (rev.reverse,[])
+  | _ => none
+src/Lib.antt: 208 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 208 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 208 declaration(s) admitted, 0 not, in 7.17 s
+Negative control passed: AnTT refused premature trailer completion
+Negative control passed: AnTT refused duplicate Host acceptance
+Negative control passed: AnTT refused a missing pipeline debit
+Negative control passed: AnTT refused repeated chunked acceptance
+Negative control passed: AnTT refused conflicting length acceptance
+Negative control passed: AnTT refused loss of trailer state after a field
+Negative control passed: AnTT refused release on hints before a final
+Negative control passed: AnTT conserved the mutated queue but rejected retirement on a notice
+Negative control passed: AnTT refused sending the last HTTP LF to the new owner
+Negative control passed: AnTT refused replacing absolute authority with Host
+Negative control passed: AnTT refused decoding a chain based only on final chunked
+Negative control passed: AnTT refused a one-byte section terminator budget
+Negative control passed: AnTT refused publication after a trailer abort
+Negative control passed: AnTT refused opting in across an invalid preference
+Negative control passed: AnTT refused reviving an unsupported expectation
+Negative control passed: AnTT refused forgetting a longer pipeline window
+Negative control passed: AnTT refused LF without preceding CR
+Negative control passed: AnTT refused rejecting a compatible minor version
+Negative control passed: AnTT refused reopening an early 405
+Negative control passed: AnTT refused weak equality for If-Match
+Negative control passed: AnTT refused an older date superseding If-Match
+Negative control passed: AnTT refused a 206 after a failed If-Range
+Negative control passed: AnTT refused publication of a short partial response
+Negative control passed: AnTT refused selecting a part beyond the member quota
+Negative control passed: AnTT refused defaulting an empty CONNECT port
+Negative control passed: AnTT refused duplicate layer selection
+Negative control passed: AnTT refused an unauthorized switch at onlyAdvertisement
+Negative control passed: AnTT refused an unauthorized switch at noUnsolicited
+Negative control passed: AnTT refused skipping the first unanswered request
+Negative control passed: AnTT refused processing a closing 100
+Negative control passed: AnTT refused releasing a body after the quota
+Negative control passed: AnTT refused counting 100 as final on premature EOF
+Negative control passed: AnTT refused termination on an escaped quote
+'Preferences.exact' depends on axioms: [propext, Quot.sound]
+'Preferences.next' depends on axioms: [propext]
+'Preferences.grant' depends on axioms: [propext, Quot.sound]
+Lean detected a fourth fractional digit
+Lean detected a nonzero fraction above one
+Lean detected ignoring malformed offers
+'Calendar.inverse' depends on axioms: [propext, Quot.sound]
+'Calendar.valid' depends on axioms: [propext, Quot.sound]
+'Calendar.yearLength' depends on axioms: [propext, Quot.sound]
+'Calendar.supported' depends on axioms: [propext, Quot.sound]
+'Calendar.clock' depends on axioms: [propext, Quot.sound]
+Lean rejected keeping day one of the next month in the previous month
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.ninetyNine' depends on axioms: [propext]
+'ByteRanges.reversedExact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.delivered' depends on axioms: [propext, Quot.sound]
+'ByteRanges.roundTrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.capTotal' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected omission of the inclusive last byte
+Lean rejected equating satisfiability with a nonempty slice for empty representations
+Lean rejected comparison after clipping to three octets
+Lean rejected delivery with one missing octet
+'RangeBudget.overLimit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.limits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.contained' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.oneRepresentation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.intermediate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.tailBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.exactGap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.successful' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.terminal' depends on axioms: [propext, Quot.sound]
+Lean rejected allowing a 64-octet gap
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.ordinary' does not depend on any axioms
+'Port.noDefault' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.permits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.sameGrant' depends on axioms: [propext]
+'Port.grants' depends on axioms: [propext]
+'Port.forbiddenIff' depends on axioms: [propext, Quot.sound]
+Lean rejected silently choosing 80 for CONNECT without digits
+Lean preserved the binary grant theorem and rejected 403 before Host validation
+16 mapped records. Source sets and referenced declaration names agree. Proof execution is separate.
+433205 published, 115 matched, 19 overlap, 96 additional
+1402 unique candidates across both screens, 2 supplemental matches already in case index
+switch 8
+upgrade-field 11
+http-upgrade 56
+connect-method 46
+Rejected a changed overlap flag
+'Codings.ordered' depends on axioms: [propext, Quot.sound]
+'Codings.requestBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.duplicateReject' depends on axioms: [propext, Quot.sound]
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'ReplyGuard.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ReplyGuard.gap' depends on axioms: [propext]
+'ReplyGuard.metadata' depends on axioms: [propext, Quot.sound]
+'StrictLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'StartLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StartLine.classOf' depends on axioms: [propext, Quot.sound]
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'DateGate.latest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.ordered' depends on axioms: [propext]
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TagSyntax.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Literal.exactSyntax' depends on axioms: [propext, Quot.sound]
+'Literal.segment' depends on axioms: [propext, Quot.sound]
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/http11/direct/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.28
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Inspect -> /workspace/http11/direct/inspect/bin/Release/net11.0/Inspect.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.55
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+Head.MoveNext status store 151 guard constant 101 throw 176
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext flag 177 store 231 final status comparison 304 Select 1018
+Receive 26 45 bytes 19
+Receive 148 227 bytes 79
+Receive status limit 200 notice edge 222 805 guard 823 quota 16 back to 45 or throw 846
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Closing throw 940
+Upload 733 740 bytes 7
+Upload 1732 1748 bytes 16
+Upload 1748 1756 bytes 8
+Upload 881 949 bytes 68
+Session.MoveNext feba3e566e69198865682f2f964a3cba264b8da3bdbabc145a786ae7ac89abfa lookup 1993 branch 2002 continuation 2012 100 write 3028 region 177 incoming [(2002, 2012)]
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+'Literal.exactSyntax' depends on axioms: [propext, Quot.sound]
+'Literal.segment' depends on axioms: [propext, Quot.sound]
+'TagSyntax.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.latest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.ordered' depends on axioms: [propext]
+'StartLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StartLine.classOf' depends on axioms: [propext, Quot.sound]
+'StrictLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'Codings.ordered' depends on axioms: [propext, Quot.sound]
+'Codings.requestBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.duplicateReject' depends on axioms: [propext, Quot.sound]
+'Cycle.orderedPrefix' depends on axioms: [propext]
+'Cycle.dispatchSplit' depends on axioms: [propext]
+'Cycle.nextIff' depends on axioms: [propext]
+'Cycle.noBodyOctets' does not depend on any axioms
+'Cycle.exactLimit' depends on axioms: [propext, Quot.sound]
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'ReplyGuard.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ReplyGuard.gap' depends on axioms: [propext]
+'ReplyGuard.metadata' depends on axioms: [propext, Quot.sound]
+'Observed.selectorCorrect' does not depend on any axioms
+'AuthorityIL.implementsAbsolute' depends on axioms: [propext]
+'AuthorityIL.implementsOrigin' depends on axioms: [propext]
+'LiteralIL.observed' does not depend on any axioms
+'LiteralIL.compiled' depends on axioms: [propext, Quot.sound]
+'LiteralIL.accepts' depends on axioms: [propext, Quot.sound]
+'Port.ordinary' does not depend on any axioms
+'Port.noDefault' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.permits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.sameGrant' depends on axioms: [propext]
+'Port.grants' depends on axioms: [propext]
+'Port.forbiddenIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.transition' does not depend on any axioms
+'UpgradeIL.offeredIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.singleIff' depends on axioms: [propext]
+'SwitchIL.shape' does not depend on any axioms
+'SwitchIL.exitIff' depends on axioms: [propext, Quot.sound]
+'SwitchIL.selection' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'Handoff.segmentation' depends on axioms: [propext]
+'Handoff.boundary' depends on axioms: [propext]
+'Handoff.badEnding' depends on axioms: [propext]
+'SwitchBoundary.flatten' depends on axioms: [propext]
+'SwitchBoundary.exactOwner' depends on axioms: [propext, Quot.sound]
+'SwitchBoundary.incomplete' depends on axioms: [propext]
+Lean rejected granting an empty stream on refusal or incomplete CRLF
+'InvitationIL.requestIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InvitationIL.refuseIff' depends on axioms: [propext]
+'StrictLineIL.completeIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StrictLineIL.payloadDelimiter' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChunkExtIL.observedClasses' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedStates' does not depend on any axioms
+'ChunkExtIL.transition' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.terminates' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.grammarIff' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.stopped' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.layout' does not depend on any axioms
+'ChunkCaller.endSymbol' does not depend on any axioms
+'ChunkCaller.earlyThrow' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.exactCaller' depends on axioms: [propext, Quot.sound]
+'StartLineIL.lookup' depends on axioms: [propext, Quot.sound]
+'StartLineIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MethodsIL.implementsContract' depends on axioms: [propext]
+'MethodsIL.inviteOnlyAllowed' depends on axioms: [propext]
+'ConditionsIL.outcome' depends on axioms: [propext, Quot.sound]
+'DateGateIL.compiled' depends on axioms: [propext, Quot.sound]
+'RangeGateIL.lookup' does not depend on any axioms
+'RangeGateIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TagSyntaxIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryIL.history' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryIL.noThird' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryIL.fresh' depends on axioms: [propext, Quot.sound]
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'ReaderIL.shape' does not depend on any axioms
+'ReaderIL.comparison' does not depend on any axioms
+'ReaderIL.unsolicited' depends on axioms: [propext]
+'ReaderIL.classified' depends on axioms: [propext, Quot.sound]
+'ReaderIL.correlated' depends on axioms: [propext, Quot.sound]
+'CloseIL.shape' does not depend on any axioms
+'CloseIL.operand' does not depend on any axioms
+'CloseIL.exactRule' depends on axioms: [propext, Quot.sound]
+'CloseIL.noGrant' depends on axioms: [propext, Quot.sound]
+'NoticeIL.shape' does not depend on any axioms
+'NoticeIL.limit' does not depend on any axioms
+'NoticeIL.capacity' does not depend on any axioms
+'NoticeIL.prefixRule' depends on axioms: [propext, Quot.sound]
+'NoticeIL.terminalClose' depends on axioms: [propext, Quot.sound]
+'NoticeIL.noSwitch' depends on axioms: [propext]
+'RetryPlan.once' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryPlan.suffix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CodingIL.uniqueFinal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Admission.readIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Admission.unsupportedIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Admission.rejectIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.success' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.unsupported' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.malformed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.admitted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.refuses' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.malformed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.mustCross' depends on axioms: [propext, Quot.sound]
+'CallerIL.safeInvitation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.serialPrefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.firstHundred' depends on axioms: [propext, Quot.sound]
+'Quota.batch' depends on axioms: [propext, Quot.sound]
+'Quota.terminal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+'BudgetGateIL.decoded' does not depend on any axioms
+'BudgetGateIL.quota' does not depend on any axioms
+'BudgetGateIL.rule' depends on axioms: [propext]
+'BudgetGateIL.late' does not depend on any axioms
+'BudgetGateIL.exactly' depends on axioms: [propext, Quot.sound]
+'BudgetGateIL.onceOnly' depends on axioms: [propext, Quot.sound]
+'GrantBridge.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.driver' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantBridge.release' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ambiguous' depends on axioms: [propext]
+Lean rejected agreement without the hint clause and checked two results for the same 103.
+'CloseUpload.grantIff' depends on axioms: [propext, Quot.sound]
+'GuardIL.lookup' does not depend on any axioms
+'GuardIL.correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+HTTP/1.1 501
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpjq73ro6k/Direct.csproj (in 164 ms).
+  Direct -> /workspace/scratch/tmpjq73ro6k/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.85
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext a098344656be29da3839e55942bc06ae8abb2f5c7b497e0e8f2992621070a52e lookup 1993 branch 2002 continuation 2012 100 write 3028 region 177 incoming [(2002, 2012)]
+Lean rejected the caller at arguments
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpmcbr0crz/Direct.csproj (in 184 ms).
+  Direct -> /workspace/scratch/tmpmcbr0crz/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.16
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext ce9cae2c657b9fa00908b2c917ddda27b372af6e12811eb1aca89430ae2901ed lookup 1993 branch 2002 continuation 2012 100 write 3015 region 173 incoming [(2010, 2023)]
+Lean rejected the caller at savedResult
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp7qkeis_o/Direct.csproj (in 121 ms).
+  Direct -> /workspace/scratch/tmp7qkeis_o/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:04.81
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext 3014632830f8b334ef64ba78fc5be01dbbf1a0ff325b6b9387e3e9cc0fac0809 lookup 2006 branch 2015 continuation 2025 100 write 3041 region 177 incoming [(1984, 2025), (2015, 2025)]
+Lean rejected the caller at cut
+  Determining projects to restore...
+  Restored /workspace/scratch/direct-proof.15fn7i/csharp/Direct.csproj (in 152 ms).
+  Direct -> /workspace/scratch/direct-proof.15fn7i/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.03
+Lean rejected the rebuilt C# method forgetting a longer abandoned window
+Changed C# build sent request 3 three times after a shorter second window
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/direct-proof.15fn7i/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.66
+Lean rejected the recompiled direct C# upload gate on an early hint
+Lean rejected the recompiled direct C# guard allowing a framing field on 103
+Lean rejected the recompiled direct C# selector that always returns Host
+Lean rejected the recompiled direct C# transition accepting repeated chunked
+Lean rejected the recompiled direct C# lookup allowing an unsupported upload
+Lean rejected the recompiled direct C# transition reviving a refused expectation
+Lean rejected the recompiled direct C# transition accepting LF without CR
+Lean rejected the rebuilt HTTP/1.2 refusal and incorrect hundreds multiplier
+Lean rejected the rebuilt C# method admitting POST on a read-only resource
+Lean rejected returning 304 when both preconditions fail
+Lean rejected the rebuilt entity-tag reader classifying SP as data
+Lean rejected a date overriding a passing tag condition
+Lean rejected a 206 after a failed If-Range
+ok: check
+ok: 0 lint findings
+ok: built wire.main -> wire
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Wire -> /workspace/http11/kestrel/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.76
+'Observed.selectorCorrect' does not depend on any axioms
+'Codings.ordered' depends on axioms: [propext, Quot.sound]
+'Codings.requestBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.duplicateReject' depends on axioms: [propext, Quot.sound]
+'CodingIL.uniqueFinal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.appendExact' depends on axioms: [propext, Quot.sound]
+'Decimal.parseIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.disagreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.boundary' depends on axioms: [propext, Quot.sound]
+'Decimal.exactDecimal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Decimal.countBytes' depends on axioms: [propext, Quot.sound]
+'Digit.isDigit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Digit.gateIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Digit.noSign' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Digit.transparent' depends on axioms: [propext, Classical.choice, Quot.sound]
+Kestrel length decoder passed all 256 interior octets and nine boundary cases
+Negative control passed: Lean rejected the modified selector
+'Cycle.orderedPrefix' depends on axioms: [propext]
+'Cycle.dispatchSplit' depends on axioms: [propext]
+'Cycle.nextIff' depends on axioms: [propext]
+'Cycle.noBodyOctets' does not depend on any axioms
+'Cycle.exactLimit' depends on axioms: [propext, Quot.sound]
+'Quota.serialPrefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.firstHundred' depends on axioms: [propext, Quot.sound]
+'Quota.batch' depends on axioms: [propext, Quot.sound]
+'Quota.terminal' depends on axioms: [propext, Classical.choice, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/quota.7qsez2/kestrel/Wire.csproj (in 682 ms).
+  Wire -> /workspace/scratch/quota.7qsez2/kestrel/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.70
+Negative control passed: Lean rejected the recompiled C# 101-request quota
+Negative control passed: Lean rejected a table snapshot accepting repeated chunked
+Negative control passed: Lean rejected decimal multiplication by nine
+Negative control passed: Lean rejected an eleventh decimal digit
+Connection.lean:61:4: warning: The `grind` tactic is experimental and still under development. Avoid using it in production projects.
+Connection.lean:61:4: warning: The `grind` tactic is experimental and still under development. Avoid using it in production projects.
+Connection.lean:61:4: warning: The `grind` tactic is experimental and still under development. Avoid using it in production projects.
+Connection.lean:61:4: warning: The `grind` tactic is experimental and still under development. Avoid using it in production projects.
+'Session.failedDrain' depends on axioms: [propext]
+'Session.continuationIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+48 C# policy outputs agree with Lean
+ok: check
+ok listed=0 picked=1 executed=0 passed=1 failed=0 skipped=0 refused=0 cached=1
+ok: 0 lint findings
+ok: built wire.main -> wire
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (2 packages loaded)
+Analyzing: 2 targets (6 packages loaded, 6 targets configured)
+Analyzing: 2 targets (25 packages loaded, 878 targets configured)
+Analyzing: 2 targets (54 packages loaded, 4525 targets configured)
+Analyzing: 2 targets (112 packages loaded, 4527 targets configured)
+Analyzing: 2 targets (146 packages loaded, 6427 targets configured)
+Analyzing: 2 targets (175 packages loaded, 8326 targets configured)
+INFO: Analyzed 2 targets (175 packages loaded, 8326 targets configured).
+INFO: Found 2 targets...
+INFO: Elapsed time: 12.157s, Critical Path: 0.00s
+INFO: 0 processes.
+INFO: Build completed successfully, 0 total actions
+Native grant contracts reach wire theorem and typed grant reaches verdict
+27 source files declared for wire.theorem, consumed by wire.verdict, published as wire
+Bazel graph only. No compiler execution or proof result.
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: 
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+
+Analyzing: target //:wire (54 packages loaded, 3277 targets configured)
+
+Analyzing: target //:wire (55 packages loaded, 4525 targets configured)
+
+Analyzing: target //:wire (134 packages loaded, 5120 targets configured)
+
+Analyzing: target //:wire (174 packages loaded, 8083 targets configured)
+
+Analyzing: target //:wire (175 packages loaded, 8309 targets configured)
+
+INFO: Analyzed target //:wire (175 packages loaded, 8326 targets configured).
+[28 / 65] checking cached actions
+INFO: Found 1 target...
+Target //:wire up-to-date:
+  bazel-bin/wire
+INFO: Elapsed time: 18.986s, Critical Path: 8.02s
+INFO: 1 process: 64 action cache hit, 1 internal.
+INFO: Build completed successfully, 1 total action
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 516fc5e2a59fd381aca3a74741018318e28bcc277db0a12c0cba4548aebb1a05
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem 78289543613a657e98df168cac67bc980908d569deb3fdd81cd3da2997f33dbf
+typing 175d1a8ef7be5cc8bb016ea153eac48a1702910e12a632bcb3b5d69dd966c71d
+Rattle also proved the weaker contract without the hint clause e098253509ee0adac32cbfaebee84ec2fa2115468af530b6c4b6a8817f59d969
+Rattle rejected late with no theorem
+goal returns-clause-unnamed-4, line 24 : ⟦result ≡ 1 → seen < 16⟧
+goal returns-clause-unnamed-6, line 24 : ⟦16 ≤ seen → result ≡ 2⟧
+Rattle rejected repeat with no theorem
+goal returns-clause-unnamed-2, line 24 : ⟦result ≡ 1 → sent ≡ false⟧
+goal returns-clause-unnamed-10, line 24 : ⟦seen < 16 → status ≡ 100 → sent ≡ true → result ≡ 0⟧
+f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  ../.tools/rattle/rattle/build/rattle
+30d5663b1c75f4c83af41d3b196fde7f3c90eef63e735554c1a7bafa4c712f08  rattle/bazel-bin/wire
+18090 passed bodyless pipeline and exact 100-request lifetime
+18090 passed empty application write and final chunk boundary
+18090 preserved header-like payload and rejected signed next length in both pipelines
+18090 matched 13 fixed length expectations
+18090 echoed exact 16 MiB and preserved next response
+18090 passed 8 coding chain decisions including 7 server-initiated closes
+18090 passed ordered 100-response prefix of 101 pipelined requests
+18090 passed 8 authority and target cases
+18090 Upgrade preserved buffered data
+18090 Lean chunk round trip 8734 bytes
+blood-http/wire passed POST to 18090
+rattle/bazel-bin/wire passed POST to 18090
+Port 18090 passed fixed and chunked HTTP/1.1 binary requests
+18090 passed extensions, trailers, pipeline, 100 Continue, HEAD and GET
+18091 passed bodyless pipeline and exact 100-request lifetime
+18091 preserved header-like payload and rejected signed next length in both pipelines
+18091 matched 13 fixed length expectations
+18091 echoed exact 16 MiB and preserved next response
+18091 passed 8 coding chain decisions including 7 server-initiated closes
+18091 passed ordered 100-response prefix of 101 pipelined requests
+18091 passed 8 authority and target cases
+18091 Upgrade preserved buffered data
+18091 CONNECT preserved buffered data
+18091 Lean chunk round trip 8734 bytes
+blood-http/wire passed POST to 18091
+rattle/bazel-bin/wire passed POST to 18091
+Port 18091 passed fixed and chunked HTTP/1.1 binary requests
+18091 passed extensions, trailers, pipeline, 100 Continue, HEAD and GET
+18092 passed bodyless pipeline and exact 100-request lifetime
+18092 preserved header-like payload and rejected signed next length in both pipelines
+18092 matched 13 fixed length expectations
+18092 echoed exact 16 MiB and preserved next response
+18092 passed 8 coding chain decisions including 7 server-initiated closes
+18092 passed ordered 100-response prefix of 101 pipelined requests
+18092 passed 8 authority and target cases
+18092 Upgrade preserved buffered data
+18092 CONNECT preserved buffered data
+18092 Lean chunk round trip 8734 bytes
+blood-http/wire passed POST to 18092
+rattle/bazel-bin/wire passed POST to 18092
+Port 18092 passed fixed and chunked HTTP/1.1 binary requests
+18092 passed extensions, trailers, pipeline, 100 Continue, HEAD and GET
+18090 preserved one ordered 100-request budget across mixed routes and framing
+18090 completed an independent exchange during two stalled uploads
+18090 did not complete a response after EOF in trailers
+18090 fixed passed duplex prefix, Expect, pipeline and interrupted upload
+18090 chunked passed duplex prefix, Expect, pipeline and interrupted upload
+18091 preserved one ordered 100-request budget across mixed routes and framing
+18091 completed an independent exchange during two stalled uploads
+18091 did not complete a response after EOF in trailers
+18091 fixed passed duplex prefix, Expect, pipeline and interrupted upload
+18091 chunked passed duplex prefix, Expect, pipeline and interrupted upload
+18092 preserved one ordered 100-request budget across mixed routes and framing
+18092 completed an independent exchange during two stalled uploads
+18092 did not complete a response after EOF in trailers
+18092 fixed passed duplex prefix, Expect, pipeline and interrupted upload
+18092 chunked passed duplex prefix, Expect, pipeline and interrupted upload
+18095 released four partial headers in 10.01s despite mid-interval input and served a fresh connection
+18091 released four partial headers in 10.02s despite mid-interval input and served a fresh connection
+18094 released four partial headers in 10.08s despite mid-interval input and served a fresh connection
+SDK 11.0.101
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpzyk6xrbf/Wire.csproj (in 120 ms).
+  Wire -> /workspace/scratch/tmpzyk6xrbf/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:08.72
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Wire -> /workspace/scratch/tmpzyk6xrbf/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.74
+Same CIL for IsDigit and Append in both builds
+Without hook 400 With hook 400
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Wire -> /workspace/scratch/tmpzyk6xrbf/bin/Release/net11.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.16
+Test-only decoder rejecting digit 3. Length 2 200 Length 3 400
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 4096
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 1
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 7
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] rejected 4 truncations without delivering a partial message
+['blood-http/wire'] passed 8 responses on 3 connections, write size 4096
+['blood-http/wire'] passed 8 responses on 3 connections, write size 1
+['blood-http/wire'] passed 8 responses on 3 connections, write size 7
+['blood-http/wire'] rejected 4 truncations without delivering a partial message
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 4096
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 1
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 7
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] rejected 4 truncations without delivering a partial message
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 4096
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 1
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 7
+['direct/blood/wire'] rejected 4 truncations without delivering a partial message
+['rattle/bazel-bin/wire'] passed 8 responses on 3 connections, write size 4096
+['rattle/bazel-bin/wire'] passed 8 responses on 3 connections, write size 1
+['rattle/bazel-bin/wire'] passed 8 responses on 3 connections, write size 7
+['rattle/bazel-bin/wire'] rejected 4 truncations without delivering a partial message
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['direct/blood/wire'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['rattle/bazel-bin/wire'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] HEAD and 304 metadata, 32 distinguished positions, two windows, 16 hints and five close/retry offsets
+['direct/blood/wire'] HEAD and 304 metadata, 32 distinguished positions, two windows, 16 hints and five close/retry offsets
+['rattle/bazel-bin/wire'] HEAD and 304 metadata, 32 distinguished positions, two windows, 16 hints and five close/retry offsets
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['direct/blood/wire'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['rattle/bazel-bin/wire'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['direct/blood/wire'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['rattle/bazel-bin/wire'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpl8i6kkmf/Direct.csproj (in 150 ms).
+  Direct -> /workspace/scratch/tmpl8i6kkmf/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.73
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+Upload 733 740 bytes 7
+Upload 1732 1748 bytes 16
+Upload 1748 1756 bytes 8
+Upload 881 949 bytes 68
+'BudgetGateIL.decoded' does not depend on any axioms
+'BudgetGateIL.quota' does not depend on any axioms
+'BudgetGateIL.rule' depends on axioms: [propext]
+'BudgetGateIL.late' does not depend on any axioms
+'BudgetGateIL.exactly' depends on axioms: [propext, Quot.sound]
+'BudgetGateIL.onceOnly' depends on axioms: [propext, Quot.sound]
+Upload 733 740 bytes 7
+Upload 1732 1748 bytes 16
+Upload 1748 1756 bytes 8
+Upload 881 949 bytes 68
+'BudgetGateIL.wrong' does not depend on any axioms
+Identical lookup tables. Lean rejected a quota of 17 at the Step call.
+ok: built wire.main -> changed
+C# only the changed build sent six payload bytes on reply 17 on both upload paths
+Blood only the changed build sent six payload bytes on reply 17 on both upload paths
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp3_lfe8u3/Direct.csproj (in 113 ms).
+  Direct -> /workspace/scratch/tmp3_lfe8u3/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.43
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext status store 151 guard constant 101 throw 176
+Receive 26 45 bytes 19
+Receive 148 227 bytes 79
+Receive status limit 200 notice edge 222 805 guard 823 quota 16 back to 45 or throw 846
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Closing throw 940
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'CloseIL.shape' does not depend on any axioms
+'CloseIL.operand' does not depend on any axioms
+'CloseIL.exactRule' depends on axioms: [propext, Quot.sound]
+'CloseIL.noGrant' depends on axioms: [propext, Quot.sound]
+'NoticeIL.shape' does not depend on any axioms
+'NoticeIL.limit' does not depend on any axioms
+'NoticeIL.capacity' does not depend on any axioms
+'NoticeIL.prefixRule' depends on axioms: [propext, Quot.sound]
+'NoticeIL.terminalClose' depends on axioms: [propext, Quot.sound]
+'NoticeIL.noSwitch' depends on axioms: [propext]
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext status store 151 guard constant 101 throw 176
+Receive 26 45 bytes 19
+Receive 148 227 bytes 79
+Receive status limit 199 notice edge 222 805 guard 823 quota 16 back to 45 or throw 846
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Closing throw 940
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'CloseIL.shape' does not depend on any axioms
+'CloseIL.operand' does not depend on any axioms
+'CloseIL.exactRule' depends on axioms: [propext, Quot.sound]
+'CloseIL.noGrant' depends on axioms: [propext, Quot.sound]
+'NoticeIL.early' does not depend on any axioms
+Lean rejected the changed threshold and proved early final selection at 199
+The changed client reported success with 199 and a five-byte HTTP/ payload. The original returned 200 and 204.
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpo21a7ekg/Direct.csproj (in 171 ms).
+  Direct -> /workspace/scratch/tmpo21a7ekg/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.35
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Closing throw 940
+'CloseIL.shape' does not depend on any axioms
+'CloseIL.operand' does not depend on any axioms
+'CloseIL.exactRule' depends on axioms: [propext, Quot.sound]
+'CloseIL.noGrant' depends on axioms: [propext, Quot.sound]
+'CloseUpload.grantIff' depends on axioms: [propext, Quot.sound]
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Nominated throw 940
+'CloseIL.wrong' does not depend on any axioms
+Identical gate snapshots. Lean rejected reading Nominated in place of Closing.
+ok: built wire.main -> changed
+C# only the changed build sent six payload bytes after 100 with close
+Blood only the changed build sent six payload bytes after 100 with close
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp_5gfuejr/status/Direct.csproj (in 210 ms).
+  Direct -> /workspace/scratch/tmp_5gfuejr/status/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.69
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp_5gfuejr/oldest/Direct.csproj (in 93 ms).
+  Direct -> /workspace/scratch/tmp_5gfuejr/oldest/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:04.70
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp_5gfuejr/method/Direct.csproj (in 100 ms).
+  Direct -> /workspace/scratch/tmp_5gfuejr/method/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.24
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 807 bytes 38
+Exchange 888 911 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+'DispatchIL.wrong' does not depend on any axioms
+Lean rejected oldest and association, and computed GET framing for the first HEAD
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with GET
+'DispatchIL.wrong' does not depend on any axioms
+Lean rejected method and association, and computed GET framing for the first HEAD
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext status store 151 guard constant 101 throw 176
+Head.MoveNext flag 177 store 231 final status comparison 304 Select 1018
+'Observed.selectorCorrect' does not depend on any axioms
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'ReaderIL.shape' does not depend on any axioms
+'ReaderIL.comparison' does not depend on any axioms
+'ReaderIL.unsolicited' depends on axioms: [propext]
+'ReaderIL.classified' depends on axioms: [propext, Quot.sound]
+'ReaderIL.correlated' depends on axioms: [propext, Quot.sound]
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext status store 151 guard constant 101 throw 176
+Head.MoveNext flag 177 store 231 final status comparison 305 Select 1018
+'Observed.selectorCorrect' does not depend on any axioms
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'ReaderIL.wrong' does not depend on any axioms
+Lean rejected the 305 comparison and computed fixed length for GET with a 304
+ok: built wire.main -> changed
+C# 305 comparison published HTTP/ after a 304 before failing
+oldest output before finishing the successor b'200 0\n' b'200 5\nHTTP/'
+method output before finishing the successor b'200 0\n' b'200 5\nHTTP/'
+status output before finishing the successor b'304 0\n' b'304 5\nHTTP/'
+C# oldest only the changed client published HTTP/ as a five-byte body before failing
+C# method only the changed client published HTTP/ as a five-byte body before failing
+Blood only the changed client published HTTP/ as a five-byte body before failing
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] serial recovery for all four unanswered suffixes, preserved retry limit through closes and window boundary
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] kept completed prefix and refused recovery at 86 nonempty incomplete response prefixes
+['direct/blood/wire'] serial recovery for all four unanswered suffixes, preserved retry limit through closes and window boundary
+['direct/blood/wire'] kept completed prefix and refused recovery at 86 nonempty incomplete response prefixes
+['rattle/bazel-bin/wire'] serial recovery for all four unanswered suffixes, preserved retry limit through closes and window boundary
+['rattle/bazel-bin/wire'] kept completed prefix and refused recovery at 86 nonempty incomplete response prefixes
+18094 CONNECT preserved buffered data
+18094 Upgrade preserved buffered data
+18094 accepted list negotiation, chose CONNECT on dual proposals and refused nine ineligible requests
+18094 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18094 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18094 ['rattle/bazel-bin/wire'] passed both handoffs and 256 KiB binary echo
+18095 CONNECT preserved buffered data
+18095 Upgrade preserved buffered data
+18095 accepted list negotiation, chose CONNECT on dual proposals and refused nine ineligible requests
+18095 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18095 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18095 ['rattle/bazel-bin/wire'] passed both handoffs and 256 KiB binary echo
+18092 CONNECT preserved buffered data
+18092 Upgrade preserved buffered data
+18092 accepted list negotiation, chose CONNECT on dual proposals and refused nine ineligible requests
+18092 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18092 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18092 ['rattle/bazel-bin/wire'] passed both handoffs and 256 KiB binary echo
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs
+['direct/blood/wire'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs
+['rattle/bazel-bin/wire'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs
+18094 75 offer lists and 220 splits with exact opaque bytes or closure
+18095 75 offer lists and 220 splits with exact opaque bytes or closure
+18092 75 offer lists and 220 splits with exact opaque bytes or closure
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 75 selection lists plus a bytewise mixed-case switch after a hint
+['direct/blood/wire'] 75 selection lists plus a bytewise mixed-case switch after a hint
+['rattle/bazel-bin/wire'] 75 selection lists plus a bytewise mixed-case switch after a hint
+25 lists were valid offers but invalid single-layer selections
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 8 ordinary HEAD/GET sequences and 2 Upgrade decisions with identical advertised fields
+['direct/blood/wire'] 8 ordinary HEAD/GET sequences and 2 Upgrade decisions with identical advertised fields
+['rattle/bazel-bin/wire'] 8 ordinary HEAD/GET sequences and 2 Upgrade decisions with identical advertised fields
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+'UpgradeIL.transition' does not depend on any axioms
+'UpgradeIL.offeredIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.singleIff' depends on axioms: [propext]
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+'SwitchIL.shape' does not depend on any axioms
+'SwitchIL.exitIff' depends on axioms: [propext, Quot.sound]
+'SwitchIL.selection' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpc6scfs1y/Direct.csproj (in 209 ms).
+  Direct -> /workspace/scratch/tmpc6scfs1y/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:08.65
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+Lean rejected the changed build at SwitchIL.shape
+Only the changed handoff accepted an advertisement on 200
+Head.MoveNext status store 151 guard constant 101 throw 176
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmpc6scfs1y/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:08.38
+Head.MoveNext status store 151 guard constant 102 throw 176
+Lean rejected the changed build at OrdinaryIL.refusal
+Only the changed ordinary reader skipped an unsolicited 101 and published the two later replies
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+'UpgradeIL.transition' does not depend on any axioms
+'UpgradeIL.offeredIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.singleIff' depends on axioms: [propext]
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+'SwitchIL.shape' does not depend on any axioms
+'SwitchIL.exitIff' depends on axioms: [propext, Quot.sound]
+'SwitchIL.selection' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpuq4mfa5p/Direct.csproj (in 199 ms).
+  Direct -> /workspace/scratch/tmpuq4mfa5p/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.48
+Lean rejected the duplicate-selection cell. The changed client accepted a second matching layer.
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmpuq4mfa5p/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.74
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Offered() fallthrough 631 success 732
+Lean rejected the substituted call in AcceptSwitch.MoveNext
+Identical lookup snapshots. The changed caller accepted duplicate and unoffered layers.
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['direct/blood/wire'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['rattle/bazel-bin/wire'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] delivered all prefixes, completed 3, rejected 3 truncations
+['blood-http/wire'] delivered all prefixes, completed 3, rejected 3 truncations
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] delivered all prefixes, completed 3, rejected 3 truncations
+['direct/blood/wire'] delivered all prefixes, completed 3, rejected 3 truncations
+['rattle/bazel-bin/wire'] delivered all prefixes, completed 3, rejected 3 truncations
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed gated streaming, repeated 100, refusal, switch and short final
+['direct/blood/wire'] passed gated streaming, repeated 100, refusal, switch and short final
+['rattle/bazel-bin/wire'] passed gated streaming, repeated 100, refusal, switch and short final
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18090
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18090
+['rattle/bazel-bin/wire'] passed fixed empty and chunked binary uploads to 18090
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18091
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18091
+['rattle/bazel-bin/wire'] passed fixed empty and chunked binary uploads to 18091
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18094
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18094
+['rattle/bazel-bin/wire'] passed fixed empty and chunked binary uploads to 18094
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18095
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18095
+['rattle/bazel-bin/wire'] passed fixed empty and chunked binary uploads to 18095
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18092
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18092
+['rattle/bazel-bin/wire'] passed fixed empty and chunked binary uploads to 18092
+18094 passed 88 authority and target cases
+18094 passed bodyless pipeline and exact 100-request lifetime
+18094 passed ordered 100-response prefix of 101 pipelined requests
+18094 preserved header-like payload and rejected signed next length in both pipelines
+18094 matched 13 fixed length expectations
+18094 echoed exact 16 MiB and preserved next response
+18094 passed 300 two-write schedules with exact next response
+18094 closed on eight invalid messages without dispatching the suffix
+18094 preserved one ordered 100-request budget across mixed routes and framing
+18094 completed an independent exchange during two stalled uploads
+18094 did not complete a response after EOF in trailers
+18094 passed fixed and chunked streaming, Expect and interruption
+18095 passed 88 authority and target cases
+18095 passed bodyless pipeline and exact 100-request lifetime
+18095 passed ordered 100-response prefix of 101 pipelined requests
+18095 preserved header-like payload and rejected signed next length in both pipelines
+18095 matched 13 fixed length expectations
+18095 echoed exact 16 MiB and preserved next response
+18095 passed 300 two-write schedules with exact next response
+18095 closed on eight invalid messages without dispatching the suffix
+18095 preserved one ordered 100-request budget across mixed routes and framing
+18095 completed an independent exchange during two stalled uploads
+18095 did not complete a response after EOF in trailers
+18095 passed fixed and chunked streaming, Expect and interruption
+18092 passed 88 authority and target cases
+18092 passed bodyless pipeline and exact 100-request lifetime
+18092 passed ordered 100-response prefix of 101 pipelined requests
+18092 preserved header-like payload and rejected signed next length in both pipelines
+18092 matched 13 fixed length expectations
+18092 echoed exact 16 MiB and preserved next response
+18092 passed 300 two-write schedules with exact next response
+18092 closed on eight invalid messages without dispatching the suffix
+18092 preserved one ordered 100-request budget across mixed routes and framing
+18092 completed an independent exchange during two stalled uploads
+18092 did not complete a response after EOF in trailers
+18092 passed fixed and chunked streaming, Expect and interruption
+Lean and independent wire traces agree on 48 prefixes including completion
+18094 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18094 stream {'incomplete close': 47, 'complete and reused': 1}
+18094 echo {'400 and close': 47, 'complete and reused': 1}
+18095 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18095 stream {'incomplete close': 47, 'complete and reused': 1}
+18095 echo {'400 and close': 47, 'complete and reused': 1}
+18092 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18092 stream {'incomplete close': 47, 'complete and reused': 1}
+18092 echo {'400 and close': 47, 'complete and reused': 1}
+18094 two successful drains, two malformed drains with no successor, premature EOF returned 400 and closed 32 times
+18095 two successful drains, two malformed drains with no successor, premature EOF returned 400 and closed 32 times
+18092 two successful drains, two malformed drains with no successor, premature EOF returned 400 and closed 32 times
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpj6tdb28k/Direct.csproj (in 219 ms).
+  Direct -> /workspace/scratch/tmpj6tdb28k/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.99
+Session pump 3506 GetResult 3594 inner region {'TryOffset': 3454, 'TryLength': 149, 'FilterOffset': 3603, 'HandlerOffset': 3631, 'HandlerLength': 14} outer region {'TryOffset': 54, 'TryLength': 5135, 'FilterOffset': 5189, 'HandlerOffset': 5253, 'HandlerLength': 10}
+'EOFIL.recognizes' does not depend on any axioms
+'EOFIL.translates' does not depend on any axioms
+'EOFIL.beforeCommit' does not depend on any axioms
+'EOFIL.afterCommit' does not depend on any axioms
+'EOFIL.cut' depends on axioms: [propext, Quot.sound]
+
+Session pump 3506 GetResult 3594 inner region {'TryOffset': 3454, 'TryLength': 149, 'FilterOffset': 3603, 'HandlerOffset': 3628, 'HandlerLength': 14} outer region {'TryOffset': 54, 'TryLength': 5132, 'FilterOffset': 5186, 'HandlerOffset': 5250, 'HandlerLength': 10}
+'EOFIL.wrong' does not depend on any axioms
+Lean rejected the reversed filter. After 100, only the original sent 400 on loss of the final LF.
+18094 564 visible ASCII probes and 420 two-write schedules preserved the response boundary or closed on error
+18095 564 visible ASCII probes and 420 two-write schedules preserved the response boundary or closed on error
+18092 564 visible ASCII probes and 420 two-write schedules preserved the response boundary or closed on error
+'Literal.exactSyntax' depends on axioms: [propext, Quot.sound]
+'Literal.segment' depends on axioms: [propext, Quot.sound]
+'LiteralIL.observed' does not depend on any axioms
+'LiteralIL.compiled' depends on axioms: [propext, Quot.sound]
+'LiteralIL.accepts' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp0kyl6qkh/Direct.csproj (in 196 ms).
+  Direct -> /workspace/scratch/tmp0kyl6qkh/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.12
+Lean rejected the changed C# cell. Host and absolute-form accepted a leading percent only in the changed build.
+18094 Host first missing, duplicate, malformed, valid Host [400, 400, 400, 403]
+18095 Host first missing, duplicate, malformed, valid Host [400, 400, 400, 403]
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+MoveNext Host branch 1965 403 throw 2074 region 28 incoming [(1965, 1973)]
+'TunnelIL.noBypass' does not depend on any axioms
+'TunnelIL.cut' depends on axioms: [propext, Quot.sound]
+'TunnelIL.destinationDenial' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp1lq1995u/Direct.csproj (in 176 ms).
+  Direct -> /workspace/scratch/tmp1lq1995u/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.88
+C# IPvFuture and selection snapshots are identical
+18094 destination first missing, duplicate, malformed, valid Host [403, 403, 403, 403]
+MoveNext Host branch 2004 403 throw 738 region 1 incoming [(733, 738)]
+Lean rejected the path to the earlier 403 despite identical selector and literal snapshots
+ok: built wire.main -> changed
+18095 destination first missing, duplicate, malformed, valid Host [403, 403, 403, 403]
+18094 697 coding chains with Expect, final status, close or exact reuse
+18095 697 coding chains with Expect, final status, close or exact reuse
+18092 697 coding chains with Expect, final status, close or exact reuse
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] preserved two metadata boundaries and rejected five invalid or undecodable replies
+['direct/blood/wire'] preserved two metadata boundaries and rejected five invalid or undecodable replies
+['rattle/bazel-bin/wire'] preserved two metadata boundaries and rejected five invalid or undecodable replies
+18094 31 section and delimiter cases with pipeline isolation
+18095 31 section and delimiter cases with pipeline isolation
+18092 31 section and delimiter cases with pipeline isolation
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 31 section and delimiter cases with staged reply isolation
+['direct/blood/wire'] 31 section and delimiter cases with staged reply isolation
+['rattle/bazel-bin/wire'] 31 section and delimiter cases with staged reply isolation
+18094 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18095 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18092 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['direct/blood/wire'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['rattle/bazel-bin/wire'] rejected 23 invalid endings and preserved payload CRLF and following 204
+18094 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+18095 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+18092 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 66 response extension decisions with staged output and exact following 204
+['direct/blood/wire'] 66 response extension decisions with staged output and exact following 204
+['rattle/bazel-bin/wire'] 66 response extension decisions with staged output and exact following 204
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp52nughzr/Direct.csproj (in 154 ms).
+  Direct -> /workspace/scratch/tmp52nughzr/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.00
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedClasses' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedStates' does not depend on any axioms
+'ChunkExtIL.transition' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.terminates' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.grammarIff' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.stopped' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.wrong' does not depend on any axioms
+Lean rejected end of line in state 7 and checked the changed compiled decision.
+ok: built wire.main -> changed
+18094 only the changed reader accepted the unfinished quote on data and zero chunks
+18095 only the changed reader accepted the unfinished quote on data and zero chunks
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpeyun8nby/Direct.csproj (in 286 ms).
+  Direct -> /workspace/scratch/tmpeyun8nby/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.60
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedClasses' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedStates' does not depend on any axioms
+'ChunkExtIL.transition' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.terminates' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.grammarIff' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.stopped' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.layout' does not depend on any axioms
+'ChunkCaller.endSymbol' does not depend on any axioms
+'ChunkCaller.earlyThrow' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.exactCaller' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.changed' does not depend on any axioms
+Both lookup exports identical. Lean rejected the call and checked rejection of an empty extension suffix.
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll', 'serve'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['direct/blood/wire', 'serve'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['rattle/bazel-bin/wire'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 99 interim, 400 final, 19 invalid or unsupported response lines
+['direct/blood/wire'] 99 interim, 400 final, 19 invalid or unsupported response lines
+['rattle/bazel-bin/wire'] 99 interim, 400 final, 19 invalid or unsupported response lines
+18094 301 method, Allow, Expect, HEAD and reuse cases passed
+18094 248 two-write schedules through early 405 or drained reuse passed
+18095 301 method, Allow, Expect, HEAD and reuse cases passed
+18095 248 two-write schedules through early 405 or drained reuse passed
+18092 301 method, Allow, Expect, HEAD and reuse cases passed
+18092 248 two-write schedules through early 405 or drained reuse passed
+Fixture refused a port already owned by another listener
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp94l5276e/Direct.csproj (in 96 ms).
+  Direct -> /workspace/scratch/tmp94l5276e/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:04.81
+Identical method CIL and cells. Only the changed 405 advertised the POST it refused.
+'MethodsIL.implementsContract' depends on axioms: [propext]
+'MethodsIL.inviteOnlyAllowed' depends on axioms: [propext]
+'AllowIL.discoverable' depends on axioms: [propext]
+'AllowIL.refused' depends on axioms: [propext]
+Lean refused the altered Allow array even though method decisions were unchanged
+18094 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18095 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18092 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+  Determining projects to restore...
+  Restored /workspace/scratch/tmptohuru84/Direct.csproj (in 130 ms).
+  Direct -> /workspace/scratch/tmptohuru84/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.41
+Both tag preconditions, first status 412
+Both tag preconditions, first status 304
+Tag and condition CIL, tokens and arrays agree. The changed caller chose the wrong comparison.
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'TagCaller.comparison' depends on axioms: [propext, Quot.sound]
+Lean rejected the changed caller using weak comparison for If-Match
+18094 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+18095 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+18092 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'DateGate.latest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.ordered' depends on axioms: [propext]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpdtj89m9t/csharp/Direct.csproj (in 166 ms).
+  Direct -> /workspace/scratch/tmpdtj89m9t/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.24
+'CenturyIL.exact' depends on axioms: [propext, Quot.sound]
+18094 selected 2076 at -1 and 0, then 1976 at +1 second
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmpdtj89m9t/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:08.19
+Lean rejected blt.s replacing ble.s at the 50-year anniversary
+18094 strict comparison mutant failed at equality
+ok: built wire.main -> wire
+18095 selected 2076 at -1 and 0, then 1976 at +1 second
+Frozen-clock Rattle build is a separate compatibility experiment
+18094 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+18095 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+18092 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp_rdvc4z1/cs/Direct.csproj (in 114 ms).
+  Direct -> /workspace/scratch/tmp_rdvc4z1/cs/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.42
+.NET 528 equivalent tail requests matched exact offsets and bytes
+.NET 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+ok: built wire.main -> wire
+Blood 528 equivalent tail requests matched exact offsets and bytes
+Blood 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+2026/12/23 09:22:07 Downloading https://releases.bazel.build/9.4.0/release/bazel-9.4.0-linux-x86_64...
+Extracting Bazel installation...
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //:wire (1 packages loaded)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+
+ERROR: no such package 'grant': BUILD file not found in any of the following directories. Add a BUILD file to a directory to mark it as a package.
+ - grant
+ERROR: /workspace/scratch/tmp_rdvc4z1/BUILD.bazel:2:14: no such package 'grant': BUILD file not found in any of the following directories. Add a BUILD file to a directory to mark it as a package.
+ - grant and referenced by '//:wire'
+ERROR: Analysis of target '//:wire' failed; build aborted: Analysis failed
+INFO: Elapsed time: 15.921s, Critical Path: 0.08s
+INFO: 1 process: 1 internal.
+ERROR: Build did NOT complete successfully
+Traceback (most recent call last):
+  File "/workspace/http11/evidence/check-range-spans.py", line 102, in <module>
+    if __name__=='__main__': main(sys.argv[1] if len(sys.argv)>1 else 'native')
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/http11/evidence/check-range-spans.py", line 87, in main
+    for cmd,port,label in builds(Path(tmp),mode):
+                          ^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/http11/evidence/check-range-spans.py", line 60, in builds
+    subprocess.run(['bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch','build',':wire'],cwd=work,check=True)
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['bazel', '--output_user_root=/workspace/scratch/cache/bazel', '--batch', 'build', ':wire']' returned non-zero exit status 1.

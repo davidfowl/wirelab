@@ -1,0 +1,382 @@
+#[cfg(feature = "contracts")]
+use reset as reset_content;
+#[cfg(not(feature = "contracts"))]
+mod reset_content {
+    pub fn publish(status: usize, size: usize) -> u8 {
+        if status == 205 && size > 0 { 0 } else { 1 }
+    }
+}
+use crate::policy::{self, Length, Mode, Role};
+use std::io::BufRead;
+
+const MAX_BODY: usize = 16777216;
+
+pub struct Head {
+    pub method: String,
+    pub target: String,
+    pub authority: String,
+    pub status: usize,
+    pub mode: Mode,
+    pub size: usize,
+    pub close: bool,
+    pub expect: bool,
+    pub refused_expectation: bool,
+    pub willing: bool,
+    pub protocols: usize,
+    pub unsupported: bool,
+    pub too_large: bool,
+    pub fields: Vec<(String, Vec<u8>)>,
+}
+
+// Line content limit excludes CRLF. Section budgets include every delimiter.
+pub const LINE_WIRE: usize = 8192 + 2;
+const SECTION: usize = 65536;
+
+pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Option<bool> {
+    out.clear();
+    let cap = limit.min(LINE_WIRE).checked_sub(2)?;
+    let mut after_cr = false;
+    loop {
+        let block = reader.fill_buf().ok()?;
+        if block.is_empty() {
+            return if out.is_empty() && !after_cr { Some(false) } else { None };
+        }
+        let mut used = 0;
+        let mut complete = false;
+        for &b in block {
+            used += 1;
+            match crate::line_table::step(b, after_cr) {
+                1 if out.len() < cap => out.push(b),
+                2 => after_cr = true,
+                3 => { complete = true; break; }
+                _ => return None,
+            }
+        }
+        reader.consume(used);
+        if complete { return Some(true); }
+    }
+}
+
+pub fn token(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c)
+}
+
+pub fn trim(mut s: &[u8]) -> &[u8] {
+    while !s.is_empty() && (s[0] == 32 || s[0] == 9) {
+        s = &s[1..];
+    }
+    while !s.is_empty() && (s[s.len() - 1] == 32 || s[s.len() - 1] == 9) {
+        s = &s[..s.len() - 1];
+    }
+    s
+}
+
+pub fn number(s: &[u8], base: usize) -> Option<usize> {
+    if s.is_empty() {
+        return None;
+    }
+    let mut n = 0;
+    for &c in s {
+        let d = (c as char).to_digit(base as u32)? as usize;
+        n = n * base + d;
+        if n > MAX_BODY {
+            return None;
+        }
+    }
+    Some(n)
+}
+
+fn fields<R: BufRead>(reader: &mut R, mut budget: usize) -> Option<Vec<(String, Vec<u8>)>> {
+    let mut result = Vec::new();
+    let mut raw = Vec::new();
+    loop {
+        if !line(reader, &mut raw, budget)? {
+            return None;
+        }
+        budget -= raw.len() + 2;
+        if raw.is_empty() {
+            return Some(result);
+        }
+        if result.len() >= 100 {
+            return None;
+        }
+        let colon = raw.iter().position(|&c| c == b':')?;
+        if colon == 0 || !raw[..colon].iter().all(|&c| token(c)) {
+            return None;
+        }
+        let key = std::str::from_utf8(&raw[..colon])
+            .ok()?
+            .to_ascii_lowercase();
+        let value = trim(&raw[colon + 1..]);
+        if value.iter().any(|&c| (c < 32 && c != 9) || c == 127) {
+            return None;
+        }
+        result.push((key, value.to_vec()));
+    }
+}
+
+fn version_error(v: &[u8]) -> usize {
+    if v.len()!=8 || !v.starts_with(b"HTTP/") || v[6]!=b'.'
+        || !v[5].is_ascii_digit() || !v[7].is_ascii_digit() { return 400; }
+    crate::version_table::step(v[5]-48,v[7]-48)
+}
+
+pub fn unsupported_major(line: &[u8]) -> bool {
+    let mut parts=line.splitn(3, |&b| b==b' ');
+    let method=parts.next().unwrap_or_default();
+    let target=parts.next().unwrap_or_default();
+    let version=parts.next().unwrap_or_default();
+    version_error(version)==505 && !method.is_empty() && method.iter().copied().all(token)
+        && !target.is_empty() && target.iter().all(|&b| b.is_ascii_graphic() && b!=b'#')
+}
+
+pub fn read_head<R: BufRead>(
+    reader: &mut R,
+    start: &[u8],
+    response_to: Option<&str>,
+) -> Option<Head> {
+    let mut parts = start.splitn(3, |&c| c == b' ');
+    let first = std::str::from_utf8(parts.next()?).ok()?;
+    let second = std::str::from_utf8(parts.next()?).ok()?;
+    let last = parts.next()?;
+    let mut status = 0;
+    let mut role = Role::Request;
+    if let Some(method) = response_to {
+        if version_error(first.as_bytes()) != 0 || second.len() != 3
+            || !last.iter().all(|&c| c == 9 || (c >= 32 && c != 127)) {
+            return None;
+        }
+        status = number(second.as_bytes(), 10)?;
+        if !(100..=599).contains(&status) {
+            return None;
+        }
+        role = if status == 101 || (method == "CONNECT" && status / 100 == 2) {
+            Role::Handoff
+        } else if method == "HEAD" || status < 200 || status == 204 || status == 304 {
+            Role::NoBody
+        } else {
+            Role::Response
+        };
+    } else {
+        if version_error(last) != 0
+            || first.is_empty()
+            || !first.bytes().all(token)
+            || second.is_empty()
+            || !second.bytes().all(|c| c.is_ascii_graphic() && c != b'#')
+        {
+            return None;
+        }
+    }
+    let mut headers = fields(reader, SECTION.checked_sub(start.len()+2)?)?;
+    let mut host = None;
+    let mut canonical: Option<&[u8]> = None;
+    let mut preferences = crate::codings::Chain::new();
+    let mut coding = crate::codings::Chain::new();
+    let mut close = false;
+    let mut empty_options = 0;
+    let mut empty_protocols = 0;
+    let mut protocols = 0;
+    let mut expectations = crate::expectations::Expectations::new();
+    for (key, value) in &headers {
+        if response_to == Some("CONNECT") && status / 100 == 2 &&
+            (key == "content-length" || key == "transfer-encoding") { continue; }
+        match key.as_str() {
+            "host" if response_to.is_none() => {
+                if host.is_some() {
+                    return None;
+                }
+                host = Some(std::str::from_utf8(value).ok()?);
+            }
+            "content-length" => {
+                for member in value.split(|&c| c == b',') {
+                    let mut digits = trim(member);
+                    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+                        return None;
+                    }
+                    while digits.len() > 1 && digits[0] == b'0' {
+                        digits = &digits[1..];
+                    }
+                    if let Some(old) = canonical {
+                        if digits != old { return None; }
+                    }
+                    canonical = Some(digits);
+                }
+            }
+            "te" if response_to.is_none() => preferences.preference(value)?,
+            "transfer-encoding" => coding.push(value)?,
+            "expect" if response_to.is_none() => expectations.push(value)?,
+            "upgrade" if response_to.is_none() || status == 101 => {
+                for item in value.split(|&c| c == b',').map(trim) {
+                    if item.is_empty() {
+                        empty_protocols += 1;
+                        if empty_protocols > 16 { return None; }
+                        continue;
+                    }
+                    let mut parts = item.split(|&c| c == b'/');
+                    let name = parts.next()?;
+                    let version = parts.next();
+                    if name.is_empty() || !name.iter().copied().all(token)
+                        || version.is_some_and(|v| v.is_empty() || !v.iter().copied().all(token))
+                        || parts.next().is_some() { return None; }
+                    let hit = name.eq_ignore_ascii_case(b"fixture") && version == Some(&b"1"[..]);
+                    protocols = crate::upgrade_table::step(protocols,hit);
+                }
+            }
+            "connection" => {
+                for item in value.split(|&c| c == b',').map(trim) {
+                    if item.is_empty() {
+                        empty_options += 1;
+                        if empty_options > 16 { return None; }
+                        continue;
+                    }
+                    if !item.iter().all(|b| token(*b)) { return None; }
+                    if item.eq_ignore_ascii_case(b"close") {
+                        close = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // A closing interim response ends here, even if more bytes are buffered.
+    if response_to.is_some() && status < 200 && close { return None; }
+    let (target, authority) = if response_to.is_none() {
+        crate::target::resolve(first, second, host?)?
+    } else {
+        (String::new(), String::new())
+    };
+    // Keep arbitrarily large syntactically valid metadata distinct from
+    // malformed input. Size is never used for allocation when over limit.
+    let size = canonical.map(|ds| number(ds, 10).unwrap_or(MAX_BODY + 1));
+    let length = if size.is_some() {
+        Length::Valid
+    } else {
+        Length::Absent
+    };
+    let (transfer, unsupported) = coding.finish()?;
+    // Sender prohibitions are checked separately from body-length precedence.
+    // A successful CONNECT has its own rule to ignore framing fields.
+    if response_to.is_some() && !matches!(role, Role::Handoff) {
+        let coded = !matches!(transfer, policy::Transfer::Absent);
+        if !crate::guard::allows(status, size.is_some(), coded) {
+            return None;
+        }
+    }
+    let mode = policy::select(role, transfer, length);
+    if mode == Mode::Reject {
+        return None;
+    }
+    // Keep CONNECT's raw Host for the local tunnel eligibility check.
+    // Ordinary consumers must see the same origin through either interface.
+    if response_to.is_none() && first != "CONNECT" && host != Some(authority.as_str()) {
+        for (name, value) in &mut headers {
+            if name == "host" {
+                *value = authority.as_bytes().to_vec();
+            }
+        }
+    }
+    Some(Head {
+        method: first.to_string(),
+        target,
+        authority,
+        status,
+        mode,
+        size: size.unwrap_or(0),
+        close: close || mode == Mode::Eof,
+        expect: expectations.state == 1,
+        refused_expectation: expectations.state == 2,
+        too_large: mode == Mode::Fixed && size.unwrap_or(0) > MAX_BODY,
+        unsupported: unsupported && matches!(mode, Mode::Eof | Mode::Chunks),
+        willing: preferences.willing,
+        protocols,
+        fields: headers,
+    })
+}
+
+// Bounded reads stop exactly at the current fixed body or chunk boundary.
+fn forward<R: BufRead, W: std::io::Write>(
+    r: &mut R, out: &mut W, mut left: usize
+) -> Option<()> {
+    while left > 0 {
+        let available = r.fill_buf().ok()?;
+        let n = left.min(available.len()).min(8192);
+        if n == 0 { return None; }
+        out.write_all(&available[..n]).ok()?;
+        r.consume(n);
+        left -= n;
+    }
+    Some(())
+}
+
+pub type Trailers = Vec<(String, Vec<u8>)>;
+
+pub fn trailer_block(fields: &Trailers, trace_only: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, value) in fields {
+        if !trace_only || name == "x-trace" {
+            out.extend_from_slice(name.as_bytes());
+            out.push(b':');
+            out.extend_from_slice(value);
+            out.extend_from_slice(b"\r\n");
+        }
+    }
+    out.extend_from_slice(b"\r\n");
+    out
+}
+
+pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {
+    if h.unsupported || h.too_large { return None; }
+    match h.mode {
+        Mode::Empty | Mode::Switch => {}
+        Mode::Fixed => forward(r, out, h.size)?,
+        Mode::Eof => {
+            let mut remaining = MAX_BODY;
+            loop {
+                let n = r.fill_buf().ok()?.len().min(8192);
+                if n == 0 { break; }
+                remaining = remaining.checked_sub(n)?;
+                forward(r, out, n)?;
+            }
+        }
+        Mode::Chunks => {
+            let mut raw = Vec::new();
+            let mut overhead: usize = 1048576;
+            let mut remaining = MAX_BODY;
+            loop {
+                if !line(r, &mut raw, LINE_WIRE)? {
+                    return None;
+                }
+                overhead = overhead.checked_sub(raw.len() + 4)?;
+                let count = crate::extensions::size(&raw)?;
+                if count == 0 {
+                    let trailers = fields(r, SECTION)?;
+                    for (name, _) in &trailers {
+                        if matches!(
+                            name.as_str(),
+                            "host" | "content-length" | "transfer-encoding" | "connection"
+                            | "te" | "trailer" | "upgrade" | "expect" | "authorization"
+                            | "range" | "if-range" | "if-modified-since" | "if-unmodified-since" | "if-match" | "if-none-match" | "proxy-authorization" | "content-type" | "content-encoding"
+                        ) {
+                            return None;
+                        }
+                    }
+                    return Some(trailers);
+                }
+                remaining = remaining.checked_sub(count)?;
+                forward(r, out, count)?;
+                if !line(r, &mut raw, 2)? {
+                    return None;
+                }
+            }
+        }
+        Mode::Reject => return None,
+    }
+    Some(Vec::new())
+}
+
+pub fn read_body<R: BufRead>(r: &mut R, h: &Head) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    pump(r, h, &mut data)?;
+    if reset_content::publish(h.status,data.len()) == 0 { return None; }
+    Some(data)
+}

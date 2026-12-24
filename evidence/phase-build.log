@@ -1,0 +1,81 @@
+Another command holds the output base lock: 
+pid=703347
+owner=client
+cwd=/workspace/http11/rattle
+
+Waiting for it to complete...
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: closechecktn4gz1ts
+Loading: 0 packages loaded
+    currently loading: closechecktn4gz1ts
+Loading: 0 packages loaded
+    currently loading: closechecktn4gz1ts
+Loading: 0 packages loaded
+    currently loading: closechecktn4gz1ts
+Analyzing: target //closechecktn4gz1ts:wire (1 packages loaded)
+Analyzing: target //closechecktn4gz1ts:wire (1 packages loaded)
+Analyzing: target //closechecktn4gz1ts:wire (1 packages loaded)
+Analyzing: target //closechecktn4gz1ts:wire (2 packages loaded)
+Analyzing: target //closechecktn4gz1ts:wire (5 packages loaded)
+Analyzing: target //closechecktn4gz1ts:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //closechecktn4gz1ts:wire (5 packages loaded, 6 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (12 packages loaded, 57 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (21 packages loaded, 171 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (56 packages loaded, 2574 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (60 packages loaded, 4531 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (117 packages loaded, 4563 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (129 packages loaded, 4767 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (154 packages loaded, 6593 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (173 packages loaded, 7654 targets configured)
+
+Analyzing: target //closechecktn4gz1ts:wire (178 packages loaded, 8228 targets configured)
+
+INFO: Analyzed target //closechecktn4gz1ts:wire (178 packages loaded, 8336 targets configured).
+[1 / 1] no actions running
+[24 / 83] Running the interface step of //closechecktn4gz1ts/chain:chain; 0s processwrapper-sandbox ... (2 actions, 1 running)
+[35 / 83] checking cached actions
+[36 / 83] Checking the contracts of //closechecktn4gz1ts/lines:lines; 0s processwrapper-sandbox ... (3 actions running)
+[40 / 83] Checking the contracts of //closechecktn4gz1ts/lines:lines; 3s processwrapper-sandbox ... (4 actions, 3 running)
+[40 / 83] Checking the contracts of //closechecktn4gz1ts/lines:lines; 5s processwrapper-sandbox ... (4 actions running)
+[41 / 83] Checking the contracts of //closechecktn4gz1ts/framing:framing; 6s processwrapper-sandbox ... (4 actions, 3 running)
+[43 / 83] Checking the theorem of //closechecktn4gz1ts/grant:grant.tests; 4s processwrapper-sandbox ... (4 actions running)
+[44 / 83] Checking the theorem of //closechecktn4gz1ts/lines:lines; 2s processwrapper-sandbox ... (4 actions, 3 running)
+[44 / 83] Checking the theorem of //closechecktn4gz1ts/lines:lines; 10s processwrapper-sandbox ... (4 actions running)
+[48 / 83] Checking the typing of //closechecktn4gz1ts/chain:chain; 1s processwrapper-sandbox ... (4 actions running)
+[49 / 83] Checking the typing of //closechecktn4gz1ts/chain:chain; 2s processwrapper-sandbox ... (4 actions running)
+[53 / 83] Checking the typing of //closechecktn4gz1ts/chain:chain; 4s processwrapper-sandbox ... (3 actions running)
+[71 / 83] Checking the typing of //closechecktn4gz1ts/framing:framing; 9s processwrapper-sandbox ... (2 actions, 1 running)
+[73 / 83] Checking the contracts of //closechecktn4gz1ts/grant:grant; 1s processwrapper-sandbox
+[76 / 83] [Prepa] Checking the theorem of //closechecktn4gz1ts:wire ... (2 actions, 0 running)
+[76 / 83] Checking the theorem of //closechecktn4gz1ts:wire.tests; 1s processwrapper-sandbox ... (3 actions running)
+[77 / 83] Checking the theorem of //closechecktn4gz1ts:wire; 2s processwrapper-sandbox ... (2 actions running)
+[78 / 83] Checking the theorem of //closechecktn4gz1ts:wire; 11s processwrapper-sandbox ... (2 actions, 1 running)
+[78 / 83] Checking the theorem of //closechecktn4gz1ts:wire; 13s processwrapper-sandbox ... (2 actions running)
+[79 / 83] Checking the theorem of //closechecktn4gz1ts:wire; 14s processwrapper-sandbox
+[79 / 83] Checking the theorem of //closechecktn4gz1ts:wire; 25s processwrapper-sandbox
+[80 / 83] [Prepa] Checking the verdict of //closechecktn4gz1ts:wire
+[80 / 83] Checking the verdict of //closechecktn4gz1ts:wire; 1s processwrapper-sandbox
+[80 / 83] Checking the verdict of //closechecktn4gz1ts:wire; 11s processwrapper-sandbox
+[80 / 83] Checking the verdict of //closechecktn4gz1ts:wire; 42s processwrapper-sandbox
+[81 / 83] [Prepa] RattlePublish closechecktn4gz1ts/wire
+INFO: Found 1 target...
+Target //closechecktn4gz1ts:wire up-to-date:
+  bazel-bin/closechecktn4gz1ts/wire
+INFO: Elapsed time: 254.426s, Critical Path: 112.70s
+INFO: 34 processes: 49 action cache hit, 5 internal, 29 processwrapper-sandbox.
+INFO: Build completed successfully, 34 total actions

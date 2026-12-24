@@ -1,0 +1,22 @@
+emit-ir: 46 shards -> /workspace/scratch/tmp58ayx875/original
+select 2 definitions checked 48 cells f5e3a785179e098f33c8da7ebdaca93366c88f2e08b79fb107433aea6a882252
+coding_step 1 definitions checked 10 cells 04cb07ba535205847c8319e930179292def443b3a0274d7821a91f8cc87535e9
+line_step 1 definitions checked 512 cells 339ab0a9fc175a25f493ca1cfe06e9315e4933f54c1f3393995410d5d106470c
+'BloodIR.framing' does not depend on any axioms
+'BloodIR.sameDecision' depends on axioms: [propext]
+'BloodIR.satisfies' depends on axioms: [propext]
+'BloodIR.ordered' depends on axioms: [propext, Quot.sound]
+'BloodIR.request' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodIR.raw' does not depend on any axioms
+'BloodIR.byte' depends on axioms: [propext, Quot.sound]
+'BloodIR.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+bootstrap: linked blood0 from 46 objects
+All 48 modes from linked IR match Lean 86edff1c2c2d366c2ae4fb76ac4310a3c8a94a9b5adb75ddda7c3542a2fcb99d
+emit-ir: 46 shards -> /workspace/scratch/tmp58ayx875/wrong_cells
+select 2 definitions checked 48 cells 71cc66e2204076d8610a438083037df46f998b358c4fbf66d3569c529c73581a
+coding_step 1 definitions checked 10 cells 535940691a7ae7ca49eca02713e8e47c6ceb9a974792d71a113dad37ebaf879d
+line_step 1 definitions checked 512 cells fa7e7ff5fb3eb964c4711b9dc308b78b320708d0639d543ada3377d812c17bac
+Lean rejected altered fixed framing, duplicate chunked and bare LF decisions
+emit-ir: 46 shards -> /workspace/scratch/tmp58ayx875/wrong_stride
+select 2 definitions checked 48 cells 71cc66e2204076d8610a438083037df46f998b358c4fbf66d3569c529c73581a
+The LLVM reader rejected the changed indexing instructions

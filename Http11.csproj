@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TargetFramework>net11.0</TargetFramework>
+    <NuGetAudit>false</NuGetAudit>
+    <NoWarn>$(NoWarn);162;164;168</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs;Tests.cs;Http.cs" />
+    <Reference Include="DafnyRuntime">
+      <HintPath>$(DAFNY_HOME)/DafnyRuntime.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

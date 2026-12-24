@@ -1,0 +1,213 @@
+{
+  "archive_sha256": "f82a10e2b6bd5c247bacbe2c4c07f625f9627b19a8a682fca28ce6d57013c81a",
+  "records": {
+    "CVE-2008-2364": {
+      "authority": "redhat",
+      "published": "2008-06-13T18:00:00.000Z",
+      "record_sha256": "c67a10904c474d1f1974bf555358cfb22530f91b65ad0dedae1ed4a97823b895",
+      "updated": "2024-08-07T08:58:02.106Z",
+      "vendor_publications": []
+    },
+    "CVE-2011-3192": {
+      "authority": "redhat",
+      "published": "2011-08-29T15:00:00.000Z",
+      "record_sha256": "2d433481d95ef70b59ee7fa2cc3315921e03736e0bf9c1c4fa9279af33722335",
+      "updated": "2024-08-06T23:29:55.461Z",
+      "vendor_publications": []
+    },
+    "CVE-2017-7529": {
+      "authority": "redhat",
+      "published": "2017-07-13T13:00:00.000Z",
+      "record_sha256": "3c3302981321882be1c2f999bade3689d889c5cfa152ba57b640ff9393803690",
+      "updated": "2024-09-16T18:39:56.411Z",
+      "vendor_publications": []
+    },
+    "CVE-2018-12122": {
+      "authority": "nodejs",
+      "published": "2018-11-28T17:00:00.000Z",
+      "record_sha256": "3fa2e61ddb48306db06384c1d56fb39b2556e3b83bcf012f0f6921916057ffb1",
+      "updated": "2026-10-08T21:14:00.666Z",
+      "vendor_publications": [
+        "https://nodejs.org/en/blog/vulnerability/november-2018-security-releases/"
+      ]
+    },
+    "CVE-2019-5737": {
+      "authority": "nodejs",
+      "published": "2019-03-28T16:20:28.000Z",
+      "record_sha256": "0373eb9bdc8b1990a0438ba841a2982bfc8f096f6ac3e65a2ffbfa88d05776e7",
+      "updated": "2024-08-04T20:01:52.386Z",
+      "vendor_publications": [
+        "https://nodejs.org/en/blog/vulnerability/february-2019-security-releases/"
+      ]
+    },
+    "CVE-2020-8251": {
+      "authority": "hackerone",
+      "published": "2020-09-18T20:11:43.000Z",
+      "record_sha256": "88fc0774a46b5720e834b3c0ee6662fab32da44f873852f44340ea23ee0e74ba",
+      "updated": "2025-04-30T22:24:26.013Z",
+      "vendor_publications": [
+        "https://nodejs.org/en/blog/vulnerability/september-2020-security-releases/"
+      ]
+    },
+    "CVE-2022-22720": {
+      "authority": "apache",
+      "published": "2022-03-14T10:15:29.000Z",
+      "record_sha256": "60b8f4a07798331e86be7ba0839c2ea2ea4f620fbc65fdc05c9646499e27162c",
+      "updated": "2024-08-03T03:21:48.980Z",
+      "vendor_publications": [
+        "https://httpd.apache.org/security/vulnerabilities_24.html"
+      ]
+    },
+    "CVE-2022-32213": {
+      "authority": "hackerone",
+      "published": "2022-07-14T00:00:00.000Z",
+      "record_sha256": "5f14d4be7c5bac684ba2f2c28a29e7e3d9bfb9ee1c5e0aa041519939c485ad3c",
+      "updated": "2025-04-30T22:24:45.103Z",
+      "vendor_publications": [
+        "https://nodejs.org/en/blog/vulnerability/july-2022-security-releases/"
+      ]
+    },
+    "CVE-2022-32215": {
+      "authority": "hackerone",
+      "published": "2022-07-14T00:00:00.000Z",
+      "record_sha256": "94ab229d6376856d3e5b4e4f97aad619741334617572cec55ef81d2defae6a3d",
+      "updated": "2025-04-30T22:24:42.485Z",
+      "vendor_publications": [
+        "https://nodejs.org/en/blog/vulnerability/july-2022-security-releases/"
+      ]
+    },
+    "CVE-2022-35256": {
+      "authority": "hackerone",
+      "published": "2022-12-05T00:00:00.000Z",
+      "record_sha256": "b6593245e633633ea244f7fd2d88df19417a063acaabe26e195c3d416fc06482",
+      "updated": "2025-04-30T22:24:47.709Z",
+      "vendor_publications": []
+    },
+    "CVE-2023-30589": {
+      "authority": "hackerone",
+      "published": "2023-06-30T23:39:59.161Z",
+      "record_sha256": "e32bb5585b906ab476cb2cec60f71d195c2900d4ff0f7b059c58b9179b546f13",
+      "updated": "2026-10-08T21:13:51.947Z",
+      "vendor_publications": []
+    },
+    "CVE-2023-39326": {
+      "authority": "Go",
+      "published": "2023-12-06T16:27:53.832Z",
+      "record_sha256": "6869880f91bb76a67bb680c3f3d7d12e1e45542367053a9bbb31a57af1b166bd",
+      "updated": "2025-02-13T17:02:50.990Z",
+      "vendor_publications": [
+        "https://go.dev/cl/547335",
+        "https://go.dev/issue/64433",
+        "https://pkg.go.dev/vuln/GO-2023-2382"
+      ]
+    },
+    "CVE-2023-46589": {
+      "authority": "apache",
+      "published": "2023-11-28T15:31:52.366Z",
+      "record_sha256": "118ac96916f1af4212d9ac1ec920e6b427f4421858ef1d92d97e6657ae05cb6e",
+      "updated": "2025-10-29T12:00:24.622Z",
+      "vendor_publications": [
+        "https://lists.apache.org/thread/0rqq6ktozqc42ro8hhxdmmdjm1k1tpxr"
+      ]
+    },
+    "CVE-2024-1135": {
+      "authority": "@huntr_ai",
+      "published": "2024-04-16T00:00:14.938Z",
+      "record_sha256": "8437870f8333c20496cb97fe8f75efd27d5685409f3d7e96a1c3e7965c563eeb",
+      "updated": "2025-02-13T17:27:34.444Z",
+      "vendor_publications": []
+    },
+    "CVE-2024-22019": {
+      "authority": "hackerone",
+      "published": "2024-02-20T01:31:08.092Z",
+      "record_sha256": "dbc1ce1514d767287646fcae0a3ba5ad911dae7853cf1de7d80cdfcab9806b53",
+      "updated": "2025-11-04T16:11:10.950Z",
+      "vendor_publications": []
+    },
+    "CVE-2024-23326": {
+      "authority": "GitHub_M",
+      "published": "2024-06-04T20:05:48.230Z",
+      "record_sha256": "2767f030983e6b841eac171786d0b0412756c73fa24d80d560cec461a7cba068",
+      "updated": "2024-08-01T22:59:32.189Z",
+      "vendor_publications": [
+        "https://github.com/envoyproxy/envoy/security/advisories/GHSA-vcf8-7238-v74c"
+      ]
+    },
+    "CVE-2024-24791": {
+      "authority": "Go",
+      "published": "2024-07-02T21:28:25.677Z",
+      "record_sha256": "4b594e9790ed36876d092a319299dd6dd34a956a418b582a2ad66d4847e8c500",
+      "updated": "2024-10-04T15:02:46.565Z",
+      "vendor_publications": [
+        "https://go.dev/cl/591255",
+        "https://go.dev/issue/67555",
+        "https://pkg.go.dev/vuln/GO-2024-2963"
+      ]
+    },
+    "CVE-2025-22871": {
+      "authority": "Go",
+      "published": "2025-04-08T20:04:34.769Z",
+      "record_sha256": "7fab7902300f63c1eabdb7abaa64102559a5e2c6fcd09783e18cfadbc0031d76",
+      "updated": "2026-05-12T12:04:11.015Z",
+      "vendor_publications": [
+        "https://go.dev/cl/652998",
+        "https://go.dev/issue/71988",
+        "https://pkg.go.dev/vuln/GO-2025-3563"
+      ]
+    },
+    "CVE-2025-31699": {
+      "authority": "apache",
+      "published": "2026-10-21T18:22:28.383Z",
+      "record_sha256": "fe8f7ad3725a957acf01da8425be5a94bf6dcfe3b73f0b9017784dc44d7b9cdb",
+      "updated": "2026-10-23T11:06:22.325Z",
+      "vendor_publications": [
+        "https://lists.apache.org/thread/r95dq29ywcd1f4x30snxlqmb12z4s4kc"
+      ]
+    },
+    "CVE-2025-43859": {
+      "authority": "GitHub_M",
+      "published": "2025-04-24T18:15:53.328Z",
+      "record_sha256": "4ea9c7739f0be4992727056b97fad9436f188ca1a0aefb19e7dc9771d70b5bb9",
+      "updated": "2025-04-24T19:02:45.130Z",
+      "vendor_publications": [
+        "https://github.com/python-hyper/h11/security/advisories/GHSA-vqfr-h8mv-ghfj"
+      ]
+    },
+    "CVE-2025-55315": {
+      "authority": "microsoft",
+      "published": "2025-10-14T17:00:10.371Z",
+      "record_sha256": "ba58a1ba496c33aa59b18a4e1364406e807661ef96d0ffcd8a1ad9a5d44bfa6d",
+      "updated": "2026-02-22T17:24:12.183Z",
+      "vendor_publications": [
+        "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-55315"
+      ]
+    },
+    "CVE-2025-55702": {
+      "authority": "apache",
+      "published": "2026-10-21T18:24:21.377Z",
+      "record_sha256": "8daa48e699cff2548da521a3348c18fa5a6232dd21a7407abedb472aa462d0a2",
+      "updated": "2026-10-23T11:06:22.172Z",
+      "vendor_publications": [
+        "https://lists.apache.org/thread/r95dq29ywcd1f4x30snxlqmb12z4s4kc"
+      ]
+    },
+    "CVE-2026-43974": {
+      "authority": "EEF",
+      "published": "2026-06-08T14:12:36.957Z",
+      "record_sha256": "8145687b782f1d000106a2a856d40fa2863308b79bded3b471fa901e8b73b2d1",
+      "updated": "2026-12-09T09:44:18.956Z",
+      "vendor_publications": [
+        "https://cna.erlef.org/cves/CVE-2026-43974.html"
+      ]
+    },
+    "CVE-2026-88092": {
+      "authority": "microsoft",
+      "published": "2026-10-13T19:01:11.483Z",
+      "record_sha256": "af9c6662c888e2038bf1fd7f791bb87a3dc6e20a43f6b70a3674844b3dd065af",
+      "updated": "2026-12-15T23:09:59.880Z",
+      "vendor_publications": [
+        "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-88092"
+      ]
+    }
+  }
+}

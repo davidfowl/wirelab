@@ -1,0 +1,4 @@
+'Teardown.exactPrefix' depends on axioms: [propext]
+'Teardown.limit' depends on axioms: [propext, Quot.sound]
+Lean rejected read at cutoff against the independent bound
+Lean rejected oversized read against the independent bound

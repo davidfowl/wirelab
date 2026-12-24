@@ -1,0 +1,23 @@
+fbc4f300dec209c52db6fdc26dec93397d17f40104c54bff90b8dba8d3be9c91  direct/csharp/bin/Release/net11.0/Direct.dll
+6bb54d9f0abe106efaa2d14d190ecff792c2bd67fdc4de1656c1f95d0e791c8e  direct/blood/wire
+185dbb3d708d559bc183361c1586401e65e1d29026da78c8d2cdcb3ee81f0ab9  rattle/bazel-bin/wire
+24 mapped records. Source sets and referenced declaration names agree. Proof execution is separate.
+24 mapped records. Source sets and referenced declaration names agree. Proof execution is separate.
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 24 early finals closed without release or output
+['direct/blood/wire'] 24 early finals closed without release or output
+['rattle/bazel-bin/wire'] 24 early finals closed without release or output
+18094 18 early method refusals closed across fixed and chunked cuts
+18095 18 early method refusals closed across fixed and chunked cuts
+18092 18 early method refusals closed across fixed and chunked cuts
+24 mapped records. Source sets and referenced declaration names agree. Proof execution is separate.
+Upload 740 747 bytes 7
+Upload 1736 1752 bytes 16
+Upload 1752 1760 bytes 8
+Upload 859 948 bytes 89
+'ExpectPool.skipFinal' does not depend on any axioms
+'ExpectPool.witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ExpectPool.noRelease' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ExpectPool.across' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ExpectPool.front' does not depend on any axioms
+'ExpectPool.back' depends on axioms: [propext, Quot.sound]
+Proof and wire checks complete

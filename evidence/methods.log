@@ -1,0 +1,19 @@
+18094 301 method, Allow, Expect, HEAD and reuse cases passed
+18095 301 method, Allow, Expect, HEAD and reuse cases passed
+18092 301 method, Allow, Expect, HEAD and reuse cases passed
+18094 two successful drains, two malformed drains with no successor, EOF outcomes {400: 0, 'silent': 32}
+18095 two successful drains, two malformed drains with no successor, EOF outcomes {400: 32, 'silent': 0}
+18092 two successful drains, two malformed drains with no successor, EOF outcomes {400: 32, 'silent': 0}
+Fixture refused a port already owned by another listener
+Identical method CIL and cells. Only the changed 405 advertised the POST it refused.
+'MethodsIL.implementsContract' depends on axioms: [propext]
+'MethodsIL.inviteOnlyAllowed' depends on axioms: [propext]
+'AllowIL.refused' depends on axioms: [propext]
+Lean refused the altered Allow array even though method decisions were unchanged
+Lean rejected the rebuilt C# method admitting POST on a read-only resource
+src/Lib.antt: 121 declaration(s) admitted, 0 rejected, 0 with holes
+Negative control passed: AnTT refused reopening an early 405
+18094 248 two-write schedules through early 405 or drained reuse passed
+18095 248 two-write schedules through early 405 or drained reuse passed
+18092 248 two-write schedules through early 405 or drained reuse passed
+'AllowIL.discoverable' depends on axioms: [propext]

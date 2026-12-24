@@ -1,0 +1,37 @@
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: lines ... (5 packages)
+Analyzing: 5 targets (5 packages loaded)
+Analyzing: 5 targets (9 packages loaded, 6 targets configured)
+Analyzing: 5 targets (22 packages loaded, 378 targets configured)
+Analyzing: 5 targets (52 packages loaded, 2303 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (58 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (116 packages loaded, 4552 targets configured)
+Analyzing: 5 targets (140 packages loaded, 5231 targets configured)
+Analyzing: 5 targets (178 packages loaded, 8239 targets configured)
+INFO: Analyzed 5 targets (178 packages loaded, 8336 targets configured).
+INFO: Found 5 targets...
+INFO: Elapsed time: 17.666s, Critical Path: 0.00s
+INFO: 0 processes.
+INFO: Build completed successfully, 0 total actions
+grant contracts reach wire theorem and typed library reaches verdict
+lines contracts reach wire theorem and typed library reaches verdict
+framing contracts reach wire theorem and typed library reaches verdict
+chain contracts reach wire theorem and typed library reaches verdict
+25 source files declared for wire.theorem, consumed by wire.verdict, published as wire
+Bazel graph only. No compiler execution or proof result.
+Interface
+Bodies
+Contracts
+Theorem
+Typing
+Bodies
+Theorem
+Verdict
+0469c7a30fab50d4d7e9a3116d87f756e74669ac574718b0bc47e6d94ddcead3  rattle/wire
+0469c7a30fab50d4d7e9a3116d87f756e74669ac574718b0bc47e6d94ddcead3  /workspace/scratch/client.BNOBkC/rattle/bazel-out/k8-fastbuild/bin/wire.verdict

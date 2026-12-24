@@ -1,0 +1,6 @@
+18094 rejected 4 bare CR head splits immediately after the non-LF octet
+18094 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18095 rejected 4 bare CR head splits immediately after the non-LF octet
+18095 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18092 rejected 4 bare CR head splits immediately after the non-LF octet
+18092 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse

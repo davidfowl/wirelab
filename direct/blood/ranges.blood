@@ -1,0 +1,99 @@
+namespace wire
+
+@derive(Copy)
+priv struct Ranges {
+    seen: bool = false,
+    guarded: bool = false,
+    enabled: bool = true,
+    plan: u64 = 0,
+    first: u64 = 0,
+    stop: u64 = 0,
+}
+
+// The caller supplies the length of the immutable representation.
+priv fn range_num(d: [u8], n: u64) -> u64 {
+    let x: u64 = 0
+    for c in d {
+        if c < 48 || c > 57 { return n+1 }
+        x = x*10 + (c-48).to_u64()
+        if x > n { x = n }
+    }
+    x
+}
+
+priv fn reversed_positions(a: [u8], b: [u8]) -> bool {
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len && a[i] == 48 { i += 1 }
+    while j < b.len && b[j] == 48 { j += 1 }
+    if a.len-i != b.len-j { return a.len-i > b.len-j }
+    while i < a.len {
+        if a[i] != b[j] { return a[i] > b[j] }
+        i += 1
+        j += 1
+    }
+    false
+}
+
+priv fn add_range(d: [u8], n: u64, mut r: Ranges) -> bool {
+    let i: u64 = 0
+    while i < d.len && d[i] != 45 { i += 1 }
+    if i == d.len || d.len == 1 { return false }
+    let a = range_num(d[0..i], n)
+    let b = range_num(d[i+1..d.len], n)
+    if a > n || b > n { return false }
+    if i == 0 {
+        a = n-b
+        b = n
+    } else if i+1 == d.len { b = n }
+    else {
+        if reversed_positions(d[0..i], d[i+1..d.len]) { return false }
+        if b < n { b += 1 }
+    }
+    if a >= b { return true }
+    if r.stop == 0 {
+        r.first = a
+        r.stop = b
+    } else {
+        if a > r.stop+63 || r.first > b+63 { return false }
+        if a < r.first { r.first = a }
+        if b > r.stop { r.stop = b }
+    }
+    true
+}
+
+priv fn range_plan(d: [u8], n: u64, mut r: Ranges) -> u64 {
+    if n == 0 || d.len < 6 || !same(d[0..6], "bytes=") { return 0 }
+    let count: u64 = 0
+    let empty: u64 = 0
+    let i: u64 = 6
+    loop {
+        while i < d.len && whitespace(d[i]) { i += 1 }
+        let start = i
+        while i < d.len && d[i] != 44 { i += 1 }
+        let end = i
+        while end > start && whitespace(d[end-1]) { end -= 1 }
+        if start == end {
+            empty += 1
+            if empty > 16 { return 0 }
+        } else {
+            count += 1
+            if count > 16 || !add_range(d[start..end], n, mut r) { return 0 }
+        }
+        if i == d.len { break }
+        i += 1
+    }
+    if count == 0 { 0 } else if r.stop == 0 { 1 } else { 2 }
+}
+
+priv fn range_reply(mut tx: std.bytes.Bytes, r: Ranges) {
+    let data = b"ok\n"
+    tx.push_str("Content-Range: bytes ")
+    tx.push_u64(r.first)
+    tx.push_byte(45)
+    tx.push_u64(r.stop-1)
+    tx.push_str("/3\r\nContent-Length: ")
+    tx.push_u64(r.stop-r.first)
+    tx.push_str("\r\n\r\n")
+    tx.push_bytes(data[r.first..r.stop])
+}

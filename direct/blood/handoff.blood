@@ -1,0 +1,131 @@
+namespace wire
+
+priv fn upgrade_line(d: [u8], mut msg: Incoming) -> bool {
+    let i: u64 = 0
+    loop {
+        while i < d.len && whitespace(d[i]) { i += 1 }
+        if i == d.len || d[i] == 44 {
+            msg.empty_protocols += 1
+            if msg.empty_protocols > 16 { return false }
+        } else {
+            let first = i
+            while i < d.len && token(d[i]) { i += 1 }
+            if first == i { return false }
+            let name_ok = same(d[first..i], "fixture")
+            let hit = false
+            if i < d.len && d[i] == 47 {
+                i += 1
+                let start = i
+                while i < d.len && token(d[i]) { i += 1 }
+                if i == start { return false }
+                hit = name_ok && std.bytes.eq(d[start..i], b"1")
+            }
+            msg.protocols = upgrade_step(msg.protocols, hit)
+            while i < d.len && whitespace(d[i]) { i += 1 }
+        }
+        if i == d.len { return true }
+        if d[i] != 44 { return false }
+        i += 1
+    }
+}
+
+priv fn switch_server(peer: std.os.Fd, mut rx: std.bytes.Bytes, tunnel: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let until = std.sys.Clock.now() + 5_000_000_000u64
+    let tx = std.bytes.Bytes.new()
+    if tunnel {
+        reply_start(mut tx, 200, false)
+        tx.push_str("\r\n")
+    } else {
+        tx.push_str("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n")
+    }
+    transmit(peer, tx, until)?
+    loop {
+        if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return }
+        transmit(peer, rx, until)?
+        rx.clear()
+    }
+}
+
+priv fn switch_field(d: [u8], status: u64, mut msg: Incoming) -> bool needs { std.sys.Clock } {
+    let i: u64 = 0
+    while i < d.len && token(d[i]) { i += 1 }
+    if i == 0 || i == d.len || d[i] != 58 { return false }
+    let key = d[0..i]
+    if same(key, "connection") { return field(d, mut msg, false) == 0 }
+    if same(key, "content-length") || same(key, "transfer-encoding") { msg.sized = true }
+    if status == 101 && same(key, "upgrade") { return upgrade_line(d[i+1..d.len], mut msg) }
+    true
+}
+
+priv fn accept_switch(peer: std.os.Fd, mut rx: std.bytes.Bytes, tunnel: bool, until: u64) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    for _i in 0..17 {
+        if line(peer, mut rx, mut buf, until)? != 0 { return false }
+        let status = status_code(buf.view_of())
+        if status == 0 { return false }
+        let msg = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        let budget = 65536u64-buf.len()-2
+        for count in 0..101 {
+            if line(peer, mut rx, mut buf, until)? != 0 || buf.len()+2 > budget { return false }
+            budget -= buf.len()+2
+            if buf.len() == 0 { break }
+            if count == 100 || !switch_field(buf.view_of(), status, mut msg) { return false }
+        }
+        if msg.close { return false }
+        if tunnel && status >= 200 && status < 300 { return true }
+        if msg.sized || status >= 200 { return false }
+        if status == 101 { return !tunnel && msg.protocols == 1 && msg.nominated }
+    }
+    false
+}
+
+priv fn send_opaque(peer: std.os.Fd, until: u64) -> bool needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let tx = std.bytes.Bytes.new()
+    loop {
+        tx.clear()
+        if std.sys.Stdio.read_in_max(mut tx, 8192)? == 0 { break }
+        transmit(peer, tx, until)?
+    }
+    std.sys.Net.shutdown_write(peer)?
+    true
+}
+
+priv fn switch_client(kind: str, port: str) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let p: u16 = match port {
+        "18092" => 18092, "18093" => 18093, "18094" => 18094, "18095" => 18095,
+        _ => { return 2 },
+    }
+    if kind != "connect" && kind != "upgrade" { return 2 }
+    let tunnel = kind == "connect"
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(p), .None)?
+    defer { std.sys.Net.close(move peer) ?? () }
+    std.sys.Net.set_nonblocking(peer, true)?
+    let until = std.sys.Clock.now() + 5_000_000_000u64
+    let tx = std.bytes.Bytes.new()
+    let rx = std.bytes.Bytes.new()
+    if tunnel {
+        tx.push_str("CONNECT localhost:$port HTTP/1.1\r\nHost: localhost:$port\r\n\r\n")
+    } else {
+        tx.push_str("GET /handoff HTTP/1.1\r\nHost: localhost:$port\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n")
+    }
+    transmit(peer, tx, until)?
+    if !accept_switch(peer, mut rx, tunnel, until)? { return 1 }
+    scope {
+        let sender = fork { send_opaque(peer, until) ?? false }
+        let received = receive_opaque(peer, mut rx, until) ?? false
+        match std.tasks.Task.join<bool, std.tasks.NoError>(move sender) {
+            .Ok(ok) => { if !ok || !received { return 1 } },
+            .Err(_) => { return 1 },
+        }
+    }
+    0
+}
+
+
+priv fn receive_opaque(peer: std.os.Fd, mut rx: std.bytes.Bytes, until: u64) -> bool needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    loop {
+        if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return true }
+        std.sys.Stdio.write_out(rx.view_of())?
+        rx.clear()
+    }
+}

@@ -1,0 +1,6 @@
+'PhaseClock.absolute' depends on axioms: [propext, Quot.sound]
+'PhaseClock.noRenewal' depends on axioms: [propext, Quot.sound]
+'PhaseClock.samePhase' depends on axioms: [propext, Quot.sound]
+'PhaseClock.persistent' depends on axioms: [propext, Quot.sound]
+Lean rejected the renewed timer and checked the two-gap witness.
+'PhaseClock.idle' does not depend on any axioms

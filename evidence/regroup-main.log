@@ -1,0 +1,16 @@
+'Teardown.exactPrefix' depends on axioms: [propext]
+'Teardown.limit' depends on axioms: [propext, Quot.sound]
+Lean rejected read at cutoff against the independent bound
+Lean rejected oversized read against the independent bound
+direct/csharp/bin/Release/net11.0/Direct.dll 98ee229a3cb02fd18c0502989614ec4a08612028b217e1a3b0d3a801ee274b4a
+18094 697 coding chains with Expect, final status, close or exact reuse
+18094 2601 sender cuts across 18 requests, exact final status, no grant, empty response and EOF
+18094 served nine connections while client write sides stayed open, one reply per pair
+direct/blood/wire bc2e09c0e3a00796483e9ba0692a98f3c0463f3fba7d50cd7ec527ef618718ff
+18095 697 coding chains with Expect, final status, close or exact reuse
+18095 2601 sender cuts across 18 requests, exact final status, no grant, empty response and EOF
+18095 served nine connections while client write sides stayed open, one reply per pair
+rattle/bazel-bin/wire b1532a11411d5a8d9f5726e10b29b696ed04df18d37070b6a4b0bba17cd8f62e
+18092 697 coding chains with Expect, final status, close or exact reuse
+18092 2601 sender cuts across 18 requests, exact final status, no grant, empty response and EOF
+18092 served nine connections while client write sides stayed open, one reply per pair

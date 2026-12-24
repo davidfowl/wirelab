@@ -1,0 +1,5 @@
+'Metadata.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected charging only one CRLF per chunk
+18094 passed chunk metadata limit minus one, exact limit and one over
+18095 passed chunk metadata limit minus one, exact limit and one over
+18092 passed chunk metadata limit minus one, exact limit and one over

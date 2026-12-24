@@ -1,0 +1,5 @@
+'CodingIL.uniqueFinal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChainBridge.meaning' depends on axioms: [propext]
+'ChainBridge.agreement' depends on axioms: [propext, Quot.sound]
+'ChainBridge.request' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ChainBridge.duplicate' depends on axioms: [propext, Quot.sound]

@@ -1,0 +1,35 @@
+Range suite on .NET 11, Blood and Rattle via rustc compatibility
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.ninetyNine' depends on axioms: [propext]
+'ByteRanges.reversedExact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.delivered' depends on axioms: [propext, Quot.sound]
+'ByteRanges.roundTrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.capTotal' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected omission of the inclusive last byte
+Lean rejected equating satisfiability with a nonempty slice for empty representations
+Lean rejected comparison after clipping to three octets
+Lean rejected delivery with one missing octet
+'RangeGateIL.lookup' does not depend on any axioms
+'RangeGateIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected a 206 after a failed If-Range
+src/Lib.antt: 148 declaration(s) admitted, 0 rejected, 0 with holes
+Negative control passed: AnTT refused a 206 after a failed If-Range
+18094 all three clients verified one byte, clipped end and no overlap
+18095 all three clients verified one byte, clipped end and no overlap
+18092 all three clients verified one byte, clipped end and no overlap
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 33 range replies checked, refused 23 without publishing any bytes
+['direct/blood/wire'] 33 range replies checked, refused 23 without publishing any bytes
+['rattle/compat'] 33 range replies checked, refused 23 without publishing any bytes
+18094 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+18095 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+18092 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+Identical RangeGate CIL and cells. Comparing clipped positions changed 200 to 416 or 206 on reversed members.
+Valid out-of-bounds members and the following response were unchanged.
+1280 720 passed twenty-eight pages, controls and restart
+390 844 passed twenty-eight pages, controls and restart

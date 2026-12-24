@@ -1,0 +1,55 @@
+Before aligning the uncommitted response policy
+Lean and independent wire traces agree on 48 prefixes including completion
+18094 stream {'incomplete close': 47, 'complete and reused': 1}
+18094 echo {'incomplete close': 47, 'complete and reused': 1}
+18095 stream {'incomplete close': 47, 'complete and reused': 1}
+18095 echo {'400 and close': 47, 'complete and reused': 1}
+18092 stream {'incomplete close': 47, 'complete and reused': 1}
+18092 echo {'400 and close': 47, 'complete and reused': 1}
+After alignment
+Lean and independent wire traces agree on 48 prefixes including completion
+18094 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18094 stream {'incomplete close': 47, 'complete and reused': 1}
+18094 echo {'400 and close': 47, 'complete and reused': 1}
+18095 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18095 stream {'incomplete close': 47, 'complete and reused': 1}
+18095 echo {'400 and close': 47, 'complete and reused': 1}
+18092 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18092 stream {'incomplete close': 47, 'complete and reused': 1}
+18092 echo {'400 and close': 47, 'complete and reused': 1}
+'Writes.streamRoundTrip' depends on axioms: [propext, Quot.sound]
+'Writes.interruption' depends on axioms: [propext, Quot.sound]
+'Writes.unfinishedTrailers' depends on axioms: [propext, Quot.sound]
+'ChunkStream.exactDecode' depends on axioms: [propext, Quot.sound]
+'ChunkStream.segmented' depends on axioms: [propext, Quot.sound]
+'ChunkStream.roundTrip' depends on axioms: [propext, Quot.sound]
+'ChunkStream.incomplete' depends on axioms: [propext, Quot.sound]
+'ChunkStream.irrevocable' depends on axioms: [propext]
+'ChunkStream.properPrefix' depends on axioms: [propext, Quot.sound]
+Lean rejected the early mutation of the incremental decoder
+Lean rejected the suffix mutation of the incremental decoder
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpn0qxeeft/Direct.csproj (in 131 ms).
+  Direct -> /workspace/scratch/tmpn0qxeeft/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.39
+Session pump 3506 GetResult 3594 inner region {'TryOffset': 3454, 'TryLength': 149, 'FilterOffset': 3603, 'HandlerOffset': 3631, 'HandlerLength': 14} outer region {'TryOffset': 54, 'TryLength': 5135, 'FilterOffset': 5189, 'HandlerOffset': 5253, 'HandlerLength': 10}
+'EOFIL.recognizes' does not depend on any axioms
+'EOFIL.translates' does not depend on any axioms
+'EOFIL.beforeCommit' does not depend on any axioms
+'EOFIL.afterCommit' does not depend on any axioms
+'EOFIL.cut' depends on axioms: [propext, Quot.sound]
+
+Session pump 3506 GetResult 3594 inner region {'TryOffset': 3454, 'TryLength': 149, 'FilterOffset': 3603, 'HandlerOffset': 3628, 'HandlerLength': 14} outer region {'TryOffset': 54, 'TryLength': 5132, 'FilterOffset': 5186, 'HandlerOffset': 5250, 'HandlerLength': 10}
+'EOFIL.wrong' does not depend on any axioms
+Lean rejected the reversed filter. After 100, only the original sent 400 on loss of the final LF.
+src/Lib.antt: 201 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 201 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 201 declaration(s) admitted, 0 not, in 3.61 s
+Negative control passed: AnTT refused counting 100 as final on premature EOF
+1280 720 passed thirty-seven pages, controls and restart
+390 844 passed thirty-seven pages, controls and restart

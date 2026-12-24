@@ -1,0 +1,47 @@
+emit-ir: 46 shards -> /workspace/scratch/tmp4ckm4g37/original
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+gate internal ece4b1c596fbd9ad7a488f88e87fbce0f5744f43536bfb8980586163690d1277
+Blood grant thresholds [16, 100, 102, 200] table [1, 0, 2, 0, 0, 2]
+'BloodGrant.address' does not depend on any axioms
+'BloodGrant.decision' depends on axioms: [propext]
+'BloodGrant.contract' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodGrant.driver' depends on axioms: [propext, Quot.sound]
+'BloodGrant.release' depends on axioms: [propext, Quot.sound]
+'BloodGrant.trace' depends on axioms: [propext, Classical.choice, Quot.sound]
+Grant count argument saved 4f6d0c1a870c209a396cd8212c75833e905ed4dc4cbfc8f1b718c8adc281d944
+'GrantPhases.both' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GrantPhases.resetCount' does not depend on any axioms
+emit-ir: 46 shards -> /workspace/scratch/tmp4ckm4g37/reset
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+gate internal ece4b1c596fbd9ad7a488f88e87fbce0f5744f43536bfb8980586163690d1277
+Blood grant thresholds [16, 100, 102, 200] table [1, 0, 2, 0, 0, 2]
+'BloodGrant.address' does not depend on any axioms
+'BloodGrant.decision' depends on axioms: [propext]
+'BloodGrant.contract' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodGrant.driver' depends on axioms: [propext, Quot.sound]
+'BloodGrant.release' depends on axioms: [propext, Quot.sound]
+'BloodGrant.trace' depends on axioms: [propext, Classical.choice, Quot.sound]
+Grant count argument zero 61abd895f7f2e58e8e550951df9a284c83de77c90213a03fd1c9f017b37d7f9b
+Lean rejected restarting the count after a grant.
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+Reader rejected different quota callee
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+Reader rejected changed index
+emit-ir: 46 shards -> /workspace/scratch/tmp4ckm4g37/quota
+upload_limit internal baad32fda365ba63ec249949c0de3ea14527d7e8d83671499dadcddb8011e0ce
+gate internal ece4b1c596fbd9ad7a488f88e87fbce0f5744f43536bfb8980586163690d1277
+Blood grant thresholds [17, 100, 102, 200] table [1, 0, 2, 0, 0, 2]
+'BloodGrant.witness' depends on axioms: [propext]
+Lean rejected quota and checked false 100 16 Blood 1 C# and Rattle 2
+emit-ir: 46 shards -> /workspace/scratch/tmp4ckm4g37/switch
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+gate internal deb6e9e0113374ba00fb5ee790ae6c5f02aa298fab3794d7d45ed1e95a31665d
+Blood grant thresholds [16, 100, 101, 200] table [1, 0, 2, 0, 0, 2]
+'BloodGrant.witness' depends on axioms: [propext]
+Lean rejected switch and checked false 101 0 Blood 0 C# and Rattle 2
+emit-ir: 46 shards -> /workspace/scratch/tmp4ckm4g37/repeat
+upload_limit internal d672259d071542f1b61a3d5a1cd2314de658c1e8a6f2cdfcfaa8e6473db3db5c
+gate internal b491c5ff1956078a5143efce092ef5f0ef09d568dd938eb5b3ef4630514197ba
+Blood grant thresholds [16, 100, 102, 200] table [1, 0, 2, 1, 0, 2]
+'BloodGrant.witness' depends on axioms: [propext]
+Lean rejected repeat and checked true 100 1 Blood 1 C# and Rattle 0

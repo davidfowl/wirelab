@@ -1,0 +1,5 @@
+'StartLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StartLine.classOf' depends on axioms: [propext, Quot.sound]
+'StartLineIL.lookup' depends on axioms: [propext, Quot.sound]
+'StartLineIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected the rebuilt HTTP/1.2 refusal and incorrect hundreds multiplier

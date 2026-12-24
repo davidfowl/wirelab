@@ -1,0 +1,2 @@
+'RetryPlan.once' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RetryPlan.suffix' depends on axioms: [propext, Classical.choice, Quot.sound]

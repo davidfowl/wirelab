@@ -1,0 +1,160 @@
+20 mapped records. Source sets and referenced declaration names agree. Proof execution is separate.
+Page 47 matches the recorded Rattle, Lean, C# and wire controls.
+Pages 43–45 match the recorded TLC traces, native grant control, Lean checks and 192 endpoint tests.
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/http11/direct/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.30
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Inspect -> /workspace/http11/direct/inspect/bin/Release/net11.0/Inspect.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.08
+blood 64eca06fd298496edcc7b99600f6f7dbee20939b64cfa46b2c255155e76c573d
+34 source files 744139dd00bfa00bb3c8aa25a48b692075a7588c44ad26b69bcd7540387028a7
+ok: built wire.main -> wire
+first e0fbcf04c964c8d293a4db0a4ba914df83e32220bce4452e5d43768722e14f3b 538552 bytes
+ok: built wire.main -> wire
+different-root e0fbcf04c964c8d293a4db0a4ba914df83e32220bce4452e5d43768722e14f3b 538552 bytes
+Two independent fresh native builds produced identical bytes and all 48 policy answers agreed.
+All answers agree with Lean.
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: 
+Loading: 0 packages loaded
+    currently loading: 
+Analyzing: target //:wire (2 packages loaded)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+
+Analyzing: target //:wire (30 packages loaded, 752 targets configured)
+
+Analyzing: target //:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //:wire (66 packages loaded, 4531 targets configured)
+
+Analyzing: target //:wire (90 packages loaded, 4531 targets configured)
+
+Analyzing: target //:wire (137 packages loaded, 5124 targets configured)
+
+Analyzing: target //:wire (177 packages loaded, 8134 targets configured)
+
+INFO: Analyzed target //:wire (178 packages loaded, 8336 targets configured).
+[1 / 1] no actions running
+[30 / 83] [Prepa] Running the bodies step of //:wire
+[34 / 83] checking cached actions
+[75 / 83] [Prepa] Checking the theorem of //:wire.tests
+[77 / 83] Checking the theorem of //:wire; 0s processwrapper-sandbox
+[79 / 83] Checking the theorem of //:wire; 17s processwrapper-sandbox
+[80 / 83] [Prepa] Checking the verdict of //:wire
+[80 / 83] Checking the verdict of //:wire; 1s processwrapper-sandbox
+[80 / 83] Checking the verdict of //:wire; 11s processwrapper-sandbox
+[81 / 83] [Prepa] RattlePublish wire
+INFO: Found 1 target...
+Target //:wire up-to-date:
+  bazel-bin/wire
+INFO: Elapsed time: 69.841s, Critical Path: 52.16s
+INFO: 7 processes: 76 action cache hit, 2 internal, 5 processwrapper-sandbox.
+INFO: Build completed successfully, 7 total actions
+185dbb3d708d559bc183361c1586401e65e1d29026da78c8d2cdcb3ee81f0ab9  rattle/bazel-bin/wire
+185dbb3d708d559bc183361c1586401e65e1d29026da78c8d2cdcb3ee81f0ab9  /workspace/continue-work.eEXemK/rattle/wire
+840ef244b30bf3467d0850937423082d2300d97102455e106f9a09767398a0bc  direct/csharp/bin/Release/net11.0/Direct.dll
+e0fbcf04c964c8d293a4db0a4ba914df83e32220bce4452e5d43768722e14f3b  direct/blood/wire
+C# upload refused with stdin open, no second release or last chunk
+C# upload refused with full socket after at least 64 KiB
+C# trailers refused with stdin open, no second release or last chunk
+C# trailers refused with full socket after at least 64 KiB
+Blood upload refused with stdin open, no second release or last chunk
+Blood upload refused with full socket after at least 64 KiB
+Blood trailers refused with stdin open, no second release or last chunk
+Blood trailers refused with full socket after at least 64 KiB
+Rattle upload refused with stdin open, no second release or last chunk
+Rattle upload refused with full socket after at least 64 KiB
+Rattle trailers refused with stdin open, no second release or last chunk
+Rattle trailers refused with full socket after at least 64 KiB
+18094 16 proper cuts refused after 100 and one complete echo, trailers False
+18094 48 proper cuts refused after 100 and one complete echo, trailers True
+18094 105 two-write splits after 100 preserved next request
+18095 16 proper cuts refused after 100 and one complete echo, trailers False
+18095 48 proper cuts refused after 100 and one complete echo, trailers True
+18095 105 two-write splits after 100 preserved next request
+18092 16 proper cuts refused after 100 and one complete echo, trailers False
+18092 48 proper cuts refused after 100 and one complete echo, trailers True
+18092 105 two-write splits after 100 preserved next request
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] eight histories passed including 100 then 417 and duplicate 100
+['direct/blood/wire'] eight histories passed including 100 then 417 and duplicate 100
+['rattle/bazel-bin/wire'] eight histories passed including 100 then 417 and duplicate 100
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['direct/blood/wire'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['rattle/bazel-bin/wire'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['direct/blood/wire'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['rattle/bazel-bin/wire'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+18094 passed four negotiation and timing cases and 14 trailer refusals
+18094 preserved maximum line, embedded colon and empty value, then cleared trailers
+18094 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18094 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18094 ['rattle/bazel-bin/wire'] passed empty, binary and multi-chunk trailer exchange
+18095 passed four negotiation and timing cases and 14 trailer refusals
+18095 preserved maximum line, embedded colon and empty value, then cleared trailers
+18095 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18095 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18095 ['rattle/bazel-bin/wire'] passed empty, binary and multi-chunk trailer exchange
+18092 passed four negotiation and timing cases and 14 trailer refusals
+18092 preserved maximum line, embedded colon and empty value, then cleared trailers
+18092 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18092 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18092 ['rattle/bazel-bin/wire'] passed empty, binary and multi-chunk trailer exchange
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+['direct/blood/wire'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+['rattle/bazel-bin/wire'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+C# 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+Blood 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+Rattle 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+C# to C# 6 exchanges passed
+Blood to C# 6 exchanges passed
+Rattle to C# 6 exchanges passed
+C# to Blood 6 exchanges passed
+Blood to Blood 6 exchanges passed
+Rattle to Blood 6 exchanges passed
+C# to Rattle 6 exchanges passed
+Blood to Rattle 6 exchanges passed
+Rattle to Rattle 6 exchanges passed
+C# hint 8388608 / 8388608 body bytes, output b'200 2\nok'
+C# early 3596288 / 8388608 body bytes, output b'413 4\nfull'
+C# short 3579904 / 8388608 body bytes, output b''
+C# stall returned 413 without waiting for the peer to read the upload
+Blood hint 8388608 / 8388608 body bytes, output b'200 2\nok'
+Blood early 3670016 / 8388608 body bytes, output b'413 4\nfull'
+Blood short 3563520 / 8388608 body bytes, output b''
+Blood stall returned 413 without waiting for the peer to read the upload
+Rattle hint 8388608 / 8388608 body bytes, output b'200 2\nok'
+Rattle early 3612672 / 8388608 body bytes, output b'413 4\nfull'
+Rattle short 3649536 / 8388608 body bytes, output b''
+Rattle stall returned 413 without waiting for the peer to read the upload
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed gated streaming, repeated 100, refusal, switch and short final
+['direct/blood/wire'] passed gated streaming, repeated 100, refusal, switch and short final
+['rattle/bazel-bin/wire'] passed gated streaming, repeated 100, refusal, switch and short final
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18094
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18094
+['rattle/bazel-bin/wire'] passed fixed empty and chunked binary uploads to 18094
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18095
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18095
+['rattle/bazel-bin/wire'] passed fixed empty and chunked binary uploads to 18095
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18092
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18092
+['rattle/bazel-bin/wire'] passed fixed empty and chunked binary uploads to 18092
+Streaming refusal integrated and tested

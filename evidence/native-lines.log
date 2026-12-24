@@ -1,0 +1,12 @@
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 92d2c4a25cb4e155e02f9bfc618cb4c2b805f6793fb0dc965e33fcd7fb3ccbf1
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem af133abf60ad933d0811d3c091af2e52beccc28adf14a1b6025ab96cd141c028
+typing 5e6510881d0739ece4af1f1840a0a4dc7173e963e5a7aeb6e59af0d7673d9038
+Rattle rejected wrong_lf with no theorem
+goal returns-clause-unnamed-2, line 24 : ⟦after ≡ true → octet ≡ 10 → result ≡ 3⟧
+goal returns-clause-unnamed-3, line 24 : ⟦after ≡ true → 10 < octet → result ≡ 0⟧
+Rattle rejected allow_del with no theorem
+goal returns-clause-unnamed-9, line 24 : ⟦after ≡ false → 32 ≤ octet → octet < 127 → result ≡ 1⟧
+goal returns-clause-unnamed-10, line 24 : ⟦after ≡ false → octet ≡ 127 → result ≡ 0⟧

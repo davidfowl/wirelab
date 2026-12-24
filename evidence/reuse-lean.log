@@ -1,0 +1,21 @@
+'Trailers.roundTrip' depends on axioms: [propext, Quot.sound]
+'Trailers.hidden' depends on axioms: [propext, Quot.sound]
+'Trailers.badEnding' depends on axioms: [propext, Quot.sound]
+'TrailerPairs.pairsAndSuffix' depends on axioms: [propext, Quot.sound]
+Lean rejected discarding the value at the field-name colon
+'Writes.streamRoundTrip' depends on axioms: [propext, Quot.sound]
+'Writes.interruption' depends on axioms: [propext, Quot.sound]
+'Writes.unfinishedTrailers' depends on axioms: [propext, Quot.sound]
+'TrailerBody.complete' depends on axioms: [propext, Quot.sound]
+'TrailerBody.truncated' depends on axioms: [propext, Quot.sound]
+'TrailerBody.emptyCompatible' depends on axioms: [propext, Quot.sound]
+Lean rejected losing one byte after the zero chunk
+'Reuse.properPrefix' depends on axioms: [propext, Quot.sound]
+'Reuse.pendingBody' depends on axioms: [propext, Quot.sound]
+Lean rejected treating a complete trailer section as a proper prefix
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'ExtendedBody.skip' depends on axioms: [propext, Quot.sound]
+'ExtendedBody.suffix' depends on axioms: [propext, Quot.sound]
+'ExtendedBody.roundTrip' depends on axioms: [propext, Quot.sound]
+'ExtendedBody.missingLF' depends on axioms: [propext, Quot.sound]

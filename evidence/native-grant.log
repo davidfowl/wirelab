@@ -1,0 +1,13 @@
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 516fc5e2a59fd381aca3a74741018318e28bcc277db0a12c0cba4548aebb1a05
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem 78289543613a657e98df168cac67bc980908d569deb3fdd81cd3da2997f33dbf
+typing 175d1a8ef7be5cc8bb016ea153eac48a1702910e12a632bcb3b5d69dd966c71d
+Rattle also proved the weaker contract without the hint clause e098253509ee0adac32cbfaebee84ec2fa2115468af530b6c4b6a8817f59d969
+Rattle rejected late with no theorem
+goal returns-clause-unnamed-4, line 24 : ⟦result ≡ 1 → seen < 16⟧
+goal returns-clause-unnamed-6, line 24 : ⟦16 ≤ seen → result ≡ 2⟧
+Rattle rejected repeat with no theorem
+goal returns-clause-unnamed-2, line 24 : ⟦result ≡ 1 → sent ≡ false⟧
+goal returns-clause-unnamed-10, line 24 : ⟦seen < 16 → status ≡ 100 → sent ≡ true → result ≡ 0⟧

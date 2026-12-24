@@ -1,0 +1,11 @@
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 668fd0e611e56c2fc808d4b3baba2e97dd793dd6750f4efedd1eaa5e96874347
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem 23411bf5ed04b54a4b460a6e7c9d9e14137cea9cd4acc2bdc964b3a976c7b0bc
+typing 9520e9445b02c334a6391fc5bdc7844edb5310cba1e840057a12da6a88023640
+Rattle rejected forget with no theorem
+goal returns-clause-unnamed-5, line 17 : ⟦4 ≤ state → result ≡ 4⟧
+Rattle rejected nonfinal with no theorem
+goal returns-clause-unnamed-3, line 17 : ⟦2 ≤ state → state < 4 → chunked ≡ false → result ≡ 3⟧
+goal returns-clause-unnamed-4, line 17 : ⟦2 ≤ state → chunked ≡ true → result ≡ 4⟧

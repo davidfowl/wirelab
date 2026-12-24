@@ -1,0 +1,116 @@
+namespace wire
+
+priv fn pair(mut out: std.bytes.Bytes, n: u8) {
+    out.push_byte(48 + n / 10)
+    out.push_byte(48 + n % 10)
+}
+
+priv fn reply_start(mut out: std.bytes.Bytes, code: u16, close: bool) needs { std.sys.Clock } {
+    out.clear()
+    out.push_str("HTTP/1.1 $code ")
+    if code == 200 { out.push_str("OK") }
+    let dt = std.time.utc(std.sys.Clock.wall())
+    let day = match std.time.weekday(dt.date) {
+        .Mon => "Mon", .Tue => "Tue", .Wed => "Wed", .Thu => "Thu",
+        .Fri => "Fri", .Sat => "Sat", .Sun => "Sun",
+    }
+    let month: u8 = dt.date.month
+    let months = b"JanFebMarAprMayJunJulAugSepOctNovDec"
+    let index = (month.to_u64()-1)*3
+    out.push_str("\r\nDate: $day, ")
+    pair(mut out, dt.date.day)
+    out.push_byte(32)
+    out.push_bytes(months[index..index+3])
+    out.push_byte(32)
+    out.push_i64(dt.date.year.to_i64())
+    out.push_byte(32)
+    pair(mut out, dt.time.hour)
+    out.push_byte(58)
+    pair(mut out, dt.time.minute)
+    out.push_byte(58)
+    pair(mut out, dt.time.second)
+    out.push_str(" GMT\r\n")
+    if close { out.push_str("Connection: close\r\n") }
+}
+
+priv fn reply(mut tx: std.bytes.Bytes, req: Incoming, body: std.bytes.Bytes, error: u16) needs { std.sys.Clock } {
+    let code: u16 = if error != 0 { error } else if req.routing != 0 { req.routing } else {
+        match req.route { .Options => 204, .NoContent => 204, .Reset => 205, .Missing => 404, _ => 200 }
+    }
+    reply_start(mut tx, code, req.close || error != 0)
+    if (code == 200 || code == 206 || code == 304) && (req.route == .Health || req.route == .Head) {
+        tx.push_str("ETag: \"ok,v1\"\r\n")
+    }
+    if code == 416 {
+        tx.push_str("Content-Range: bytes */3\r\nContent-Length: 0\r\n\r\n")
+        return
+    }
+    if (code == 200 || code == 206) && (req.route == .Health || req.route == .Head) {
+        tx.push_str("Accept-Ranges: bytes\r\n")
+    }
+    if (code == 200 || (code == 206 && !req.ranges.guarded)) && (req.route == .Health || req.route == .Head) {
+        tx.push_str("Last-Modified: Tue, 29 Feb 2000 12:34:56 GMT\r\n")
+    }
+    if code == 206 { range_reply(mut tx, req.ranges); return }
+    if code == 505 {
+        tx.push_str("Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n")
+        if req.route != .Head { tx.push_str("HTTP/1.1 required\n") }
+        return
+    }
+    if error == 0 && (req.routing == 204 || req.routing == 405) {
+        tx.push_str("Allow: ")
+        tx.push_str(allow_value(req.resource))
+        tx.push_str("\r\n")
+    }
+    if code == 204 && req.route == .Options { tx.push_str("Allow: GET, HEAD, POST, OPTIONS\r\n") }
+    if code == 204 || code == 304 { tx.push_str("\r\n"); return }
+    if error == 0 && req.route == .Trace {
+        let block = std.bytes.Bytes.new()
+        if req.ready && req.willing && req.te && !req.local_trace {
+            trace_lines(req.trailers.view_of(), mut block)
+        }
+        tx.push_str("Transfer-Encoding: chunked\r\n")
+        if block.len() != 0 { tx.push_str("Trailer: X-Trace\r\n") }
+        tx.push_str("\r\n")
+        if body.len() != 0 {
+            tx.push_hex(body.len(), 0, .Lower)
+            tx.push_str("\r\n")
+            tx.push_bytes(body.view_of())
+            tx.push_str("\r\n")
+        }
+        tx.push_str("0\r\n")
+        tx.push_bytes(block.view_of())
+        tx.push_str("\r\n")
+        return
+    }
+    tx.push_str("Content-Length: ")
+    if error != 0 { tx.push_str("0\r\n\r\n"); return }
+    match req.route {
+        .Health => tx.push_str("3\r\n\r\nok\n"),
+        .Head => tx.push_str("3\r\n\r\n"),
+        .Echo => {
+            tx.push_u64(body.len())
+            tx.push_str("\r\n\r\n")
+            tx.push_bytes(body.view_of())
+        },
+        .Authority => {
+            tx.push_u64(req.host.len())
+            tx.push_str("\r\n\r\n")
+            if !req.head_only { tx.push_bytes(req.host.view_of()) }
+        },
+        _ => tx.push_str("0\r\n\r\n"),
+    }
+}
+
+// Only normalized complete lines are passed by the section reader.
+priv fn trace_lines(d: [u8], mut out: std.bytes.Bytes) {
+    let start: u64 = 0
+    for i in 0..d.len {
+        if d[i] == 10 {
+            if i >= start+8 && std.bytes.eq(d[start..start+8], b"x-trace:") {
+                out.push_bytes(d[start..i+1])
+            }
+            start = i+1
+        }
+    }
+}

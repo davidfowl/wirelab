@@ -1,0 +1,76 @@
+namespace wire
+
+// Check content after the complete message, including any chunk terminator.
+priv fn may_publish(status: u64, size: u64) -> bool {
+    status != 205 || size == 0
+}
+
+priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let index: u64 = 1
+    let end = if live { 2u64 } else { args.len() }
+    let pipeline = !live && args[0] == "pipeline"
+    let batch = pipeline
+    let previous_end: u64 = 1
+    if !live {
+        for j in 1..end {
+            if args[j] != "GET" && args[j] != "HEAD" { return 2 }
+        }
+    }
+    while index < end {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(18093), .None)?
+        defer { std.sys.Net.close(move peer) ?? () }
+        std.sys.Net.set_nonblocking(peer, true)?
+        let rx = std.bytes.Bytes.new()
+        let tx = std.bytes.Bytes.new()
+        let close = false
+        let issued = index
+        while !close && index < end {
+            let method = if live { "GET" } else { args[index] }
+            if method != "HEAD" && method != "GET" { return 2 }
+            let until = std.sys.Clock.now()+30_000_000_000u64
+            if issued == index {
+                tx.clear()
+                let window: u64 = if batch { 16 } else { 1 }
+                while issued < end && issued - index < window {
+                    let verb = if live { "GET" } else { args[issued] }
+                    tx.push_str("$verb /$issued HTTP/1.1\r\nHost: 127.0.0.1:18093\r\n\r\n")
+                    issued += 1
+                }
+                transmit(peer, tx, until)?
+            }
+            // Probe once, before any part of this response has been read.
+            if pipeline && rx.len() == 0 && receive(peer, mut rx, until)? == 0 {
+                if index < previous_end { return 1 }
+                if issued > previous_end { previous_end = issued }
+                batch = false
+                break
+            }
+            for i in 0..17 {
+                let msg = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: if live { .Download } else { .Echo } }
+                let status = response_head(peer, mut rx, mut msg, method == "HEAD", until)?
+                if status == 0 { return 1 }
+                close = close || msg.close
+                if status < 200 {
+                    if i == 16 { return 1 }
+                    continue
+                }
+                if live && status != 200 { return 1 }
+                let stage = std.bytes.Bytes.new()
+                if body_in(peer, mut rx, mut msg, mut stage, until)? != 0 { return 1 }
+                if !may_publish(status, stage.len()) { return 1 }
+                if !live {
+                    std.sys.Stdio.write_out("$status ${stage.len()}\n")?
+                    std.sys.Stdio.write_out(stage.view_of())?
+                }
+                index += 1
+                if close {
+                    if issued > previous_end { previous_end = issued }
+                    batch = false
+                }
+                if index == issued && rx.len() > 0 { close = true }
+                break
+            }
+        }
+    }
+    0
+}

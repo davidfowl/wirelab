@@ -1,0 +1,71 @@
+.NET 11, Blood and Rust compatibility mode. Native Rattle proof open.
+18094 passed 88 authority and target cases
+18095 passed 88 authority and target cases
+18092 passed 88 authority and target cases
+18094 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18094 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18094 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+18094 accepted list negotiation and refused nine ineligible requests
+18095 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18095 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18095 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+18095 accepted list negotiation and refused nine ineligible requests
+18092 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18092 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18092 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+18092 accepted list negotiation and refused nine ineligible requests
+18094 564 visible ASCII probes and 420 two-write schedules preserved the response boundary or closed on error
+18095 564 visible ASCII probes and 420 two-write schedules preserved the response boundary or closed on error
+18092 564 visible ASCII probes and 420 two-write schedules preserved the response boundary or closed on error
+'Literal.exactSyntax' depends on axioms: [propext, Quot.sound]
+'Literal.segment' depends on axioms: [propext, Quot.sound]
+'LiteralIL.observed' does not depend on any axioms
+'LiteralIL.compiled' depends on axioms: [propext, Quot.sound]
+'LiteralIL.accepts' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:13.10
+Lean rejected the changed C# cell. Host and absolute-form accepted a leading percent only in the changed build.
+'Port.ordinary' does not depend on any axioms
+'Port.noDefault' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.permits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.sameGrant' depends on axioms: [propext]
+'Port.grants' depends on axioms: [propext]
+'Port.forbiddenIff' depends on axioms: [propext, Quot.sound]
+Lean rejected silently choosing 80 for CONNECT without digits
+Lean preserved the binary grant theorem and rejected 403 before Host validation
+18094 Host first missing, duplicate, malformed, valid Host [400, 400, 400, 403]
+18095 Host first missing, duplicate, malformed, valid Host [400, 400, 400, 403]
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+MoveNext Host branch 2158 403 throw 2267 region 28 incoming [(2158, 2166)]
+'TunnelIL.noBypass' does not depend on any axioms
+'TunnelIL.cut' depends on axioms: [propext, Quot.sound]
+'TunnelIL.destinationDenial' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:13.26
+C# IPvFuture and selection snapshots are identical
+18094 destination first missing, duplicate, malformed, valid Host [403, 403, 403, 403]
+MoveNext Host branch 2197 403 throw 738 region 1 incoming [(733, 738)]
+Lean rejected the path to the earlier 403 despite identical selector and literal snapshots
+ok: built wire.main -> changed
+18095 destination first missing, duplicate, malformed, valid Host [403, 403, 403, 403]
+src/Lib.antt: 169 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 169 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 169 declaration(s) admitted, 0 not, in 5.81 s
+Negative control passed: AnTT refused defaulting an empty CONNECT port
+1280 720 passed thirty-one pages, controls and restart
+390 844 passed thirty-one pages, controls and restart

@@ -1,0 +1,57 @@
+namespace wire
+
+// Called on a control-checked line. Return the offset after the value.
+priv fn assigned(d: [u8], pos: u64) -> Option<u64> {
+    if pos >= d.len || d[pos] != 61 { return .None }
+    let i = pos + 1
+    if i < d.len && d[i] == 34 {
+        i += 1
+        while i < d.len {
+            let c = d[i]
+            i += 1
+            if c == 34 { return .Some(i) }
+            if c == 92 { i += 1 }
+        }
+        return .None
+    }
+    let first = i
+    while i < d.len && token(d[i]) { i += 1 }
+    if first == i { return .None }
+    .Some(i)
+}
+
+priv fn expectation_line(d: [u8], mut req: Incoming) -> bool {
+    let i: u64 = 0
+    loop {
+        while i < d.len && whitespace(d[i]) { i += 1 }
+        if i == d.len || d[i] == 44 {
+            req.empty_expectations += 1
+            if req.empty_expectations > 16 { return false }
+        } else {
+            let start = i
+            while i < d.len && token(d[i]) { i += 1 }
+            if start == i { return false }
+            let bare = same(d[start..i], "100-continue")
+            if i < d.len && d[i] == 61 {
+                bare = false
+                i = match assigned(d, i) { .Some(end) => end, .None => { return false } }
+                while i < d.len && whitespace(d[i]) { i += 1 }
+                while i < d.len && d[i] == 59 {
+                    i += 1
+                    while i < d.len && whitespace(d[i]) { i += 1 }
+                    if i == d.len || d[i] == 59 || d[i] == 44 { continue }
+                    let name = i
+                    while i < d.len && token(d[i]) { i += 1 }
+                    if i == name { return false }
+                    i = match assigned(d, i) { .Some(end) => end, .None => { return false } }
+                    while i < d.len && whitespace(d[i]) { i += 1 }
+                }
+            }
+            req.invitation = invitation_step(req.invitation, bare)
+            while i < d.len && whitespace(d[i]) { i += 1 }
+        }
+        if i == d.len { return true }
+        if d[i] != 44 { return false }
+        i += 1
+    }
+}

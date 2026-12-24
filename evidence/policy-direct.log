@@ -1,0 +1,17 @@
+  Determining projects to restore...
+  Restored /workspace/scratch/policy.RDQMKK/cs/Direct.csproj (in 364 ms).
+  Direct -> /workspace/scratch/policy.RDQMKK/cs/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:12.34
+ok: check
+ok: 0 lint findings
+ok: built wire.main -> wire
+  48 ../scratch/policy.RDQMKK/lean
+  48 ../scratch/policy.RDQMKK/rust
+  48 ../scratch/policy.RDQMKK/net
+  48 ../scratch/policy.RDQMKK/blood-out
+ 192 total

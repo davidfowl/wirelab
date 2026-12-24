@@ -1,0 +1,6 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll', 'serve'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['direct/blood/wire', 'serve'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['rattle/compat'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 99 interim, 400 final, 19 invalid or unsupported response lines
+['direct/blood/wire'] 99 interim, 400 final, 19 invalid or unsupported response lines
+['rattle/compat'] 99 interim, 400 final, 19 invalid or unsupported response lines

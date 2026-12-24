@@ -1,0 +1,32 @@
+.NET 528 equivalent tail requests matched exact offsets and bytes
+.NET 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+Blood 528 equivalent tail requests matched exact offsets and bytes
+Blood 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+Rust compatibility 528 equivalent tail requests matched exact offsets and bytes
+Rust compatibility 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.ninetyNine' depends on axioms: [propext]
+'ByteRanges.reversedExact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.delivered' depends on axioms: [propext, Quot.sound]
+'ByteRanges.roundTrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.capTotal' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected omission of the inclusive last byte
+Lean rejected equating satisfiability with a nonempty slice for empty representations
+Lean rejected comparison after clipping to three octets
+Lean rejected delivery with one missing octet
+'RangeBudget.overLimit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.limits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.contained' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.oneRepresentation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.intermediate' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected allowing a 64-octet gap
+'RangeMerge.tailBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.exactGap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.successful' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeMerge.terminal' depends on axioms: [propext, Quot.sound]

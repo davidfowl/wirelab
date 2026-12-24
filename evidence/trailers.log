@@ -1,0 +1,18 @@
+18094 passed four negotiation and timing cases and 14 trailer refusals
+18094 preserved maximum line, embedded colon and empty value, then cleared trailers
+18094 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18094 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18094 ['rattle/compat'] passed empty, binary and multi-chunk trailer exchange
+18095 passed four negotiation and timing cases and 14 trailer refusals
+18095 preserved maximum line, embedded colon and empty value, then cleared trailers
+18095 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18095 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18095 ['rattle/compat'] passed empty, binary and multi-chunk trailer exchange
+18092 passed four negotiation and timing cases and 14 trailer refusals
+18092 preserved maximum line, embedded colon and empty value, then cleared trailers
+18092 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18092 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18092 ['rattle/compat'] passed empty, binary and multi-chunk trailer exchange
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+['direct/blood/wire'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+['rattle/compat'] isolated response trailers, withheld final LF and rejected 16 invalid endings

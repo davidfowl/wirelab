@@ -1,0 +1,90 @@
+  Determining projects to restore...
+  Restored /workspace/http11-snapshot.hl2tPPkP/direct/csharp/Direct.csproj (in 126 ms).
+  Direct -> /workspace/http11-snapshot.hl2tPPkP/direct/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:18.01
+  Determining projects to restore...
+  Restored /workspace/http11-snapshot.hl2tPPkP/direct/inspect/Inspect.csproj (in 2.2 sec).
+  Inspect -> /workspace/http11-snapshot.hl2tPPkP/direct/inspect/bin/Release/net11.0/Inspect.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:14.47
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+Head.MoveNext status store 151 guard constant 101 throw 176
+Session.MoveNext 917e22e2bef48f2402f57b27087cf927f0ef7494169efb16a1843248e2704570 lookup 1993 branch 2002 continuation 2012 100 write 3028 region 177 incoming [(2002, 2012)]
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+'Literal.exactSyntax' depends on axioms: [propext, Quot.sound]
+'Literal.segment' depends on axioms: [propext, Quot.sound]
+'TagSyntax.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.latest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.ordered' depends on axioms: [propext]
+'StartLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StartLine.classOf' depends on axioms: [propext, Quot.sound]
+'StrictLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.ordered' depends on axioms: [propext, Quot.sound]
+'Codings.requestBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.duplicateReject' depends on axioms: [propext, Quot.sound]
+'Cycle.orderedPrefix' depends on axioms: [propext]
+'Cycle.dispatchSplit' depends on axioms: [propext]
+'Cycle.nextIff' depends on axioms: [propext]
+'Cycle.noBodyOctets' does not depend on any axioms
+'Cycle.exactLimit' depends on axioms: [propext, Quot.sound]
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'ReplyGuard.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ReplyGuard.gap' depends on axioms: [propext]
+'ReplyGuard.metadata' depends on axioms: [propext, Quot.sound]
+'Observed.selectorCorrect' does not depend on any axioms
+'AuthorityIL.implementsAbsolute' depends on axioms: [propext]
+'AuthorityIL.implementsOrigin' depends on axioms: [propext]
+'LiteralIL.observed' does not depend on any axioms
+'LiteralIL.compiled' depends on axioms: [propext, Quot.sound]
+'LiteralIL.accepts' depends on axioms: [propext, Quot.sound]
+'Port.ordinary' does not depend on any axioms
+'Port.noDefault' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.permits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Port.sameGrant' depends on axioms: [propext]
+'Port.grants' depends on axioms: [propext]
+'Port.forbiddenIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.transition' does not depend on any axioms
+'UpgradeIL.offeredIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.singleIff' depends on axioms: [propext]
+'SwitchIL.shape' does not depend on any axioms
+'SwitchIL.exitIff' depends on axioms: [propext, Quot.sound]
+'SwitchIL.selection' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'Handoff.segmentation' depends on axioms: [propext]
+'Handoff.boundary' depends on axioms: [propext]
+'Handoff.badEnding' depends on axioms: [propext]
+'SwitchBoundary.flatten' depends on axioms: [propext]
+'SwitchBoundary.exactOwner' depends on axioms: [propext, Quot.sound]
+'SwitchBoundary.incomplete' depends on axioms: [propext]
+Lean rejected granting an empty stream on refusal or incomplete CRLF

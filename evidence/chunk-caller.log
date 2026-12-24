@@ -1,0 +1,23 @@
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp8iqfufyg/Direct.csproj (in 127 ms).
+  Direct -> /workspace/scratch/tmp8iqfufyg/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:16.41
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedClasses' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedStates' does not depend on any axioms
+'ChunkExtIL.transition' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.terminates' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.grammarIff' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.stopped' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.layout' does not depend on any axioms
+'ChunkCaller.endSymbol' does not depend on any axioms
+'ChunkCaller.earlyThrow' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.exactCaller' depends on axioms: [propext, Quot.sound]
+'ChunkCaller.changed' does not depend on any axioms
+Both lookup exports identical. Lean rejected the call and checked rejection of an empty extension suffix.

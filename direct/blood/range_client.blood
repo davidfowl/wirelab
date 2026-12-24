@@ -1,0 +1,78 @@
+namespace wire
+
+@derive(Copy)
+priv struct ReturnedRange {
+    multipart: bool = false,
+    seen: bool = false,
+    valid: bool = false,
+    unsatisfied: bool = false,
+    first: u64 = 0,
+    last: u64 = 0,
+}
+
+priv fn returned_range(d: [u8], mut r: ReturnedRange) -> bool {
+    if d.len < 9 || !same(d[0..6], "bytes ") { return false }
+    let slash: u64 = 6
+    while slash < d.len && d[slash] != 47 { slash += 1 }
+    if slash+1 >= d.len { return false }
+    let size = d[slash+1..d.len]
+    let unknown = std.bytes.eq(size, b"*")
+    let total: u64 = if unknown { 16777217 } else { range_num(size, 16777217) }
+    if total > 16777217 { return false }
+    if slash == 7 && d[6] == 42 {
+        r.unsatisfied = true
+        return !unknown
+    }
+    let dash: u64 = 6
+    while dash < slash && d[dash] != 45 { dash += 1 }
+    if dash == 6 || dash+1 >= slash { return false }
+    let .Some(a) = number(d[6..dash]) else { return false }
+    let .Some(b) = number(d[dash+1..slash]) else { return false }
+    r.first = a
+    r.last = b
+    a <= b && b < total
+}
+
+priv fn range_ok(r: ReturnedRange, status: u64, a: u64, b: u64, size: u64) -> bool {
+    if status == 200 { return true }
+    if status == 416 { return !r.seen || (r.valid && r.unsatisfied) }
+    status == 206 && !r.multipart && r.valid && !r.unsatisfied && r.first >= a && r.last <= b && r.last-r.first+1 == size
+}
+
+priv fn range_client(port: str, start: str, stop: str) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let p: u16 = match port {
+        "18090" => 18090, "18091" => 18091, "18092" => 18092, "18093" => 18093, "18094" => 18094, "18095" => 18095,
+        _ => { return 2 },
+    }
+    let tx = std.bytes.Bytes.new()
+    tx.push_str(start)
+    let .Some(a) = number(tx.view_of()) else { return 2 }
+    tx.clear()
+    tx.push_str(stop)
+    let .Some(b) = number(tx.view_of()) else { return 2 }
+    if a > b { return 2 }
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(p), .None)?
+    defer { std.sys.Net.close(move peer) ?? () }
+    std.sys.Net.set_nonblocking(peer, true)?
+    let until = std.sys.Clock.now()+30_000_000_000u64
+    tx.clear()
+    tx.push_str("GET /health HTTP/1.1\r\nHost: localhost:$port\r\nRange: bytes=$a-$b\r\nConnection: close\r\n\r\n")
+    transmit(peer, tx, until)?
+    let rx = std.bytes.Bytes.new()
+    for i in 0..17 {
+        let msg = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: .Echo }
+        let status = response_head(peer, mut rx, mut msg, false, until)?
+        if status == 0 { return 1 }
+        if status < 200 { continue }
+        if status != 200 && status != 206 && status != 416 { return 1 }
+        let stage = std.bytes.Bytes.new()
+        if body_in(peer, mut rx, mut msg, mut stage, until)? != 0 { return 1 }
+        if !range_ok(msg.returned, status, a, b, stage.len()) { return 1 }
+        if status == 206 {
+            std.sys.Stdio.write_out("$status ${stage.len()} ${msg.returned.first}-${msg.returned.last}\n")?
+        } else { std.sys.Stdio.write_out("$status ${stage.len()}\n")? }
+        std.sys.Stdio.write_out(stage.view_of())?
+        return 0
+    }
+    1
+}

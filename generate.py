@@ -1,0 +1,206 @@
+"""Compile the finite Lean policy into read-only tables. Run from http11."""
+from pathlib import Path
+import subprocess
+
+modes = subprocess.check_output(["lean","--run","lean/Policy.lean"], text=True).splitlines()
+names = ["Empty","Fixed","Chunks","Eof","Switch","Reject"]
+if len(modes) != 48 or not set(modes) == set(names):
+    raise ValueError("unexpected Lean output")
+banner = "// Generated from lean/Policy.lean via generate.py.\n"
+def rows(prefix):
+    return "\n".join("    "+", ".join(prefix+x for x in modes[i:i+3])+"," for i in range(0,48,3))
+Path("direct/csharp/Policy.g.cs").write_text(banner+"""enum Role { Request, Response, NoBody, Handoff }
+enum Transfer { Absent, Chunked, Other, Invalid }
+enum Length { Absent, Valid, Invalid }
+enum Mode { Empty, Fixed, Chunks, Eof, Switch, Reject }
+static class Policy {
+    private static readonly Mode[] Table = {
+"""+rows("Mode.")+"""
+    };
+    public static Mode Select(Role role, Transfer te, Length cl) =>
+        Table[(int)role * 12 + (int)te * 3 + (int)cl];
+}
+""")
+Path("rattle/src/policy.rs").write_text(banner+"""
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode { Empty, Fixed, Chunks, Eof, Switch, Reject }
+#[derive(Clone, Copy)]
+pub enum Role { Request, Response, NoBody, Handoff }
+#[derive(Clone, Copy)]
+pub enum Transfer { Absent, Chunked, Other, Invalid }
+#[derive(Clone, Copy)]
+pub enum Length { Absent, Valid, Invalid }
+
+#[cfg(feature = "contracts")]
+pub fn select(r: Role, t: Transfer, l: Length) -> Mode {
+    match framing::select(r as u8, t as u8, l as u8) {
+        0 => Mode::Empty,
+        1 => Mode::Fixed,
+        2 => Mode::Chunks,
+        3 => Mode::Eof,
+        4 => Mode::Switch,
+        _ => Mode::Reject,
+    }
+}
+
+#[cfg(not(feature = "contracts"))]
+pub fn select(r: Role, t: Transfer, l: Length) -> Mode {
+    let table = [
+"""+rows("Mode::")+"""
+    ];
+    table[(r as usize)*12 + (t as usize)*3 + l as usize]
+}
+""")
+Path("blood-http/policy.blood").write_text(banner+"""namespace wire
+
+@derive(Copy, std.Eq)
+pub enum Mode { Empty, Fixed, Chunks, Eof, Switch, Reject }
+
+pub fn select(role: u64, transfer: u64, length: u64) -> Mode {
+    if role >= 4 || transfer >= 4 || length >= 3 { return .Reject }
+    let table: [Mode; 48] = [
+"""+rows(".")+"""
+    ]
+    table[role * 12 + transfer * 3 + length]
+}
+""")
+
+import os, json
+env = dict(os.environ, LEAN_PATH=str(Path("lean").resolve()))
+for mod in ["Policy","Codings"]:
+    subprocess.run(["lean","-o",mod+".olean",mod+".lean"],cwd="lean",env=env,check=True)
+cells = json.loads(subprocess.check_output(["lean","EmitCodings.lean"],cwd="lean",env=env,text=True))
+if len(cells)!=10 or any(type(n)!=int or n not in range(5) for n in cells):
+    raise ValueError("coding transition output")
+values = ", ".join(map(str,cells))
+banner = "// Generated from lean/Codings.lean via generate.py. Columns are other, chunked.\n"
+for folder in ("direct/csharp","kestrel"):
+    Path(folder,"CodingTable.g.cs").write_text(banner+"""static class CodingTable {
+    private static readonly int[] Cells = { """+values+""" };
+    public static int Step(int state, int column) => Cells[state * 2 + column];
+}
+""")
+Path("rattle/src/coding_table.rs").write_text(banner+"""pub fn step(state: usize, chunked: bool) -> usize {
+    let cells = ["""+values+"""];
+    cells[state * 2 + chunked as usize]
+}
+""")
+for folder in ("direct/blood","blood-http"):
+    Path(folder,"coding_table.blood").write_text(banner+"""namespace wire
+
+pub fn coding_step(state: u64, column: u64) -> u64 {
+    if state >= 5 || column >= 2 { return 4 }
+    let cells: [u64; 10] = ["""+values+"""]
+    cells[state * 2 + column]
+}
+""")
+
+Path("kestrel/Policy.g.cs").write_bytes(Path("direct/csharp/Policy.g.cs").read_bytes())
+import generate_expect
+generate_expect.generate()
+Path("direct/blood/policy.blood").write_bytes(Path("blood-http/policy.blood").read_bytes())
+
+subprocess.run(["lean","-o","ReplyGuard.olean","ReplyGuard.lean"],cwd="lean",env=env,check=True)
+guard = json.loads(subprocess.check_output(["lean","EmitGuard.lean"],cwd="lean",env=env,text=True))
+if guard != [1,1,0,1,0,0]:
+    raise ValueError("review changed response validation")
+values = ", ".join(map(str,guard))
+banner = "// Generated from lean/ReplyGuard.lean. Columns count framing field kinds.\n"
+Path("direct/csharp/ReplyGuard.g.cs").write_text(banner+"""static class ReplyGuard {
+    static readonly int[] Table = { """+values+""" };
+    public static int Lookup(int row, int column) => Table[row * 3 + column];
+    public static bool Allows(int status, bool sized, bool coded) =>
+        Lookup(status < 200 || status == 204 ? 1 : 0, (sized ? 1 : 0) + (coded ? 1 : 0)) == 1;
+}
+""")
+Path("direct/blood/guard.blood").write_text(banner+"""namespace wire
+
+priv fn allowed_reply(status: u64, sized: bool, coded: bool) -> bool {
+    let row: u64 = if status < 200 || status == 204 { 1 } else { 0 }
+    let col: u64 = (if sized { 1u64 } else { 0u64 }) + (if coded { 1u64 } else { 0u64 })
+    let table: [u8; 6] = ["""+values+"""]
+    table[row*3+col] == 1
+}
+""")
+Path("rattle/src/guard.rs").write_text(banner+"""pub fn allows(status: usize, sized: bool, coded: bool) -> bool {
+    let row = if status < 200 || status == 204 { 1 } else { 0 };
+    let col = (sized as usize) + (coded as usize);
+    ["""+values+"""][row * 3 + col] == 1
+}
+""")
+
+
+subprocess.run(["lean","-o","Capability.olean","Capability.lean"],cwd="lean",env=env,check=True)
+cap = json.loads(subprocess.check_output(["lean","EmitCapability.lean"],cwd="lean",env=env,text=True))
+if len(cap)!=12 or any(x not in (0,400,501) for x in cap):
+    raise ValueError("unexpected request capability policy")
+values = ", ".join(map(str,cap))
+banner = "// Generated from lean/Capability.lean. Columns are supported and unsupported.\n"
+Path("direct/csharp/Capability.g.cs").write_text(banner+"""static class Capability {
+    static readonly int[] Table = { """+values+""" };
+    public static int Lookup(int mode, int unsupported) => Table[mode * 2 + unsupported];
+}
+""")
+Path("direct/blood/capability.blood").write_text(banner+"""namespace wire
+
+priv fn request_error(mode: Mode, unsupported: bool) -> u16 {
+    let row: u64 = match mode {
+        .Empty => 0, .Fixed => 1, .Chunks => 2, .Eof => 3, .Switch => 4, .Reject => 5,
+    }
+    let table: [u16; 12] = ["""+values+"""]
+    table[row*2 + (if unsupported { 1u64 } else { 0u64 })]
+}
+""")
+Path("rattle/src/capability.rs").write_text(banner+"""use crate::policy::Mode;
+pub fn request_error(mode: Mode, unsupported: bool) -> usize {
+    ["""+values+"""][mode as usize * 2 + unsupported as usize]
+}
+""")
+
+subprocess.run(["lean","-o","Invitation.olean","Invitation.lean"],cwd="lean",env=env,check=True)
+cells=json.loads(subprocess.check_output(["lean","EmitInvitation.lean"],cwd="lean",env=env,text=True))
+if cells != [2,1,2,1,2,2]:
+    raise ValueError("review changed invitation semantics")
+values=", ".join(map(str,cells))
+banner="// Generated from lean/Invitation.lean via generate.py. Columns are other, bare 100-continue.\n"
+Path("direct/csharp/InvitationTable.g.cs").write_text(banner+"""static class InvitationTable {
+    private static readonly int[] Cells = { """+values+""" };
+    public static int Step(int state, int column) => Cells[state * 2 + column];
+}
+""")
+Path("direct/blood/invitation_table.blood").write_text(banner+"""namespace wire
+
+pub fn invitation_step(state: u64, bare: bool) -> u64 {
+    if state >= 3 { return 2 }
+    let cells: [u64; 6] = ["""+values+"""]
+    cells[state * 2 + (if bare { 1 } else { 0 })]
+}
+""")
+Path("rattle/src/invitation_table.rs").write_text(banner+"""pub fn step(state: usize, bare: bool) -> usize {
+    let cells = ["""+values+"""];
+    cells[state * 2 + bare as usize]
+}
+""")
+
+import generate_line
+generate_line.generate()
+import generate_ext
+generate_ext.generate()
+
+import generate_version
+generate_version.generate()
+
+import generate_methods
+generate_methods.generate()
+
+import generate_conditions
+generate_conditions.generate()
+
+import generate_tag_syntax
+generate_tag_syntax.generate()
+
+import generate_literal
+generate_literal.generate()
+
+import generate_upgrade
+generate_upgrade.generate()

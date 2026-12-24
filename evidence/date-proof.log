@@ -1,0 +1,7 @@
+'Calendar.inverse' depends on axioms: [propext, Quot.sound]
+'Calendar.valid' depends on axioms: [propext, Quot.sound]
+'Calendar.yearLength' depends on axioms: [propext, Quot.sound]
+'Calendar.supported' depends on axioms: [propext, Quot.sound]
+'Calendar.clock' depends on axioms: [propext, Quot.sound]
+Lean rejected keeping day one of the next month in the previous month
+Compatibility test detected an invented 29 February 2100

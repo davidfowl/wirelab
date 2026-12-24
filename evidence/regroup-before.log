@@ -1,0 +1,16 @@
+../scratch/policy.RDQMKK/cs/bin/Release/net11.0/Direct.dll d609139466b89ee3ad9af889c917444bd07c38d93e3d7fe49ecf3df3e94bb9c6
+18094 697 coding chains with Expect, final status, close or exact reuse
+18094 2601 sender cuts across 18 requests, exact final status, no grant, empty response and EOF
+../scratch/policy.RDQMKK/blood/wire b3f017decc9aa90b5e23968663be752d4ccb6dbe02e82b05454e2dbd290c945a
+18095 697 coding chains with Expect, final status, close or exact reuse
+Traceback (most recent call last):
+  File "<stdin>", line 2, in <module>
+  File "/workspace/http11/regroup_checks.py", line 37, in run
+    check(port)
+  File "/workspace/http11/regroup_checks.py", line 27, in check
+    assert r.read(1)==b''
+           ^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/socket.py", line 720, in readinto
+    return self._sock.recv_into(b)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+ConnectionResetError: [Errno 104] Connection reset by peer

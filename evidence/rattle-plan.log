@@ -1,0 +1,72 @@
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: grant ... (5 packages)
+Loading: 0 packages loaded
+    currently loading: grant ... (5 packages)
+Analyzing: 5 targets (5 packages loaded)
+Analyzing: 5 targets (9 packages loaded, 6 targets configured)
+Analyzing: 5 targets (11 packages loaded, 41 targets configured)
+Analyzing: 5 targets (33 packages loaded, 1199 targets configured)
+Analyzing: 5 targets (54 packages loaded, 2676 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (62 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (71 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (75 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (115 packages loaded, 4548 targets configured)
+Analyzing: 5 targets (127 packages loaded, 4711 targets configured)
+Analyzing: 5 targets (157 packages loaded, 6412 targets configured)
+Analyzing: 5 targets (173 packages loaded, 8048 targets configured)
+Analyzing: 5 targets (178 packages loaded, 8231 targets configured)
+INFO: Analyzed 5 targets (178 packages loaded, 8336 targets configured).
+ no actions running
+INFO: Found 5 targets...
+INFO: Elapsed time: 32.062s, Critical Path: 0.00s
+INFO: 0 processes.
+INFO: Build completed successfully, 0 total actions
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading:  ... (5 packages)
+Loading: 0 packages loaded
+    currently loading:  ... (5 packages)
+Analyzing: 5 targets (5 packages loaded)
+Analyzing: 5 targets (5 packages loaded)
+Analyzing: 5 targets (9 packages loaded, 6 targets configured)
+Analyzing: 5 targets (13 packages loaded, 70 targets configured)
+Analyzing: 5 targets (17 packages loaded, 290 targets configured)
+Analyzing: 5 targets (17 packages loaded, 372 targets configured)
+Analyzing: 5 targets (26 packages loaded, 864 targets configured)
+Analyzing: 5 targets (51 packages loaded, 2460 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (70 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (76 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (126 packages loaded, 4719 targets configured)
+Analyzing: 5 targets (147 packages loaded, 6328 targets configured)
+Analyzing: 5 targets (158 packages loaded, 7328 targets configured)
+Analyzing: 5 targets (168 packages loaded, 8028 targets configured)
+Analyzing: 5 targets (178 packages loaded, 8200 targets configured)
+INFO: Analyzed 5 targets (178 packages loaded, 8336 targets configured).
+ no actions running
+INFO: Found 5 targets...
+INFO: Elapsed time: 37.535s, Critical Path: 0.00s
+INFO: 0 processes.
+INFO: Build completed successfully, 0 total actions
+grant contracts reach wire theorem and typed library reaches verdict
+lines contracts reach wire theorem and typed library reaches verdict
+framing contracts reach wire theorem and typed library reaches verdict
+chain contracts reach wire theorem and typed library reaches verdict
+25 source files declared for wire.theorem, consumed by wire.verdict, published as wire
+Bazel graph only. No compiler execution or proof result.
+Rejected a separate unproved build plan without the theorem step

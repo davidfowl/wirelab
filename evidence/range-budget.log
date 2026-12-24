@@ -1,0 +1,12 @@
+'RangeBudget.overLimit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.limits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.contained' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.oneRepresentation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.intermediate' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected quota mutation and live .NET decision changed as expected
+Lean rejected clip mutation and live .NET decision changed as expected
+18094 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+18095 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+18092 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+src/Lib.antt: 162 declaration(s) admitted, 0 rejected, 0 with holes
+Negative control passed: AnTT refused selecting a part beyond the member quota

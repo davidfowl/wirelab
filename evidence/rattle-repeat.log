@@ -1,0 +1,123 @@
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading:  ... (5 packages)
+Analyzing: 5 targets (6 packages loaded)
+Analyzing: 5 targets (9 packages loaded, 6 targets configured)
+Analyzing: 5 targets (24 packages loaded, 496 targets configured)
+Analyzing: 5 targets (57 packages loaded, 4529 targets configured)
+Analyzing: 5 targets (68 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (77 packages loaded, 4531 targets configured)
+Analyzing: 5 targets (126 packages loaded, 4679 targets configured)
+Analyzing: 5 targets (150 packages loaded, 6126 targets configured)
+Analyzing: 5 targets (173 packages loaded, 7623 targets configured)
+INFO: Analyzed 5 targets (178 packages loaded, 8336 targets configured).
+ no actions running
+INFO: Found 5 targets...
+INFO: Elapsed time: 18.119s, Critical Path: 0.00s
+INFO: 0 processes.
+INFO: Build completed successfully, 0 total actions
+grant contracts reach wire theorem and typed library reaches verdict
+lines contracts reach wire theorem and typed library reaches verdict
+framing contracts reach wire theorem and typed library reaches verdict
+chain contracts reach wire theorem and typed library reaches verdict
+25 source files declared for wire.theorem, consumed by wire.verdict, published as wire
+Bazel graph only. No compiler execution or proof result.
+compiler f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+Bazel executable 8ad52b953e6be2e1a15a83b2e3966d4c30bbe8a0ca3d49add848e23cf5a3841e
+one- grant Interface
+grant.rti 67b76cbc98b784df3f0cd82a08d732ed132250531c4027ec114516c864b2d59b
+one- grant Bodies
+grant.rtb 4ad55569ca3ad0d14ea9cecf22e6801517aa9d5641b0008214bdd8528e0b0371
+one- grant Contracts
+grant.contracts bd97a16dc1710c42e1134b1d1f580cea13b4f5c491ccaa67f631f8ac96fce038
+one- grant Theorem
+grant.theorem ba96939e85dce144d85e6772379a6438b9aab5f3bcb4e5ce4720234b2298c9bf
+one- grant Typing
+grant.typing dd8663d9868f7e6db99770965e2c086bc65144cb897a322008e160a4d84d8148
+one- lines Interface
+lines.rti e9e9447d9cb82ee0d40b6f4c510174f114dfeb48c353ac8d101baa18eda2b073
+one- lines Bodies
+lines.rtb d5f5bbdba340ebf943ff72914c2e446ae04bd06d6955289828f3767cfd353899
+one- lines Contracts
+lines.contracts 08ff818c4eb48907b8924e80325b6e9bd3e7da734be2b3ef34cb7708ee9ce303
+one- lines Theorem
+lines.theorem 5438385f86152198472fb1440d4e7501d6af22da053ad5389d2429158a152f87
+one- lines Typing
+lines.typing 14f7ff926edfeda0962f9716abc0b7a4c5d0ed736e6c4bdab06ca7e336813181
+one- framing Interface
+framing.rti b345f24fcaf827144d6780680d7d05e34b2d29e3542bebf109dd9fe07119f54c
+one- framing Bodies
+framing.rtb 81b29751fc0ff7319ee61e99a8acb646dbbfbea6f33e62d5bb292c77e4183e04
+one- framing Contracts
+framing.contracts 0de4662232b23bcffb69aa179022491f8b60237d70a1b19bfe5df5668d51aa47
+one- framing Theorem
+framing.theorem 83c85db2abd1d616e72a2efdbb9f0dfe86830d7bd117d657b8a0585f639d2ac8
+one- framing Typing
+framing.typing c29643f4742ab5092ac7e856870725bb1c98a35d1ca267e03b24b9f03959f630
+one- chain Interface
+chain.rti 006a2dfea9d02b563038df41b39bec730d0fb860419f2a2ad9ad5a7b9d3f2967
+one- chain Bodies
+chain.rtb de1ab4e57a3669f0d2642625c70d9c64c0bd049c41835465555a4881478d9068
+one- chain Contracts
+chain.contracts 59aa7135f0c5dfd2839e51dd54f8fbdb200ed6909cff525875ea4244eb3e034f
+one- chain Theorem
+chain.theorem c7e5a8c754d91dcf36f29f2c9b6860f86d6b7ab9714f3ba594320eea673d6c10
+one- chain Typing
+chain.typing 33a79ea2ac660cb195d09284de451dab3519960c0fa26b0bbe33e729cabdcb32
+one- wire Bodies
+wire.rtb 66dbac790825db979f5edc8c1d4be24f561ed212446cf9b4369416a8d42f08c7
+one- wire Theorem
+wire.theorem 0b27c14693e8e6801ed2a2fc2ff0570b0d9fb8241cbf601646b6d071b171e472
+one- wire Verdict
+wire.verdict 8ad52b953e6be2e1a15a83b2e3966d4c30bbe8a0ca3d49add848e23cf5a3841e
+different-location- grant Interface
+grant.rti 67b76cbc98b784df3f0cd82a08d732ed132250531c4027ec114516c864b2d59b
+different-location- grant Bodies
+grant.rtb 4ad55569ca3ad0d14ea9cecf22e6801517aa9d5641b0008214bdd8528e0b0371
+different-location- grant Contracts
+grant.contracts bd97a16dc1710c42e1134b1d1f580cea13b4f5c491ccaa67f631f8ac96fce038
+different-location- grant Theorem
+grant.theorem ba96939e85dce144d85e6772379a6438b9aab5f3bcb4e5ce4720234b2298c9bf
+different-location- grant Typing
+grant.typing dd8663d9868f7e6db99770965e2c086bc65144cb897a322008e160a4d84d8148
+different-location- lines Interface
+lines.rti e9e9447d9cb82ee0d40b6f4c510174f114dfeb48c353ac8d101baa18eda2b073
+different-location- lines Bodies
+lines.rtb d5f5bbdba340ebf943ff72914c2e446ae04bd06d6955289828f3767cfd353899
+different-location- lines Contracts
+lines.contracts 08ff818c4eb48907b8924e80325b6e9bd3e7da734be2b3ef34cb7708ee9ce303
+different-location- lines Theorem
+lines.theorem 5438385f86152198472fb1440d4e7501d6af22da053ad5389d2429158a152f87
+different-location- lines Typing
+lines.typing 14f7ff926edfeda0962f9716abc0b7a4c5d0ed736e6c4bdab06ca7e336813181
+different-location- framing Interface
+framing.rti b345f24fcaf827144d6780680d7d05e34b2d29e3542bebf109dd9fe07119f54c
+different-location- framing Bodies
+framing.rtb 81b29751fc0ff7319ee61e99a8acb646dbbfbea6f33e62d5bb292c77e4183e04
+different-location- framing Contracts
+framing.contracts 0de4662232b23bcffb69aa179022491f8b60237d70a1b19bfe5df5668d51aa47
+different-location- framing Theorem
+framing.theorem 83c85db2abd1d616e72a2efdbb9f0dfe86830d7bd117d657b8a0585f639d2ac8
+different-location- framing Typing
+framing.typing c29643f4742ab5092ac7e856870725bb1c98a35d1ca267e03b24b9f03959f630
+different-location- chain Interface
+chain.rti 006a2dfea9d02b563038df41b39bec730d0fb860419f2a2ad9ad5a7b9d3f2967
+different-location- chain Bodies
+chain.rtb de1ab4e57a3669f0d2642625c70d9c64c0bd049c41835465555a4881478d9068
+different-location- chain Contracts
+chain.contracts 59aa7135f0c5dfd2839e51dd54f8fbdb200ed6909cff525875ea4244eb3e034f
+different-location- chain Theorem
+chain.theorem c7e5a8c754d91dcf36f29f2c9b6860f86d6b7ab9714f3ba594320eea673d6c10
+different-location- chain Typing
+chain.typing 33a79ea2ac660cb195d09284de451dab3519960c0fa26b0bbe33e729cabdcb32
+different-location- wire Bodies
+wire.rtb 66dbac790825db979f5edc8c1d4be24f561ed212446cf9b4369416a8d42f08c7
+different-location- wire Theorem
+wire.theorem 0b27c14693e8e6801ed2a2fc2ff0570b0d9fb8241cbf601646b6d071b171e472
+different-location- wire Verdict
+wire.verdict 8ad52b953e6be2e1a15a83b2e3966d4c30bbe8a0ca3d49add848e23cf5a3841e
+Two independent application builds match Bazel and all 48 Lean modes.

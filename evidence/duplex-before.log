@@ -1,0 +1,12 @@
+C# hint 8388608 / 8388608 body bytes, output b'200 2\nok'
+C# early 8388608 / 8388608 body bytes, output b'413 4\nfull'
+C# short 8388608 / 8388608 body bytes, output b''
+C# stall still waiting after 5s with a complete 413 available
+Blood hint 8388608 / 8388608 body bytes, output b'200 2\nok'
+Blood early 8388608 / 8388608 body bytes, output b'413 4\nfull'
+Blood short 8388608 / 8388608 body bytes, output b''
+Blood stall still waiting after 5s with a complete 413 available
+Rattle hint 8388608 / 8388608 body bytes, output b'200 2\nok'
+Rattle early 8388608 / 8388608 body bytes, output b'413 4\nfull'
+Rattle short 8388608 / 8388608 body bytes, output b''
+Rattle stall still waiting after 5s with a complete 413 available

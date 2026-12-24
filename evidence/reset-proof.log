@@ -1,0 +1,49 @@
+cf5658d34e3ff7a412ca46ebbdc6f1a2a7d70a808fc30a6488a7bb7b3c505cdd  /workspace/scratch/progress.rWC5LK/native/bazel-out/k8-fastbuild/bin/wire
+93306a4db18c973f59dade9bf8b06ebb983c9f6035230607d1d2b4cab1fcee50  direct/blood/wire
+eefefe46f86a04207ee0b52c1d106fe6877198848832a7e4d3bf6ad10c9cc6ad  direct/csharp/bin/Release/net11.0/Direct.dll
+18094 four persistent 205 responses, exact next status line
+18095 four persistent 205 responses, exact next status line
+18092 four persistent 205 responses, exact next status line
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] two CONNECT transfers, 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes
+['direct/blood/wire'] two CONNECT transfers, 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes
+['/workspace/scratch/progress.rWC5LK/native/bazel-out/k8-fastbuild/bin/wire'] two CONNECT transfers, 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes
+emit-ir: 47 shards -> /workspace/scratch/tmpuphml4m5/ir
+Receive CIL guard 434 469 a92f064ca60285f1523c50232184f9d3b1b55318e106ec96622a1721d28896dd
+Duplex CIL guard 435 470 5c26c0a77f504a2fe117628f3f61ea9f178505e15decad52fc19520eff4bdb6c
+may_publish hidden 4f854aeaeb3f1ff1da22cfcab26d7721f7e4a5bdc886639e38c86ec6b7e2280a
+exchanges IR operand fragment aa0c2032cff01873ccbe8d2e58484f1113c9fe213d69e1e6ba3623d28cf068de
+read_once IR operand fragment 9f87c8eea96d0916107897010d81f1eb67e41e6aaf8777c4ad8fd6dba1d455dc
+MayPublish CIL [2, 32, 205, 0, 0, 0, 51, 6, 3, 22, 106, 254, 1, 42, 23, 42] Blood constants 205 0
+'ResetContent.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ResetContent.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ResetContent.publish' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ResetContent.framing' does not depend on any axioms
+'ResetBoundary.emptyOnly' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ResetBoundary.contract' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ResetBoundary.preserve' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ResetBoundary.withhold' depends on axioms: [propext, Quot.sound]
+'ResetBoundary.wrongRole' depends on axioms: [propext]
+Extracted inputs 1facfa0d411c8b9fb2648c939cfa7183167e2a64a650f0f210ab1daee130c621
+'gap' depends on axioms: [propext]
+Dropping the positive clause permitted two answers for a zero-length 205
+Receive CIL guard 434 469 a92f064ca60285f1523c50232184f9d3b1b55318e106ec96622a1721d28896dd
+Duplex CIL guard 435 470 5c26c0a77f504a2fe117628f3f61ea9f178505e15decad52fc19520eff4bdb6c
+may_publish hidden c2d9637cc2cde51b9c6cbe75aa1a7f14ea4391cd411b5f6ac9e115e298dc0be4
+exchanges IR operand fragment aa0c2032cff01873ccbe8d2e58484f1113c9fe213d69e1e6ba3623d28cf068de
+read_once IR operand fragment 9f87c8eea96d0916107897010d81f1eb67e41e6aaf8777c4ad8fd6dba1d455dc
+MayPublish CIL [2, 32, 205, 0, 0, 0, 51, 6, 3, 22, 106, 254, 1, 42, 23, 42] Blood constants 205 1
+Lean rejected the changed LLVM comparison against one
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpuphml4m5/csharp/Direct.csproj (in 162 ms).
+  Direct -> /workspace/scratch/tmpuphml4m5/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.65
+Receive CIL guard 434 469 a92f064ca60285f1523c50232184f9d3b1b55318e106ec96622a1721d28896dd
+Duplex CIL guard 435 470 5c26c0a77f504a2fe117628f3f61ea9f178505e15decad52fc19520eff4bdb6c
+Lean rejected the rebuilt C# decision testing status 206
+Only the changed .NET 11 client published a byte of 205 content
+205 changes passed the native socket and proof checks

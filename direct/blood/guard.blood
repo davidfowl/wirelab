@@ -1,0 +1,9 @@
+// Generated from lean/ReplyGuard.lean. Columns count framing field kinds.
+namespace wire
+
+priv fn allowed_reply(status: u64, sized: bool, coded: bool) -> bool {
+    let row: u64 = if status < 200 || status == 204 { 1 } else { 0 }
+    let col: u64 = (if sized { 1u64 } else { 0u64 }) + (if coded { 1u64 } else { 0u64 })
+    let table: [u8; 6] = [1, 1, 0, 1, 0, 0]
+    table[row*3+col] == 1
+}

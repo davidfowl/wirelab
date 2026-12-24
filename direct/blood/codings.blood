@@ -1,0 +1,87 @@
+namespace wire
+
+priv fn quality(q: [u8]) -> bool {
+    if q.len == 0 || q.len > 5 || (q[0] != 48 && q[0] != 49) { return false }
+    if q.len == 1 { return true }
+    if q[1] != 46 { return false }
+    let max: u8 = if q[0] == 49 { 48 } else { 57 }
+    let i: u64 = 2
+    while i < q.len {
+        if q[i] < 48 || q[i] > max { return false }
+        i += 1
+    }
+    true
+}
+
+// Input is one complete field value after line-level control byte checks.
+priv fn coding_line(d: [u8], mut msg: Incoming, preferences: bool) -> bool {
+    if !preferences { msg.coded = true }
+    let i: u64 = 0
+    loop {
+        while i < d.len && whitespace(d[i]) { i += 1 }
+        if i == d.len || d[i] == 44 {
+            if preferences {
+                msg.empty_preferences += 1
+                if msg.empty_preferences > 16 { return false }
+            } else {
+                msg.empty_items += 1
+                if msg.empty_items > 16 { return false }
+            }
+        } else {
+            let start = i
+            while i < d.len && token(d[i]) { i += 1 }
+            if start == i { return false }
+            let chunk = same(d[start..i], "chunked")
+            let trailer = preferences && same(d[start..i], "trailers")
+            if preferences && chunk { return false }
+            let weighted = false
+            while i < d.len && whitespace(d[i]) { i += 1 }
+            while i < d.len && d[i] == 59 {
+                if chunk || trailer || weighted { return false }
+                i += 1
+                while i < d.len && whitespace(d[i]) { i += 1 }
+                let name = i
+                while i < d.len && token(d[i]) { i += 1 }
+                if name == i { return false }
+                weighted = preferences && same(d[name..i], "q")
+                while !weighted && i < d.len && whitespace(d[i]) { i += 1 }
+                if i == d.len || d[i] != 61 { return false }
+                i += 1
+                while !weighted && i < d.len && whitespace(d[i]) { i += 1 }
+                let begin = i
+                if i < d.len && d[i] == 34 {
+                    i += 1
+                    loop {
+                        if i >= d.len { return false }
+                        let c = d[i]
+                        i += 1
+                        if c == 34 { break }
+                        if c == 92 { i += 1 }
+                    }
+                } else {
+                    let value = i
+                    while i < d.len && token(d[i]) { i += 1 }
+                    if value == i { return false }
+                }
+                if weighted && !quality(d[begin..i]) { return false }
+                while i < d.len && whitespace(d[i]) { i += 1 }
+            }
+            if preferences {
+                if trailer { msg.willing = true }
+            } else {
+                msg.coding = coding_step(msg.coding, if chunk { 1 } else { 0 })
+                if !chunk { msg.unsupported = true }
+            }
+        }
+        if i == d.len { return true }
+        if d[i] != 44 { return false }
+        i += 1
+    }
+}
+
+priv fn transfer_kind(msg: Incoming) -> u64 {
+    if !msg.coded { return 0 }
+    if msg.coding == 2 { return 1 }
+    if msg.coding == 1 || msg.coding == 3 { return 2 }
+    3
+}

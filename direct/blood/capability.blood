@@ -1,0 +1,10 @@
+// Generated from lean/Capability.lean. Columns are supported and unsupported.
+namespace wire
+
+priv fn request_error(mode: Mode, unsupported: bool) -> u16 {
+    let row: u64 = match mode {
+        .Empty => 0, .Fixed => 1, .Chunks => 2, .Eof => 3, .Switch => 4, .Reject => 5,
+    }
+    let table: [u16; 12] = [0, 400, 0, 400, 0, 501, 400, 400, 400, 400, 400, 400]
+    table[row*2 + (if unsupported { 1u64 } else { 0u64 })]
+}

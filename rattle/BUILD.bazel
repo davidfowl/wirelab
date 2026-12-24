@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+rattle_binary(
+    name = "wire",
+    proved = True,
+    srcs = glob(["src/*.rs"], exclude = ["src/gate.rs", "src/line_table.rs", "src/coding_table.rs"]),
+    crate_features = ["contracts"],
+    root = "src/main.rs",
+    deps = ["@rattle//library/std", "//grant:grant", "//lines:lines", "//framing:framing", "//chain:chain", "//reset:reset"],
+)

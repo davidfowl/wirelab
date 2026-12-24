@@ -1,0 +1,180 @@
+# Crossing the HTTP/1.1 boundary
+
+The direct client and server support a local echo protocol named
+`fixture/1` and a CONNECT endpoint that terminates at the listener itself.
+The allowed CONNECT authority is exactly localhost with the port of the
+current listener. No request can choose an outbound destination. This
+tests the protocol transition without providing a general-purpose proxy.
+
+## Two different transitions
+
+| Case | Rule | Local behavior |
+|---|---|---|
+| CONNECT | [RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) and [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) transfer ownership immediately after the head for a successful 2xx response. | The listener requires the allowlisted target and matching Host. Its success reply omits Content-Length and Transfer-Encoding. The receiving client ignores both on success, including when present together. A non-2xx reply does not create a tunnel. |
+| Upgrade | [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires the Upgrade connection option and a protocol the client offered. | GET /handoff offers fixture/1. The listener permits other offered protocols but selects only this one. The client requires 101 with exactly this selection and a Connection option naming Upgrade. It refuses duplicate selections. |
+| Other 1xx | [RFC 9110 §15.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2) leaves a final reply pending. | The ordinary client never grants an unexpected switch. The handoff client skips up to 16 valid informational responses before the decision. |
+
+The fixture declines switching when the request includes a positive
+length, chunked coding, a close option or Expect. It also declines on the
+last admission of the connection. These are local choices. In particular
+an origin accepting both Upgrade and Expect 100-continue would have to send
+100 before 101. This endpoint declines that combination before commitment.
+The new protocol on /handoff fulfills a request for an echo stream.
+It does not implement WebSocket or any second HTTP version.
+
+## Ownership
+
+1. A bounded HTTP reader may receive bytes beyond the header terminator.
+2. Validate the transition and finish writing the switching head before
+   starting the new protocol. A failed write cannot authorize another HTTP
+   response. A rejected client handshake emits no opaque data.
+3. Give the new owner the suffix already buffered, then subsequent reads
+   in order. The HTTP loop must never be entered again on that connection.
+4. A local client pumps stdin and stdout concurrently, half-closing its
+   write side on local EOF. The listener echoes until EOF or timeout.
+   The five-second fixture limit is a test choice. Local blocking standard
+   IO can outlive the socket deadline. The dialect client uses per-operation
+   timeouts. This is not a general tunnel cancellation contract.
+
+| Path | Code |
+|---|---|
+| C# | [Server](../direct/csharp/Server.cs) and [handoff](../direct/csharp/Handoff.cs) share the same buffered cursor. |
+| Blood | [Server](../direct/blood/server.blood) passes the receive buffer to [handoff](../direct/blood/handoff.blood). The client joins the sender on the receive error path too. |
+| Rattle dialect | [Handoff](../rattle/src/handoff.rs) retains the same BufReader. The [response parser](../rattle/src/message.rs) ignores framing field semantics on successful CONNECT. Native verification remains open. |
+
+## Why transfer the buffer?
+
+* [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L2204-L2236)
+  keeps a buffered reader until its outstanding bytes have been delivered.
+* [Node](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/client.js#L905-L934)
+  passes a slice beginning at bytesParsed to the new handler and removes
+  the socket from the agent.
+* [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_upstream.c#L3639-L3651)
+  disables keep-alive and changes handlers. The [upgraded data path](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_upstream.c#L3756-L3768)
+  checks the request header buffer for unread bytes.
+* [Kestrel](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.FeatureCollection.cs#L259-L296)
+  rejects a second upgrade, reserves connection capacity, flushes the
+  response and releases the reservation on failure. Capacity accounting
+  beyond the fixed fixture worker limits remains future work.
+
+## Evidence and limits
+
+[Handoff.lean](../lean/Handoff.lean) starts after the status or request
+line. It proves that arbitrary nonempty lines free of CR and LF, each
+terminated by CRLF, followed by one blank line and any binary payload,
+deliver exactly the payload. The scanner has identical results under
+any two-way byte split, including splits inside CRLF. A malformed blank
+line cannot transfer any suffix. This delimiter proof assumes eligible
+switch semantics and a separate field grammar check. The live readers
+use different code. It does not prove their equivalence or scheduling.
+
+The [AnTT model](../antt/src/Lib.antt) abstracts complete field lines as
+events but keeps the final CR and LF distinct. Both [Lean](../evidence/check-handoff.sh)
+and [AnTT](../evidence/check-antt.sh) reject handoff at CR. The
+[local socket tests](../handoff_checks.py) pause after CR and then send
+LF with a suffix containing HTTP-like bytes. No bytes observed during
+the quiet interval is evidence for that schedule only. The client also
+receives a 201 CONNECT response deliberately carrying prohibited framing
+fields to check the receiver rule. Tests cover all nine direct pairings
+in both modes, nine server rejections and ten client refusals per path. Higher minor versions exercise the same opaque suffix transfer for both modes.
+[Socket results](../evidence/handoff.log) · [AnTT results](../evidence/handoff-antt.log).
+
+## Offers and selections
+
+Read the same field twice, first in a request and then in a 101 response.
+
+    Connection: Upgrade
+    Upgrade: other, FiXtUrE/1
+
+A server supporting only fixture/1 can pick it from this offer. A client
+that offered only fixture/1 must refuse this selection. The response would
+also install a layer named other. [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8)
+allows multiple layers in ascending order and prohibits switching to an
+unoffered protocol. The one-layer limit belongs to this application.
+
+The [Go reverse proxy test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/httputil/reverseproxy_test.go#L1373-L1385)
+answers [a lowercase offer](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/httputil/reverseproxy_test.go#L1414-L1433)
+with WebSocket in mixed case. Go also [buffers bytes after the 101](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport_test.go#L5898-L5926).
+[Node's test matrix](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/test/parallel/test-http-upgrade-advertise.js#L9-L14)
+varies nomination, advertisement and handler behavior independently.
+These observations motivated the following rules.
+
+* Follow the SHOULD for case-insensitive protocol names. Check token
+  syntax on every member and require exact version 1 for the local match.
+* [§5.6.1.2](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1.2)
+  requires recipients to ignore a reasonable number of empty members.
+  Allow 16 per list across repeated lines, independently for Connection
+  and Upgrade. This number and refusing malformed offers on ordinary
+  request paths are local policy. Ordinary response advertisements grant
+  no switch and are ignored.
+* After removing empty members, let each remaining value be a Boolean
+  indicating a match. The server requires membership of true. The client
+  requires equality to the list [true]. Both require nomination and check
+  the other transition conditions above.
+
+[Lean](../lean/Upgrade.lean) proves these predicates over arbitrary lists,
+including splitting and empty-member accounting. The emitted transition
+table summarizes four cases, no members, one match alone, misses only,
+or a match among several. [UpgradeIL](../lean/UpgradeIL.lean) checks
+the Release C# table lookup and an ideal fold using those instructions.
+[AnTT](../antt/src/Lib.antt) checks a separate model of empty padding and
+duplicate rejection. The folds assume classified input.
+
+[SwitchIL](../lean/SwitchIL.lean) goes one step further for C#. Under a
+restricted CIL interpretation it checks the exact instructions of the
+Selected getter and the 46-byte decision in AcceptSwitch.MoveNext.
+In this build the block starts at 585. The call at 609 must reference
+Selected on the same negotiation slot used to read Nominated. All four
+conditional branches skip to 631 on failure. Success leaves at 629 for
+the SetResult epilogue at 732. The [extractor](../direct/switch_path.py)
+uses .NET reflection for metadata, checks the epilogue shape, and exports
+branch and exceptional entries into the block interior for Lean to reject.
+The proof trusts extraction and the semantics of that instruction pattern.
+
+Given entry at this block with the fold result stored, the success edge
+is taken exactly for a non-CONNECT 101 with nomination and one matching
+layer. This says nothing about paths that never reach this block, including
+the earlier framing check and the CONNECT exit. Raw field parsing, quotas,
+storage of the summary across awaits, stream transfer and emitted Blood
+and Rattle code remain outside these proofs.
+
+Run `python upgrade_checks.py` and `python evidence/check-upgrade.py`
+after building the direct targets. Changing a table entry breaks the
+Lean proof. Changing the client to ask the server's membership question
+preserves the lookup snapshot and lets the wrong layers through.
+The stronger caller check rejects the substituted method token.
+[Recorded checks](../evidence/upgrade.log) include both controls. TCP
+write splits exercise the sockets without prescribing read boundaries.
+
+## Which owner gets the suffix?
+
+[h11's state tests](https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L131-L181)
+separate pending offers from the chosen transition. They include a CONNECT
+request with an Upgrade offer. Our fixture allows that combination and
+chooses the local CONNECT tunnel. All three direct listeners returned 200,
+omitted Upgrade and framing fields, and echoed the exact prefix after LF.
+The direct clients issue one proposal each. They refuse a 101 in answer
+to CONNECT alone and refuse a plain 200 as an Upgrade handoff.
+
+[SwitchBoundary](../lean/SwitchBoundary.lean) composes the compiled 101
+branch model with the independent delimiter scanner. For any finite list
+of read buffers, including empty reads in the model, flattening preserves
+both final state and output trace. Starting after the 101 status line,
+given a well-delimited field block, arbitrary suffix and correctly stored
+summary, the new owner receives exactly the suffix if nominated and
+selected for the single-layer Upgrade request. A refusal yields no owner,
+even when the suffix is empty. The lists of classified members and raw
+lines are still separate inputs. No theorem ties them together yet.
+The live dual-proposal server tests are independent of this client proof.
+
+During `bash direct/prove.sh`, the [empty-stream control](../evidence/check-switch-boundary.sh)
+grants an empty stream on every refusal. Lean rejects both the complete
+message contract and the incomplete-CR case. Checking only the sequence
+of bytes delivered would miss this change.
+
+## Replaying two hops
+
+The [TLA+ model and relay experiment](../tla/README.md#who-owns-bytes-after-a-switch)
+cover ordinary, CONNECT and Upgrade intents. The
+[Lean theorem](../lean/Relay.lean) composes two field-block boundaries
+under explicit authorization and segmentation assumptions.

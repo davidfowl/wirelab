@@ -1,0 +1,117 @@
+# HTTP/1.1 performance experiments
+
+From the project root, use the builds that passed the conformance suite.
+[setup.sh](setup.sh) installs the checksum-pinned Go driver toolchain locally.
+
+```sh
+bash bench/setup.sh
+source env.sh
+./verify.sh compat
+go test bench/load.go bench/load_test.go
+python bench/run.py --smoke
+python bench/run.py > ../scratch/trials.csv
+```
+
+The default compiles the dialect source with rustc -O. For native measurements
+first require `./verify.sh native` to pass, then set
+`RATTLE_EXE=rattle/bazel-bin/wire` for the runner. The label
+Rattle-candidate alone cannot establish compiler provenance.
+
+[The driver](load.go) sends the next request only after fully reading the
+previous response. Each lane makes a fresh connection every 100 requests.
+It checks HTTP version, status, response bytes, Date and the close decision
+on every request. Each participant must return exactly one IMF-fixdate
+with a matching weekday. Allow one second before the start of the request
+for a cached clock tick and no time beyond the observed response. This is
+a local benchmark tolerance. The [direct suite](../date_checks.py)
+checks fresh dates with no cache allowance. Any failure invalidates the trial. Latency includes connect
+on the first request, writes, response reads, parsing and validation.
+The p50, p95 and p99 columns use nearest ranks in microseconds.
+Throughput counts completed requests divided by elapsed wall time across
+all lanes. The driver and server share a host.
+
+[The runner](run.py) starts one service at a time, rotates the order across
+five trials and exercises a three-byte health response and a 4096-byte
+binary echo, each at one and four concurrent connections. Each lane warms
+up for 1,000 requests before measuring 5,000. Smoke mode runs a single
+trial with 200 warmup and 200 measured requests per lane per workload.
+
+## What the smoke run establishes
+
+[Before](before.csv) and [after](after.csv) record one paired development
+experiment on four shared CPU cores during Rattle bootstrap. The only
+server change was enabling TCP_NODELAY on accepted dialect sockets.
+Rebuild the before variant by omitting the set_nodelay line in
+[main.rs](../rattle/src/main.rs) in a disposable copy. Treat the other
+servers as unchanged controls. Warmup is too short for stable JIT results.
+A closed-loop client reduces offered traffic as latency grows and therefore
+understates delays under overload.
+
+## What would support a speed claim
+
+Freeze a release build and publish compiler flags, runtime, hardware,
+CPU placement, kernel, NIC and socket configuration. Use dedicated clients
+on another host. Calibrate driver headroom. Include current tuned Kestrel,
+nginx and other comparable implementations with equivalent application work,
+logging, response headers, limits and connection lifetimes. Separate cold
+start, steady state, TLS termination, pipelining, large streams, slow peers,
+error paths and recovery. Use scheduled arrivals and measure latency from
+scheduled send time. Predeclare p99 and error budgets. Count timeouts
+and failed validation. Compare maximum sustained correct throughput within
+those budgets, CPU per byte, peak memory and allocations. Randomize runs
+and report uncertainty across independent trials. Retain a separate
+correctness gate for every optimization.
+
+## Direct listeners
+
+[Earlier smoke run](direct-smoke.csv) includes the direct C# and Blood servers
+and labels the comparison adapters separately. Run `python bench/run.py
+--direct --smoke` to omit the adapters. These results use the same validation
+driver during concurrent compiler bootstrap. Worker counts, response header
+sizes and runtime warmup differ. They are useful for detecting gross stalls.
+Do not infer a production ranking.
+
+[Date-checked smoke run](date-smoke.csv) covers all five participants,
+two routes and both lane counts. It includes 10,000 measured responses
+plus warmups. The older CSV files predate this check and the dialect's
+Date writer. Concurrent proof checks and compiler bootstrap shared the
+machine. Differences between runs cannot isolate the cost of Date.
+
+## Blood line scanning
+
+The original function constructed a 512-byte table in its unoptimized
+LLVM body. This observation suggested a measurement. It does not tell
+us how many stores execute after optimization.
+
+The [paired probe](line_probe.py) compiles the frozen [table](reference.blood)
+beside the current range checks. Before each timed loop it compares
+all 256 octets in both states. The driver checks the accumulated result
+against an independent checksum. Twelve measured pairs follow a warmup
+for each input. A seeded shuffle balances which implementation runs first.
+The process CPU metric includes startup and the initial equivalence check.
+The wall timer covers only the loop.
+
+| Input | Median table CPU time divided by branch CPU time | Median wall time ratio |
+|---|---:|---:|
+| Short request head | 2.89 | 4.10 |
+| 512-byte value | 4.38 | 4.47 |
+| 50 short fields | 2.77 | 3.16 |
+
+[Raw probe samples](line-process.csv) and [summary](line-process.log)
+come from a shared build machine. The slowest trials differed substantially.
+Use the ratios to evaluate the decision function only.
+
+The [listener comparison](line-live-shared.csv) alternated the two builds
+for eight trials. Each used one connection at a time with 200 warmup and
+2,000 measured requests per workload. It verified 96,000 measured
+responses. The range version won 5 of 8 health trials, 6 of 8 with
+a 4,096-byte field value and 4 of 8 binary echo trials. Every workload
+had trials favoring each build. Background compilation and scheduling
+made this unsuitable for a server ranking. [Digests and spreads](line-live-shared.log).
+
+```sh
+source env.sh
+python bench/line_probe.py
+go test bench/load.go bench/load_test.go
+python bench/line_live.py path/to/table-wire path/to/range-wire
+```

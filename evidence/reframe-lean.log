@@ -1,0 +1,7 @@
+'Writes.streamRoundTrip' depends on axioms: [propext, Quot.sound]
+'Writes.interruption' depends on axioms: [propext, Quot.sound]
+'Writes.unfinishedTrailers' depends on axioms: [propext, Quot.sound]
+'Reframe.both' depends on axioms: [propext, Quot.sound]
+'Reframe.shortLength' depends on axioms: [propext, Quot.sound]
+'Reframe.countOnly' depends on axioms: [propext]
+Lean rejected replacing byte equality with length equality. The reverse witness preserves length and suffix.

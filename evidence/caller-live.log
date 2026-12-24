@@ -1,0 +1,129 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/http11/direct/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.06
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Inspect -> /workspace/http11/direct/inspect/bin/Release/net11.0/Inspect.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.95
+Session.MoveNext 1a1fa871cc3a7fcc09342eb5c4889d7cd96e5ad938a55f972e51316b1f2c3195 lookup 1418 branch 1427 continuation 1437 100 write 1881 region 33 incoming [(1427, 1437)]
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+'Codings.ordered' depends on axioms: [propext, Quot.sound]
+'Codings.requestBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Codings.duplicateReject' depends on axioms: [propext, Quot.sound]
+'Cycle.orderedPrefix' depends on axioms: [propext]
+'Cycle.dispatchSplit' depends on axioms: [propext]
+'Cycle.nextIff' depends on axioms: [propext]
+'Cycle.noBodyOctets' does not depend on any axioms
+'Cycle.exactLimit' depends on axioms: [propext, Quot.sound]
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'ReplyGuard.agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ReplyGuard.gap' depends on axioms: [propext]
+'ReplyGuard.metadata' depends on axioms: [propext, Quot.sound]
+'Observed.selectorCorrect' does not depend on any axioms
+'AuthorityIL.implementsAbsolute' depends on axioms: [propext]
+'AuthorityIL.implementsOrigin' depends on axioms: [propext]
+'CodingIL.uniqueFinal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Admission.readIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Admission.unsupportedIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Admission.rejectIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.success' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.unsupported' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapabilityIL.malformed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.admitted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.refuses' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.malformed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CallerIL.mustCross' depends on axioms: [propext, Quot.sound]
+'CallerIL.safeInvitation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.serialPrefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Quota.firstHundred' depends on axioms: [propext, Quot.sound]
+'Quota.batch' depends on axioms: [propext, Quot.sound]
+'Quota.terminal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+'GuardIL.lookup' does not depend on any axioms
+'GuardIL.correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+HTTP/1.1 501
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp4x032m17/Direct.csproj (in 131 ms).
+  Direct -> /workspace/scratch/tmp4x032m17/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.30
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext 34d4c3e20145669394e18bc34fd1ac29cbfd059d0d80ee5a29f47ca956311a37 lookup 1418 branch 1427 continuation 1437 100 write 1881 region 33 incoming [(1427, 1437)]
+Lean rejected the caller at arguments
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp3t0gh404/Direct.csproj (in 163 ms).
+  Direct -> /workspace/scratch/tmp3t0gh404/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.13
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext d7600fa0b4f8993f06c6980650af8087b5c0b78b65c850753c57c2f5dd8ffafc lookup 1418 branch 1427 continuation 1437 100 write 1868 region 28 incoming [(1433, 1438)]
+Lean rejected the caller at savedResult
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp47_s9k_0/Direct.csproj (in 141 ms).
+  Direct -> /workspace/scratch/tmp47_s9k_0/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.24
+HTTP/1.1 100 Continue
+Identical lookup snapshots. The changed caller invited an unsupported upload.
+Session.MoveNext 6f27ee9b9ca591de97f512b9f21bc591ac6297cf1b5e79d2a637859228973482 lookup 1431 branch 1440 continuation 1450 100 write 1894 region 33 incoming [(1409, 1450), (1440, 1450)]
+Lean rejected the caller at cut
+  Determining projects to restore...
+  Restored /workspace/scratch/direct-proof.FsbZyt/csharp/Direct.csproj (in 119 ms).
+  Direct -> /workspace/scratch/direct-proof.FsbZyt/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.29
+Lean rejected the recompiled direct C# upload gate on an early hint
+Lean rejected the recompiled direct C# guard allowing a framing field on 103
+Lean rejected the recompiled direct C# selector that always returns Host
+Lean rejected the recompiled direct C# transition accepting repeated chunked
+Lean rejected the recompiled direct C# lookup allowing an unsupported upload
+18094 697 coding chains with Expect, final status, close or exact reuse
+18095 697 coding chains with Expect, final status, close or exact reuse
+18092 697 coding chains with Expect, final status, close or exact reuse
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] preserved two metadata boundaries and rejected five invalid or undecodable replies
+['direct/blood/wire'] preserved two metadata boundaries and rejected five invalid or undecodable replies
+['rattle/compat'] preserved two metadata boundaries and rejected five invalid or undecodable replies
+18094 27 section and delimiter cases with pipeline isolation
+18095 27 section and delimiter cases with pipeline isolation
+18092 27 section and delimiter cases with pipeline isolation
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 27 section and delimiter cases with staged reply isolation
+['direct/blood/wire'] 27 section and delimiter cases with staged reply isolation
+['rattle/compat'] 27 section and delimiter cases with staged reply isolation

@@ -1,0 +1,92 @@
+
+running 8 tests
+test bounded_pump_stops_on_sink_failure ... ok
+test eof_response ... ok
+test decimal_boundary ... ok
+test errors ... ok
+test reason_octets ... ok
+test request_target_form_and_authority ... ok
+test coding_sequences ... ok
+test response_boundaries ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['direct/blood/wire'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['rattle/compat'] kept exactly the complete prefix for 10 rejected replies and accepted 16 hints
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['direct/blood/wire'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['rattle/compat'] passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 4096
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 1
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] passed 8 responses on 3 connections, write size 7
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] rejected 4 truncations without delivering a partial message
+['blood-http/wire'] passed 8 responses on 3 connections, write size 4096
+['blood-http/wire'] passed 8 responses on 3 connections, write size 1
+['blood-http/wire'] passed 8 responses on 3 connections, write size 7
+['blood-http/wire'] rejected 4 truncations without delivering a partial message
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 4096
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 1
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed 8 responses on 3 connections, write size 7
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] rejected 4 truncations without delivering a partial message
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 4096
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 1
+['direct/blood/wire'] passed 8 responses on 3 connections, write size 7
+['direct/blood/wire'] rejected 4 truncations without delivering a partial message
+['rattle/compat'] passed 8 responses on 3 connections, write size 4096
+['rattle/compat'] passed 8 responses on 3 connections, write size 1
+['rattle/compat'] passed 8 responses on 3 connections, write size 7
+['rattle/compat'] rejected 4 truncations without delivering a partial message
+['dotnet', 'kestrel/bin/Release/net11.0/Wire.dll'] delivered all prefixes, completed 3, rejected 3 truncations
+['blood-http/wire'] delivered all prefixes, completed 3, rejected 3 truncations
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] delivered all prefixes, completed 3, rejected 3 truncations
+['direct/blood/wire'] delivered all prefixes, completed 3, rejected 3 truncations
+['rattle/compat'] delivered all prefixes, completed 3, rejected 3 truncations
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed gated streaming, repeated 100, refusal, switch and short final
+['direct/blood/wire'] passed gated streaming, repeated 100, refusal, switch and short final
+['rattle/compat'] passed gated streaming, repeated 100, refusal, switch and short final
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18094
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18094
+['rattle/compat'] passed fixed empty and chunked binary uploads to 18094
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18095
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18095
+['rattle/compat'] passed fixed empty and chunked binary uploads to 18095
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed fixed empty and chunked binary uploads to 18092
+['direct/blood/wire'] passed fixed empty and chunked binary uploads to 18092
+['rattle/compat'] passed fixed empty and chunked binary uploads to 18092
+18094 passed bodyless pipeline and exact 100-request lifetime
+18094 passed ordered 100-response prefix of 101 pipelined requests
+18094 preserved header-like payload and rejected signed next length in both pipelines
+18094 matched 13 fixed length expectations
+18094 echoed exact 16 MiB and preserved next response
+18094 passed 183 two-write schedules with exact next response
+18094 closed on five invalid messages without dispatching the suffix
+18094 preserved one ordered 100-request budget across mixed routes and framing
+18094 completed an independent exchange during two stalled uploads
+18094 did not complete a response after EOF in trailers
+18094 passed fixed and chunked streaming, Expect and interruption
+18095 passed bodyless pipeline and exact 100-request lifetime
+18095 passed ordered 100-response prefix of 101 pipelined requests
+18095 preserved header-like payload and rejected signed next length in both pipelines
+18095 matched 13 fixed length expectations
+18095 echoed exact 16 MiB and preserved next response
+18095 passed 183 two-write schedules with exact next response
+18095 closed on five invalid messages without dispatching the suffix
+18095 preserved one ordered 100-request budget across mixed routes and framing
+18095 completed an independent exchange during two stalled uploads
+18095 did not complete a response after EOF in trailers
+18095 passed fixed and chunked streaming, Expect and interruption
+18092 passed bodyless pipeline and exact 100-request lifetime
+18092 passed ordered 100-response prefix of 101 pipelined requests
+18092 preserved header-like payload and rejected signed next length in both pipelines
+18092 matched 13 fixed length expectations
+18092 echoed exact 16 MiB and preserved next response
+18092 passed 183 two-write schedules with exact next response
+18092 closed on five invalid messages without dispatching the suffix
+18092 preserved one ordered 100-request budget across mixed routes and framing
+18092 completed an independent exchange during two stalled uploads
+18092 did not complete a response after EOF in trailers
+18092 passed fixed and chunked streaming, Expect and interruption
+18094 passed chunk metadata limit minus one, exact limit and one over
+18095 passed chunk metadata limit minus one, exact limit and one over
+18092 passed chunk metadata limit minus one, exact limit and one over

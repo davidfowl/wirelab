@@ -1,0 +1,5 @@
+ok: built wire.main -> probe
+probe sha256 ff7ee38099b1b3e8201e67de9ee53ea91988bb1009b86f6727908d7764a1a5aa
+head median paired ratio 3.75 range 0.37 9.87
+long median paired ratio 3.42 range 0.79 7.33
+many median paired ratio 3.63 range 0.92 8.51

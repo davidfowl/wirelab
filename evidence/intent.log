@@ -1,0 +1,46 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 8 ordinary HEAD/GET sequences and 2 Upgrade decisions with identical advertised fields
+['direct/blood/wire'] 8 ordinary HEAD/GET sequences and 2 Upgrade decisions with identical advertised fields
+['rattle/compat'] 8 ordinary HEAD/GET sequences and 2 Upgrade decisions with identical advertised fields
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+'UpgradeIL.transition' does not depend on any axioms
+'UpgradeIL.offeredIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.singleIff' depends on axioms: [propext]
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+'SwitchIL.shape' does not depend on any axioms
+'SwitchIL.exitIff' depends on axioms: [propext, Quot.sound]
+'SwitchIL.selection' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpwp6eqzwe/Direct.csproj (in 524 ms).
+  Direct -> /workspace/scratch/tmpwp6eqzwe/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:10.57
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+Lean rejected the changed build at SwitchIL.shape
+Only the changed handoff accepted an advertisement on 200
+Head.MoveNext status store 151 guard constant 101 throw 176
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmpwp6eqzwe/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:18.88
+Head.MoveNext status store 151 guard constant 102 throw 176
+Lean rejected the changed build at OrdinaryIL.refusal
+Only the changed ordinary reader skipped an unsolicited 101 and published the two later replies
+src/Lib.antt: 185 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 185 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 185 declaration(s) admitted, 0 not, in 10.42 s
+Negative control passed: AnTT refused an unauthorized switch at onlyAdvertisement
+Negative control passed: AnTT refused an unauthorized switch at noUnsolicited

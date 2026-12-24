@@ -1,0 +1,6 @@
+Unchanged gate source 08a3d9adc926c4460cc95598e5925fb6403592c6bd445a49308aacf3c2a23282
+ok: built wire.main -> changed
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] accepted 16 and refused 17 interim responses across both paths at grant positions 1, 8 and 16
+['direct/blood/wire'] accepted 16 and refused 17 interim responses across both paths at grant positions 1, 8 and 16
+['rattle/wire'] accepted 16 and refused 17 interim responses across both paths at grant positions 1, 8 and 16
+['/workspace/scratch/tmpord_j8n9/changed'] accepted 16 and also accepted 17 interim responses across both paths at grant positions 1, 8 and 16

@@ -1,0 +1,25 @@
+// Count earlier informational replies only. Status 101 is terminal here.
+pub const MAX_INTERIM: usize = 16;
+
+#[total]
+pub fn step(sent: bool, status: usize, seen: usize) -> u8
+    ensures { result ≤ 2 }
+    ensures { result ≡ 1 → sent ≡ false }
+    ensures { result ≡ 1 → status ≡ 100 }
+    ensures { result ≡ 1 → seen < 16 }
+    ensures { sent ≡ false → status ≡ 100 → seen < 16 → result ≡ 1 }
+    ensures { 16 ≤ seen → result ≡ 2 }
+    ensures { status ≡ 101 → result ≡ 2 }
+    ensures { 200 ≤ status → result ≡ 2 }
+    ensures { seen < 16 → 102 ≤ status → status < 200 → result ≡ 0 }
+    ensures { seen < 16 → status ≡ 100 → sent ≡ true → result ≡ 0 }
+{
+    if seen >= MAX_INTERIM { return 2; }
+    if status == 100 {
+        if sent { 0 } else { 1 }
+    } else if status >= 102 && status < 200 {
+        0
+    } else {
+        2
+    }
+}

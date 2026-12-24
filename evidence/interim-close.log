@@ -1,0 +1,129 @@
+['dotnet', '../scratch/pre-close/Direct.dll'] previous build transmitted the six-byte payload after a closing 100
+['../scratch/pre-close/wire'] previous build transmitted the six-byte payload after a closing 100
+['../scratch/pre-close/compat'] previous build transmitted the six-byte payload after a closing 100
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions and no upload
+['direct/blood/wire'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions and no upload
+['rattle/compat'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions and no upload
+The changed client reported success with 199 and a five-byte HTTP/ payload. The original returned 200 and 204.
+['dotnet', '../scratch/pre-close/Direct.dll'] previous build sent six bytes on an open 100
+['../scratch/pre-close/wire'] previous build sent six bytes on an open 100
+['../scratch/pre-close/compat'] previous build sent six bytes on an open 100
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['direct/blood/wire'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+['rattle/compat'] 99 non-switch statuses for both methods, 17th refused, terminal close at three positions, six bytes on an open 100 and zero on close
+src/Lib.antt: 194 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 194 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 194 declaration(s) admitted, 0 not, in 3.27 s
+Negative control passed: AnTT refused processing a closing 100
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp0xhkj9rl/Direct.csproj (in 163 ms).
+  Direct -> /workspace/scratch/tmp0xhkj9rl/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:12.82
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Closing throw 940
+'CloseIL.shape' does not depend on any axioms
+'CloseIL.operand' does not depend on any axioms
+'CloseIL.exactRule' depends on axioms: [propext, Quot.sound]
+'CloseIL.noGrant' depends on axioms: [propext, Quot.sound]
+'CloseUpload.grantIff' depends on axioms: [propext, Quot.sound]
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Nominated throw 940
+'CloseIL.wrong' does not depend on any axioms
+Identical gate snapshots. Lean rejected reading Nominated in place of Closing.
+ok: built wire.main -> changed
+C# only the changed build sent six payload bytes after 100 with close
+Blood only the changed build sent six payload bytes after 100 with close
+Rust compatibility only the changed build sent six payload bytes after 100 with close
+  Determining projects to restore...
+  Restored /workspace/scratch/tmppihj_8s_/Direct.csproj (in 92 ms).
+  Direct -> /workspace/scratch/tmppihj_8s_/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.14
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext status store 151 guard constant 101 throw 176
+Receive 26 45 bytes 19
+Receive 148 227 bytes 79
+Receive status limit 200 notice edge 222 805 guard 823 quota 16 back to 45 or throw 846
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Closing throw 940
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'CloseIL.shape' does not depend on any axioms
+'CloseIL.operand' does not depend on any axioms
+'CloseIL.exactRule' depends on axioms: [propext, Quot.sound]
+'CloseIL.noGrant' depends on axioms: [propext, Quot.sound]
+'NoticeIL.shape' does not depend on any axioms
+'NoticeIL.limit' does not depend on any axioms
+'NoticeIL.capacity' does not depend on any axioms
+'NoticeIL.prefixRule' depends on axioms: [propext, Quot.sound]
+'NoticeIL.terminalClose' depends on axioms: [propext, Quot.sound]
+'NoticeIL.noSwitch' depends on axioms: [propext]
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext status store 151 guard constant 101 throw 176
+Receive 26 45 bytes 19
+Receive 148 227 bytes 79
+Receive status limit 199 notice edge 222 805 guard 823 quota 16 back to 45 or throw 846
+Head 904 941 bytes 37
+Head.MoveNext interim test 904 Wire+Negotiation::Boolean Closing throw 940
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'CloseIL.shape' does not depend on any axioms
+'CloseIL.operand' does not depend on any axioms
+'CloseIL.exactRule' depends on axioms: [propext, Quot.sound]
+'CloseIL.noGrant' depends on axioms: [propext, Quot.sound]
+'NoticeIL.early' does not depend on any axioms
+Lean rejected the changed threshold and proved early final selection at 199
+The changed client reported success with 199 and a five-byte HTTP/ payload. The original returned 200 and 204.

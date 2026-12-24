@@ -1,0 +1,46 @@
+namespace wire
+
+// Deadlines use monotonic nanoseconds. Only allocate a poller on a blocked
+// socket. Partial writes keep their offset and share the exchange deadline.
+priv fn wait_ready(peer: std.os.Fd, write: bool, until: u64) needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    let interest = if write { std.sys.Interest.of(.Writable) } else { std.sys.Interest.of(.Readable) }
+    std.sys.Poll.register_fd(mut poll, peer.borrow(), std.sys.Token { raw: 1 }, interest)?
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+        if std.sys.Poll.wait(mut poll, mut events, .Some(until - now))? > 0 { return }
+    }
+}
+
+priv fn receive(peer: std.os.Fd, mut buf: std.bytes.Bytes, until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    loop {
+        if std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+        match (try std.sys.Net.recv_upto(peer, mut buf, 8192)) {
+            .Ok(n) => return n,
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { fail e }
+                wait_ready(peer, false, until)?
+            },
+        }
+    }
+}
+
+priv fn transmit(peer: std.os.Fd, buf: std.bytes.Bytes, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let pos: u64 = 0
+    while pos < buf.len() {
+        if std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+        match (try std.sys.Net.send_from(peer, buf, pos)) {
+            .Ok(n) => {
+                if n == 0 { fail std.sys.io_of(std.os.EIO, "") }
+                pos += n
+            },
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { fail e }
+                wait_ready(peer, true, until)?
+            },
+        }
+    }
+}

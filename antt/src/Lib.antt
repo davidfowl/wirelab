@@ -1,0 +1,1152 @@
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+pub data Phase : Type 0 where
+  reading : Phase
+  trailers : Phase
+  complete : Phase
+  failed : Phase
+
+pub data Event : Type 0 where
+  dataBytes : Event
+  zeroChunk : Event
+  field : Event
+  endFields : Event
+  fault : Event
+  eof : Event
+
+pub step : Phase → Event → Phase
+step failed _ = failed
+step complete _ = complete
+step reading dataBytes = reading
+step reading zeroChunk = trailers
+step reading _ = failed
+step trailers field = trailers
+step trailers endFields = complete
+step trailers _ = failed
+
+pub run : Phase → List Event → Phase
+run p [] = p
+run p (x ∷ xs) = run (step p x) xs
+
+pub split : (p : Phase) (xs ys : List Event) → run p (xs ++ ys) ≡ run (run p xs) ys
+unfolding run
+split p [] ys = refl
+split p (x ∷ xs) ys = split (step p x) xs ys
+
+pub closed : (xs : List Event) → run failed xs ≡ failed
+unfolding run step
+closed [] = refl
+closed (x ∷ xs) = closed xs
+
+pub drainFailed : (later : List Event) → run reading (fault ∷ later) ≡ failed
+unfolding run step
+drainFailed later = closed later
+
+pub incompleteTrailer : (later : List Event) → run reading (zeroChunk ∷ eof ∷ later) ≡ failed
+unfolding run step
+incompleteTrailer later = closed later
+
+pub finished : (later : List Event) → run complete later ≡ complete
+unfolding run step
+finished [] = refl
+finished (x ∷ xs) = finished xs
+
+pub endsAtBlankLine : (later : List Event) →
+  run reading (zeroChunk ∷ field ∷ endFields ∷ later) ≡ complete
+unfolding run step
+endsAtBlankLine later = finished later
+
+pub data Occurrences : Type 0 where
+  missing : Occurrences
+  unique : Occurrences
+  invalid : Occurrences
+
+pub data Header : Type 0 where
+  goodHost : Header
+  badHost : Header
+  unrelated : Header
+
+pub observe : Occurrences → Header → Occurrences
+observe invalid _ = invalid
+observe missing goodHost = unique
+observe missing unrelated = missing
+observe missing badHost = invalid
+observe unique unrelated = unique
+observe unique _ = invalid
+
+pub scan : Occurrences → List Header → Occurrences
+scan q [] = q
+scan q (h ∷ hs) = scan (observe q h) hs
+
+pub scanSplit : (q : Occurrences) (xs ys : List Header) → scan q (xs ++ ys) ≡ scan (scan q xs) ys
+unfolding scan
+scanSplit q [] ys = refl
+scanSplit q (x ∷ xs) ys = scanSplit (observe q x) xs ys
+
+pub sticky : (hs : List Header) → scan invalid hs ≡ invalid
+unfolding scan observe
+sticky [] = refl
+sticky (x ∷ xs) = sticky xs
+
+pub duplicate : (middle later : List Header) →
+  scan unique (middle ++ (goodHost ∷ later)) ≡ invalid
+unfolding scan observe
+duplicate [] later = sticky later
+duplicate (unrelated ∷ xs) later = duplicate xs later
+duplicate (badHost ∷ xs) later = sticky (xs ++ (goodHost ∷ later))
+duplicate (goodHost ∷ xs) later = sticky (xs ++ (goodHost ∷ later))
+
+pub twoHosts : (q : Occurrences) (middle later : List Header) →
+  scan q (goodHost ∷ (middle ++ (goodHost ∷ later))) ≡ invalid
+unfolding scan observe
+twoHosts missing middle later = duplicate middle later
+twoHosts unique middle later = sticky (middle ++ (goodHost ∷ later))
+twoHosts invalid middle later = sticky (middle ++ (goodHost ∷ later))
+
+pub data Budget : Type 0 where
+  exhausted : Budget
+  permit : Budget → Budget
+
+pub data RequestId : Type 0 where
+  firstId : RequestId
+  nextId : RequestId → RequestId
+
+pub dispatch : Budget → List RequestId → List RequestId
+dispatch exhausted _ = []
+dispatch (permit k) [] = []
+dispatch (permit k) (x ∷ xs) = x ∷ dispatch k xs
+
+pub leftover : Budget → List RequestId → Budget
+leftover exhausted _ = exhausted
+leftover (permit k) [] = permit k
+leftover (permit k) (x ∷ xs) = leftover k xs
+
+pub pipelineSplit : (k : Budget) (xs ys : List RequestId) →
+  dispatch k (xs ++ ys) ≡ dispatch k xs ++ dispatch (leftover k xs) ys
+unfolding dispatch leftover
+pipelineSplit exhausted xs ys = refl
+pipelineSplit (permit k) [] ys = refl
+pipelineSplit (permit k) (x ∷ xs) ys = λ i. x ∷ pipelineSplit k xs ys i
+
+pub data Coding : Type 0 where
+  chunked : Coding
+  otherCoding : Coding
+
+pub data Chain : Type 0 where
+  absentCoding : Chain
+  onlyOther : Chain
+  finalChunk : Chain
+  nonfinal : Chain
+  repeated : Chain
+
+pub addCoding : Chain → Coding → Chain
+addCoding absentCoding chunked = finalChunk
+addCoding absentCoding otherCoding = onlyOther
+addCoding onlyOther chunked = finalChunk
+addCoding onlyOther otherCoding = onlyOther
+addCoding finalChunk chunked = repeated
+addCoding finalChunk otherCoding = nonfinal
+addCoding nonfinal chunked = repeated
+addCoding nonfinal otherCoding = nonfinal
+addCoding repeated _ = repeated
+
+pub chain : Chain → List Coding → Chain
+chain q [] = q
+chain q (x ∷ xs) = chain (addCoding q x) xs
+
+pub codingSplit : (q : Chain) (xs ys : List Coding) →
+  chain q (xs ++ ys) ≡ chain (chain q xs) ys
+unfolding chain
+codingSplit q [] ys = refl
+codingSplit q (x ∷ xs) ys = codingSplit (addCoding q x) xs ys
+
+pub remainsRepeated : (xs : List Coding) → chain repeated xs ≡ repeated
+unfolding chain addCoding
+remainsRepeated [] = refl
+remainsRepeated (x ∷ xs) = remainsRepeated xs
+
+pub afterNonfinal : (xs ys : List Coding) →
+  chain nonfinal (xs ++ (chunked ∷ ys)) ≡ repeated
+unfolding chain addCoding
+afterNonfinal [] ys = remainsRepeated ys
+afterNonfinal (otherCoding ∷ xs) ys = afterNonfinal xs ys
+afterNonfinal (chunked ∷ xs) ys = remainsRepeated (xs ++ (chunked ∷ ys))
+
+pub secondChunk : (xs ys : List Coding) →
+  chain finalChunk (xs ++ (chunked ∷ ys)) ≡ repeated
+unfolding chain addCoding
+secondChunk [] ys = remainsRepeated ys
+secondChunk (otherCoding ∷ xs) ys = afterNonfinal xs ys
+secondChunk (chunked ∷ xs) ys = remainsRepeated (xs ++ (chunked ∷ ys))
+
+pub repeatedAnywhere : (q : Chain) (xs ys : List Coding) →
+  chain q (chunked ∷ (xs ++ (chunked ∷ ys))) ≡ repeated
+unfolding chain addCoding
+repeatedAnywhere absentCoding xs ys = secondChunk xs ys
+repeatedAnywhere onlyOther xs ys = secondChunk xs ys
+repeatedAnywhere finalChunk xs ys = remainsRepeated (xs ++ (chunked ∷ ys))
+repeatedAnywhere nonfinal xs ys = remainsRepeated (xs ++ (chunked ∷ ys))
+repeatedAnywhere repeated xs ys = remainsRepeated (xs ++ (chunked ∷ ys))
+
+-- After the first valid length is known, compare every following member
+-- to that original number. A failed comparison must survive every suffix.
+pub data Comparison : Type 0 where
+  equalValue : Comparison
+  differentValue : Comparison
+  malformedValue : Comparison
+
+pub data Agreement : Type 0 where
+  consistent : Agreement
+  conflict : Agreement
+
+pub compareMember : Agreement → Comparison → Agreement
+compareMember conflict _ = conflict
+compareMember consistent equalValue = consistent
+compareMember consistent _ = conflict
+
+pub checkMembers : Agreement → List Comparison → Agreement
+checkMembers q [] = q
+checkMembers q (h ∷ hs) = checkMembers (compareMember q h) hs
+
+pub remainsConflict : (xs : List Comparison) → checkMembers conflict xs ≡ conflict
+unfolding checkMembers compareMember
+remainsConflict [] = refl
+remainsConflict (x ∷ xs) = remainsConflict xs
+
+pub lengthsSplit : (q : Agreement) (xs ys : List Comparison) →
+  checkMembers q (xs ++ ys) ≡ checkMembers (checkMembers q xs) ys
+unfolding checkMembers
+lengthsSplit q [] ys = refl
+lengthsSplit q (x ∷ xs) ys = lengthsSplit (compareMember q x) xs ys
+
+pub unequalReject : (before after : List Comparison) →
+  checkMembers consistent (before ++ (differentValue ∷ after)) ≡ conflict
+unfolding checkMembers compareMember
+unequalReject [] after = remainsConflict after
+unequalReject (equalValue ∷ xs) after = unequalReject xs after
+unequalReject (differentValue ∷ xs) after = remainsConflict (xs ++ (differentValue ∷ after))
+unequalReject (malformedValue ∷ xs) after = remainsConflict (xs ++ (differentValue ∷ after))
+
+pub data Count : Type 0 where
+  noneSeen : Count
+  oneMore : Count → Count
+
+pub copies : Count → Event → List Event → List Event
+copies noneSeen _ rest = rest
+copies (oneMore n) ev rest = ev ∷ copies n ev rest
+
+pub trailerFields : (n : Count) (rest : List Event) →
+  run trailers (copies n field rest) ≡ run trailers rest
+unfolding copies run step
+trailerFields noneSeen rest = refl
+trailerFields (oneMore n) rest = trailerFields n rest
+
+pub truncatedDownload : (blocks fields : Count) (rest : List Event) →
+  run reading (copies blocks dataBytes (zeroChunk ∷ copies fields field (eof ∷ rest))) ≡ failed
+unfolding copies run step
+truncatedDownload noneSeen noneSeen rest = closed rest
+truncatedDownload noneSeen (oneMore n) rest = truncatedDownload noneSeen n rest
+truncatedDownload (oneMore n) fields rest = truncatedDownload n fields rest
+
+pub completedDownload : (blocks fields : Count) (rest : List Event) →
+  run reading (copies blocks dataBytes (zeroChunk ∷ copies fields field (endFields ∷ rest))) ≡ complete
+unfolding copies run step
+completedDownload noneSeen noneSeen rest = finished rest
+completedDownload noneSeen (oneMore n) rest = completedDownload noneSeen n rest
+completedDownload (oneMore n) fields rest = completedDownload n fields rest
+
+pub data Interim : Type 0 where
+  earlyHints : Interim
+  permitBody : Interim
+  finalHead : Interim
+
+pub data UploadState : Type 0 where
+  pending : UploadState
+  emitted : UploadState
+  halted : UploadState
+
+pub releases : UploadState → List Interim → Count
+releases _ [] = noneSeen
+releases halted (_ ∷ _) = noneSeen
+releases emitted (_ ∷ xs) = releases emitted xs
+releases pending (earlyHints ∷ xs) = releases pending xs
+releases pending (permitBody ∷ xs) = oneMore (releases emitted xs)
+releases pending (finalHead ∷ xs) = releases halted xs
+
+pub noReplay : (events : List Interim) → releases emitted events ≡ noneSeen
+unfolding releases
+noReplay [] = refl
+noReplay (e ∷ es) = noReplay es
+
+pub hints : Count → List Interim → List Interim
+hints noneSeen xs = xs
+hints (oneMore n) xs = earlyHints ∷ hints n xs
+
+pub grantOnce : (n : Count) (xs : List Interim) →
+  releases pending (hints n (permitBody ∷ xs)) ≡ oneMore noneSeen
+unfolding releases hints
+grantOnce noneSeen xs i = oneMore (noReplay xs i)
+grantOnce (oneMore n) xs i = grantOnce n xs i
+
+pub earlyFinal : (n : Count) (xs : List Interim) →
+  releases pending (hints n (finalHead ∷ xs)) ≡ noneSeen
+unfolding releases hints
+earlyFinal noneSeen [] = refl
+earlyFinal noneSeen (x ∷ xs) = refl
+earlyFinal (oneMore n) xs = earlyFinal n xs
+
+pub data ReplyEvent : Type 0 where
+  notice : ReplyEvent
+  delivered : ReplyEvent
+  deliveredClose : ReplyEvent
+  abandoned : ReplyEvent
+
+pub retired : List RequestId → List ReplyEvent → List RequestId
+retired [] _ = []
+retired (q ∷ qs) [] = []
+retired (q ∷ qs) (notice ∷ es) = retired (q ∷ qs) es
+retired (q ∷ qs) (delivered ∷ es) = q ∷ retired qs es
+retired (q ∷ qs) (deliveredClose ∷ es) = q ∷ []
+retired (q ∷ qs) (abandoned ∷ es) = []
+
+pub unanswered : List RequestId → List ReplyEvent → List RequestId
+unanswered [] _ = []
+unanswered (q ∷ qs) [] = q ∷ qs
+unanswered (q ∷ qs) (notice ∷ es) = unanswered (q ∷ qs) es
+unanswered (q ∷ qs) (delivered ∷ es) = unanswered qs es
+unanswered (q ∷ qs) (deliveredClose ∷ es) = qs
+unanswered (q ∷ qs) (abandoned ∷ es) = q ∷ qs
+
+pub conserve : (qs : List RequestId) (es : List ReplyEvent) →
+  retired qs es ++ unanswered qs es ≡ qs
+unfolding retired unanswered
+conserve [] es = refl
+conserve (q ∷ qs) [] = refl
+conserve (q ∷ qs) (notice ∷ es) = conserve (q ∷ qs) es
+conserve (q ∷ qs) (delivered ∷ es) = λ i. q ∷ conserve qs es i
+conserve (q ∷ qs) (deliveredClose ∷ es) = refl
+conserve (q ∷ qs) (abandoned ∷ es) = refl
+
+pub noticeKeepsFront : (q : RequestId) (qs : List RequestId) (es : List ReplyEvent) →
+  retired (q ∷ qs) (notice ∷ es) ≡ retired (q ∷ qs) es
+unfolding retired
+noticeKeepsFront q qs es = refl
+
+pub data WirePart : Type 0 where
+  headerLine : WirePart
+  carriage : WirePart
+  newline : WirePart
+  otherByte : WirePart
+
+pub data Reader : Type 0 where
+  atLine : Reader
+  needLF : Reader
+  detached : Reader
+  invalidLine : Reader
+
+pub transfer : Reader → List WirePart → List WirePart
+transfer detached xs = xs
+transfer invalidLine _ = []
+transfer atLine [] = []
+transfer atLine (headerLine ∷ xs) = transfer atLine xs
+transfer atLine (carriage ∷ xs) = transfer needLF xs
+transfer atLine (_ ∷ _) = []
+transfer needLF [] = []
+transfer needLF (newline ∷ xs) = transfer detached xs
+transfer needLF (_ ∷ _) = []
+
+pub linesBefore : Count → List WirePart → List WirePart
+linesBefore noneSeen xs = xs
+linesBefore (oneMore n) xs = headerLine ∷ linesBefore n xs
+
+pub exactHandoff : (n : Count) (xs : List WirePart) →
+  transfer atLine (linesBefore n (carriage ∷ newline ∷ xs)) ≡ xs
+unfolding transfer linesBefore
+exactHandoff noneSeen xs = refl
+exactHandoff (oneMore n) xs = exactHandoff n xs
+
+pub noEarlyTransfer : (n : Count) (xs : List WirePart) →
+  transfer atLine (linesBefore n (carriage ∷ otherByte ∷ xs)) ≡ []
+unfolding transfer linesBefore
+noEarlyTransfer noneSeen xs = refl
+noEarlyTransfer (oneMore n) xs = noEarlyTransfer n xs
+
+pub data OriginChoice : Type 0 where
+  fromField : OriginChoice
+  fromTarget : OriginChoice
+  refuse : OriginChoice
+
+pub chooseOrigin : Occurrences → OriginChoice → OriginChoice
+chooseOrigin unique source = source
+chooseOrigin _ _ = refuse
+
+pub absolutePrecedence : chooseOrigin unique fromTarget ≡ fromTarget
+unfolding chooseOrigin
+absolutePrecedence = refl
+
+pub duplicateAbsolute : (q : Occurrences) (middle later : List Header) →
+  chooseOrigin (scan q (goodHost ∷ (middle ++ (goodHost ∷ later)))) fromTarget ≡ refuse
+unfolding chooseOrigin
+duplicateAbsolute q middle later = λ i. chooseOrigin (twoHosts q middle later i) fromTarget
+
+pub data DecodeAction : Type 0 where
+  badBoundary : DecodeAction
+  noDecoder : DecodeAction
+  readChunks : DecodeAction
+
+pub decoder : Chain → List Coding → DecodeAction
+decoder finalChunk (chunked ∷ []) = readChunks
+decoder finalChunk _ = noDecoder
+decoder _ _ = badBoundary
+
+pub withOthers : Count → List Coding
+withOthers noneSeen = chunked ∷ []
+withOthers (oneMore n) = otherCoding ∷ withOthers n
+
+pub knownBoundary : (n : Count) → chain onlyOther (withOthers n) ≡ finalChunk
+unfolding withOthers chain addCoding
+knownBoundary noneSeen = refl
+knownBoundary (oneMore n) = knownBoundary n
+
+pub mustRefuse : (n : Count) →
+  decoder (chain absentCoding (withOthers (oneMore n))) (withOthers (oneMore n)) ≡ noDecoder
+unfolding withOthers chain addCoding decoder
+mustRefuse n = λ i. decoder (knownBoundary n i) (otherCoding ∷ withOthers n)
+
+pub data SectionResult : Type 0 where
+  fitsSection : SectionResult
+  tooWide : SectionResult
+
+pub chargeWidth : Count → Budget → Budget
+chargeWidth noneSeen k = k
+chargeWidth (oneMore n) exhausted = exhausted
+chargeWidth (oneMore n) (permit k) = chargeWidth n k
+
+pub fitsFields : List Count → Budget → SectionResult
+fitsFields [] (permit (permit k)) = fitsSection
+fitsFields [] _ = tooWide
+fitsFields (n ∷ ns) (permit (permit k)) = fitsFields ns (chargeWidth n k)
+fitsFields (_ ∷ _) _ = tooWide
+
+pub reserve : Count → Budget → Budget
+reserve noneSeen k = k
+reserve (oneMore n) k = permit (reserve n k)
+
+pub reserveAll : List Count → Budget → Budget
+reserveAll [] k = k
+reserveAll (n ∷ ns) k = permit (permit (reserve n (reserveAll ns k)))
+
+pub cancelWidth : (n : Count) (k : Budget) → chargeWidth n (reserve n k) ≡ k
+unfolding reserve chargeWidth
+cancelWidth noneSeen k = refl
+cancelWidth (oneMore n) k = cancelWidth n k
+
+pub afterCharges : (ns : List Count) (k : Budget) →
+  fitsFields ns (reserveAll ns k) ≡ fitsFields [] k
+unfolding fitsFields reserveAll
+afterCharges [] k = refl
+afterCharges (n ∷ ns) k = (λ i. fitsFields ns (cancelWidth n (reserveAll ns k) i)) ∙ afterCharges ns k
+
+pub needsFinalLF : (ns : List Count) →
+  fitsFields ns (reserveAll ns (permit exhausted)) ≡ tooWide
+unfolding fitsFields
+needsFinalLF ns = afterCharges ns (permit exhausted)
+
+pub exactSection : (ns : List Count) →
+  fitsFields ns (reserveAll ns (permit (permit exhausted))) ≡ fitsSection
+unfolding fitsFields
+exactSection ns = afterCharges ns (permit (permit exhausted))
+
+pub data TrailerEvent : Type 0 where
+  item : Count → TrailerEvent
+  blankLine : TrailerEvent
+  stopped : TrailerEvent
+
+pub data Delivery : Type 0 where
+  withheld : Delivery
+  delivered : List Count → List TrailerEvent → Delivery
+
+pub prependField : Count → Delivery → Delivery
+prependField _ withheld = withheld
+prependField n (delivered xs rest) = delivered (n ∷ xs) rest
+
+pub trailerRead : List TrailerEvent → Delivery
+trailerRead [] = withheld
+trailerRead (stopped ∷ _) = withheld
+trailerRead (blankLine ∷ rest) = delivered [] rest
+trailerRead (item n ∷ rest) = prependField n (trailerRead rest)
+
+pub fieldPrefix : List Count → List TrailerEvent → List TrailerEvent
+fieldPrefix [] rest = rest
+fieldPrefix (x ∷ xs) rest = item x ∷ fieldPrefix xs rest
+
+pub trailerOrder : (xs : List Count) (rest : List TrailerEvent) →
+  trailerRead (fieldPrefix xs (blankLine ∷ rest)) ≡ delivered xs rest
+unfolding trailerRead fieldPrefix prependField
+trailerOrder [] rest = refl
+trailerOrder (x ∷ xs) rest = λ i. prependField x (trailerOrder xs rest i)
+
+pub trailerAbort : (xs : List Count) (rest : List TrailerEvent) →
+  trailerRead (fieldPrefix xs (stopped ∷ rest)) ≡ withheld
+unfolding trailerRead fieldPrefix prependField
+trailerAbort [] rest = refl
+trailerAbort (x ∷ xs) rest = λ i. prependField x (trailerAbort xs rest i)
+
+pub data Offer : Type 0 where
+  bareTrailer : Offer
+  otherCoding : Offer
+  badOffer : Offer
+
+pub data Verdict : Type 0 where
+  omitTrace : Verdict
+  sendTrace : Verdict
+  refuseOffer : Verdict
+
+pub optIn : Verdict → Verdict
+optIn omitTrace = sendTrace
+optIn sendTrace = sendTrace
+optIn refuseOffer = refuseOffer
+
+pub offers : List Offer → Verdict
+offers [] = omitTrace
+offers (badOffer ∷ _) = refuseOffer
+offers (otherCoding ∷ xs) = offers xs
+offers (bareTrailer ∷ xs) = optIn (offers xs)
+
+pub rejectAnywhere : (xs ys : List Offer) →
+  offers (xs ++ (badOffer ∷ ys)) ≡ refuseOffer
+unfolding offers optIn
+rejectAnywhere [] ys = refl
+rejectAnywhere (badOffer ∷ xs) ys = refl
+rejectAnywhere (otherCoding ∷ xs) ys = rejectAnywhere xs ys
+rejectAnywhere (bareTrailer ∷ xs) ys = λ i. optIn (rejectAnywhere xs ys i)
+
+pub data Demand : Type 0 where
+  bareContinue : Demand
+  unknownDemand : Demand
+
+pub data Intention : Type 0 where
+  silent : Intention
+  invite : Intention
+  deny : Intention
+
+pub consider : Intention → Demand → Intention
+consider deny _ = deny
+consider silent bareContinue = invite
+consider invite bareContinue = invite
+consider silent unknownDemand = deny
+consider invite unknownDemand = deny
+
+pub considerAll : Intention → List Demand → Intention
+considerAll s [] = s
+considerAll s (m ∷ ms) = considerAll (consider s m) ms
+
+pub stickyDenial : (ms : List Demand) → considerAll deny ms ≡ deny
+unfolding considerAll consider
+stickyDenial [] = refl
+stickyDenial (m ∷ ms) = stickyDenial ms
+
+pub unsupportedDemand : (s : Intention) (xs ys : List Demand) →
+  considerAll s (xs ++ (unknownDemand ∷ ys)) ≡ deny
+unfolding considerAll consider
+unsupportedDemand silent [] ys = stickyDenial ys
+unsupportedDemand invite [] ys = stickyDenial ys
+unsupportedDemand deny [] ys = stickyDenial ys
+unsupportedDemand s (x ∷ xs) ys = unsupportedDemand (consider s x) xs ys
+
+pub data RetryClass : Type 0 where
+  freshId : RetryClass
+  replayId : RetryClass
+
+pub priorWindow : Count → Count → RetryClass
+priorWindow _ noneSeen = freshId
+priorWindow noneSeen (oneMore _) = replayId
+priorWindow (oneMore i) (oneMore n) = priorWindow i n
+
+pub retainEnd : Count → Count → Count
+retainEnd noneSeen n = n
+retainEnd (oneMore m) noneSeen = oneMore m
+retainEnd (oneMore m) (oneMore n) = oneMore (retainEnd m n)
+
+pub eitherReplay : RetryClass → RetryClass → RetryClass
+eitherReplay replayId _ = replayId
+eitherReplay freshId x = x
+
+pub rightFresh : (r : RetryClass) → r ≡ eitherReplay r freshId
+unfolding eitherReplay
+rightFresh freshId = refl
+rightFresh replayId = refl
+
+pub retainsEither : (i m n : Count) →
+  priorWindow i (retainEnd m n) ≡ eitherReplay (priorWindow i m) (priorWindow i n)
+unfolding priorWindow retainEnd eitherReplay
+retainsEither i noneSeen n = refl
+retainsEither noneSeen (oneMore m) noneSeen = refl
+retainsEither (oneMore i) (oneMore m) noneSeen = rightFresh (priorWindow i m)
+retainsEither noneSeen (oneMore m) (oneMore n) = refl
+retainsEither (oneMore i) (oneMore m) (oneMore n) = retainsEither i m n
+
+pub data LineByte : Type 0 where
+  ordinaryByte : Count → LineByte
+  crByte : LineByte
+  lfByte : LineByte
+  forbiddenByte : LineByte
+
+pub data LineResult : Type 0 where
+  unfinishedLine : LineResult
+  invalidLine : LineResult
+  gotLine : List Count → List LineByte → LineResult
+
+pub keepByte : Count → LineResult → LineResult
+keepByte n (gotLine xs tail) = gotLine (n ∷ xs) tail
+keepByte _ invalidLine = invalidLine
+keepByte _ unfinishedLine = unfinishedLine
+
+pub readLine : List LineByte → LineResult
+readLine [] = unfinishedLine
+readLine (ordinaryByte n ∷ xs) = keepByte n (readLine xs)
+readLine (crByte ∷ []) = unfinishedLine
+readLine (crByte ∷ lfByte ∷ rest) = gotLine [] rest
+readLine (crByte ∷ _ ∷ _) = invalidLine
+readLine (lfByte ∷ _) = invalidLine
+readLine (forbiddenByte ∷ _) = invalidLine
+
+pub beforeEnd : List Count → List LineByte → List LineByte
+beforeEnd [] rest = rest
+beforeEnd (x ∷ xs) rest = ordinaryByte x ∷ beforeEnd xs rest
+
+pub lineSuffix : (xs : List Count) (rest : List LineByte) →
+  readLine (beforeEnd xs (crByte ∷ lfByte ∷ rest)) ≡ gotLine xs rest
+unfolding readLine beforeEnd keepByte
+lineSuffix [] rest = refl
+lineSuffix (x ∷ xs) rest = λ i. keepByte x (lineSuffix xs rest i)
+
+pub noBareLF : (xs : List Count) (rest : List LineByte) →
+  readLine (beforeEnd xs (lfByte ∷ rest)) ≡ invalidLine
+unfolding readLine beforeEnd keepByte
+noBareLF [] rest = refl
+noBareLF (x ∷ xs) rest = λ i. keepByte x (noBareLF xs rest i)
+
+pub oweLF : (xs : List Count) →
+  readLine (beforeEnd xs (crByte ∷ [])) ≡ unfinishedLine
+unfolding readLine beforeEnd keepByte
+oweLF [] = refl
+oweLF (x ∷ xs) = λ i. keepByte x (oweLF xs i)
+
+pub data VersionDecision : Type 0 where
+  useOneOne : VersionDecision
+  oldMinor : VersionDecision
+  otherMajor : VersionDecision
+
+pub receiveVersion : Count → Count → VersionDecision
+receiveVersion noneSeen _ = otherMajor
+receiveVersion (oneMore noneSeen) noneSeen = oldMinor
+receiveVersion (oneMore noneSeen) (oneMore _) = useOneOne
+receiveVersion (oneMore (oneMore _)) _ = otherMajor
+
+pub compatibleMinor : (n : Count) →
+  receiveVersion (oneMore noneSeen) (oneMore n) ≡ useOneOne
+unfolding receiveVersion
+compatibleMinor n = refl
+
+pub rejectHigherMajor : (m n : Count) →
+  receiveVersion (oneMore (oneMore m)) n ≡ otherMajor
+unfolding receiveVersion
+rejectHigherMajor m n = refl
+
+-- A method refusal before draining a promised body retires the socket.
+pub data RouteResult : Type 0 where
+  listedMethod : RouteResult
+  absentResource : RouteResult
+  excludedMethod : RouteResult
+  unsupportedMethod : RouteResult
+
+pub earlyRoute : RouteResult → Phase
+earlyRoute listedMethod = reading
+earlyRoute absentResource = failed
+earlyRoute excludedMethod = failed
+earlyRoute unsupportedMethod = failed
+
+pub refusedMethodTail : (later : List Event) →
+  run (earlyRoute excludedMethod) later ≡ failed
+unfolding earlyRoute
+refusedMethodTail later = closed later
+
+pub missingResourceTail : (later : List Event) →
+  run (earlyRoute absentResource) later ≡ failed
+unfolding earlyRoute
+missingResourceTail later = closed later
+
+pub unsupportedMethodTail : (later : List Event) →
+  run (earlyRoute unsupportedMethod) later ≡ failed
+unfolding earlyRoute
+unsupportedMethodTail later = closed later
+
+-- Candidate relationships to a selected tag. The origin performs both
+-- checks on the same selection, with strong comparison first.
+pub data Relation : Type 0 where
+  otherBytes : Relation
+  sameWeak : Relation
+  sameStrong : Relation
+
+pub data MatchResult : Type 0 where
+  noHit : MatchResult
+  foundTag : MatchResult
+
+pub data TagComparison : Type 0 where
+  strongOnly : TagComparison
+  weakAllowed : TagComparison
+
+pub tagStep : TagComparison → MatchResult → Relation → MatchResult
+tagStep _ foundTag _ = foundTag
+tagStep _ noHit otherBytes = noHit
+tagStep _ noHit sameStrong = foundTag
+tagStep strongOnly noHit sameWeak = noHit
+tagStep weakAllowed noHit sameWeak = foundTag
+
+pub tags : TagComparison → MatchResult → List Relation → MatchResult
+tags _ s [] = s
+tags c s (x ∷ xs) = tags c (tagStep c s x) xs
+
+pub tagParts : (c : TagComparison) (s : MatchResult) (xs ys : List Relation) →
+  tags c s (xs ++ ys) ≡ tags c (tags c s xs) ys
+unfolding tags
+tagParts c s [] ys = refl
+tagParts c s (x ∷ xs) ys = tagParts c (tagStep c s x) xs ys
+
+pub tagSticky : (c : TagComparison) (xs : List Relation) → tags c foundTag xs ≡ foundTag
+unfolding tags tagStep
+tagSticky c [] = refl
+tagSticky c (x ∷ xs) = tagSticky c xs
+
+pub weakInsufficient : (xs : List Relation) →
+  tags strongOnly noHit (sameWeak ∷ xs) ≡ tags strongOnly noHit xs
+unfolding tags tagStep
+weakInsufficient xs = refl
+
+pub weakSufficient : (xs : List Relation) →
+  tags weakAllowed noHit (sameWeak ∷ xs) ≡ foundTag
+unfolding tags tagStep
+weakSufficient xs = tagSticky weakAllowed xs
+
+pub data ConditionalResult : Type 0 where
+  doAction : ConditionalResult
+  send304 : ConditionalResult
+  send412 : ConditionalResult
+
+pub readResult : MatchResult → MatchResult → ConditionalResult
+readResult noHit _ = send412
+readResult foundTag foundTag = send304
+readResult foundTag noHit = doAction
+
+pub requiredFirst : (excluded : List Relation) →
+  readResult noHit (tags weakAllowed noHit excluded) ≡ send412
+unfolding readResult
+requiredFirst excluded = refl
+
+-- In each pair, the date can contribute only if the corresponding tag
+-- condition is absent. For If-Match the passing witness is foundTag.
+pub data DateTest : Type 0 where
+  unknownTime : DateTest
+  olderLimit : DateTest
+  currentLimit : DateTest
+
+pub data TagTest : Type 0 where
+  noTagTest : TagTest
+  tested : MatchResult → TagTest
+
+pub requireCurrent : TagTest → DateTest → MatchResult
+requireCurrent (tested r) _ = r
+requireCurrent noTagTest olderLimit = noHit
+requireCurrent noTagTest _ = foundTag
+
+pub forbidCurrent : TagTest → DateTest → MatchResult
+forbidCurrent (tested r) _ = r
+forbidCurrent noTagTest currentLimit = foundTag
+forbidCurrent noTagTest _ = noHit
+
+pub datedRead : TagTest → DateTest → TagTest → DateTest → ConditionalResult
+datedRead m u n s = readResult (requireCurrent m u) (forbidCurrent n s)
+
+pub bothTagsWin : (a b : MatchResult) (u s : DateTest) →
+  datedRead (tested a) u (tested b) s ≡ readResult a b
+unfolding datedRead requireCurrent forbidCurrent
+bothTagsWin a b u s = refl
+
+pub olderFirst : (n : TagTest) (s : DateTest) →
+  datedRead noTagTest olderLimit n s ≡ send412
+unfolding datedRead requireCurrent readResult
+olderFirst n s = refl
+
+pub independentDates :
+  datedRead (tested foundTag) olderLimit noTagTest currentLimit ≡ send304
+unfolding datedRead requireCurrent forbidCurrent readResult
+independentDates = refl
+
+-- Only requests whose normal result is doAction reach range selection.
+pub data RangePlan : Type 0 where
+  noRange : RangePlan
+  noOverlap : RangePlan
+  overlap : RangePlan
+
+pub data RangeResult : Type 0 where
+  unchanged : ConditionalResult → RangeResult
+  send206 : RangeResult
+  send416 : RangeResult
+
+pub rangeRead : ConditionalResult → MatchResult → RangePlan → RangeResult
+rangeRead send304 _ _ = unchanged send304
+rangeRead send412 _ _ = unchanged send412
+rangeRead doAction noHit _ = unchanged doAction
+rangeRead doAction foundTag noRange = unchanged doAction
+rangeRead doAction foundTag noOverlap = send416
+rangeRead doAction foundTag overlap = send206
+
+pub staleRange : (p : RangePlan) →
+  rangeRead doAction (tagStep strongOnly noHit sameWeak) p ≡ unchanged doAction
+unfolding rangeRead tagStep
+staleRange p = refl
+
+pub cachedBeforeRange : (r : MatchResult) (p : RangePlan) →
+  rangeRead (readResult foundTag foundTag) r p ≡ unchanged send304
+unfolding rangeRead readResult
+cachedBeforeRange r p = refl
+
+pub failedBeforeRange : (r : MatchResult) (p : RangePlan) →
+  rangeRead (readResult noHit foundTag) r p ≡ unchanged send412
+unfolding rangeRead readResult
+failedBeforeRange r p = refl
+
+pub exactRange :
+  rangeRead doAction (tagStep strongOnly noHit sameStrong) overlap ≡ send206
+unfolding rangeRead tagStep
+exactRange = refl
+
+-- A payload byte consumes one advertised position. The boundary event
+-- comes from the framing layer, including any trailer validation.
+pub data Slot : Type 0 where
+  octet : Slot
+
+pub data Publication : Type 0 where
+  withhold : Publication
+  publish : Publication
+
+pub sameSize : List Slot → List Slot → Publication
+sameSize [] [] = publish
+sameSize [] (_ ∷ _) = withhold
+sameSize (_ ∷ _) [] = withhold
+sameSize (_ ∷ xs) (_ ∷ ys) = sameSize xs ys
+
+pub authorize : Phase → List Slot → List Slot → Publication
+authorize complete (octet ∷ xs) (octet ∷ ys) = sameSize xs ys
+authorize _ _ _ = withhold
+
+pub exactSize : (xs : List Slot) → sameSize xs xs ≡ publish
+unfolding sameSize
+exactSize [] = refl
+exactSize (x ∷ xs) = exactSize xs
+
+pub exactDelivery : (xs : List Slot) →
+  authorize complete (octet ∷ xs) (octet ∷ xs) ≡ publish
+unfolding authorize
+exactDelivery xs = exactSize xs
+
+pub shortDelivery : (xs ys : List Slot) →
+  sameSize (xs ++ (octet ∷ ys)) xs ≡ withhold
+unfolding sameSize
+shortDelivery [] ys = refl
+shortDelivery (x ∷ xs) ys = shortDelivery xs ys
+
+pub longDelivery : (xs ys : List Slot) →
+  sameSize xs (xs ++ (octet ∷ ys)) ≡ withhold
+unfolding sameSize
+longDelivery [] ys = refl
+longDelivery (x ∷ xs) ys = longDelivery xs ys
+
+pub awaitingTrailers : (xs ys : List Slot) →
+  authorize trailers xs ys ≡ withhold
+unfolding authorize
+awaitingTrailers xs ys = refl
+
+pub abortedDelivery : (xs ys rest : List Slot) →
+  authorize failed (xs ++ rest) ys ≡ withhold
+unfolding authorize
+abortedDelivery xs ys rest = refl
+
+-- One slot per nonempty member even when it repeats the same interval.
+pub data Selection : Type 0 where
+  fullBody : Selection
+  onePart : Selection
+
+pub rangeQuota : List Slot → List Slot → Selection
+rangeQuota _ [] = onePart
+rangeQuota [] (_ ∷ _) = fullBody
+rangeQuota (_ ∷ xs) (_ ∷ ys) = rangeQuota xs ys
+
+pub withinQuota : (xs : List Slot) → rangeQuota xs xs ≡ onePart
+unfolding rangeQuota
+withinQuota [] = refl
+withinQuota (x ∷ xs) = withinQuota xs
+
+pub beyondQuota : (xs ys : List Slot) →
+  rangeQuota xs (xs ++ (octet ∷ ys)) ≡ fullBody
+unfolding rangeQuota
+beyondQuota [] ys = refl
+beyondQuota (x ∷ xs) ys = beyondQuota xs ys
+
+-- A CONNECT destination never supplies a missing port. The explicit
+-- case assumes a validated port number. Local policy is checked last.
+pub data PortForm : Type 0 where
+  absentPort : PortForm
+  emptyPort : PortForm
+  explicitPort : PortForm
+
+pub data Destination : Type 0 where
+  localOnly : Destination
+  outside : Destination
+
+pub data TunnelDecision : Type 0 where
+  malformedTunnel : TunnelDecision
+  forbiddenTunnel : TunnelDecision
+  eligibleTunnel : TunnelDecision
+
+pub tunnel : Occurrences → PortForm → Destination → TunnelDecision
+tunnel missing _ _ = malformedTunnel
+tunnel invalid _ _ = malformedTunnel
+tunnel unique emptyPort _ = malformedTunnel
+tunnel unique absentPort _ = malformedTunnel
+tunnel unique explicitPort outside = forbiddenTunnel
+tunnel unique explicitPort localOnly = eligibleTunnel
+
+pub noDefaultTunnel : (d : Destination) →
+  tunnel unique emptyPort d ≡ malformedTunnel
+unfolding tunnel
+noDefaultTunnel d = refl
+
+pub deniedDestination : tunnel unique explicitPort outside ≡ forbiddenTunnel
+unfolding tunnel
+deniedDestination = refl
+
+pub duplicateTunnel : (q : Occurrences) (middle later : List Header) (p : PortForm) (d : Destination) →
+  tunnel (scan q (goodHost ∷ (middle ++ (goodHost ∷ later)))) p d ≡ malformedTunnel
+unfolding tunnel
+duplicateTunnel q middle later p d = λ i. tunnel (twoHosts q middle later i) p d
+
+pub data ProtocolItem : Type 0 where
+  emptyItem : ProtocolItem
+  offeredLayer : ProtocolItem
+  differentLayer : ProtocolItem
+
+pub data SwitchState : Type 0 where
+  waitingLayer : SwitchState
+  gotLayer : SwitchState
+  rejectSwitch : SwitchState
+
+pub respond : SwitchState → List ProtocolItem → SwitchState
+respond s [] = s
+respond s (emptyItem ∷ xs) = respond s xs
+respond waitingLayer (offeredLayer ∷ xs) = respond gotLayer xs
+respond gotLayer (offeredLayer ∷ xs) = rejectSwitch
+respond rejectSwitch (offeredLayer ∷ xs) = rejectSwitch
+respond _ (differentLayer ∷ xs) = rejectSwitch
+
+pub emptySlots : List ProtocolItem → List ProtocolItem → List ProtocolItem
+emptySlots [] ys = ys
+emptySlots (_ ∷ xs) ys = emptyItem ∷ emptySlots xs ys
+
+pub skipSlots : (s : SwitchState) (xs ys : List ProtocolItem) →
+  respond s (emptySlots xs ys) ≡ respond s ys
+unfolding respond emptySlots
+skipSlots s [] ys = refl
+skipSlots s (_ ∷ xs) ys = skipSlots s xs ys
+
+pub oneLayer : (before after : List ProtocolItem) →
+  respond waitingLayer (emptySlots before (offeredLayer ∷ emptySlots after [])) ≡ gotLayer
+unfolding respond
+oneLayer before after = skipSlots waitingLayer before (offeredLayer ∷ emptySlots after []) ∙ skipSlots gotLayer after []
+
+pub duplicateLayer : (middle later : List ProtocolItem) →
+  respond waitingLayer (offeredLayer ∷ emptySlots middle (offeredLayer ∷ later)) ≡ rejectSwitch
+unfolding respond
+duplicateLayer middle later = skipSlots gotLayer middle (offeredLayer ∷ later)
+
+pub data SwitchIntent : Type 0 where
+  ordinaryRequest : SwitchIntent
+  requestedChange : SwitchIntent
+
+pub data HandshakeEvent : Type 0 where
+  noticeHead : HandshakeEvent
+  switchingHead : List ProtocolItem → HandshakeEvent
+  advertisedOK : List ProtocolItem → HandshakeEvent
+
+pub data Owner : Type 0 where
+  remainHTTP : Owner
+  newOwner : Owner
+  noOwner : Owner
+
+pub assignOwner : SwitchState → Owner
+assignOwner gotLayer = newOwner
+assignOwner _ = noOwner
+
+pub disposition : SwitchIntent → List HandshakeEvent → Owner
+disposition _ [] = noOwner
+disposition q (noticeHead ∷ xs) = disposition q xs
+disposition _ (advertisedOK ys ∷ xs) = remainHTTP
+disposition ordinaryRequest (switchingHead ys ∷ xs) = noOwner
+disposition requestedChange (switchingHead ys ∷ xs) = assignOwner (respond waitingLayer ys)
+
+pub notices : Count → List HandshakeEvent → List HandshakeEvent
+notices noneSeen xs = xs
+notices (oneMore n) xs = noticeHead ∷ notices n xs
+
+pub noUnsolicited : (n : Count) (ys : List ProtocolItem) (xs : List HandshakeEvent) →
+  disposition ordinaryRequest (notices n (switchingHead ys ∷ xs)) ≡ noOwner
+unfolding disposition notices
+noUnsolicited noneSeen ys xs = refl
+noUnsolicited (oneMore n) ys xs = noUnsolicited n ys xs
+
+pub onlyAdvertisement : (q : SwitchIntent) (n : Count) (ys : List ProtocolItem) (xs : List HandshakeEvent) →
+  disposition q (notices n (advertisedOK ys ∷ xs)) ≡ remainHTTP
+unfolding disposition notices
+onlyAdvertisement q noneSeen ys xs = refl
+onlyAdvertisement q (oneMore n) ys xs = onlyAdvertisement q n ys xs
+
+pub requestedSwitch :
+  disposition requestedChange (switchingHead (offeredLayer ∷ []) ∷ []) ≡ newOwner
+unfolding disposition respond assignOwner
+requestedSwitch = refl
+
+pub data ReaderChoice : Type 0 where
+  metadataOnly : ReaderChoice
+  ordinaryBody : ReaderChoice
+  idleReader : ReaderChoice
+
+pub readerFor : (RequestId → ReaderChoice) → List RequestId → ReaderChoice
+readerFor f [] = idleReader
+readerFor f (q ∷ qs) = f q
+
+pub donePrefix : List RequestId → List ReplyEvent → List ReplyEvent
+donePrefix [] xs = xs
+donePrefix (_ ∷ qs) xs = delivered ∷ donePrefix qs xs
+
+pub interimPrefix : Count → List ReplyEvent
+interimPrefix noneSeen = []
+interimPrefix (oneMore n) = notice ∷ interimPrefix n
+
+pub readerAfter : (f : RequestId → ReaderChoice) (prior : List RequestId)
+  (q : RequestId) (later : List RequestId) (n : Count) →
+  readerFor f (unanswered (prior ++ (q ∷ later)) (donePrefix prior (interimPrefix n))) ≡ f q
+unfolding readerFor unanswered donePrefix interimPrefix
+readerAfter f [] q later noneSeen = refl
+readerAfter f [] q later (oneMore n) = readerAfter f [] q later n
+readerAfter f (x ∷ xs) q later n = readerAfter f xs q later n
+
+pub data HeadLifetime : Type 0 where
+  keepReadingHeads : HeadLifetime
+  closeAtBlankLine : HeadLifetime
+
+pub remainingTrace : HeadLifetime → Interim → List Interim → List Interim
+remainingTrace keepReadingHeads x xs = x ∷ xs
+remainingTrace closeAtBlankLine x xs = []
+
+pub noClosingGrant : (n : Count) (x : Interim) (xs : List Interim) →
+  releases pending (hints n (remainingTrace closeAtBlankLine x xs)) ≡ noneSeen
+unfolding releases hints remainingTrace
+noClosingGrant noneSeen x xs = refl
+noClosingGrant (oneMore n) x xs = noClosingGrant n x xs
+
+pub openGrant : (n : Count) (xs : List Interim) →
+  releases pending (hints n (remainingTrace keepReadingHeads permitBody xs)) ≡ oneMore noneSeen
+unfolding remainingTrace
+openGrant n xs = grantOnce n xs
+
+-- The grant itself consumes a slot. A final reply can still be processed
+-- when the credit for upload decisions has been exhausted.
+pub uploadPrefix : Count → List Interim → List Interim
+uploadPrefix noneSeen xs = []
+uploadPrefix (oneMore n) [] = []
+uploadPrefix (oneMore n) (x ∷ xs) = x ∷ uploadPrefix n xs
+
+pub noLateGrant : (n : Count) (xs : List Interim) →
+  releases pending (uploadPrefix n (hints n (permitBody ∷ xs))) ≡ noneSeen
+unfolding releases hints uploadPrefix
+noLateGrant noneSeen xs = refl
+noLateGrant (oneMore n) xs = noLateGrant n xs
+
+pub lastGrant : (n : Count) (xs : List Interim) →
+  releases pending (uploadPrefix (oneMore n) (hints n (permitBody ∷ xs))) ≡ oneMore noneSeen
+unfolding releases hints uploadPrefix
+lastGrant noneSeen xs = refl
+lastGrant (oneMore n) xs = lastGrant n xs
+
+-- Precondition: an HTTP request body is outstanding at EOF.
+-- A final response consumes the one remaining opportunity to report 400.
+pub data BodyError : Type 0 where
+  send400Close : BodyError
+  closeOnly : BodyError
+
+pub onShortBody : List Interim → BodyError
+onShortBody [] = send400Close
+onShortBody (permitBody ∷ xs) = onShortBody xs
+onShortBody (earlyHints ∷ xs) = onShortBody xs
+onShortBody (finalHead ∷ xs) = closeOnly
+
+pub afterContinueEOF : (n k : Count) →
+  onShortBody (hints n (permitBody ∷ hints k [])) ≡ send400Close
+unfolding onShortBody hints
+afterContinueEOF noneSeen noneSeen = refl
+afterContinueEOF noneSeen (oneMore k) = afterContinueEOF noneSeen k
+afterContinueEOF (oneMore n) k = afterContinueEOF n k
+
+pub afterCommitEOF : (n k : Count) (xs : List Interim) →
+  onShortBody (hints n (permitBody ∷ hints k (finalHead ∷ xs))) ≡ closeOnly
+unfolding onShortBody hints
+afterCommitEOF noneSeen noneSeen xs = refl
+afterCommitEOF noneSeen (oneMore k) xs = afterCommitEOF noneSeen k xs
+afterCommitEOF (oneMore n) k xs = afterCommitEOF n k xs
+
+-- Quoted part of a chunk extension value, after the opening DQUOTE.
+pub data QuotedOctet : Type 0 where
+  plainOctet : QuotedOctet
+  slashOctet : QuotedOctet
+  quoteOctet : QuotedOctet
+
+pub data QuoteState : Type 0 where
+  inValue : QuoteState
+  afterSlash : QuoteState
+  afterValue : QuoteState
+
+pub readQuote : QuoteState → List QuotedOctet → QuoteState
+readQuote q [] = q
+readQuote inValue (plainOctet ∷ xs) = readQuote inValue xs
+readQuote inValue (slashOctet ∷ xs) = readQuote afterSlash xs
+readQuote inValue (quoteOctet ∷ xs) = readQuote afterValue xs
+readQuote afterSlash (x ∷ xs) = readQuote inValue xs
+readQuote afterValue (x ∷ xs) = readQuote afterValue xs
+
+pub slashRun : Count → List QuotedOctet → List QuotedOctet
+slashRun noneSeen xs = xs
+slashRun (oneMore n) xs = slashOctet ∷ slashOctet ∷ slashRun n xs
+
+pub evenSlashes : (n : Count) (xs : List QuotedOctet) →
+  readQuote inValue (slashRun n (quoteOctet ∷ xs)) ≡ readQuote afterValue xs
+unfolding readQuote slashRun
+evenSlashes noneSeen xs = refl
+evenSlashes (oneMore n) xs = evenSlashes n xs
+
+pub oddSlashes : (n : Count) (xs : List QuotedOctet) →
+  readQuote inValue (slashRun n (slashOctet ∷ quoteOctet ∷ xs)) ≡ readQuote inValue xs
+unfolding readQuote slashRun
+oddSlashes noneSeen xs = refl
+oddSlashes (oneMore n) xs = oddSlashes n xs
+
+pub escapeSplit : (q : QuoteState) (before after : List QuotedOctet) →
+  readQuote q (before ++ after) ≡ readQuote (readQuote q before) after
+unfolding readQuote
+escapeSplit q [] after = refl
+escapeSplit inValue (plainOctet ∷ xs) after = escapeSplit inValue xs after
+escapeSplit inValue (slashOctet ∷ xs) after = escapeSplit afterSlash xs after
+escapeSplit inValue (quoteOctet ∷ xs) after = escapeSplit afterValue xs after
+escapeSplit afterSlash (x ∷ xs) after = escapeSplit inValue xs after
+escapeSplit afterValue (x ∷ xs) after = escapeSplit afterValue xs after

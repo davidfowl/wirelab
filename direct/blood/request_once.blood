@@ -1,0 +1,114 @@
+namespace wire
+
+priv fn send_token(d: [u8]) -> bool {
+    for c in d { if !token(c) { return false } }
+    d.len > 0
+}
+
+priv fn custom_name(d: [u8]) -> bool {
+    send_token(d) && !same(d, "host") && !same(d, "connection") && !same(d, "content-length")
+        && !same(d, "transfer-encoding") && !same(d, "te") && !same(d, "trailer")
+        && !same(d, "upgrade") && !same(d, "expect") && !same(d, "keep-alive") && !same(d, "proxy-connection")
+}
+
+priv fn request_once(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    if args.len() < 4 || args.len() > 200 || args.len()%2 != 0 { return 2 }
+    let port = args[1]
+    let method = args[2]
+    let target = args[3]
+    let scratch = std.bytes.Bytes.new()
+    scratch.push_str(port)
+    let .Some(p) = number(scratch.view_of()) else { return 2 }
+    if p == 0 || p > 65535 || scratch.view_of()[0] == 48 { return 2 }
+    scratch.clear()
+    scratch.push_str(method)
+    if method == "TRACE" || method == "CONNECT" || !send_token(scratch.view_of()) { return 2 }
+    scratch.clear()
+    scratch.push_str(target)
+    if target == "*" {
+        if method != "OPTIONS" { return 2 }
+    } else if scratch.len() == 0 || scratch.view_of()[0] != 47 || !component(scratch.view_of(), true) { return 2 }
+    let tx = std.bytes.Bytes.new()
+    tx.push_str("$method $target HTTP/1.1")
+    if tx.len() > 8192 { return 2 }
+    tx.push_str("\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n")
+    let i: u64 = 4
+    while i < args.len() {
+        scratch.clear()
+        scratch.push_str(args[i])
+        if !custom_name(scratch.view_of()) { return 2 }
+        let before = tx.len()
+        tx.push_str(args[i])
+        tx.push_str(": ")
+        scratch.clear()
+        scratch.push_str(args[i+1])
+        for c in scratch.view_of() {
+            if c != 9 && (c < 32 || c > 126) { return 2 }
+        }
+        tx.push_str(args[i+1])
+        if tx.len()-before > 8192 { return 2 }
+        tx.push_str("\r\n")
+        if tx.len() > 65534 { return 2 }
+        i += 2
+    }
+    let body = std.bytes.Bytes.new()
+    loop {
+        scratch.clear()
+        if std.sys.Stdio.read_in_max(mut scratch, 8192)? == 0 { break }
+        if body.len()+scratch.len() > 16777216 || method == "GET" || method == "HEAD" || method == "OPTIONS" || method == "DELETE" { return 2 }
+        body.push_bytes(scratch.view_of())
+    }
+    if body.len() > 0 || method == "POST" || method == "PUT" || method == "PATCH" {
+        if args.len() == 200 { return 2 }
+        let size = body.len()
+        tx.push_str("Content-Length: $size\r\n")
+    }
+    tx.push_str("\r\n")
+    if tx.len() > 65536 { return 2 }
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(p.to_u16()), .None)?
+    defer { std.sys.Net.close(move peer) ?? () }
+    std.sys.Net.set_nonblocking(peer, true)?
+    let until = std.sys.Clock.now()+30_000_000_000u64
+    transmit(peer, tx, until)?
+    let stage = std.bytes.Bytes.new()
+    let result: u64 = 0
+    let sent = true
+    if body.len() == 0 {
+        result = read_once(peer, method, mut stage, until)?
+    } else {
+        scope {
+            let writer = fork { write_once(peer, body, until) ?? false }
+            result = read_once(peer, method, mut stage, until) ?? 0
+            if result == 0 { std.sys.Net.shutdown_write(peer) ?? () }
+            sent = match std.tasks.Task.join<bool, std.tasks.NoError>(move writer) {
+                .Ok(ok) => ok,
+                .Err(_) => { return 1 },
+            }
+        }
+    }
+    if result == 0 || (!sent && result < 400) { return 1 }
+    let size = stage.len()
+    std.sys.Stdio.write_out("$result $size\n")?
+    std.sys.Stdio.write_out(stage.view_of())?
+    0
+}
+
+priv fn write_once(peer: std.os.Fd, body: std.bytes.Bytes, until: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    transmit(peer, body, until)?
+    true
+}
+
+priv fn read_once(peer: std.os.Fd, method: str, mut stage: std.bytes.Bytes, until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let rx = std.bytes.Bytes.new()
+    for j in 0..17 {
+        let msg = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: .Echo }
+        let status = response_head(peer, mut rx, mut msg, method == "HEAD", until)?
+        if status == 0 { return 0 }
+        if status < 200 { continue }
+        if status >= 400 { std.sys.Net.shutdown_write(peer) ?? () }
+        if body_in(peer, mut rx, mut msg, mut stage, until)? != 0 { return 0 }
+        if !may_publish(status, stage.len()) { return 0 }
+        return status
+    }
+    0
+}

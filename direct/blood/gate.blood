@@ -1,0 +1,12 @@
+// Generated from lean/Expect.lean. Each row covers grant, hint and terminal.
+namespace wire
+
+priv fn upload_limit() -> u64 { 16 }
+
+priv fn gate(sent: bool, status: u64, seen: u64) -> u8 {
+    if seen >= upload_limit() { return 2 }
+    let row: u64 = if sent { 3 } else { 0 }
+    let col: u64 = if status == 100 { 0 } else if status >= 102 && status < 200 { 1 } else { 2 }
+    let table: [u8; 6] = [1, 0, 2, 0, 0, 2]
+    table[row + col]
+}

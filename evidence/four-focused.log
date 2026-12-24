@@ -1,0 +1,161 @@
+30d5663b1c75f4c83af41d3b196fde7f3c90eef63e735554c1a7bafa4c712f08  rattle/bazel-bin/wire
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 1 packages loaded
+Analyzing: target //:wire (5 packages loaded)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+
+Analyzing: target //:wire (24 packages loaded, 398 targets configured)
+
+Analyzing: target //:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //:wire (58 packages loaded, 4529 targets configured)
+
+Analyzing: target //:wire (74 packages loaded, 4531 targets configured)
+
+Analyzing: target //:wire (131 packages loaded, 4774 targets configured)
+
+Analyzing: target //:wire (173 packages loaded, 7994 targets configured)
+
+Analyzing: target //:wire (178 packages loaded, 8333 targets configured)
+
+INFO: Analyzed target //:wire (178 packages loaded, 8336 targets configured).
+[3 / 67] checking cached actions
+[14 / 83] [Prepa] Running the bodies step of //lines:lines
+[33 / 83] checking cached actions
+[36 / 83] [Prepa] Checking the contracts of //lines:lines
+[36 / 83] Checking the contracts of //chain:chain; 1s processwrapper-sandbox ... (3 actions running)
+[39 / 83] [Prepa] Checking the theorem of //framing:framing
+[40 / 83] Checking the theorem of //lines:lines; 1s processwrapper-sandbox ... (3 actions running)
+[49 / 83] Checking the theorem of //lines:lines; 2s processwrapper-sandbox ... (4 actions, 3 running)
+[50 / 83] Checking the theorem of //lines:lines; 4s processwrapper-sandbox ... (4 actions, 3 running)
+[50 / 83] Checking the theorem of //lines:lines; 6s processwrapper-sandbox ... (4 actions running)
+[70 / 83] Checking the typing of //chain:chain; 1s processwrapper-sandbox ... (3 actions running)
+[76 / 83] [Prepa] Checking the theorem of //:wire.tests
+[77 / 83] Checking the theorem of //:wire; 0s processwrapper-sandbox
+[79 / 83] Checking the theorem of //:wire; 16s processwrapper-sandbox
+[80 / 83] checking cached actions
+[80 / 83] Checking the verdict of //:wire; 0s processwrapper-sandbox
+[80 / 83] Checking the verdict of //:wire; 10s processwrapper-sandbox
+[81 / 83] [Prepa] RattlePublish wire
+INFO: Found 1 target...
+Target //:wire up-to-date:
+  bazel-bin/wire
+INFO: Elapsed time: 81.453s, Critical Path: 55.47s
+INFO: 26 processes: 57 action cache hit, 3 internal, 23 processwrapper-sandbox.
+INFO: Build completed successfully, 26 total actions
+d1d17b646fe21cc23191cd0eae977195141bf0ae035f71411bd03ffe99c9b9ea  rattle/bazel-bin/wire
+18094 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18095 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18092 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['direct/blood/wire'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['rattle/bazel-bin/wire'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['direct/blood/wire'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+['rattle/bazel-bin/wire'] both upload paths passed every grant position, repeated grants, refusal and split LF schedules
+18094 31 section and delimiter cases with pipeline isolation
+18095 31 section and delimiter cases with pipeline isolation
+18092 31 section and delimiter cases with pipeline isolation
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 31 section and delimiter cases with staged reply isolation
+['direct/blood/wire'] 31 section and delimiter cases with staged reply isolation
+['rattle/bazel-bin/wire'] 31 section and delimiter cases with staged reply isolation
+18094 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+18095 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+18092 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 66 response extension decisions with staged output and exact following 204
+['direct/blood/wire'] 66 response extension decisions with staged output and exact following 204
+['rattle/bazel-bin/wire'] 66 response extension decisions with staged output and exact following 204
+Lean and independent wire traces agree on 48 prefixes including completion
+18094 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18094 stream {'incomplete close': 47, 'complete and reused': 1}
+18094 echo {'400 and close': 47, 'complete and reused': 1}
+18095 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18095 stream {'incomplete close': 47, 'complete and reused': 1}
+18095 echo {'400 and close': 47, 'complete and reused': 1}
+18092 idle EOF plus fixed and chunked truncation after 100 and after 100 then 200 passed
+18092 stream {'incomplete close': 47, 'complete and reused': 1}
+18092 echo {'400 and close': 47, 'complete and reused': 1}
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp3sa_pzta/cs/Direct.csproj (in 105 ms).
+  Direct -> /workspace/scratch/tmp3sa_pzta/cs/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.30
+.NET 528 equivalent tail requests matched exact offsets and bytes
+.NET 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+ok: built wire.main -> wire
+Blood 528 equivalent tail requests matched exact offsets and bytes
+Blood 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: span_ri4kpdnz
+Analyzing: target //span_ri4kpdnz:wire (1 packages loaded)
+Analyzing: target //span_ri4kpdnz:wire (5 packages loaded)
+Analyzing: target //span_ri4kpdnz:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //span_ri4kpdnz:wire (5 packages loaded, 6 targets configured)
+
+Analyzing: target //span_ri4kpdnz:wire (17 packages loaded, 108 targets configured)
+
+Analyzing: target //span_ri4kpdnz:wire (41 packages loaded, 1059 targets configured)
+
+Analyzing: target //span_ri4kpdnz:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //span_ri4kpdnz:wire (57 packages loaded, 4529 targets configured)
+
+Analyzing: target //span_ri4kpdnz:wire (73 packages loaded, 4531 targets configured)
+
+Analyzing: target //span_ri4kpdnz:wire (141 packages loaded, 5171 targets configured)
+
+Analyzing: target //span_ri4kpdnz:wire (170 packages loaded, 7751 targets configured)
+
+Analyzing: target //span_ri4kpdnz:wire (178 packages loaded, 8228 targets configured)
+
+INFO: Analyzed target //span_ri4kpdnz:wire (178 packages loaded, 8336 targets configured).
+[1 / 1] no actions running
+[8 / 83] checking cached actions
+[30 / 83] Running the bodies step of //span_ri4kpdnz/chain:chain; 0s processwrapper-sandbox ... (2 actions running)
+[35 / 83] checking cached actions
+[36 / 83] [Prepa] Checking the theorem of //span_ri4kpdnz/grant:grant.tests ... (2 actions, 0 running)
+[37 / 83] Checking the contracts of //span_ri4kpdnz/chain:chain; 1s processwrapper-sandbox ... (3 actions running)
+[38 / 83] Checking the contracts of //span_ri4kpdnz/chain:chain; 4s processwrapper-sandbox ... (3 actions, 2 running)
+[41 / 83] Checking the contracts of //span_ri4kpdnz/chain:chain; 5s processwrapper-sandbox ... (4 actions running)
+[44 / 83] Checking the contracts of //span_ri4kpdnz/framing:framing; 6s processwrapper-sandbox ... (3 actions running)
+[63 / 83] Checking the contracts of //span_ri4kpdnz/lines:lines; 2s processwrapper-sandbox ... (3 actions running)
+[67 / 83] Checking the theorem of //span_ri4kpdnz/chain:chain; 4s processwrapper-sandbox ... (3 actions, 2 running)
+[67 / 83] Checking the theorem of //span_ri4kpdnz/chain:chain; 5s processwrapper-sandbox ... (3 actions running)
+[69 / 83] Checking the theorem of //span_ri4kpdnz/chain:chain; 12s processwrapper-sandbox ... (4 actions, 3 running)
+[69 / 83] Checking the theorem of //span_ri4kpdnz/chain:chain; 13s processwrapper-sandbox ... (4 actions, 3 running)
+[71 / 83] Checking the theorem of //span_ri4kpdnz/lines:lines; 10s processwrapper-sandbox ... (4 actions running)
+[72 / 83] Checking the theorem of //span_ri4kpdnz/lines:lines; 12s processwrapper-sandbox ... (4 actions, 3 running)
+[73 / 83] Checking the typing of //span_ri4kpdnz/framing:framing; 4s processwrapper-sandbox ... (4 actions running)
+[75 / 83] Checking the theorem of //span_ri4kpdnz/grant:grant; 3s processwrapper-sandbox ... (4 actions, 2 running)
+[75 / 83] Checking the theorem of //span_ri4kpdnz/grant:grant; 4s processwrapper-sandbox ... (4 actions, 3 running)
+[75 / 83] Checking the theorem of //span_ri4kpdnz/grant:grant; 9s processwrapper-sandbox ... (4 actions running)
+[78 / 83] Checking the theorem of //span_ri4kpdnz:wire; 7s processwrapper-sandbox ... (2 actions running)
+[79 / 83] Checking the theorem of //span_ri4kpdnz:wire; 8s processwrapper-sandbox
+[79 / 83] Checking the theorem of //span_ri4kpdnz:wire; 20s processwrapper-sandbox
+[80 / 83] [Prepa] Checking the verdict of //span_ri4kpdnz:wire
+[80 / 83] Checking the verdict of //span_ri4kpdnz:wire; 1s processwrapper-sandbox
+[80 / 83] Checking the verdict of //span_ri4kpdnz:wire; 11s processwrapper-sandbox
+[81 / 83] [Prepa] RattlePublish span_ri4kpdnz/wire
+INFO: Found 1 target...
+Target //span_ri4kpdnz:wire up-to-date:
+  bazel-bin/span_ri4kpdnz/wire
+INFO: Elapsed time: 104.857s, Critical Path: 65.06s
+INFO: 34 processes: 49 action cache hit, 5 internal, 29 processwrapper-sandbox.
+INFO: Build completed successfully, 34 total actions
+Rattle 528 equivalent tail requests matched exact offsets and bytes
+Rattle 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+Completed focused native suite

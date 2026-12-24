@@ -1,0 +1,8 @@
+blood 64eca06fd298496edcc7b99600f6f7dbee20939b64cfa46b2c255155e76c573d
+33 source files 8f92e3610d7462a82bac22cebec61794e6372ceeccac2c4cb6e8846c5224a9b2
+ok: built wire.main -> wire
+first 8268330a318245d1d757eef5aa338e496ac8d573a5e9d36a5965732abad1c6fa 519528 bytes
+ok: built wire.main -> wire
+different-root 8268330a318245d1d757eef5aa338e496ac8d573a5e9d36a5965732abad1c6fa 519528 bytes
+Two independent fresh native builds produced identical bytes and all 48 policy answers agreed.
+All answers agree with Lean.

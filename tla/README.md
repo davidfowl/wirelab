@@ -1,0 +1,332 @@
+# What changes when we add a proxy?
+
+Run `source env.sh` and `python tla/check.py` from the project root.
+The [recorded run](../evidence/tlc.log) contains 27 checks. Six baseline
+configurations passed. The deliberately weakened framing specification
+also passed with a faulty relay. Seventeen controls violated an invariant
+and three reached a deadlock. An expected counterexample counts as a
+successful experiment only when the named property fails.
+
+| Model | Baseline states | Most revealing control |
+|---|---:|---|
+| [Reframe](#does-a-relay-preserve-the-body) | 188 | A permutation preserves length and the next message |
+| [Switch](#who-owns-bytes-after-a-switch) | 372 | A lost buffer leaves the exchange able to finish |
+| [Reuse](#can-the-next-exchange-start) | 227 | A zero chunk precedes the end of trailers |
+| [Pipeline](#which-request-owns-this-response) | 187 | Retiring on 103 leaves a final response waiting |
+| [Continue](#whose-decision-allows-the-upload) | 30 and 58 | A refusal and a body can cross in flight |
+
+These are separate bounded models. A property of one need not survive
+composition with the others. The loopback fixtures exercise selected
+projections of their behaviors. None of these checks proves refinement
+of a complete network implementation.
+
+# Which request owns the final reply?
+
+[RFC 9112 §9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2)
+assigns replies in request order. [RFC 9110 §15.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2)
+describes forwarding informational responses. This proxy forwards all
+origin hints. Under [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3)
+a HEAD response has no body even if it carries a length.
+
+[Pipeline](Pipeline.tla) models two ordered requests, HEAD then GET, with
+finals 200 and 204. Send, forward, respond, relay and receive can interleave.
+There are at most two 103s in total. Each link is reliable and ordered.
+The proxy and client separately track how many requests they retired.
+An observer counts final statuses in each consumed prefix independently
+of the actors' counter updates. Completion means delivery of both finals.
+Only a completed run may idle forever. Weak fairness of the combined work
+action suffices here because every work action advances a bounded counter
+or extends a bounded history. This argument depends on those bounds.
+
+[TLC log](../evidence/tlc.log) records 187 distinct states for the baseline.
+Change either actor to retire on 103 and ownership fails. Remove ownership
+and keep the faulty actor. The counters stay within bounds until TLC reports
+deadlock. For example the client sees 200 then 103, believes both requests
+are done and cannot consume the pending 204. Removing a safety requirement
+lets the first wrong transition through. Progress detects a later symptom.
+
+[Loopback replay](../pipeline_model_checks.py) enumerates the six possible
+response histories by distributing zero to two hints before the two finals.
+It supplies five as HEAD metadata and checks both final statuses and empty
+bodies against [all three clients](../evidence/tlc-native.log). Both requests
+are outstanding before the fixture sends responses. This projects histories,
+without replaying individual schedules or running an actual proxy.
+[Related Lean and executable checks](../evidence/OUTSTANDING.md) cover queue
+ownership. No formal refinement between the models is claimed.
+
+From the project root with Java 21 and built clients, run
+
+```sh
+source env.sh
+python tla/check.py
+RATTLE_EXE=rattle/bazel-bin/wire python pipeline_model_checks.py
+```
+
+The runner fetches TLC 1.8.0 on first use and checks the release SHA-256.
+The live test needs loopback port 18093. The model abstracts whole replies.
+Byte parsing, loss, closure, retries, Expect, protocol switches and unbounded
+pipelines are outside this check. The second formalization shares an author
+with the first. Independent review of both interpretations remains valuable.
+
+## Whose decision allows the upload?
+
+[Continue](Continue.tla) starts with one complete request head at a proxy.
+[RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1)
+requires immediate rejection or forwarding by the proxy and immediate
+rejection or a 100 by the origin in this scenario. A proxy cannot hold
+the origin's 100 until it receives the body from a client waiting for
+that very response. See also [§15.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2).
+Our upload policy waits for a 100 within a deadline. The RFC allows
+clients to proceed without waiting indefinitely. The model omits timeout
+and connection failure to expose circular waits on the successful path.
+
+The ordinary run explores 30 states. A separate robustness run explores
+58 states with an extra proxy grant before the origin decides. The RFC
+permits a locally generated 100 when the proxy believes the next server
+only supports HTTP/1.0. We model the possibility of a mistaken belief
+and an HTTP/1.1 origin. Both runs allow a proxy hint, one atomic body,
+ordered replies, weak fairness of bounded work, and a final 417 or 200.
+Rejection ends the exchange and can leave bytes in flight. No reuse is
+modeled. Only the client's view of the response stream drives sending.
+
+The [controls](../evidence/tlc.log) authorize on 103, send twice after
+two grants, or hold a 100 until body delivery. TLC reports violations of
+Granted, Once and deadlock freedom respectively. A fourth control checks
+an overly strong specification. An origin can already have rejected the
+request while a client has seen only the proxy grant. NoRejectedBody
+fails even with unchanged actors. This claim would mistake the origin's
+knowledge for the client's.
+
+[The runner](check.py) compares TLC state dumps with independently
+enumerated [terminal histories](histories.py) for both models.
+[The upload replay](../continue_model_checks.py) sends the eight distinct
+histories to each native client and verifies the full payload on success, a prefix of one authorized encoding on a racing refusal, EOF,
+status of the process and output. It can put both a grant and a refusal
+in one write. TCP read boundaries can differ. [Results](../evidence/continue-native.log)
+cover small uploads. Separate [blocked writer tests](../evidence/STREAMING-REFUSAL.md) cover two refusal schedules. [Rattle](../rattle/grant/src/lib.rt) and [Lean](../lean/GrantBridge.lean)
+address the local decision on classified statuses, including an interim
+limit outside this model.
+
+```sh
+RATTLE_EXE=rattle/bazel-bin/wire python continue_model_checks.py
+```
+
+## Can the next exchange start?
+
+[Reuse](Reuse.tla) begins after a 200 response head on the streaming echo
+route. The client produces a data chunk, a zero chunk, one trailer and
+the final empty line. The client may stop after any prefix. The proxy
+forwards these units and reads the echoed data and response terminator.
+The origin reads units separately. It may echo bytes during the request
+but our route promises to finish the response only after successful input.
+That last condition is an application policy. An HTTP server may give an
+early final response and close or drain the request. See
+[RFC 9112 §§7.1 and 9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3).
+
+TLC reached 227 states. The ten outcomes cover five prefixes with and
+without close. Only a complete persistent exchange permits serial reuse.
+One bounded upload, FIFO delivery, EOF on truncation and weak fairness
+of monotonically advancing work exclude indefinite pauses. The model
+excludes pipelined sends, loss and recovery on a fresh connection.
+The three controls finish at zero, reuse after data, or ignore close.
+They respectively violate Complete, Boundary and Persistence in the
+[TLC log](../evidence/tlc.log). The proxy's serial reuse decision does
+not prohibit pipelining in general.
+
+[Lean](../lean/Reuse.lean) generalizes the trailer boundary to arbitrary
+lists of delimiter-safe fields. Any proper prefix leaves the reference
+parser unfinished. Completing a shorter prefix would retain the remaining
+bytes as a suffix, contradicting the serializer's exact round trip.
+[The control](../evidence/reuse-lean.log) removes the strict prefix
+premise. The empty section is a concrete counterexample. The proof
+covers the model parser. The [native checks](../evidence/reuse-native.log)
+also exercise client publication independently of the proxy model.
+
+```sh
+source env.sh
+python tla/check.py
+bash evidence/check-trailer-pairs.sh
+RATTLE_EXE=rattle/bazel-bin/wire python reuse_model_checks.py
+```
+
+## Who owns bytes after a switch?
+
+[Switch](Switch.tla) crosses three request intents with five classified
+responses. A 200 advertising Upgrade still leaves an ordinary GET in HTTP.
+A 2xx to CONNECT opens a tunnel even when the same advertisement is
+present. A solicited 101 must select the offered layer. See
+[the RFC rules and comparison sources](../spec/HANDOFF.md). Here
+"refuse" means no opaque handoff. Ordinary HTTP may continue.
+
+TLC reached 372 distinct states. The origin emits the last CR, LF and
+two distinguishable payload units. A proxy may read any available prefix
+before deciding. The client consumes relayed units in order. Bounded
+work advances under weak fairness. The client trusts the negotiated
+proxy decision in this model. The [controls](../evidence/tlc.log) switch
+on CR, allow the wrong protocol, treat an advertisement as consent,
+allow an unsolicited switch or lose buffered data. The last control
+can complete without deadlock and still violate Exact.
+
+[Lean](../lean/Relay.lean) proves no strict prefix of a valid field
+block detaches. Given two independent authorization bits and lossless
+segmentation, the relay delivers the entire opaque suffix exactly once
+if both authorize. This allows different field blocks on each hop.
+[Controls](../evidence/relay-lean.log) drop, reverse the order of, or
+duplicate the pending part. This theorem assumes the authorization bits
+and field validity. It does not verify socket reads, deadlines or trust
+between endpoints.
+
+[Native replay](../switch_model_checks.py) checks all 15 choices per
+client, including ordinary response publication. A separate loopback
+relay negotiates independently with each of nine native pairs. It sends
+an HTTP-looking marker through the upstream echo and buffers zero, one
+or all 29 bytes before completing the downstream handshake. Each side
+must preserve the marker and 8448 additional binary bytes in order.
+This test fixture uses fixed local endpoints. It cannot forward to an
+arbitrary address. It covers successful transfer with a client half-close.
+Aborted writes and a stalled local input remain outside the proof.
+
+```sh
+source env.sh
+python tla/check.py
+bash evidence/check-handoff.sh
+RATTLE_EXE=rattle/bazel-bin/wire python switch_model_checks.py
+```
+
+[Native results](../evidence/switch-model-native.log)
+
+## Does a relay preserve the body?
+
+[Reframe](Reframe.tla) lets the client and origin use either fixed
+length or chunked framing on each hop. The proxy buffers a complete
+message plus the following head. The client sends zero to two distinct
+data tokens. A terminal token stands for the complete chunked ending.
+Token 9 marks the following request. The model assumes parsed fields,
+reliable ordered links and weak fairness of bounded work. It excludes
+trailer forwarding, conflicts in field syntax and early EOF.
+
+The baseline and a deliberately reversed body with the Content check
+removed each reached 188 states. The latter passed length, boundary,
+suffix and progress checks. With Content restored, TLC reported an
+ordered-byte mismatch at state 11. Further controls omit a terminal
+token, increase a fixed length or duplicate the next request.
+See the first six runs in the [TLC log](../evidence/tlc.log).
+
+[Reframe.both](../lean/Reframe.lean) allows arbitrary application writes,
+empty writes, a different segmentation on the second hop and an arbitrary
+suffix. It assumes sufficient decoder fuel and a partition function
+whose flattened bytes equal its input. A concrete reversed partition
+shows why equal length is insufficient. The proof covers the reference
+body encoders and decoders, with classified framing and no trailer fields.
+[Lean output](../evidence/reframe-lean.log)
+
+[The replay](../reframe_model_checks.py) uses a Python in-memory framing
+fixture and native endpoints over loopback. It exercises twelve modeled
+combinations plus four larger binary variants. Three send schedules per
+request and one per response across three implementations yield
+[192 checks](../evidence/reframe-native.log). TCP can coalesce writes.
+The in-memory fixture is separate from the implementation proof.
+
+```sh
+source env.sh
+python tla/check.py
+bash evidence/check-reframe.sh
+RATTLE_EXE=rattle/bazel-bin/wire python reframe_model_checks.py
+```
+
+## What if an upload meets an early error?
+
+Run `python tla/check-duplex.py` after the main driver has fetched the
+pinned TLC jar. This sixth model uses a separate driver because it also
+emits Lean proof obligations for the TLC graph. The [scheduling study](../evidence/DUPLEX.md)
+covers the 80-state baseline and four controls. The [record](../evidence/duplex-tlc.log)
+is separate from the original 27 runs.
+
+## What happens if the body writer cannot finish?
+
+[UploadRace](UploadRace.tla) separates the right to start sending from
+what the peer receives. It adds an open local input and a duplicate grant
+to the earlier [Duplex](Duplex.tla) scenarios. The proxy can emit 103
+and a local 100 before forwarding the origin's own 100 and 417. The
+origin refuses after taking one unit. A separate direct peer sends a
+single 100, then 417, and stops draining. In the success schedule the
+peer takes the complete body before sending 200.
+
+| Source | One-unit window | Two-unit window | Terminal observation |
+|---|---:|---:|---|
+| Open pipe after one unit | 11 states | 11 states | One issued unit, refusal |
+| File, peer stops draining | 14 | 20 | One through window plus one issued units, refusal |
+| Finite, draining peer | 15 | 18 | Four units received, success |
+
+Each configuration has a four-unit message. The finite source has all
+its data available. The stalled pipe never produces another unit. A
+unit represents data, with no assumption about chunk size. Window
+capacity limits issued minus consumed units. Once the client observes
+417, it may issue no further units. Previously issued data can remain
+in flight. Terminal failure means the CLI can return, without a claim
+about reclaiming every task.
+
+TLC checks deadlock, bounds, one grant, permission, successful completion,
+no writes after stop and eventual outcome. Weak fairness of the combined
+Work action excludes indefinite stuttering where work stays enabled.
+Every action in the intended model advances a bounded counter or a
+one-way flag. Done has an explicit self loop. Removing fairness admits
+a nonprogressing execution. The model assumes delivery, a responsive peer
+and only the scripted origins. No timeout, packet loss, arbitrary status
+sequences, process scheduling guarantee or actual TCP capacity follows.
+
+The serial control cannot observe the refusal. The join control observes
+it, stops writing and then requires the entire request to have been sent
+before reporting failure. Both deadlock with the same peer actions. A
+join waiting for task cancellation is different from waiting for the
+complete request. The latter can hang even before the window fills.
+Other controls release on 103, authorize twice, publish after refusal or
+allow another write after observing refusal. Removing the Once invariant
+lets the duplicate authorization pass the remaining TLC checks.
+
+[The runner](check-upload-race.py) checks the exact terminal sets and
+extracts the peer response sequences from the deadlock traces. Its live
+replay sends the projected bytes before and after reading data. For
+the pipe it holds stdin open after six bytes. For the file it stops
+reading after at least 64 KiB from an 8 MiB input. The tests observe
+one refusal per schedule, client and path. The two causes of deadlock
+have identical externally replayable peer actions.
+
+[Lean](../lean/UploadHistory.lean) reconstructs a Rattle contract trace
+from every matching modeled C# run on parsed statuses. The runner projects
+each distinct TLC state to the consumed status prefix, release count,
+observed stop flag and whether 200 was seen. Lean checks the distinct
+projections against the Rattle clauses, Blood decision and loop models
+and C# decision model. This compares observations. It leaves scheduler
+refinement and production of those observations by the actual clients
+open. The weakened-model projection includes a second authorization
+which the independent check rejects.
+
+From the project root after building native targets, run
+
+```sh
+source env.sh
+RATTLE_EXE=rattle/bazel-bin/wire python tla/check-upload-race.py --replay
+bash direct/prove.sh
+```
+
+The second command checks the model and replays the schedules. The last
+command recreates the extracted Lean modules and runs the projection
+check. The pinned TLC jar is installed by `python tla/check.py`.
+
+## Can a proxy release both connections?
+
+[ExpectPool](ExpectPool.tla) freezes request progress at a complete
+final response. Run `python tla/check-pool.py` from the project root.
+The runner checks both release orders, the independent terminal table
+and four deliberately changed rules. Lean checks each projected terminal decision and proves [what the proxy can infer](../lean/PoolView.lean). [Scope and endpoint tests](../evidence/INTERIM.md)
+explain why a proxy may have to close if it cannot establish consumption.
+
+## What if both sides continue after a final response?
+
+[AfterFinal](AfterFinal.tla) permits drainage after an early final and
+separates queuing a successor from parsing it. Run
+`RATTLE_EXE=rattle/bazel-bin/wire python -u tla/check-after-final.py --replay`
+from the project root after sourcing env.sh. The [study](../evidence/AFTER-FINAL.md)
+records assumptions, six changes, the Lean move comparison and the
+separate Go and direct-server experiments.

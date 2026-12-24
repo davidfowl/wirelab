@@ -1,0 +1,7 @@
+// Generated from lean/ByteRanges.lean. Rows: ignore, unsatisfied, partial. Columns: disabled, enabled.
+namespace wire
+
+priv fn range_gate_step(plan: u64, enabled: bool) -> u16 {
+    let cells: [u16; 6] = [200, 200, 200, 416, 200, 206]
+    cells[plan*2 + (if enabled { 1 } else { 0 })]
+}

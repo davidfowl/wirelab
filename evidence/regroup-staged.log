@@ -1,0 +1,12 @@
+/workspace/scratch/close.lAFN5z/wire 7bfb767aba63234d08598717389bc2ddd0a686012696538dd4c1c496706770cc
+18092 697 coding chains with Expect, final status, close or exact reuse
+18092 2601 sender cuts across 18 requests, exact final status, no grant, empty response and EOF
+18092 served nine connections while client write sides stayed open, one reply per pair
+/workspace/scratch/close.lAFN5z/blood/wire 4219694a5b1dc975e2c73db7ecdcd5c40898fce3576caa5b2fc03b031f33fded
+18095 697 coding chains with Expect, final status, close or exact reuse
+18095 2601 sender cuts across 18 requests, exact final status, no grant, empty response and EOF
+18095 served nine connections while client write sides stayed open, one reply per pair
+/workspace/scratch/close.lAFN5z/cs/bin/Release/net11.0/Direct.dll e8f5251ba3c9968f65f0545b805925c35d1fff93ebfebc6d125b8f9dc20b0355
+18094 697 coding chains with Expect, final status, close or exact reuse
+18094 2601 sender cuts across 18 requests, exact final status, no grant, empty response and EOF
+18094 served nine connections while client write sides stayed open, one reply per pair

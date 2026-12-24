@@ -1,0 +1,38 @@
+# Version and status decisions
+
+## What the comparisons taught us
+
+| Pinned source | Observation | Question for our specification |
+|---|---|---|
+| [Kestrel request test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L640-L649) | Expects 505 for HTTP/1.2 | Does a new minor number require a different protocol? |
+| [nginx request parser](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L749-L822) | Checks the major number and accumulates additional minor digits | Can a valid numeric value have an invalid spelling? |
+| [Go response tests](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/response_test.go#L1057-L1087) | Accept HTTP/1.2 and HTTP/2.0 in the line reader, plus 000 and 999 | What can an application treat as a valid HTTP response? |
+| [Apache httpd request protocol](https://github.com/apache/httpd/blob/71d6b03b65533b8e6ac9ce75d2aa3b652cebad6f/server/protocol.c#L1140-L1164) | Distinguishes exact casing and a compatibility path governed by strictness | Is casing part of the grammar? |
+| [llhttp version gate](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/src/llhttp/http.ts#L307-L327) | Checks a finite list unless version leniency is selected | Does validation stop at digit syntax? |
+| [Node HTTP server](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L1600-L1625) | The Host check and request counter here are inside a version-specific branch | Does every accepted minor get the same admission checks? |
+
+These are different interfaces. A parser test alone cannot establish how an entire server or client treats a message. No vulnerability finding follows from the comparison.
+
+## Contract for direct endpoints
+
+* [RFC 9112 §2.3](https://www.rfc-editor.org/rfc/rfc9112#section-2.3) gives a case-sensitive HTTP/ prefix and two single ASCII digits separated by a dot. The strict profile requires a single SP at each separator. A malformed version on an otherwise conventional request yields 400.
+* [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) recommends receiving higher minor versions under the highest implemented minor within the same major. We receive 1.1 through 1.9 under HTTP/1.1 semantics and emit only 1.1. The HTTP/1.1-only scope excludes 1.0, a local refusal with 400. A different major on an HTTP-shaped request line gets [505](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.6), an explanation and connection close. HEAD omits the body and keeps the corresponding length. This rule does not implement other protocols or their prefaces. Clients fail closed for versions outside the supported range.
+* [RFC 9112 §4](https://www.rfc-editor.org/rfc/rfc9112#section-4) permits an empty reason phrase. We require the separating SP even then. The reason conveys no framing information. [RFC 9110 §15](https://www.rfc-editor.org/rfc/rfc9110#section-15) defines 100 through 599 and class semantics. The direct pipeline preserves unknown final codes and waits through informational responses. 101 requires a negotiated switch. For out-of-range codes the conformance clients abort and report a protocol error to avoid presenting an invented status. This is a deliberate departure from the SHOULD to process the response like a 5xx. A general client still needs explicit error-class and cache policy.
+
+## Evidence boundary
+
+[StartLine](../lean/StartLine.lean) defines version decisions and proves an equivalence for a status prefix with an arbitrary suffix. The independent encoder splits the number by division and remainder. The decoder uses place values. [StartLineIL](../lean/StartLineIL.lean) evaluates two extracted .NET 11 Release methods under restricted stack semantics. It checks the version decision for every pair of digits and substitutes the compiled digit arithmetic into the Lean reader. Try changing the hundreds multiplier to ten or making 1.2 fail. [The proof script](../direct/prove.sh) builds those changes in a temporary copy.
+
+The actual caller's character checks, suffix validation, exception handling and network effects remain outside those two theorems. AnTT checks the version policy on natural numbers independently. Blood and the Rattle dialect consume generated decisions. Native implementation verification remains open.
+
+Run from the project directory with the direct binaries built and the environment loaded.
+
+```sh
+python version_checks.py
+bash direct/prove.sh
+bash evidence/check-antt.sh
+```
+
+[The loopback test](../version_checks.py) enumerates all 100 version pairs per server, malformed spellings, HEAD suppression and reuse with a 1.1 successor. For every accepted minor it withholds the payload until 100, checks that missing Host is refused before any invitation, and checks the boundary after the echo. For each client it sends 99 informational codes and all 400 final codes, alternating empty and opaque reasons, plus 19 refusal cases. [Handoff checks](../handoff_checks.py) exercise 101 separately. TCP write boundaries do not establish every possible segmentation.
+
+Recorded results include [loopback](../evidence/start-lines.log), [compiled Lean checks](../evidence/start-proof.log), [standalone AnTT](../evidence/start-antt.log) and [handoff tests](../evidence/handoff.log). Rattle network observations use the compatibility build.

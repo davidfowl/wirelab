@@ -1,0 +1,25 @@
+C# .NET 11, Blood and Rattle via rustc compatibility
+'DateGate.latest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.ordered' depends on axioms: [propext]
+'DateGateIL.compiled' depends on axioms: [propext, Quot.sound]
+Lean rejected a date overriding a passing tag condition
+src/Lib.antt: 141 declaration(s) admitted, 0 rejected, 0 with holes
+Negative control passed: AnTT refused an older date superseding If-Match
+test every_gregorian_day ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.01s
+18094 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+18095 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+18092 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+'CenturyIL.exact' depends on axioms: [propext, Quot.sound]
+18094 selected 2076 at -1 and 0, then 1976 at +1 second
+Lean rejected blt.s replacing ble.s at the 50-year anniversary
+18094 strict comparison mutant failed at equality
+18095 selected 2076 at -1 and 0, then 1976 at +1 second
+18092 selected 2076 at -1 and 0, then 1976 at +1 second
+18094 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18095 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18092 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+'TagCaller.comparison' depends on axioms: [propext, Quot.sound]
+Lean rejected the changed caller using weak comparison for If-Match
+1280 720 passed twenty-seven pages, controls and restart
+390 844 passed twenty-seven pages, controls and restart

@@ -1,0 +1,14 @@
+fbc4f300dec209c52db6fdc26dec93397d17f40104c54bff90b8dba8d3be9c91  direct/csharp/bin/Release/net11.0/Direct.dll
+6bb54d9f0abe106efaa2d14d190ecff792c2bd67fdc4de1656c1f95d0e791c8e  direct/blood/wire
+185dbb3d708d559bc183361c1586401e65e1d29026da78c8d2cdcb3ee81f0ab9  rattle/bazel-bin/wire
+'FixedDrain.omitted' depends on axioms: [propext, Quot.sound]
+'FixedDrain.exact' depends on axioms: [propext, Quot.sound]
+'FixedDrain.afterHead' depends on axioms: [propext, Quot.sound]
+'FixedDrain.premature' depends on axioms: [propext, Quot.sound]
+18094 66 completed with exact successor, 66 interrupted without final chunk
+18095 66 completed with exact successor, 66 interrupted without final chunk
+18092 66 completed with exact successor, 66 interrupted without final chunk
+18094 two successful drains, two malformed drains with no successor, premature EOF returned 400 and closed 32 times
+18095 two successful drains, two malformed drains with no successor, premature EOF returned 400 and closed 32 times
+18092 two successful drains, two malformed drains with no successor, premature EOF returned 400 and closed 32 times
+24 mapped records. Source sets and referenced declaration names agree. Proof execution is separate.

@@ -1,0 +1,19 @@
+'Ingress.account' depends on axioms: [propext, Quot.sound]
+'Ingress.drainError' does not depend on any axioms
+'Ingress.noReset' depends on axioms: [propext, Quot.sound]
+Negative control: drainError rejected | .reading _, .framingError => .settled
+Negative control: account rejected if n ≤ left then .reading left
+Negative control: account rejected if n < left then .reading (left-n)
+'Authority.acceptsExactlyOne' depends on axioms: [propext]
+'Authority.absoluteWins' depends on axioms: [propext]
+'Authority.letterCase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Authority.portIsolation' depends on axioms: [propext]
+'Authority.singleView' depends on axioms: [propext, Quot.sound]
+'Authority.projectionPreservesValidity' depends on axioms: [propext, Quot.sound]
+Negative control: absoluteWins rejected | _,.absolute a => some h
+Negative control: starIff rejected | _,.star => some h
+Negative control: projectedHosts rejected | .host (some h) => .host (some h)
+'Sections.exactCharge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sections.noRecovery' depends on axioms: [propext, Classical.choice, Quot.sound]
+Negative control: exactCharge rejected decide (1 ≤ q.bytes)
+Negative control: exactCharge rejected b.slots

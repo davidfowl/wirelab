@@ -1,0 +1,18 @@
+  Determining projects to restore...
+  Restored /workspace/scratch/scratch/tmpt56k328n/Direct.csproj (in 222 ms).
+  Direct -> /workspace/scratch/scratch/tmpt56k328n/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:10.85
+HTTP/1.1 501
+HTTP/1.1 100 Continue
+Identical lookup snapshots. Removing the capability check invited an unsupported upload.
+18094 697 coding chains with Expect, final status, close or exact reuse
+18095 697 coding chains with Expect, final status, close or exact reuse
+18092 697 coding chains with Expect, final status, close or exact reuse
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] preserved two metadata boundaries and rejected five invalid or undecodable replies
+['direct/blood/wire'] preserved two metadata boundaries and rejected five invalid or undecodable replies
+['rattle/compat'] preserved two metadata boundaries and rejected five invalid or undecodable replies

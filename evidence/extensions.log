@@ -1,0 +1,86 @@
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/http11/direct/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.53
+ok: check
+ok: 0 lint findings
+ok: built wire.main -> wire
+
+running 12 tests
+test bounded_pump_stops_on_sink_failure ... ok
+test decimal_boundary ... ok
+test eof_response ... ok
+test errors ... ok
+test coding_sequences ... ok
+test imf_fixed_width ... ok
+test ordinary_authority_has_one_view ... ok
+test reason_octets ... ok
+test request_target_form_and_authority ... ok
+test response_boundaries ... ok
+test upload_action_across_status_and_credit ... ok
+test every_gregorian_day ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.47s
+
+'ChunkExtIL.observedClasses' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedStates' does not depend on any axioms
+'ChunkExtIL.transition' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.terminates' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.grammarIff' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.stopped' depends on axioms: [propext, Quot.sound]
+18094 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+18095 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+18092 1226 valid extensions retained payload and next response, 886 invalid closed, 134 split schedules
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 66 response extension decisions with staged output and exact following 204
+['direct/blood/wire'] 66 response extension decisions with staged output and exact following 204
+['rattle/compat'] 66 response extension decisions with staged output and exact following 204
+18094 31 section and delimiter cases with pipeline isolation
+18095 31 section and delimiter cases with pipeline isolation
+18092 31 section and delimiter cases with pipeline isolation
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 31 section and delimiter cases with staged reply isolation
+['direct/blood/wire'] 31 section and delimiter cases with staged reply isolation
+['rattle/compat'] 31 section and delimiter cases with staged reply isolation
+  Determining projects to restore...
+  Restored /workspace/scratch/tmphlx_gpxf/Direct.csproj (in 1.19 sec).
+  Direct -> /workspace/scratch/tmphlx_gpxf/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:19.93
+'ChunkExt.derivative' depends on axioms: [propext, Quot.sound]
+'ChunkExt.exactReads' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedClasses' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.observedStates' does not depend on any axioms
+'ChunkExtIL.transition' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.terminates' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.grammarIff' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.stopped' depends on axioms: [propext, Quot.sound]
+'ChunkExtIL.wrong' does not depend on any axioms
+Lean rejected end of line in state 7 and checked the changed compiled decision.
+ok: built wire.main -> changed
+18094 only the changed reader accepted the unfinished quote on data and zero chunks
+18095 only the changed reader accepted the unfinished quote on data and zero chunks
+18092 only the changed reader accepted the unfinished quote on data and zero chunks
+'ExtendedBody.skip' depends on axioms: [propext, Quot.sound]
+'ExtendedBody.suffix' depends on axioms: [propext, Quot.sound]
+'ExtendedBody.roundTrip' depends on axioms: [propext, Quot.sound]
+'ExtendedBody.missingLF' depends on axioms: [propext, Quot.sound]
+18094 78 two-write schedules on the Lean body preserved the following request
+18095 78 two-write schedules on the Lean body preserved the following request
+18092 78 two-write schedules on the Lean body preserved the following request
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] accepted Lean trailer fixture at three write widths with exact next response
+['direct/blood/wire'] accepted Lean trailer fixture at three write widths with exact next response
+['rattle/compat'] accepted Lean trailer fixture at three write widths with exact next response
+src/Lib.antt: 208 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 208 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 208 declaration(s) admitted, 0 not, in 11.24 s
+Negative control passed: AnTT refused termination on an escaped quote

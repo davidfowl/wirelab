@@ -1,0 +1,17 @@
+C# 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+Blood 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+Rattle 42 pre-connect refusals, 11 exact successful exchanges, 2 response rejections
+C# to C# 6 exchanges passed
+Blood to C# 6 exchanges passed
+Rattle to C# 6 exchanges passed
+C# to Blood 6 exchanges passed
+Blood to Blood 6 exchanges passed
+Rattle to Blood 6 exchanges passed
+C# to Rattle 6 exchanges passed
+Blood to Rattle 6 exchanges passed
+Rattle to Rattle 6 exchanges passed
+Repeated with both Blood build histories. Matching test output.
+aea542fe6f94e25b08b6f936f6db57e151a33c6eb701aef839f464a6c4e2efe3  direct/csharp/bin/Release/net11.0/Direct.dll
+0469c7a30fab50d4d7e9a3116d87f756e74669ac574718b0bc47e6d94ddcead3  rattle/wire
+76a07cec6ab4b03a691745f37d5f671334d53497daba3606262b8d58df1e117b  direct/blood/wire
+6b63beca29ab8ae969b7ebe3b3152fc26f2d75b4efe61f8d7a424a22912a0082  checked-before-build Blood

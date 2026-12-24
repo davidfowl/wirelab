@@ -1,0 +1,48 @@
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:08.80
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:03.14
+Direct.dll b5237e1164966984f5434485e121fb3391ee9420c41ee93e573962132a543fa3
+RequestFields 02032d041f622b021f61fe0316fe012a
+framing 2ca03e212b9b6b33ad7f43df134699626df0e0c3a04586369f9faef6aef7cc4c
+
+
+'StrictLine.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sections.exactCharge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sections.noRecovery' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SectionWire.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RequestOnce.boundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RequestOnce.lostSlot' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RequestFieldsIL.compiled' depends on axioms: [propext]
+'RequestFieldsIL.nativeAgreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RequestFieldsIL.roundTrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+RequestOnce.MoveNext ce264bccc3884f0f56fd17e81fdd97df6ab2ad3fe84318c32e4841c83e01fa32 gate 1501 flag local 5
+Empty POST with 98 extra fields refused before connect.
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.19
+
+gate proof rejected and 101 fields reached loopback
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.72
+
+'RequestFieldsIL.compiled' depends on axioms: [propext]
+'RequestFieldsIL.nativeAgreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RequestFieldsIL.roundTrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+Caller inspection caught the incorrect argument
+caller proof still passes and 101 fields reached loopback

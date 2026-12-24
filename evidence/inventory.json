@@ -1,0 +1,22 @@
+{
+  "source": "https://github.com/CVEProject/cvelistV5/releases/download/cve_2026-12-23_0500Z/2026-12-23_all_CVEs_at_midnight.zip.zip",
+  "sha256": "f82a10e2b6bd5c247bacbe2c4c07f625f9627b19a8a682fca28ce6d57013c81a",
+  "published": 433205,
+  "unique_candidates": 1306,
+  "overlapping_signals": {
+    "byte-ranges": 99,
+    "framing": 594,
+    "CWE-444": 363,
+    "smuggling": 451,
+    "splitting": 362,
+    "desync": 26
+  },
+  "patterns": {
+    "byte-ranges": "\\b(?:byte[ -]?ranges?|content-range|if-range|accept-ranges|range[ -](?:header|request|filter|field)s?|multipart/byteranges|http[ -]ranges?)\\b",
+    "CWE-444": "\\bCWE-444\\b",
+    "smuggling": "\\b(?:http|request|response)[ -]+(?:request[ /-]+(?:response[ -]+)?)?smuggl\\w*",
+    "framing": "\\b(?:transfer[ -]encoding|content[ -]length|chunked[ -](?:transfer|encoding|body|message)|chunk[ -](?:size|extensions?)|http[ -]trailers?)\\b",
+    "desync": "\\b(?:http|request|response|connection)[ -]desync\\w*",
+    "splitting": "\\b(?:http|request|response)[ -]splitting\\b"
+  }
+}

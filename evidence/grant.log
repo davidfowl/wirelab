@@ -1,0 +1,34 @@
+  Determining projects to restore...
+  Restored /workspace/scratch/tmptg7d9wmm/Direct.csproj (in 523 ms).
+  Direct -> /workspace/scratch/tmptg7d9wmm/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.20
+'Expect.sound' depends on axioms: [propext, Quot.sound]
+'Expect.complete' depends on axioms: [propext]
+'Expect.safe' depends on axioms: [propext]
+'GateIL.lookup' does not depend on any axioms
+'GateIL.releaseIff' depends on axioms: [propext, Quot.sound]
+'GateIL.atMostOnce' depends on axioms: [propext]
+Upload 740 747 bytes 7
+Upload 1712 1728 bytes 16
+Upload 1728 1736 bytes 8
+Upload 847 936 bytes 89
+'BudgetGateIL.decoded' does not depend on any axioms
+'BudgetGateIL.quota' does not depend on any axioms
+'BudgetGateIL.rule' depends on axioms: [propext]
+'BudgetGateIL.late' does not depend on any axioms
+'BudgetGateIL.exactly' depends on axioms: [propext, Quot.sound]
+'BudgetGateIL.onceOnly' depends on axioms: [propext, Quot.sound]
+Upload 740 747 bytes 7
+Upload 1712 1728 bytes 16
+Upload 1728 1736 bytes 8
+Upload 847 936 bytes 89
+'BudgetGateIL.wrong' does not depend on any axioms
+Identical lookup tables. Lean rejected a quota of 17 at the Step call.
+ok: built wire.main -> changed
+C# only the changed build sent six payload bytes on reply 17 on both upload paths
+Blood only the changed build sent six payload bytes on reply 17 on both upload paths

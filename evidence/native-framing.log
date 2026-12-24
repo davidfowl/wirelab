@@ -1,0 +1,18 @@
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt 2ca03e212b9b6b33ad7f43df134699626df0e0c3a04586369f9faef6aef7cc4c
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem a0f8922169abb7f147e0988564b79d4c56d5ff9060086ae68069990778bc38b0
+typing bfbfe5c0a7ba86645eb2fe1b7bca3ec2683ff314d5ac686207efc584aa0de1da
+Rattle rejected missing_slot with no theorem
+goal returns-clause-unnamed-3, line 50 : ⟦extra ≡ 98 → length ≡ true → result ≡ 0⟧
+Rattle rejected wasted_slot with no theorem
+goal returns-clause-unnamed-2, line 50 : ⟦extra ≡ 98 → length ≡ false → result ≡ 1⟧
+Rattle rejected ambiguous_length with no theorem
+goal returns-clause-unnamed-5, line 32 : ⟦role < 2 → 0 < te → 0 < cl → result ≡ 5⟧
+goal returns-clause-unnamed-10, line 32 : ⟦role ≡ 0 → te ≡ 2 → result ≡ 5⟧
+Rattle rejected until_eof with no theorem
+goal returns-clause-unnamed-9, line 32 : ⟦role ≡ 0 → te ≡ 0 → cl ≡ 0 → result ≡ 0⟧
+goal returns-clause-unnamed-10, line 32 : ⟦role ≡ 0 → te ≡ 2 → result ≡ 5⟧
+goal returns-clause-unnamed-11, line 32 : ⟦role ≡ 1 → te ≡ 0 → cl ≡ 0 → result ≡ 3⟧
+goal returns-clause-unnamed-12, line 32 : ⟦role ≡ 1 → te ≡ 2 → cl ≡ 0 → result ≡ 3⟧

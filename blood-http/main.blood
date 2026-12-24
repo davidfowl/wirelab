@@ -1,0 +1,83 @@
+namespace wire
+
+layer Endpoint: http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/health", 0)?
+        b.add(.Post, "/echo", 1)?
+        b.add(.Head, "/health", 2)?
+        b.add(.Get, "/status/204", 3)?
+        b.add(.Get, "/status/304", 4)?
+        b.add(.Get, "/authority", 5)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if req.head.minor != 1 { return http.Response.text(505, "") }
+        // The HTTP package rejects unsupported chains before app dispatch.
+        let coding: u64 = match req.header("transfer-encoding") {
+            .None => 0,
+            .Some(value) => coding_step(0, if value.eq_ignore_ascii_case("chunked") { 1 } else { 0 }),
+        }
+        if (coding == 2) != req.head.chunked || coding == 1 { return http.Response.text(400, "") }
+        let te: u64 = if coding == 2 { 1 } else { 0 }
+        let cl: u64 = if req.header("content-length") is .Some(_) { 1 } else { 0 }
+        let mode = select(0, te, cl)
+        if mode == .Reject { return http.Response.text(400, "") }
+        if mode == .Fixed && req.head.content_length != req.body_bytes().len {
+            return http.Response.text(400, "")
+        }
+        if req.method() is .Options && std.bytes.eq(req.path(), b"*") {
+            return http.Response.empty(204).with_header("Allow", "GET, HEAD, POST, OPTIONS")
+        }
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        if req.route_id == 5 { return http.Response.text(200, req.header("host") ?? "") }
+        if req.route_id == 3 { return http.Response.empty(204) }
+        if req.route_id == 4 { return http.Response.empty(304) }
+        if req.route_id == 1 { return http.Response.bytes(200, std.slice.to_vec(req.body_bytes())) }
+        http.Response.text(200, "ok\n")
+    }
+}
+
+priv fn probe(port: str) -> u8 needs { http.Client } fails { http.ClientError } {
+    if port != "18090" && port != "18091" && port != "18092" { return 2 }
+    let url = "http://127.0.0.1:$port/echo"
+    let data: Vec<u8> = [0, 255, 13, 10, 128]
+    let req = http.ClientRequest.post(url).with_bytes_body(data.clone())
+    let resp = http.Client.execute(req)?
+    if resp.status == 200 && resp.body == data { 0 } else { 1 }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict, http.ClientError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "download" {
+            provide { http.DnsLookup, http.TlsNone } { return download()? }
+        }
+        if args.len() >= 2 && args[0] == "exchange" {
+            let cfg = http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true)
+            provide { std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(cfg) } {
+                return exchange(args)?
+            }
+        }
+        if args.len() == 2 && args[0] == "probe" {
+            let cfg = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+            provide { http.DnsLookup, http.ClientFetch(cfg) } {
+                return probe(args[1])?
+            }
+        }
+        provide { Endpoint, std.tasks.PoolTasks } {
+            let router = http.compile_app()?
+            let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(18091), std.sys.ListenOptions { backlog: 128 })?
+            defer { std.sys.Net.close(move listener) ?? () }
+            scope {
+                let a = fork { provide { Endpoint } { worker(listener, router) ?? () } }
+                let b = fork { provide { Endpoint } { worker(listener, router) ?? () } }
+                let c = fork { provide { Endpoint } { worker(listener, router) ?? () } }
+                worker(listener, router) ?? ()
+                let _ = std.tasks.Task.join<(), std.tasks.NoError>(move a)
+                let _ = std.tasks.Task.join<(), std.tasks.NoError>(move b)
+                let _ = std.tasks.Task.join<(), std.tasks.NoError>(move c)
+            }
+        }
+    }
+    0
+}

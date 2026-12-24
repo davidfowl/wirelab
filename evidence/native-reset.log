@@ -1,0 +1,11 @@
+rattle f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+lib.rt beccb67a82ac0c9166d643131ae3f473fea1e4711882d4e497d595c8a8a372e4
+Lib.antt 24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f
+logic.hashes 594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f
+theorem b54891fbf418937cc5b8925116700d49641ecdb80cded423cab83cf1ca8afbd3
+typing b332a847d83e27ac7dc7f1abe2e71a60170d02c11b557a570170a04dff0e2ace
+Rattle proved rejecting all 205 responses under the weakened contract e60f8dbd7417f996f521a0099b12ab8e394a70e1ab28aad84399d8b75f7cd66a
+Rattle rejected allow_one with no theorem
+goal returns-clause-unnamed-4, line 9 : ⟦status ≡ 205 → 0 < size → result ≡ 0⟧
+Rattle rejected omit_empty with no theorem
+goal returns-clause-unnamed-3, line 9 : ⟦size ≡ 0 → result ≡ 1⟧

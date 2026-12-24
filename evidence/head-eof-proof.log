@@ -1,0 +1,71 @@
+  Determining projects to restore...
+  Restored /workspace/scratch/tmptmpma_ou/inspect/Inspect.csproj (in 164 ms).
+  Inspect -> /workspace/scratch/tmptmpma_ou/inspect/bin/Release/net11.0/Inspect.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.58
+  Determining projects to restore...
+  Restored /workspace/scratch/tmptmpma_ou/baseline/Direct.csproj (in 134 ms).
+  Direct -> /workspace/scratch/tmptmpma_ou/baseline/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:12.97
+baseline cac5f0ad144b0d80814203cc7447c407b15ab54456223ed1a82294e6708d8489
+Session pump 3508 GetResult 3596 inner region {'TryOffset': 3456, 'TryLength': 149, 'FilterOffset': 3605, 'HandlerOffset': 3633, 'HandlerLength': 14} outer region {'TryOffset': 54, 'TryLength': 5137, 'FilterOffset': 5191, 'HandlerOffset': 5255, 'HandlerLength': 10}
+Session literals [23, 22] prefetch outside EOF region, line await inside
+'EOFIL.recognizes' does not depend on any axioms
+'EOFIL.translates' does not depend on any axioms
+'EOFIL.beforeCommit' does not depend on any axioms
+'EOFIL.afterCommit' does not depend on any axioms
+'EOFIL.cut' depends on axioms: [propext, Quot.sound]
+'HeadEOF.idle' does not depend on any axioms
+'HeadEOF.started' does not depend on any axioms
+'HeadEOF.fields' does not depend on any axioms
+'HeadEOF.exact' depends on axioms: [propext, Quot.sound]
+
+Request bytes 0 response silent
+Request bytes 22 response 400
+  Determining projects to restore...
+  Restored /workspace/scratch/tmptmpma_ou/idle/Direct.csproj (in 228 ms).
+  Direct -> /workspace/scratch/tmptmpma_ou/idle/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:17.57
+idle 2b7f618bcff0708aa20308e2c70083085ae8ee4efe63506dc5abc95e90055d15
+Session pump 3508 GetResult 3596 inner region {'TryOffset': 3456, 'TryLength': 149, 'FilterOffset': 3605, 'HandlerOffset': 3633, 'HandlerLength': 14} outer region {'TryOffset': 54, 'TryLength': 5137, 'FilterOffset': 5191, 'HandlerOffset': 5255, 'HandlerLength': 10}
+Session literals [22, 22] prefetch outside EOF region, line await inside
+'EOFIL.recognizes' does not depend on any axioms
+'EOFIL.translates' does not depend on any axioms
+'EOFIL.beforeCommit' does not depend on any axioms
+'EOFIL.afterCommit' does not depend on any axioms
+'EOFIL.cut' depends on axioms: [propext, Quot.sound]
+Lean rejected wrong caller at idle
+Request bytes 0 response 400
+  Determining projects to restore...
+  Restored /workspace/scratch/tmptmpma_ou/fields/Direct.csproj (in 168 ms).
+  Direct -> /workspace/scratch/tmptmpma_ou/fields/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:14.01
+fields 0ce7772d64892f4555e77a67126f04d1cadaea72342358ba8162251f8fd03deb
+Session pump 3508 GetResult 3596 inner region {'TryOffset': 3456, 'TryLength': 149, 'FilterOffset': 3605, 'HandlerOffset': 3633, 'HandlerLength': 14} outer region {'TryOffset': 54, 'TryLength': 5137, 'FilterOffset': 5191, 'HandlerOffset': 5255, 'HandlerLength': 10}
+Session literals [23, 23] prefetch outside EOF region, line await inside
+'EOFIL.recognizes' does not depend on any axioms
+'EOFIL.translates' does not depend on any axioms
+'EOFIL.beforeCommit' does not depend on any axioms
+'EOFIL.afterCommit' does not depend on any axioms
+'EOFIL.cut' depends on axioms: [propext, Quot.sound]
+Lean rejected wrong caller at fields
+Request bytes 22 response silent

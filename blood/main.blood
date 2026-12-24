@@ -1,0 +1,99 @@
+namespace frame
+
+priv struct Parser {
+    pos: u64 = 0
+    first: bool = true
+    host: bool = false
+    length: Option<u64> = .None
+    left: u64 = 0
+    cr: bool = false
+    line: std.bytes.Bytes = std.bytes.Bytes.new()
+    status: str = "incomplete"
+}
+
+priv fn request(s: str) -> bool {
+    let parts = s.split(" ")
+    if parts.len() != 3 || parts[2] != "HTTP/1.1" || !parts[1].starts_with("/") { return false }
+    if parts[0] != "GET" && parts[0] != "POST" { return false }
+    for c in parts[1].chars() {
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+            || c == '/' || c == '-' || c == '.' || c == '_' || c == '~') { return false }
+    }
+    true
+}
+
+priv fn field(mut p: Parser, s: str) -> bool {
+    if p.first {
+        p.first = false
+        return request(s)
+    }
+    if s.is_empty() {
+        if !p.host { return false }
+        p.left = p.length ?? 0
+        if p.left == 0 { p.status = "done" }
+        return true
+    }
+    let lower = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        lower.push_byte(if b >= 65 && b <= 90 { b + 32 } else { b })
+    }
+    let name = lower.to_str() ?? ""
+    if name == "host: localhost" && !p.host {
+        p.host = true
+        return true
+    }
+    if !name.starts_with("content-length: ") || s.len() <= 16 || p.length is .Some(_) { return false }
+    let n: u64 = 0
+    for i in 16..s.len() {
+        let b = s.byte(i)
+        if b < 48 || b > 57 { return false }
+        n = n * 10 + b.to_u64() - 48
+        if n > 1048576 { return false }
+    }
+    p.length = .Some(n)
+    true
+}
+
+priv fn feed(mut p: Parser, bytes: [u8]) {
+    for b in bytes {
+        if p.status != "incomplete" { return }
+        p.pos += 1
+        if p.left > 0 {
+            p.left -= 1
+            if p.left == 0 { p.status = "done" }
+        } else if p.pos > 8192 {
+            p.status = "reject"
+        } else if p.cr {
+            p.cr = false
+            let s = p.line.to_str() ?? ""
+            p.line.clear()
+            if b != 10 || !field(mut p, s) { p.status = "reject" }
+        } else if b == 13 {
+            p.cr = true
+        } else if b < 32 || b > 126 {
+            p.status = "reject"
+        } else {
+            p.line.push_byte(b)
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let p = Parser {}
+    let buf = std.bytes.Bytes.new()
+    while p.status == "incomplete" && std.sys.Stdio.read_in(mut buf)? > 0 {
+        feed(mut p, buf)
+        buf.clear()
+    }
+    std.sys.Stdio.write_out("${p.status} ${p.pos}\n")?
+}
+
+test "split body and suffix" {
+    let p = Parser {}
+    feed(mut p, "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\na")
+    assert p.left == 1
+    feed(mut p, "bNEXT")
+    assert p.status == "done"
+    assert p.pos == 57
+}

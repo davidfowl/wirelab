@@ -1,0 +1,14 @@
+18094 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18095 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18092 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+'ConditionsIL.outcome' depends on axioms: [propext, Quot.sound]
+'TagSyntaxIL.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+Lean rejected returning 304 when both preconditions fail
+Lean rejected the rebuilt entity-tag reader classifying SP as data
+src/Lib.antt: 133 declaration(s) admitted, 0 rejected, 0 with holes
+Negative control passed: AnTT refused weak equality for If-Match
+Both tag preconditions, first status 412
+Both tag preconditions, first status 304
+Tag and condition CIL, tokens and arrays agree. The changed caller chose the wrong comparison.
+'TagCaller.comparison' depends on axioms: [propext, Quot.sound]
+Lean rejected the changed caller using weak comparison for If-Match

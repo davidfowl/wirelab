@@ -1,0 +1,282 @@
+18094 31 section and delimiter cases with pipeline isolation
+18095 31 section and delimiter cases with pipeline isolation
+18092 31 section and delimiter cases with pipeline isolation
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 31 section and delimiter cases with staged reply isolation
+['direct/blood/wire'] 31 section and delimiter cases with staged reply isolation
+['rattle/compat'] 31 section and delimiter cases with staged reply isolation
+18094 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18095 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+18092 rejected 510 impossible payload delimiter prefixes without EOF, 20 broken chunk lines and four bare head LFs, accepted 10 CR splits with exact reuse
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['direct/blood/wire'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['rattle/compat'] rejected 23 invalid endings and preserved payload CRLF and following 204
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll', 'serve'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['direct/blood/wire', 'serve'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['rattle/compat'] 100 versions, malformed versions, HEAD suppression, Host before 100, persistent successor
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 99 interim, 400 final, 19 invalid or unsupported response lines
+['direct/blood/wire'] 99 interim, 400 final, 19 invalid or unsupported response lines
+['rattle/compat'] 99 interim, 400 final, 19 invalid or unsupported response lines
+18094 301 method, Allow, Expect, HEAD and reuse cases passed
+18094 248 two-write schedules through early 405 or drained reuse passed
+18095 301 method, Allow, Expect, HEAD and reuse cases passed
+18095 248 two-write schedules through early 405 or drained reuse passed
+18092 301 method, Allow, Expect, HEAD and reuse cases passed
+18092 248 two-write schedules through early 405 or drained reuse passed
+Fixture refused a port already owned by another listener
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpypeuw1pj/Direct.csproj (in 259 ms).
+  Direct -> /workspace/scratch/tmpypeuw1pj/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:13.55
+Identical method CIL and cells. Only the changed 405 advertised the POST it refused.
+'MethodsIL.implementsContract' depends on axioms: [propext]
+'MethodsIL.inviteOnlyAllowed' depends on axioms: [propext]
+'AllowIL.discoverable' depends on axioms: [propext]
+'AllowIL.refused' depends on axioms: [propext]
+Lean refused the altered Allow array even though method decisions were unchanged
+18094 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18095 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+18092 200 ordered condition pairs, 256 tag octets, malformed fields, precedence, suppressed uploads and 219 two-write schedules passed
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpx90s4frb/Direct.csproj (in 463 ms).
+  Direct -> /workspace/scratch/tmpx90s4frb/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:25.74
+Both tag preconditions, first status 412
+Both tag preconditions, first status 304
+Tag and condition CIL, tokens and arrays agree. The changed caller chose the wrong comparison.
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'TagCaller.comparison' depends on axioms: [propext, Quot.sound]
+Lean rejected the changed caller using weak comparison for If-Match
+18094 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+18095 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+18092 648 ordered combinations, date syntax, leap year, duplicate and unknown dates, 225 two-write schedules passed
+'Conditions.exact' depends on axioms: [propext, Quot.sound]
+'Conditions.split' depends on axioms: [propext]
+'Conditions.precedence' depends on axioms: [propext, Quot.sound]
+'DateGate.latest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DateGate.ordered' depends on axioms: [propext]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmprrwoiv9j/csharp/Direct.csproj (in 499 ms).
+  Direct -> /workspace/scratch/tmprrwoiv9j/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:15.97
+'CenturyIL.exact' depends on axioms: [propext, Quot.sound]
+18094 selected 2076 at -1 and 0, then 1976 at +1 second
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmprrwoiv9j/csharp/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.36
+Lean rejected blt.s replacing ble.s at the 50-year anniversary
+18094 strict comparison mutant failed at equality
+ok: built wire.main -> wire
+18095 selected 2076 at -1 and 0, then 1976 at +1 second
+18092 selected 2076 at -1 and 0, then 1976 at +1 second
+18094 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+18095 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+18092 1089 range pairs, large decimals, limits, validators, 100, 206, 416 and 195 two-write schedules passed
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpmka97p36/cs/Direct.csproj (in 467 ms).
+  Direct -> /workspace/scratch/tmpmka97p36/cs/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:14.99
+.NET 528 equivalent tail requests matched exact offsets and bytes
+.NET 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+ok: built wire.main -> wire
+Blood 528 equivalent tail requests matched exact offsets and bytes
+Blood 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+Rust compatibility 528 equivalent tail requests matched exact offsets and bytes
+Rust compatibility 130 octets, verified spans, full follow-up and EOF {200: 104, 206: 1185, 416: 25}
+18094 all three clients verified one byte, clipped end and no overlap
+18095 all three clients verified one byte, clipped end and no overlap
+18092 all three clients verified one byte, clipped end and no overlap
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] withheld at 3 gates and rejected 34 truncated bodies, 3 invalid trailers and a trailer-only range
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 33 range replies checked, refused 23 without publishing any bytes
+['direct/blood/wire'] withheld at 3 gates and rejected 34 truncated bodies, 3 invalid trailers and a trailer-only range
+['direct/blood/wire'] 33 range replies checked, refused 23 without publishing any bytes
+['rattle/compat'] withheld at 3 gates and rejected 34 truncated bodies, 3 invalid trailers and a trailer-only range
+['rattle/compat'] 33 range replies checked, refused 23 without publishing any bytes
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpmifnsdrk/Direct.csproj (in 174 ms).
+  Direct -> /workspace/scratch/tmpmifnsdrk/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.85
+Identical RangeGate CIL and cells. Comparing clipped positions changed 200 to 416 or 206 on reversed members.
+Valid out-of-bounds members and the following response were unchanged.
+'ByteRanges.clipped' depends on axioms: [propext, Quot.sound]
+'ByteRanges.membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.length' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ByteRanges.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.overLimit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.limits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.contained' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.oneRepresentation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RangeBudget.intermediate' depends on axioms: [propext, Classical.choice, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmps50djsw4/Direct.csproj (in 330 ms).
+  Direct -> /workspace/scratch/tmps50djsw4/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:24.20
+Lean rejected quota mutation and live .NET decision changed as expected
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmps50djsw4/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:26.43
+Lean rejected clip mutation and live .NET decision changed as expected
+'DeliveryIL.arithmetic' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DeliveryIL.fromSlice' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DeliveryIL.decoded' does not depend on any axioms
+'DeliveryIL.compiled' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DeliveryIL.failure' depends on axioms: [propext, Classical.choice, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmp0qke6_az/Direct.csproj (in 869 ms).
+  Direct -> /workspace/scratch/tmp0qke6_az/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:22.80
+length: Lean rejected the change and proved the observed emission 206 2 1-1 for 1-1/3
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmp0qke6_az/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:27.10
+branch: Lean rejected the change and proved the observed emission 206 2 1-3 for 1-3/4
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmp0qke6_az/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:17.14
+offsets: Lean rejected the change and proved the observed emission 206 2 2-1 for 1-2/3
+ok: built wire.main -> changed
+Blood size mutation released two bytes for 1-1 and rejected a valid 1-2
+Rust compatibility size mutation released two bytes for 1-1 and rejected a valid 1-2
+18094 passed four negotiation and timing cases and 14 trailer refusals
+18094 preserved maximum line, embedded colon and empty value, then cleared trailers
+18094 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18094 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18094 ['rattle/compat'] passed empty, binary and multi-chunk trailer exchange
+18095 passed four negotiation and timing cases and 14 trailer refusals
+18095 preserved maximum line, embedded colon and empty value, then cleared trailers
+18095 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18095 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18095 ['rattle/compat'] passed empty, binary and multi-chunk trailer exchange
+18092 passed four negotiation and timing cases and 14 trailer refusals
+18092 preserved maximum line, embedded colon and empty value, then cleared trailers
+18092 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed empty, binary and multi-chunk trailer exchange
+18092 ['direct/blood/wire'] passed empty, binary and multi-chunk trailer exchange
+18092 ['rattle/compat'] passed empty, binary and multi-chunk trailer exchange
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+['direct/blood/wire'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+['rattle/compat'] isolated response trailers, withheld final LF and rejected 16 invalid endings
+18094 accepted all 1117 qvalues, verified membership and independent empty limits, refused 27 invalid offers before Continue
+18095 accepted all 1117 qvalues, verified membership and independent empty limits, refused 27 invalid offers before Continue
+18092 accepted all 1117 qvalues, verified membership and independent empty limits, refused 27 invalid offers before Continue
+18094 516 list/framing combinations and 192 two-write splits passed with grammar, precedence and early content checks
+18095 516 list/framing combinations and 192 two-write splits passed with grammar, precedence and early content checks
+18092 516 list/framing combinations and 192 two-write splits passed with grammar, precedence and early content checks
+  Determining projects to restore...
+  Restored /workspace/scratch/tmprzihvdep/Direct.csproj (in 271 ms).
+  Direct -> /workspace/scratch/tmprzihvdep/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:29.02
+unsupported then bare, first status 417
+unsupported then bare, first status 100
+18094 fresh IMF-fixdate on eight responses including 204, 304, 400, 404 and CONNECT
+18095 fresh IMF-fixdate on eight responses including 204, 304, 400, 404 and CONNECT
+18092 fresh IMF-fixdate on eight responses including 204, 304, 400, 404 and CONNECT
+18094 passed chunk metadata limit minus one, exact limit and one over
+18095 passed chunk metadata limit minus one, exact limit and one over
+18092 passed chunk metadata limit minus one, exact limit and one over
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
+ok listed=0 picked=79 executed=59 passed=79 failed=0 skipped=0 refused=0 cached=20
+ok listed=0 picked=6 executed=0 passed=6 failed=0 skipped=0 refused=0 cached=6
+
+Dafny program verifier finished with 25 verified, 0 errors
+  Determining projects to restore...
+  Restored /workspace/http11-snapshot.hEpTHhJH/Http11.csproj (in 512 ms).
+  Http11 -> /workspace/http11-snapshot.hEpTHhJH/bin/Release/net11.0/Http11.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:33.88
+Passed 738 split cases and header limit check
+ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0
+ok: check
+ok: 0 lint findings
+ok: built frame.main -> frame
+14 limited-profile status and offset comparisons passed for Lean, Blood and Dafny/C#
+'Trailers.roundTrip' depends on axioms: [propext, Quot.sound]
+'Trailers.hidden' depends on axioms: [propext, Quot.sound]
+'Trailers.badEnding' depends on axioms: [propext, Quot.sound]
+'TrailerPairs.pairsAndSuffix' depends on axioms: [propext, Quot.sound]
+Lean rejected discarding the value at the field-name colon
+'Writes.streamRoundTrip' depends on axioms: [propext, Quot.sound]
+'Writes.interruption' depends on axioms: [propext, Quot.sound]
+'Writes.unfinishedTrailers' depends on axioms: [propext, Quot.sound]
+'TrailerBody.complete' depends on axioms: [propext, Quot.sound]
+'TrailerBody.truncated' depends on axioms: [propext, Quot.sound]
+'TrailerBody.emptyCompatible' depends on axioms: [propext, Quot.sound]
+Lean rejected losing one byte after the zero chunk
+18094 61 two-write schedules on the Lean body preserved the following request
+18095 61 two-write schedules on the Lean body preserved the following request
+18092 61 two-write schedules on the Lean body preserved the following request
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] accepted Lean trailer fixture at three write widths with exact next response
+['direct/blood/wire'] accepted Lean trailer fixture at three write widths with exact next response
+['rattle/compat'] accepted Lean trailer fixture at three write widths with exact next response
+All original input digests verified after resuming at section_checks.py

@@ -1,0 +1,111 @@
+18094 75 offer lists and 220 splits with exact opaque bytes or closure
+18095 75 offer lists and 220 splits with exact opaque bytes or closure
+18092 75 offer lists and 220 splits with exact opaque bytes or closure
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 75 selection lists plus a bytewise mixed-case switch after a hint
+['direct/blood/wire'] 75 selection lists plus a bytewise mixed-case switch after a hint
+['rattle/compat'] 75 selection lists plus a bytewise mixed-case switch after a hint
+25 lists were valid offers but invalid single-layer selections
+18094 31 section and delimiter cases with pipeline isolation
+18095 31 section and delimiter cases with pipeline isolation
+18092 31 section and delimiter cases with pipeline isolation
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] 31 section and delimiter cases with staged reply isolation
+['direct/blood/wire'] 31 section and delimiter cases with staged reply isolation
+['rattle/compat'] 31 section and delimiter cases with staged reply isolation
+18094 CONNECT preserved buffered data
+18094 Upgrade preserved buffered data
+18094 accepted list negotiation and refused nine ineligible requests
+18094 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18094 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18094 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+18095 CONNECT preserved buffered data
+18095 Upgrade preserved buffered data
+18095 accepted list negotiation and refused nine ineligible requests
+18095 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18095 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18095 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+18092 CONNECT preserved buffered data
+18092 Upgrade preserved buffered data
+18092 accepted list negotiation and refused nine ineligible requests
+18092 ['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] passed both handoffs and 256 KiB binary echo
+18092 ['direct/blood/wire'] passed both handoffs and 256 KiB binary echo
+18092 ['rattle/compat'] passed both handoffs and 256 KiB binary echo
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs
+['direct/blood/wire'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs
+['rattle/compat'] preserved opaque response suffixes and refused ten invalid or unsupported handoffs
+'Upgrade.request' depends on axioms: [propext, Quot.sound]
+'Upgrade.selection' depends on axioms: [propext]
+'Upgrade.splitFields' depends on axioms: [propext, Quot.sound]
+'Upgrade.charged' depends on axioms: [propext]
+'UpgradeIL.transition' does not depend on any axioms
+'UpgradeIL.offeredIff' depends on axioms: [propext, Quot.sound]
+'UpgradeIL.singleIff' depends on axioms: [propext]
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Selected() fallthrough 631 success 732
+'SwitchIL.shape' does not depend on any axioms
+'SwitchIL.exitIff' depends on axioms: [propext, Quot.sound]
+'SwitchIL.selection' depends on axioms: [propext, Quot.sound]
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpzx9xvzlu/Direct.csproj (in 183 ms).
+  Direct -> /workspace/scratch/tmpzx9xvzlu/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.15
+Lean rejected the duplicate-selection cell. The changed client accepted a second matching layer.
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Direct -> /workspace/scratch/tmpzx9xvzlu/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:08.50
+AcceptSwitch.MoveNext 585 call 609 Wire+Negotiation::Boolean get_Offered() fallthrough 631 success 732
+Lean rejected the substituted call in AcceptSwitch.MoveNext
+Identical lookup snapshots. The changed caller accepted duplicate and unoffered layers.
+src/Lib.antt: 176 declaration(s) admitted, 0 rejected, 0 with holes
+antt-project.json: library `Wire`: 1 module(s), 176 declaration(s) admitted, 0 not, with 34 module(s) of its dependencies (34 elaborated)
+antt-project.json: 1 library checked together: 1 module(s), 176 declaration(s) admitted, 0 not, in 7.08 s
+Negative control passed: AnTT refused premature trailer completion
+Negative control passed: AnTT refused duplicate Host acceptance
+Negative control passed: AnTT refused a missing pipeline debit
+Negative control passed: AnTT refused repeated chunked acceptance
+Negative control passed: AnTT refused conflicting length acceptance
+Negative control passed: AnTT refused loss of trailer state after a field
+Negative control passed: AnTT refused release on hints before a final
+Negative control passed: AnTT conserved the mutated queue but rejected retirement on a notice
+Negative control passed: AnTT refused sending the last HTTP LF to the new owner
+Negative control passed: AnTT refused replacing absolute authority with Host
+Negative control passed: AnTT refused decoding a chain based only on final chunked
+Negative control passed: AnTT refused a one-byte section terminator budget
+Negative control passed: AnTT refused publication after a trailer abort
+Negative control passed: AnTT refused opting in across an invalid preference
+Negative control passed: AnTT refused reviving an unsupported expectation
+Negative control passed: AnTT refused forgetting a longer pipeline window
+Negative control passed: AnTT refused LF without preceding CR
+Negative control passed: AnTT refused rejecting a compatible minor version
+Negative control passed: AnTT refused reopening an early 405
+Negative control passed: AnTT refused weak equality for If-Match
+Negative control passed: AnTT refused an older date superseding If-Match
+Negative control passed: AnTT refused a 206 after a failed If-Range
+Negative control passed: AnTT refused publication of a short partial response
+Negative control passed: AnTT refused selecting a part beyond the member quota
+Negative control passed: AnTT refused defaulting an empty CONNECT port
+Negative control passed: AnTT refused duplicate layer selection
+27 source files declared for wire.theorem, consumed by wire.verdict, published as wire
+Bazel graph only. No compiler execution or proof result.
+Rejected a separate unproved build plan without the theorem step
+1280 720 passed thirty-two pages, controls and restart
+390 844 passed thirty-two pages, controls and restart
+'SwitchBoundary.flatten' depends on axioms: [propext]
+'SwitchBoundary.exactOwner' depends on axioms: [propext, Quot.sound]
+'SwitchBoundary.incomplete' depends on axioms: [propext]
+18094 accepted list negotiation, chose CONNECT on dual proposals and refused nine ineligible requests
+18095 accepted list negotiation, chose CONNECT on dual proposals and refused nine ineligible requests
+18092 accepted list negotiation, chose CONNECT on dual proposals and refused nine ineligible requests
+'SwitchBoundary.flatten' depends on axioms: [propext]
+'SwitchBoundary.exactOwner' depends on axioms: [propext, Quot.sound]
+'SwitchBoundary.incomplete' depends on axioms: [propext]
+Lean rejected granting an empty stream on refusal or incomplete CRLF

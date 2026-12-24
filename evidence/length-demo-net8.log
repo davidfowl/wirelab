@@ -1,0 +1,20 @@
+  Determining projects to restore...
+  Restored /workspace/scratch/tmpx2i8pg3u/Wire.csproj (in 149 ms).
+  Wire -> /workspace/scratch/tmpx2i8pg3u/bin/Release/net8.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.10
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Wire -> /workspace/scratch/tmpx2i8pg3u/bin/Release/net8.0/Wire.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.99
+Same CIL for IsDigit and Append in both builds
+Without hook 200 With hook 400

@@ -1,0 +1,9 @@
+cf5658d34e3ff7a412ca46ebbdc6f1a2a7d70a808fc30a6488a7bb7b3c505cdd  /workspace/scratch/progress.rWC5LK/native/bazel-out/k8-fastbuild/bin/wire
+93306a4db18c973f59dade9bf8b06ebb983c9f6035230607d1d2b4cab1fcee50  direct/blood/wire
+eefefe46f86a04207ee0b52c1d106fe6877198848832a7e4d3bf6ad10c9cc6ad  direct/csharp/bin/Release/net11.0/Direct.dll
+18094 four persistent 205 responses, exact next status line
+18095 four persistent 205 responses, exact next status line
+18092 four persistent 205 responses, exact next status line
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] two CONNECT transfers, 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes
+['direct/blood/wire'] two CONNECT transfers, 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes
+['/workspace/scratch/progress.rWC5LK/native/bazel-out/k8-fastbuild/bin/wire'] two CONNECT transfers, 10 pipeline cases, 27 proper chunk-end cuts and six one-shot outcomes

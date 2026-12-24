@@ -1,0 +1,56 @@
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+Computing main repo mapping: 
+Computing main repo mapping: 
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: 
+Loading: 0 packages loaded
+    currently loading: 
+Analyzing: target //:wire (1 packages loaded)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+Analyzing: target //:wire (5 packages loaded, 6 targets configured)
+
+Analyzing: target //:wire (20 packages loaded, 533 targets configured)
+
+Analyzing: target //:wire (21 packages loaded, 956 targets configured)
+
+Analyzing: target //:wire (54 packages loaded, 4525 targets configured)
+
+Analyzing: target //:wire (55 packages loaded, 4525 targets configured)
+
+Analyzing: target //:wire (55 packages loaded, 4525 targets configured)
+
+Analyzing: target //:wire (69 packages loaded, 4527 targets configured)
+
+Analyzing: target //:wire (134 packages loaded, 5120 targets configured)
+
+Analyzing: target //:wire (141 packages loaded, 6106 targets configured)
+
+Analyzing: target //:wire (175 packages loaded, 8189 targets configured)
+
+INFO: Analyzed target //:wire (175 packages loaded, 8326 targets configured).
+[1 / 1] no actions running
+[10 / 65] [Prepa] Running the bodies step of //grant:grant
+[26 / 65] checking cached actions
+[30 / 65] [Prepa] Checking the theorem of //grant:grant.tests
+[49 / 65] Checking the theorem of //grant:grant.tests; 1s processwrapper-sandbox ... (2 actions, 1 running)
+[49 / 65] Checking the theorem of //grant:grant.tests; 2s processwrapper-sandbox ... (2 actions running)
+[50 / 65] Checking the contracts of //grant:grant; 2s processwrapper-sandbox
+[54 / 65] [Prepa] Checking the theorem of //:wire.tests
+[57 / 65] Checking the theorem of //grant:grant; 1s processwrapper-sandbox ... (2 actions running)
+[60 / 65] Checking the theorem of //:wire; 6s processwrapper-sandbox ... (2 actions, 1 running)
+[60 / 65] Checking the theorem of //:wire; 7s processwrapper-sandbox ... (2 actions running)
+[61 / 65] Checking the theorem of //:wire; 8s processwrapper-sandbox
+[61 / 65] Checking the theorem of //:wire; 19s processwrapper-sandbox
+[62 / 65] [Prepa] Checking the verdict of //:wire
+[62 / 65] Checking the verdict of //:wire; 1s processwrapper-sandbox
+[62 / 65] Checking the verdict of //:wire; 11s processwrapper-sandbox
+[63 / 65] [Prepa] RattlePublish wire
+INFO: Found 1 target...
+Target //:wire up-to-date:
+  bazel-bin/wire
+INFO: Elapsed time: 76.673s, Critical Path: 50.59s
+INFO: 14 processes: 51 action cache hit, 3 internal, 11 processwrapper-sandbox.
+INFO: Build completed successfully, 14 total actions

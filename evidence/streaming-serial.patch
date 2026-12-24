@@ -1,0 +1,239 @@
+--- a/direct/csharp/Program.cs
++++ b/direct/csharp/Program.cs
+@@ -204,14 +204,11 @@
+             await Write($"{n:x}\r\n");
+             await transport.WriteAsync(buf.AsMemory(0,n), token);
+             await Write("\r\n");
+-            // Console input may block its calling thread. Keep the response
+-            // reader independent even if the producer does not close stdin.
+-            n = await Task.Run(()=>source.Read(buf,0,buf.Length),token).WaitAsync(token);
++            n = await source.ReadAsync(buf, token);
+         }
+     }
+ 
+     public async Task Upload(string port, bool trace, Stream source, Stream output) {
+-        Task? writer=null;
+         var buf = new byte[8192];
+         int first = await source.ReadAsync(buf, token);
+         bool sent = first == 0;
+@@ -225,14 +222,13 @@
+             var (status, mode, size, _) = await Head(false);
+             int action = Gate.Step(sent,status,i);
+             if (action == 1) {
+-                writer=SendBody(source,buf,first,trace);
++                await SendBody(source,buf,first,trace);
+                 sent = true;
+             }
+             if (action != 2) continue;
+             if (status != 200 || !sent) throw new InvalidDataException("Upload refused");
+             using var stage = new MemoryStream();
+             var trailers=await Pump(mode, size, stage);
+-            if (writer!=null) await writer;
+             if (trace) await output.WriteAsync(Encoding.ASCII.GetBytes($"{stage.Length}\n"),token);
+             await output.WriteAsync(stage.GetBuffer().AsMemory(0,(int)stage.Length),token);
+             if (trace) await output.WriteAsync(TrailerBlock(trailers,false),token);
+--- a/direct/blood/upload.blood
++++ b/direct/blood/upload.blood
+@@ -1,16 +1,8 @@
+ namespace wire
+ 
+-priv fn send_source(peer: std.os.Fd, until: u64, mut buf: std.bytes.Bytes, trace: bool) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
++priv fn send_source(peer: std.os.Fd, until: u64, mut buf: std.bytes.Bytes, trace: bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+     let tx = std.bytes.Bytes.new()
+     let left: u64 = 16777216
+-    // Regular files are always ready and cannot be registered with epoll.
+-    let monitor = buf.len() > 0 && std.sys.stdin_size() == 0
+-    let poll = std.sys.Poll.open()?
+-    defer { let _ = try std.sys.Poll.close(mut poll) }
+-    let events: Vec<std.sys.PollEvent> = []
+-    if monitor {
+-        std.sys.Poll.register(mut poll, 0, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+-    }
+     loop {
+         let n = buf.len()
+         if n > left { return false }
+@@ -23,20 +15,12 @@
+         tx.push_str("\r\n")
+         transmit(peer, tx, until)?
+         if n == 0 { return true }
+-        if monitor {
+-            loop {
+-                let now = std.sys.Clock.now()
+-                if std.tasks.scope_cancelled() || now >= until { return false }
+-                if std.sys.Poll.wait(mut poll, mut events, .Some(until-now))? > 0 { break }
+-            }
+-        }
+-        if std.tasks.scope_cancelled() { return false }
+         buf.clear()
+         let _ = std.sys.Stdio.read_in_max(mut buf, 8192)?
+     }
+ }
+ 
+-priv fn upload(port: str, trace: bool) -> u8 needs { std.sys.Fs, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
++priv fn upload(port: str, trace: bool) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+     let p: u16 = match port {
+         "18090" => 18090, "18091" => 18091, "18092" => 18092, "18093" => 18093, "18094" => 18094, "18095" => 18095,
+         _ => { return 2 },
+@@ -56,62 +40,29 @@
+     if trace { tx.push_str("Trailer: X-Trace\r\nTE: trailers\r\nConnection: TE, close\r\n\r\n") }
+     else { tx.push_str("Connection: close\r\n\r\n") }
+     transmit(peer, tx, until)?
++    if trace && sent && !send_source(peer, until, mut buf, true)? { return 1 }
+     let rx = std.bytes.Bytes.new()
+-    let stage = std.bytes.Bytes.new()
+-    let tails = std.bytes.Bytes.new()
+-    if sent {
+-        if trace && !send_source(peer, until, mut buf, true)? { return 1 }
+-        if !upload_reply(peer, mut rx, mut stage, mut tails, 0, until)? { return 1 }
+-    } else {
+-        let start: u64 = 0
+-        for i in 0..(upload_limit() + 1) {
+-            let message = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: .Echo }
+-            let status = response_head(peer, mut rx, mut message, false, until)?
+-            if status == 0 { return 1 }
+-            let action = gate(false, status, i)
+-            if action == 2 { return 1 }
+-            if action == 1 { start = i+1; break }
+-        }
+-        if start == 0 { return 1 }
+-        scope {
+-            let writer = fork {
+-                let block = std.bytes.Bytes.new()
+-                block.push_bytes(buf.view_of())
+-                let ok = send_source(peer, until, mut block, trace) ?? false
+-                if !ok { std.sys.Net.shutdown_write(peer) ?? () }
+-                ok
+-            }
+-            if !(upload_reply(peer, mut rx, mut stage, mut tails, start, until) ?? false) {
+-                std.sys.Net.shutdown_write(peer) ?? ()
+-                std.tasks.Task.cancel(move writer)
+-                return 1
+-            }
+-            match std.tasks.Task.join<bool, std.tasks.NoError>(move writer) {
+-                .Ok(ok) => { if !ok { return 1 } },
+-                .Err(_) => { return 1 },
+-            }
+-        }
+-    }
+-    if trace { std.sys.Stdio.write_out("${stage.len()}\n")? }
+-    std.sys.Stdio.write_out(stage.view_of())?
+-    if trace {
+-        std.sys.Stdio.write_out(tails.view_of())?
+-        std.sys.Stdio.write_out("\r\n")?
+-    }
+-    0
+-}
+-
+-priv fn upload_reply(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut stage: std.bytes.Bytes, mut tails: std.bytes.Bytes, start: u64, until: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+-    for i in start..(upload_limit() + 1) {
++    for i in 0..(upload_limit() + 1) {
+         let message = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: .Echo }
+         let status = response_head(peer, mut rx, mut message, false, until)?
+-        if status == 0 { return false }
+-        if gate(true, status, i) == 2 {
+-            if status != 200 { return false }
+-            if body_in(peer, mut rx, mut message, mut stage, until)? != 0 { return false }
+-            if message.ready { tails.push_bytes(message.trailers.view_of()) }
+-            return true
++        if status == 0 { return 1 }
++        let action = gate(sent, status, i)
++        if action == 2 {
++            if !sent || status != 200 { return 1 }
++            let stage = std.bytes.Bytes.new()
++            if body_in(peer, mut rx, mut message, mut stage, until)? != 0 { return 1 }
++            if trace { std.sys.Stdio.write_out("${stage.len()}\n")? }
++            std.sys.Stdio.write_out(stage.view_of())?
++            if trace {
++                if message.ready { std.sys.Stdio.write_out(message.trailers.view_of())? }
++                std.sys.Stdio.write_out("\r\n")?
++            }
++            return 0
++        }
++        if action == 1 {
++            if !send_source(peer, until, mut buf, trace)? { return 1 }
++            sent = true
+         }
+     }
+-    false
++    1
+ }
+--- a/direct/blood/main.blood
++++ b/direct/blood/main.blood
+@@ -42,9 +42,7 @@
+             }
+             return 0
+         }
+-        if args.len() == 2 && (args[0] == "upload" || args[0] == "trailers") {
+-            provide { std.tasks.PoolTasks } { return upload(args[1], args[0] == "trailers")? }
+-        }
++        if args.len() == 2 && (args[0] == "upload" || args[0] == "trailers") { return upload(args[1], args[0] == "trailers")? }
+     }
+     2
+ }
+--- a/rattle/src/client.rs
++++ b/rattle/src/client.rs
+@@ -173,44 +173,28 @@
+     } else { format!("POST /echo HTTP/1.1\r\nHost: {}\r\n{}\r\nConnection: close\r\n\r\n",addr,framing) };
+     stream.get_mut().write_all(head.as_bytes()).ok()?;
+     if trace && sent { send_source(&mut input, stream.get_mut(), &mut block, 0, true)?; }
+-    let mut writer=None;
+-    let mut start=Vec::new();
+-    let result=(|| {
+-        for i in 0..=crate::gate::MAX_INTERIM {
+-            if !message::line(&mut stream,&mut start,message::LINE_WIRE)? { return None; }
+-            let h=message::read_head(&mut stream,&start,Some("POST"))?;
+-            if h.status==101 { return None; }
+-            let action=crate::gate::step(sent,h.status,i);
+-            if action==1 {
+-                let mut out=stream.get_ref().try_clone().ok()?;
+-                let mut first_block=block;
+-                writer=Some(std::thread::spawn(move || {
+-                    let done=send_source(&mut std::io::stdin(),&mut out,&mut first_block,first,trace);
+-                    if done.is_none() { let _=out.shutdown(std::net::Shutdown::Both); }
+-                    done
+-                }));
+-                sent=true;
+-            }
+-            if action==2 {
+-                if !sent || h.status!=200 { return None; }
+-                let mut body=Vec::new();
+-                let trailers=message::pump(&mut stream,&h,&mut body)?;
+-                if let Some(task)=writer.take() { task.join().ok()??; }
+-                let mut out=std::io::stdout();
+-                if trace { writeln!(out,"{}",body.len()).ok()?; }
+-                out.write_all(&body).ok()?;
+-                if trace { out.write_all(&message::trailer_block(&trailers,false)).ok()?; }
+-                return Some(());
+-            }
++    let mut start = Vec::new();
++    for i in 0..=crate::gate::MAX_INTERIM {
++        if !message::line(&mut stream, &mut start, message::LINE_WIRE)? { return None; }
++        let h = message::read_head(&mut stream, &start, Some("POST"))?;
++        if h.status == 101 { return None; }
++        let action = crate::gate::step(sent, h.status, i);
++        if action == 1 {
++            send_source(&mut input, stream.get_mut(), &mut block, first, trace)?;
++            sent = true;
++        }
++        if action == 2 {
++            if !sent || h.status != 200 { return None; }
++            let mut body=Vec::new();
++            let trailers=message::pump(&mut stream,&h,&mut body)?;
++            let mut out=std::io::stdout();
++            if trace { writeln!(out,"{}",body.len()).ok()?; }
++            out.write_all(&body).ok()?;
++            if trace { out.write_all(&message::trailer_block(&trailers,false)).ok()?; }
++            return Some(());
+         }
+-        None
+-    })();
+-    if result.is_none() {
+-        // This one-shot CLI exits on refusal. Do not join a thread that
+-        // could be blocked in a read from an idle stdin pipe.
+-        let _=stream.get_ref().shutdown(std::net::Shutdown::Both);
+     }
+-    result
++    None
+ }
+ 
+ pub fn get_range(port: &str, start: &str, stop: &str) -> Option<()> {

@@ -1,0 +1,97 @@
+namespace wire
+
+@derive(Copy)
+priv struct DateField {
+    seen: bool = false,
+    stamp: u64 = 0,
+}
+
+priv fn date_digits(d: [u8]) -> u64 {
+    let result: u64 = 0
+    for b in d {
+        if b < 48 || b > 57 { return 10000 }
+        result = result*10 + (b-48).to_u64()
+    }
+    result
+}
+
+priv fn date_suffix(month: u64, day: u64, hour: u64, minute: u64, second: u64) -> u64 {
+    (((month*100+day)*100+hour)*100+minute)*100+second
+}
+
+priv fn valid_weekday(day: [u8], index: u64, long: bool) -> bool {
+    if !long {
+        let names = b"MonTueWedThuFriSatSun"
+        return std.bytes.eq(day, names[index*3..index*3+3])
+    }
+    match index {
+        0 => std.bytes.eq(day, b"Monday"),
+        1 => std.bytes.eq(day, b"Tuesday"),
+        2 => std.bytes.eq(day, b"Wednesday"),
+        3 => std.bytes.eq(day, b"Thursday"),
+        4 => std.bytes.eq(day, b"Friday"),
+        5 => std.bytes.eq(day, b"Saturday"),
+        _ => std.bytes.eq(day, b"Sunday"),
+    }
+}
+
+priv fn read_date(d: [u8]) -> u64 needs { std.sys.Clock } {
+    let day: u64 = 0
+    let year: u64 = 0
+    let w: u64 = 3
+    let m: u64 = 0
+    let t: u64 = 0
+    if d.len == 29 && d[3] == 44 {
+        if d[4] != 32 || d[7] != 32 || d[11] != 32 || d[16] != 32 || !std.bytes.eq(d[25..29], b" GMT") { return 0 }
+        day = date_digits(d[5..7])
+        year = date_digits(d[12..16])
+        m = 8
+        t = 17
+    } else if d.len == 24 {
+        if d[3] != 32 || d[7] != 32 || d[10] != 32 || d[19] != 32 { return 0 }
+        day = if d[8] == 32 { date_digits(d[9..10]) } else { date_digits(d[8..10]) }
+        year = date_digits(d[20..24])
+        m = 4
+        t = 11
+    } else {
+        if d.len < 30 || d.len > 33 { return 0 }
+        w = d.len-24
+        let i = w+2
+        if d[w] != 44 || d[w+1] != 32 || d[i+2] != 45 || d[i+6] != 45 || d[i+9] != 32
+            || !std.bytes.eq(d[i+18..d.len], b" GMT") { return 0 }
+        day = date_digits(d[i..i+2])
+        year = date_digits(d[i+7..i+9])
+        m = i+3
+        t = i+10
+    }
+    if d[t+2] != 58 || d[t+5] != 58 || year > 9999 || day == 0 || day > 31 { return 0 }
+    let hour = date_digits(d[t..t+2])
+    let minute = date_digits(d[t+3..t+5])
+    let second = date_digits(d[t+6..t+8])
+    if hour > 23 || minute > 59 || second > 60 { return 0 }
+    let months = b"JanFebMarAprMayJunJulAugSepOctNovDec"
+    let month: u64 = 0
+    while month < 12 && !std.bytes.eq(d[m..m+3], months[month*3..month*3+3]) { month += 1 }
+    if month == 12 { return 0 }
+    let rest = date_suffix(month+1, day, hour, minute, second)
+    if w != 3 {
+        let dt = std.time.utc(std.sys.Clock.wall())
+        let today = date_suffix(dt.date.month.to_u64(), dt.date.day.to_u64(), dt.time.hour.to_u64(), dt.time.minute.to_u64(), dt.time.second.to_u64())
+        let limit = dt.date.year.to_u64() + (if rest <= today { 50 } else { 49 })
+        year = limit - (limit-year)%100
+    }
+    if year < 1900 || year > 9999 { return 0 }
+    let feb: u64 = if year%4 == 0 && (year%100 != 0 || year%400 == 0) { 29 } else { 28 }
+    let lengths: [u64; 12] = [31, feb, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    if day > lengths[month] || (second == 60 && (hour != 23 || minute != 59 || day != lengths[month])) { return 0 }
+    let n = year-1
+    let ordinal = n*365 + n/4 - n/100 + n/400 + day-1
+    for j in 0..month { ordinal += lengths[j] }
+    if !valid_weekday(d[0..w], ordinal%7, w != 3) { return 0 }
+    year*10000000000 + rest
+}
+
+priv fn date_line(d: [u8], mut f: DateField) needs { std.sys.Clock } {
+    f.stamp = if f.seen { 0 } else { read_date(d) }
+    f.seen = true
+}

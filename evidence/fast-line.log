@@ -1,0 +1,61 @@
+emit-ir: 46 shards -> /workspace/scratch/scratch/tmp20oyukvj/original
+select 2 definitions checked 48 cells f5e3a785179e098f33c8da7ebdaca93366c88f2e08b79fb107433aea6a882252
+coding_step 1 definitions checked 10 cells 896d9703d3eafee1da5707c48aa43960624aba320626cc39bec689b795ccac54
+line_step 1 definitions checked 5 cells c83b164b692d49f68fa8040a01b08415d8f32fbc94515f6241c33ebeb41d6b69
+Rejected second body for an internal LLVM symbol
+Rejected external reference for an internal LLVM symbol
+BloodIR.lean 9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef
+blood_ir.py f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7
+grant_contract.py eac7e509e06502b435afac9d003385dec3d0ffb1594b7d15e12d8aa999b98397
+select.template 3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f
+coding_step.template 1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da
+line_step.template d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0
+BloodBytes.lean 79188731885d2379ad24597e9b2f9675c120210f24d905537dc88df49dc614a1
+CodingBytes.lean 557311ca4bc0879d649b8644274902bb8476386e5a7230a6cf2e858802ab479b
+Observed.lean 857d76d54a7b5db7b69825fc4fc7b3a1113ca0d93807c226815f369b778cf4c3
+LineBytes.lean 3618f4a9a040aaba1108f3936d5019bb9ad9c1ea029f8cf99b7257d74565c50d
+FrameSpec.lean c761fd28e3b5dbcc22eafd0092d33611efa51fc0d5aceae6a4b71e8525591ee0
+ChainSpec.lean 932f963d24f948ae39f9740b0df1020c83b0f87904d0603d5cd3be983cde97fb
+LineSpec.lean 3a2fdb6f06d3d18e37a6efc965a306f259ea421ca245c25f475be62e94c1d149
+'BloodIR.framing' does not depend on any axioms
+'BloodIR.sameDecision' depends on axioms: [propext]
+'BloodIR.satisfies' depends on axioms: [propext]
+'BloodIR.ordered' depends on axioms: [propext, Quot.sound]
+'BloodIR.request' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodIR.raw' does not depend on any axioms
+'BloodIR.byte' does not depend on any axioms
+'BloodIR.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodIR.regroup' depends on axioms: [propext, Quot.sound]
+'BloodIR.duplicate' depends on axioms: [propext, Quot.sound]
+'BloodIR.orderMatters' does not depend on any axioms
+'BloodIR.sameState' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BloodIR.exactBoundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+Sections.lean 4bcaa444bd004def7f9fb94007c0b1c639cdf36a92a1ff3d13227283ae05ca7d
+'Sections.exactCharge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sections.noRecovery' depends on axioms: [propext, Classical.choice, Quot.sound]
+SectionWire.lean dd942ef1cd7f56a6d6cb4cf863788831b8e1c5682ccc9ddc458538b6bae37374
+'SectionWire.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+FieldWire.lean af7ff1365729f138420c8402571e9fb3de2eef2b77f973d3f52442c3d169f380
+'FieldWire.separateIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FieldWire.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+JointSection.lean 0d9be7ee16ce1f637d5581e33c4a56a7fe4b96572b5ac82e7a51725fe5d71b34
+'JointSection.sectionIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'JointSection.roundTrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'JointSection.fields' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FieldWire.extraSpace' depends on axioms: [propext, Quot.sound]
+Lean rejected SP before the colon and checked the changed split of X :A.
+'SectionWire.undercharged' depends on axioms: [propext]
+Lean rejected a one-byte budget for the two-byte final CRLF and checked the remaining byte.
+Clearing pending CR invalidated sameState and exactBoundary.
+'BloodIR.lostCR' depends on axioms: [propext]
+Checked witness for the mutated scanner. Two reads fail, one read completes.
+bootstrap: linked blood0 from 46 objects
+All 48 modes from linked IR match Lean af13c9885f3ba244f09f3d174be2b0fb34e41550f96b370b3163d49d88ac65de
+emit-ir: 46 shards -> /workspace/scratch/scratch/tmp20oyukvj/wrong_cells
+select 2 definitions checked 48 cells 71cc66e2204076d8610a438083037df46f998b358c4fbf66d3569c529c73581a
+coding_step 1 definitions checked 10 cells 486b741314130ff54a1b30b206c11a2ee50ab3f6fc4e129c5a6195a800eedaf2
+line_step 1 definitions checked 5 cells f6808b1cd2f8b14c91102d3184ba0de3197cb6a7f7f76b3f0d2395dc72171810
+Lean rejected altered fixed framing, duplicate chunked and post-CR decisions
+emit-ir: 46 shards -> /workspace/scratch/scratch/tmp20oyukvj/wrong_stride
+select 2 definitions checked 48 cells 71cc66e2204076d8610a438083037df46f998b358c4fbf66d3569c529c73581a
+The LLVM reader rejected the changed indexing instructions

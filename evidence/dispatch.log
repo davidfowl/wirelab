@@ -1,0 +1,128 @@
+['dotnet', 'direct/csharp/bin/Release/net11.0/Direct.dll'] HEAD and 304 metadata, 32 distinguished positions, two windows, 16 hints and five close/retry offsets
+['direct/blood/wire'] HEAD and 304 metadata, 32 distinguished positions, two windows, 16 hints and five close/retry offsets
+['rattle/compat'] HEAD and 304 metadata, 32 distinguished positions, two windows, 16 hints and five close/retry offsets
+  Determining projects to restore...
+  Restored /workspace/scratch/dispatch-final.Wrnfh5ni/status/Direct.csproj (in 1.6 sec).
+  Direct -> /workspace/scratch/dispatch-final.Wrnfh5ni/status/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:20.59
+  Determining projects to restore...
+  Restored /workspace/scratch/dispatch-final.Wrnfh5ni/oldest/Direct.csproj (in 1 sec).
+  Direct -> /workspace/scratch/dispatch-final.Wrnfh5ni/oldest/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:14.20
+  Determining projects to restore...
+  Restored /workspace/scratch/dispatch-final.Wrnfh5ni/method/Direct.csproj (in 488 ms).
+  Direct -> /workspace/scratch/dispatch-final.Wrnfh5ni/method/bin/Release/net11.0/Direct.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:15.55
+'Outstanding.ordered' depends on axioms: [propext]
+'Outstanding.recover' depends on axioms: [propext]
+'Outstanding.split' depends on axioms: [propext]
+'Outstanding.stopped' depends on axioms: [propext]
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 807 bytes 38
+Exchange 888 911 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+'DispatchIL.wrong' does not depend on any axioms
+Lean rejected oldest and association, and computed GET framing for the first HEAD
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with GET
+'DispatchIL.wrong' does not depend on any axioms
+Lean rejected method and association, and computed GET framing for the first HEAD
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext status store 151 guard constant 101 throw 176
+Head.MoveNext flag 177 store 231 final status comparison 304 Select 981
+'Observed.selectorCorrect' does not depend on any axioms
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'ReaderIL.shape' does not depend on any axioms
+'ReaderIL.comparison' does not depend on any axioms
+'ReaderIL.unsolicited' depends on axioms: [propext]
+'ReaderIL.classified' depends on axioms: [propext, Quot.sound]
+'ReaderIL.correlated' depends on axioms: [propext, Quot.sound]
+Exchange 82 89 bytes 7
+Exchange 316 328 bytes 12
+Exchange 425 470 bytes 45
+Exchange 769 805 bytes 36
+Exchange 886 909 bytes 23
+Receive 45 67 bytes 22
+Send 62 134 bytes 72
+Head argument compares with HEAD
+Head.MoveNext status store 151 guard constant 101 throw 176
+Head.MoveNext flag 177 store 231 final status comparison 305 Select 981
+'Observed.selectorCorrect' does not depend on any axioms
+'DispatchIL.start' does not depend on any axioms
+'DispatchIL.fresh' does not depend on any axioms
+'DispatchIL.counted' depends on axioms: [propext, Quot.sound]
+'DispatchIL.sender' does not depend on any axioms
+'DispatchIL.oldest' does not depend on any axioms
+'DispatchIL.method' does not depend on any axioms
+'DispatchIL.incremented' depends on axioms: [propext, Quot.sound]
+'DispatchIL.association' depends on axioms: [propext, Quot.sound]
+'OrdinaryIL.refusal' does not depend on any axioms
+'OrdinaryIL.precise' depends on axioms: [propext, Quot.sound]
+'ReaderIL.wrong' does not depend on any axioms
+Lean rejected the 305 comparison and computed fixed length for GET with a 304
+ok: built wire.main -> changed
+C# 305 comparison published HTTP/ after a 304 before failing
+oldest output before finishing the successor b'200 0\n' b'200 5\nHTTP/'
+method output before finishing the successor b'200 0\n' b'200 5\nHTTP/'
+status output before finishing the successor b'304 0\n' b'304 5\nHTTP/'
+C# oldest only the changed client published HTTP/ as a five-byte body before failing
+C# method only the changed client published HTTP/ as a five-byte body before failing
+Blood only the changed client published HTTP/ as a five-byte body before failing
+Rust compatibility only the changed client published HTTP/ as a five-byte body before failing
