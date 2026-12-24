@@ -424,8 +424,13 @@ sealed partial class Wire
                 // Retire the wakeup before sampling the admission gate. A stop
                 // after this point must honor even an outstanding 100 Continue.
                 pendingHead.Dispose();
-                if (draining.IsCancellationRequested) Settle(ExchangeOutcome.Cancelled);
-                if (draining.IsCancellationRequested) return;
+                // Count and act on the same sample. A second read can drop
+                // an admitted request and record a rejection instead (#15).
+                if (draining.IsCancellationRequested)
+                {
+                    Settle(ExchangeOutcome.Cancelled);
+                    return;
+                }
                 bool expect = expectations.Pending && (mode == Mode.Chunks || length > 0);
                 // Preserve the parsed eligibility decision independently of mutable
                 // application headers. CONNECT never falls through to an ordinary 2xx.

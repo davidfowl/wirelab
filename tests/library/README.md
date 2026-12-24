@@ -385,9 +385,12 @@ The [C# outcome checks](csharp/MetricsChecks.cs) end one connection in each way 
 ```sh
 dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
+python evidence/check-stop-window.py
 ```
 
-The 39 schedules use loopback sockets. They include an application that throws an `IOException` without touching the connection, a producer that fails after its deadline has already passed, and a stop with an idle peer, a partial head and a stuck handler. We made 15 separate changes to the implementation, such as counting the 503 as a rejection or keeping the previous phase after a deadline moves on. The checks caught 14. The survivor counts a stop that lands between a complete head and dispatch as a rejection. No schedule can hit that window yet.
+The 39 ordinary schedules use loopback sockets. They include an application that throws an `IOException` without touching the connection, a producer that fails after its deadline has already passed, and a stop with an idle peer, a partial head and a stuck handler. We made 15 separate changes to the implementation, such as counting the 503 as a rejection or keeping the previous phase after a deadline moves on. The original checks caught 14. The survivor counted a host stop after a complete head as a rejection.
+
+[Two more schedules](../../evidence/check-stop-window.py) stop the listener immediately before or after it reads the [admission flag](../../spec/SHUTDOWN.md#where-the-rfc-ends). Before the read we expect silence, zero handler calls and one cancellation. After it we expect a 200, one call and one completion. Removing cancellation accounting fails the first check. Reading the flag twice, as the server originally did, fails the second. The driver inserts a callback in temporary builds only. It exercises these two orders without proving all possible interleavings.
 
 [outcomes.py](outcomes.py) checks Blood from outside the process. The [adapter](blood/outcomes.blood) prints each outcome as the server reports it, and a request after every case exposes an extra or missing one.
 

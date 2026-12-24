@@ -23,7 +23,12 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("obj", "bin"))
     source = work / "src/csharp/Server.cs"
     original = text = source.read_text()
-    for guard in ("!draining.IsCancellationRequested && ", "if (draining.IsCancellationRequested) return;"):
+    admission = """if (draining.IsCancellationRequested)
+                {
+                    Settle(ExchangeOutcome.Cancelled);
+                    return;
+                }"""
+    for guard in ("!draining.IsCancellationRequested && ", admission):
         if text.count(guard) != 1:
             raise ValueError(f"expected one gate matching {guard!r}")
         text = text.replace(guard, "")

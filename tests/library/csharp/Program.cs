@@ -49,6 +49,17 @@ if (args is ["field-names"])
     return;
 }
 
+if (args is ["--stop-window", "before" or "after"])
+{
+    try { await MetricsChecks.StopWindow(args[1] == "before"); }
+    catch (InvalidDataException error)
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args is ["metrics"])
 {
     await MetricsChecks.Check();

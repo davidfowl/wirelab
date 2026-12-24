@@ -230,6 +230,53 @@ static class MetricsChecks
             ExchangeOutcome.Cancelled, ExchangeOutcome.Cancelled);
     }
 
+    // Only evidence/check-stop-window.py inserts the call to Sample into
+    // the admission check. Both schedules use the real listener stop token.
+    public static async Task StopWindow(bool before)
+    {
+        int port = FreePort(), samples = 0, calls = 0;
+        using var stop = new CancellationTokenSource();
+        var metrics = new ServerMetrics();
+        bool Sample(CancellationToken draining)
+        {
+            samples++;
+            if (before) stop.Cancel();
+            bool stopped = draining.IsCancellationRequested;
+            if (!before) stop.Cancel();
+            return stopped;
+        }
+
+        AppContext.SetData("Http11.SampleStop", (Func<CancellationToken, bool>)Sample);
+        var listener = HttpServer.ListenGracefullyAsync(new() { Port = port, Metrics = metrics },
+            (request, token) =>
+            {
+                calls++;
+                return Ok(request, token);
+            }, stop.Token);
+        using var peer = new TcpClient();
+        await peer.ConnectAsync(IPAddress.Loopback, port);
+        var stream = peer.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(Get));
+        peer.Client.Shutdown(SocketShutdown.Send);
+        if (await listener != ShutdownResult.Drained || samples != 1)
+            throw new InvalidDataException("Expected one admission sample and a clean drain");
+        if (calls != (before ? 0 : 1))
+            throw new InvalidDataException($"Handler calls: {calls}, expected {(before ? 0 : 1)}");
+        Equal("admission", metrics, before ? ExchangeOutcome.Cancelled : ExchangeOutcome.Completed);
+        byte[] response = new byte[12];
+        if (before)
+        {
+            if (await stream.ReadAsync(response) != 0)
+                throw new InvalidDataException("Unexpected response before admission");
+        }
+        else
+        {
+            await stream.ReadExactlyAsync(response);
+            if (!response.AsSpan().SequenceEqual("HTTP/1.1 200"u8))
+                throw new InvalidDataException("Expected a successful response after admission");
+        }
+    }
+
     static int FreePort()
     {
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
