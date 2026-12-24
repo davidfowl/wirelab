@@ -24,8 +24,18 @@ sealed partial class Wire
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         using var connection = new Wire(stream, lifetime.Token, settings, draining);
-        try { await connection.Session(lifetime, createApplication); }
-        catch (EndOfStreamException) { }
+        try
+        {
+            await connection.Session(lifetime, createApplication);
+            // Session answers a refusal itself. The compiled handler is pinned
+            // by lean/EOFIL.lean, so record what it leaves open here.
+            connection.Settle(ExchangeOutcome.Rejected);
+        }
+        catch (Exception ex)
+        {
+            connection.SettleStopped(ex, cancellation.IsCancellationRequested);
+            if (ex is not EndOfStreamException) throw;
+        }
     }
 
     static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
@@ -44,6 +54,7 @@ sealed partial class Wire
             HttpResponse response;
             if (reader == null)
             {
+                phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
                 var operation = handler!(request, token);
                 response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
@@ -56,7 +67,7 @@ sealed partial class Wire
                     var operation = reader(request, body, token);
                     response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
                 }
-                finally { await body.EndAsync(lifetime); }
+                finally { await body.EndAsync(this, lifetime); }
 
                 // RFC 9112 §9.3, CVE-2022-22720. Application return alone
                 // cannot establish where the next request starts.
@@ -68,8 +79,10 @@ sealed partial class Wire
                 // Past this point even a failed flush may have transferred bytes.
                 // A second HTTP status would corrupt the new protocol.
                 switching = true;
+                phase = ExchangeOutcome.HandoffTimeout;
                 lifetime.CancelAfter(options.HandoffTimeout);
                 await RunHandoffAsync(handoff.Handler, lifetime);
+                Settle(ExchangeOutcome.Completed);
                 return false;
             }
             // RFC 9112 §6.3. A successful CONNECT needs a protocol owner.
@@ -115,12 +128,14 @@ sealed partial class Wire
         {
             token.ThrowIfCancellationRequested();
             // No part of the response has been committed.
+            Settle(HandlerFailure(error));
             lifetime.CancelAfter(options.WriteTimeout);
             int status = error is HttpRequestBody.ReadFailure failure ? failure.Status : 500;
             await Write(Start(status, true) + "Content-Length: 0\r\n\r\n");
             return false;
         }
 
+        phase = ExchangeOutcome.ResponseTimeout;
         var deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
         await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
@@ -133,6 +148,7 @@ sealed partial class Wire
         if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);
         if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);
         output.Reset();
+        Settle(ExchangeOutcome.Completed);
         return !close;
     }
 

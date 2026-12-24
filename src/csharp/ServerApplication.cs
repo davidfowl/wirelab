@@ -41,7 +41,7 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
         }
     }
 
-    internal Reservation Reserve(int bytes)
+    internal Reservation Reserve(Wire wire, int bytes)
     {
         if (bytes == 0) return default;
         long free = Volatile.Read(ref _available);
@@ -51,6 +51,7 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
             if (observed == free) return new Reservation(this, bytes);
             free = observed;
         }
+        wire.Settle(ExchangeOutcome.Overloaded);
         throw new Wire.Rejection(503);
     }
 

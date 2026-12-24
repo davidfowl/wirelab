@@ -1,0 +1,250 @@
+#nullable enable
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Http11;
+
+// Compare every counter after each connection. A second count for one
+// exchange, a missing count and a wrong category all fail.
+static class MetricsChecks
+{
+    static readonly TimeSpan Short = TimeSpan.FromMilliseconds(150);
+    const string Get = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+    const string Post = "POST / HTTP/1.1\r\nHost: a\r\n";
+
+    static readonly RequestHandler Ok = (_, _) => ValueTask.FromResult(HttpResponse.Text("ok"));
+    static readonly RequestHandler Wait = async (_, token) =>
+    {
+        await Task.Delay(Timeout.Infinite, token);
+        return HttpResponse.Text("late");
+    };
+
+    static RequestHandler Stream(AsyncResponseBodyWriter body, int? length = null) =>
+        (_, _) => ValueTask.FromResult(HttpResponse.Stream(body, length));
+
+    static RequestHandler Tunnel(ServerHandoffHandler run) => (_, _) => ValueTask.FromResult(HttpResponse.AcceptTunnel(run));
+
+    public static async Task Check()
+    {
+        var all = Schedules().ToArray();
+        await Task.WhenAll(all);
+        await Shared();
+        await Stopping();
+        Console.WriteLine($"{all.Length + 2} outcome schedules passed.");
+    }
+
+    static IEnumerable<Task> Schedules()
+    {
+        ExchangeOutcome completed = ExchangeOutcome.Completed, rejected = ExchangeOutcome.Rejected,
+            application = ExchangeOutcome.ApplicationFailed, transport = ExchangeOutcome.TransportFailed;
+        const string connect = "CONNECT a:1 HTTP/1.1\r\nHost: a:1\r\n\r\n";
+        var tunnel = new ServerOptions { TunnelAuthority = "a:1" };
+
+        // No request, no exchange.
+        yield return Run("idle EOF", "", Ok);
+        yield return Run("idle timeout", "", Ok, new() { HeaderTimeout = Short }, hold: true);
+        yield return Run("idle reuse", Get, Ok, new() { HeaderTimeout = Short }, hold: true, expect: [completed]);
+
+        yield return Run("pipeline", Get + Get + "GET / HTTP/1.0\r\n\r\n", Ok, expect: [completed, completed, rejected]);
+        yield return Run("application 503", Get, (_, _) => ValueTask.FromResult(new HttpResponse(503)), expect: [completed]);
+        yield return Run("bad line", "GET  / HTTP/1.1\r\n\r\n", Ok, expect: [rejected]);
+        yield return Run("version", "GET / HTTP/2.0\r\n\r\n", Ok, expect: [rejected]);
+        yield return Run("partial head", "GET / HT", Ok, expect: [rejected]);
+        yield return Run("too large", Post + "Content-Length: 9\r\n\r\n", Ok, new() { MaxBodyBytes = 3 }, expect: [rejected]);
+        yield return Run("truncated body", Post + "Content-Length: 4\r\n\r\nab", Ok, expect: [rejected]);
+        yield return Run("bad pulled chunk", Post + "Transfer-Encoding: chunked\r\n\r\nx\r\n", null, reader: Drain, expect: [rejected]);
+
+        yield return Run("header timeout", "GET / HT", Ok, new() { HeaderTimeout = Short }, hold: true,
+            expect: [ExchangeOutcome.HeaderTimeout]);
+        yield return Run("body timeout", Post + "Content-Length: 4\r\n\r\nab", Ok, new() { BodyTimeout = Short }, hold: true,
+            expect: [ExchangeOutcome.BodyTimeout]);
+        yield return Run("pulled body timeout", Post + "Content-Length: 4\r\n\r\nab", null, new() { BodyTimeout = Short },
+            reader: Drain, hold: true, expect: [ExchangeOutcome.BodyTimeout]);
+        yield return Run("pulled handler timeout", Post + "Content-Length: 4\r\n\r\nab", null, new() { HandlerTimeout = Short },
+            reader: Drain, hold: true, expect: [ExchangeOutcome.HandlerTimeout]);
+        yield return Run("caught body timeout", Post + "Content-Length: 4\r\n\r\nab", null, new() { BodyTimeout = Short },
+            reader: async (_, body, _) => { try { await body.DrainAsync(); } catch (OperationCanceledException) { } return HttpResponse.Text("ok"); },
+            hold: true, expect: [ExchangeOutcome.BodyTimeout]);
+        yield return Run("handler timeout", Get, Wait, new() { HandlerTimeout = Short }, hold: true,
+            expect: [ExchangeOutcome.HandlerTimeout]);
+        yield return Run("producer timeout", Get, Stream(async (_, token) => await Task.Delay(Timeout.Infinite, token)),
+            new() { WriteTimeout = Short }, hold: true, expect: [ExchangeOutcome.ResponseTimeout]);
+        // The error surfaces after the deadline without passing through a cancelled wait.
+        yield return Run("producer throws late", Get, Stream((_, _) => throw Late()), new() { WriteTimeout = Short },
+            hold: true, expect: [ExchangeOutcome.ResponseTimeout]);
+        yield return Run("tunnel throws late", connect, Tunnel((_, _) => throw Late()), tunnel with { HandoffTimeout = Short },
+            hold: true, expect: [ExchangeOutcome.HandoffTimeout]);
+        yield return Run("tunnel timeout", connect, Tunnel(async (_, token) => await Task.Delay(Timeout.Infinite, token)),
+            tunnel with { HandoffTimeout = Short }, hold: true, expect: [ExchangeOutcome.HandoffTimeout]);
+
+        yield return Run("handler throws", Get, (_, _) => throw new InvalidOperationException(), expect: [application]);
+        // A failed upstream call has its own token. It is not our deadline.
+        yield return Run("handler cancels itself", Get, (_, _) => throw new OperationCanceledException(), expect: [application]);
+        yield return Run("invalid response", Get, (_, _) => ValueTask.FromResult(new HttpResponse(99)), expect: [application]);
+        yield return Run("producer throws", Get, Stream((_, _) => throw new InvalidOperationException()), expect: [application]);
+        yield return Run("producer file error", Get, Stream((_, _) => throw new IOException()), expect: [application]);
+        yield return Run("producer cancels itself", Get, Stream((_, _) => throw new OperationCanceledException()), expect: [application]);
+        yield return Run("producer stops short", Get, Stream((_, _) => ValueTask.CompletedTask, 4), expect: [application]);
+        yield return Run("abandoned read", Post + "Content-Length: 4\r\n\r\nab", null, reader: async (_, body, _) =>
+            {
+                await body.ReadAsync(new byte[2]);
+                _ = body.ReadAsync(new byte[2]).AsTask().ContinueWith(t => t.Exception, TaskScheduler.Default);
+                return HttpResponse.Text("ok");
+            }, hold: true, expect: [application]);
+        yield return Run("tunnel completes", connect, Tunnel(async (channel, _) => await channel.WriteAsync("x"u8.ToArray())),
+            tunnel, expect: [completed]);
+        yield return Run("tunnel throws", connect, Tunnel((_, _) => throw new InvalidOperationException()), tunnel, expect: [application]);
+        yield return Run("tunnel file error", connect, Tunnel((_, _) => throw new IOException()), tunnel, expect: [application]);
+        yield return Run("tunnel abandons read", connect, Tunnel((channel, token) =>
+            {
+                _ = channel.ReadAsync(new byte[1]).AsTask().ContinueWith(t => t.Exception, TaskScheduler.Default);
+                return ValueTask.CompletedTask;
+            }), tunnel, hold: true, expect: [application]);
+
+        yield return Run("reset during response", Get, Stream(async (body, _) =>
+            {
+                while (true) await body.WriteAsync(65536, span => span.Length);
+            }), reset: true, expect: [transport]);
+        yield return Run("reset during upload", Post + "Content-Length: 4\r\n\r\nab", null, reader: Drain, reset: true, expect: [transport]);
+        yield return Run("reset during tunnel", connect, Tunnel(async (channel, _) =>
+            {
+                while (await channel.ReadAsync(new byte[1]) != 0) { }
+            }), tunnel, reset: true, expect: [transport]);
+        yield return Run("caller cancels", Get, Wait, abort: true, expect: [ExchangeOutcome.Cancelled]);
+    }
+
+    static Exception Late()
+    {
+        Thread.Sleep(3 * Short);
+        return new InvalidOperationException();
+    }
+
+    static async ValueTask<HttpResponse> Drain(HttpRequest request, HttpRequestBody body, CancellationToken token)
+    {
+        await body.DrainAsync();
+        return HttpResponse.Text("ok");
+    }
+
+    static async Task<(Socket Client, Socket Server)> Pair()
+    {
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen();
+        var client = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await client.ConnectAsync(listener.LocalEndPoint!);
+        return (client, await listener.AcceptAsync());
+    }
+
+    static async Task Run(string name, string input, RequestHandler? handler, ServerOptions? options = null,
+        StreamingRequestHandler? reader = null, bool hold = false, bool reset = false, bool abort = false,
+        params ExchangeOutcome[] expect)
+    {
+        var metrics = new ServerMetrics();
+        options = (options ?? new()) with { Metrics = metrics };
+        using var stop = new CancellationTokenSource();
+        var (client, server) = await Pair();
+        using (client)
+        using (server)
+        {
+            // Send first. A short deadline must not expire before the input arrives.
+            await client.SendAsync(Encoding.ASCII.GetBytes(input));
+            var stream = new NetworkStream(server);
+            var serving = reader == null ? HttpServer.ServeConnectionAsync(stream, options, handler!, stop.Token)
+                : HttpServer.ServeConnectionAsync(stream, options, reader, stop.Token);
+            if (reset || abort) await Task.Delay(Short);
+            if (reset)
+            {
+                client.LingerState = new(true, 0);
+                client.Close();
+            }
+            else if (abort) stop.Cancel();
+            else if (!hold) client.Shutdown(SocketShutdown.Send);
+            try { await serving.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (Exception error) when (error is IOException or OperationCanceledException or SocketException) { }
+        }
+        Equal(name, metrics, expect);
+    }
+
+    // One reservation holds the whole budget. The second upload has to be refused.
+    static async Task Shared()
+    {
+        var metrics = new ServerMetrics();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int port = FreePort();
+        using var stop = new CancellationTokenSource();
+        var listener = HttpServer.ListenGracefullyAsync(new()
+        {
+            Port = port, MaxBodyBytes = 4, MaxBufferedBodyBytes = 4, Metrics = metrics
+        }, async (_, _) =>
+        {
+            entered.SetResult();
+            await release.Task;
+            return HttpResponse.Text("ok");
+        }, stop.Token);
+        using var first = new TcpClient();
+        await first.ConnectAsync(IPAddress.Loopback, port);
+        first.Client.Send(Encoding.ASCII.GetBytes(Post + "Content-Length: 4\r\n\r\ndata"));
+        await entered.Task;
+        using var second = new TcpClient();
+        await second.ConnectAsync(IPAddress.Loopback, port);
+        second.Client.Send(Encoding.ASCII.GetBytes(Post + "Content-Length: 4\r\n\r\n"));
+        await second.GetStream().ReadExactlyAsync(new byte[1]);
+        Equal("overload while the first runs", metrics, ExchangeOutcome.Overloaded);
+        release.SetResult();
+        await first.GetStream().ReadExactlyAsync(new byte[1]);
+        stop.Cancel();
+        await listener;
+        Equal("overload", metrics, ExchangeOutcome.Overloaded, ExchangeOutcome.Completed);
+    }
+
+    // Stop closes an idle connection silently, ends a partial head at once and
+    // cancels a stuck handler at the shared deadline.
+    static async Task Stopping()
+    {
+        var metrics = new ServerMetrics();
+        int port = FreePort(), entered = 0;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stop = new CancellationTokenSource();
+        var listener = HttpServer.ListenGracefullyAsync(new() { Port = port, ShutdownTimeout = Short, Metrics = metrics },
+            (request, token) =>
+            {
+                if (request.Path == "/probe") return Ok(request, token);
+                if (Interlocked.Increment(ref entered) == 1) ready.SetResult();
+                return Wait(request, token);
+            }, stop.Token);
+        using TcpClient idle = new(), partial = new(), stuck = new();
+        foreach (var (peer, suffix) in new[] { (idle, ""), (partial, "GET / HT") })
+        {
+            await peer.ConnectAsync(IPAddress.Loopback, port);
+            peer.Client.Send(Encoding.ASCII.GetBytes(Get.Replace("/ ", "/probe ") + suffix));
+            await peer.GetStream().ReadExactlyAsync(new byte[1]);
+        }
+        await stuck.ConnectAsync(IPAddress.Loopback, port);
+        stuck.Client.Send(Encoding.ASCII.GetBytes(Get));
+        await ready.Task;
+        await Task.Delay(Short);
+        stop.Cancel();
+        if (await listener != ShutdownResult.TimedOut) throw new InvalidDataException("Expected an expired drain");
+        Equal("shutdown", metrics, ExchangeOutcome.Completed, ExchangeOutcome.Completed,
+            ExchangeOutcome.Cancelled, ExchangeOutcome.Cancelled);
+    }
+
+    static int FreePort()
+    {
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        return ((IPEndPoint)socket.LocalEndPoint!).Port;
+    }
+
+    static void Equal(string name, ServerMetrics metrics, params ExchangeOutcome[] expect)
+    {
+        foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+        {
+            long wanted = expect.Count(x => x == outcome);
+            if (metrics[outcome] != wanted)
+                throw new InvalidDataException($"{name}: {outcome} was {metrics[outcome]}, expected {wanted}. All: " +
+                    string.Join(", ", Enum.GetValues<ExchangeOutcome>().Where(o => metrics[o] != 0).Select(o => $"{o}={metrics[o]}")));
+        }
+    }
+}

@@ -1,0 +1,87 @@
+using System;
+using System.IO;
+using System.Threading;
+
+namespace Http11
+{
+    /// <summary>Why one exchange ended. An idle connection has no exchange.</summary>
+    public enum ExchangeOutcome
+    {
+        /// <summary>The response or protocol callback finished, whatever status the handler chose.</summary>
+        Completed,
+        /// <summary>The server refused the request, including one truncated by the peer.</summary>
+        Rejected,
+        /// <summary>No capacity for the request body. The server sent 503.</summary>
+        Overloaded,
+        /// <summary>A handler, response producer or protocol callback failed or broke its contract.</summary>
+        ApplicationFailed,
+        /// <summary>The connection failed for a reason other than a deadline.</summary>
+        TransportFailed,
+        /// <summary>The host stopped the exchange.</summary>
+        Cancelled,
+        HeaderTimeout,
+        BodyTimeout,
+        HandlerTimeout,
+        ResponseTimeout,
+        HandoffTimeout
+    }
+
+    /// <summary>Counts of finished exchanges. Safe to read while serving and to share
+    /// between listeners. Holds no request content.</summary>
+    public sealed class ServerMetrics
+    {
+        readonly long[] counts = new long[(int)ExchangeOutcome.HandoffTimeout + 1];
+
+        public long this[ExchangeOutcome outcome] => Volatile.Read(ref counts[(int)outcome]);
+
+        internal void Add(ExchangeOutcome outcome) => Interlocked.Increment(ref counts[(int)outcome]);
+    }
+
+    // The application caused this failure after the response was committed.
+    internal sealed class ApplicationFailure(string message, Exception? cause = null) : IOException(message, cause);
+}
+
+sealed partial class Wire
+{
+    // The deadline that owns the current wait. Only read when an exchange fails.
+    Http11.ExchangeOutcome phase = Http11.ExchangeOutcome.HeaderTimeout;
+    // Set by the first byte of a request and cleared by its first outcome, so
+    // a failure while sending an error response cannot count twice.
+    bool active;
+
+    // Input can start an exchange only while the server waits for a head. A
+    // read that finishes after an exchange failed must not start another one.
+    void Arrive()
+    {
+        if (phase == Http11.ExchangeOutcome.HeaderTimeout) active = true;
+    }
+
+    internal void Settle(Http11.ExchangeOutcome outcome)
+    {
+        if (!active) return;
+        active = false;
+        if (outcome == Http11.ExchangeOutcome.Completed) phase = Http11.ExchangeOutcome.HeaderTimeout;
+        options.Metrics?.Add(outcome);
+    }
+
+    static Http11.ExchangeOutcome HandlerFailure(Exception error) => error switch
+    {
+        Http11.HttpRequestBody.ReadFailure { Status: 500 } => Http11.ExchangeOutcome.TransportFailed,
+        Http11.HttpRequestBody.ReadFailure => Http11.ExchangeOutcome.Rejected,
+        _ => Http11.ExchangeOutcome.ApplicationFailed
+    };
+
+    // A stop wakes a partial head by cancelling its timer.
+    void SettleStopped(Exception error, bool aborted)
+    {
+        if (error is Http11.ApplicationFailure) Settle(Http11.ExchangeOutcome.ApplicationFailed);
+        else if (aborted ||
+            (draining.IsCancellationRequested && phase == Http11.ExchangeOutcome.HeaderTimeout))
+            Settle(Http11.ExchangeOutcome.Cancelled);
+        // The write deadline can also elapse before its timer runs.
+        else if (token.IsCancellationRequested ||
+            error is OperationCanceledException canceled && canceled.CancellationToken == token) Settle(phase);
+        else Settle(error is OperationCanceledException
+            ? Http11.ExchangeOutcome.ApplicationFailed : Http11.ExchangeOutcome.TransportFailed);
+    }
+}

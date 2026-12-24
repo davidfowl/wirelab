@@ -76,6 +76,31 @@ ShutdownResult result = await HttpServer.ListenGracefullyAsync(options, Handle, 
 
 The default grace is 30 seconds. Stop closes the listener and wakes idle connections. A request already granted 100 Continue can still reach `Handle`. A pipelined successor cannot. Await the returned task before restarting. `Drained` means the slots exited before the shared timer fired. `TimedOut` means the deadline triggered cancellation. Both results describe connection ownership. Observe the handler and writer tokens and await all writes. Synchronous work can delay shutdown and a detached task can outlive the listener.
 
+## Counting how exchanges end
+
+Set `ServerOptions.Metrics` to count outcomes. The [counters](../ServerMetrics.cs) hold no request content and can be read while serving or shared between listeners.
+
+```csharp
+var metrics = new ServerMetrics();
+var options = new ServerOptions { Metrics = metrics };
+// Later, from any thread.
+long refused = metrics[ExchangeOutcome.Overloaded];
+```
+
+| Outcome | What happened |
+|---|---|
+| `Completed` | The response or protocol callback finished. A handler that chooses 500 or 503 still completes. |
+| `Rejected` | The server refused the request, including a head or body cut short by EOF. |
+| `Overloaded` | The listener had no body reservation left and sent 503. |
+| `ApplicationFailed` | A handler, producer or protocol callback threw, returned an invalid response or abandoned its I/O. |
+| `HeaderTimeout`, `BodyTimeout`, `HandlerTimeout`, `ResponseTimeout`, `HandoffTimeout` | That deadline elapsed. A streaming handler reports whichever of the body and handler limits is shorter. |
+| `TransportFailed` | The connection broke, for example on a peer reset. |
+| `Cancelled` | The host stopped the exchange. |
+
+Each exchange counts once, for its first cause. An exchange starts when the server reads its first byte, so idle connections never count. An `IOException` from application code counts against the application unless a transport operation had already failed. Peers waiting for a free connection slot are in the kernel backlog and are not counted as overload. A graceful stop that ends as `Drained` can still have failed exchanges in these counts.
+
+[Checks and altered builds](../../../tests/library#how-did-each-exchange-end)
+
 ## Writing a response
 
 When you know the byte count, [HttpResponse.Write](../Messages.cs) gives your callback a span in the final output buffer. Return the number of bytes written. For example, a handler can format an identifier directly into a response.

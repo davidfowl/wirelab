@@ -87,7 +87,7 @@ public sealed class HttpRequestBody
         }
     }
 
-    internal async ValueTask EndAsync(CancellationTokenSource lifetime)
+    internal async ValueTask EndAsync(Wire wire, CancellationTokenSource lifetime)
     {
         Task? join = null;
         lock (gate)
@@ -103,6 +103,7 @@ public sealed class HttpRequestBody
         {
             // Never return the pooled input to another connection while
             // an abandoned read can still write into it.
+            if (!lifetime.IsCancellationRequested) wire.Settle(ExchangeOutcome.ApplicationFailed);
             try { lifetime.Cancel(); }
             finally { await join; }
         }

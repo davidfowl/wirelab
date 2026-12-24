@@ -50,7 +50,7 @@ public sealed class HttpResponseBody
     Stream? transport;
     int? remaining;
     Wire.ResponseBuffer buffer;
-    bool busy, failed;
+    bool busy, failed, broken;
     TaskCompletionSource? pending;
 
     internal HttpResponseBody(Stream transport, ResponseDeadline deadline, int? length, bool chunked)
@@ -92,7 +92,7 @@ public sealed class HttpResponseBody
             busy = true;
         }
 
-        bool success = false;
+        bool success = false, sending = false;
         try
         {
             deadline.Check();
@@ -109,15 +109,21 @@ public sealed class HttpResponseBody
                 {
                     buffer.Fill(length, writer);
                     if (chunked) buffer.Append("\r\n"u8);
+                    sending = true;
                     await deadline.WriteAsync(destination, buffer.Written);
                 }
                 else if (chunked)
                 {
+                    sending = true;
                     await deadline.WriteAsync(destination, buffer.Written);
                     await deadline.WriteAsync(destination, bytes);
                     await deadline.WriteAsync(destination, buffer.Written[^2..]);
                 }
-                else await deadline.WriteAsync(destination, bytes);
+                else
+                {
+                    sending = true;
+                    await deadline.WriteAsync(destination, bytes);
+                }
                 buffer.Reset();
             }
             success = true;
@@ -127,7 +133,11 @@ public sealed class HttpResponseBody
             lock (gate)
             {
                 if (success) remaining = next;
-                else failed = true;
+                else
+                {
+                    failed = true;
+                    broken |= sending;
+                }
                 busy = false;
                 pending?.TrySetResult();
             }
@@ -145,10 +155,12 @@ public sealed class HttpResponseBody
             else await operation.AsTask().WaitAsync(token);
             deadline.Check();
         }
-        catch (Exception error) when (error is not IOException and not OperationCanceledException)
+        catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && broken))
         {
             // The head has already reached the transport. Never write a new status.
-            throw new IOException("Response producer failed after commitment", error);
+            // A deadline that already expired is the cause, not its consequence.
+            const string message = "Response producer failed after commitment";
+            throw deadline.Token.IsCancellationRequested ? new IOException(message, error) : new ApplicationFailure(message, error);
         }
         finally
         {
@@ -168,6 +180,7 @@ public sealed class HttpResponseBody
             if (drain != null) await drain;
             buffer.Dispose();
         }
-        if (failed || remaining > 0) throw new IOException("Incomplete streaming response");
+        if (failed || remaining > 0)
+            throw broken ? new IOException("Incomplete streaming response") : new ApplicationFailure("Incomplete streaming response");
     }
 }

@@ -1969,4 +1969,16 @@ We left the C# host unmodified and stopped only the observer with SIGSTOP for 15
 
 The [observer](../conformance/shutdown.py) now fails such a run as inconclusive. It does not pass it, because a late observer cannot rule out an early host either. With the pause, all eight runs reported inconclusive. A host given an 850 ms budget was still rejected as early in all eight runs. The budgets and the 50 ms allowance are unchanged.
 
-This shows one way to produce the original message without a listener defect. The old log has no timing, so it cannot tell us whether that is what happened. We ran this against C# only.
+This shows one way to produce the original message without a listener defect. The old log has no timing, so it cannot tell us whether that is what happened. Blood gave the same three results, eight of eight each.
+
+## 163 · Why did this exchange fail?
+
+`Drained` and `TimedOut` describe connection slots. A host that drained cleanly could have refused every upload. The C# listener now [counts how each exchange ends](../src/csharp/Http11/README.md#counting-how-exchanges-end) and separates deadlines, overload, application failures, refusals and broken connections.
+
+The status code cannot supply this. A handler may return its own 503, and a failure after the head leaves no status at all. The exception type is not enough either. Our response producer reported both a peer reset and an application error as `IOException`. We now record whether a transport operation had failed first. A deadline that has already expired stays the cause when the application throws afterwards.
+
+[39 schedules](../tests/library#how-did-each-exchange-end) compare every counter. One early altered build passed because a test never reached the branch it was written for. The replacement blocks past the deadline before throwing. Another was caught for the wrong reason. A short deadline had expired before the client sent anything. With that race fixed, the altered build passes, and the window between a complete head and dispatch remains [untested](../tests/library#how-did-each-exchange-end).
+
+Our first version recorded refusals inside the exception handler. [Lean's proof of that handler](../lean/EOFIL.lean) and the [first-read check](../evidence/check-head-eof.py) both rejected the new instructions. We moved the counting outside and left the proofs alone. The inline probe allocated the same bytes per request as before and eight more per connection.
+
+Two other checks failed on the unmodified sources. [One](../evidence/check-shutdown.py) looked for a write that an earlier commit had renamed. [The other](../evidence/check-stream-length.py) compared inline copies of a Blood function that carry fewer attributes in a fresh build. It now makes the exception already made for `upload_limit`, and still compares every copy's body and the full primary definition. It also expected one compiled caller. There are four, one per handler type, and each must now make exactly one checked call.

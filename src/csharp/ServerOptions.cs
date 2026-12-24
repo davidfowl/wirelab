@@ -34,6 +34,9 @@ public sealed record ServerOptions
     public long MaxBufferedBodyBytes { get; init; } = 128L * 1024 * 1024;
     public int MaxRequests { get; init; } = Limits.Requests;
 
+    /// <summary>Counts how exchanges end. Null records nothing.</summary>
+    public ServerMetrics? Metrics { get; init; }
+
     static void ValidateTimeout(TimeSpan timeout, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(timeout))] string? name = null)
     {
         if (timeout.TotalMilliseconds is < 1 or > int.MaxValue) throw new ArgumentOutOfRangeException(name);

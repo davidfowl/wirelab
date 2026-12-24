@@ -353,6 +353,7 @@ sealed partial class Wire
                 if (versionError == 505)
                 {
                     committed = true;
+                    Settle(ExchangeOutcome.Rejected);
                     await Write(Start(505, true) + "Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n" +
                         (method == "HEAD" ? "" : "HTTP/1.1 required\n"));
                     return;
@@ -423,6 +424,7 @@ sealed partial class Wire
                 // Retire the wakeup before sampling the admission gate. A stop
                 // after this point must honor even an outstanding 100 Continue.
                 pendingHead.Dispose();
+                if (draining.IsCancellationRequested) Settle(ExchangeOutcome.Cancelled);
                 if (draining.IsCancellationRequested) return;
                 bool expect = expectations.Pending && (mode == Mode.Chunks || length > 0);
                 // Preserve the parsed eligibility decision independently of mutable
@@ -458,10 +460,12 @@ sealed partial class Wire
                 // A nested using here creates a second resume switch before
                 // the write, obscuring the admission cut in lean/CallerIL.lean.
                 reservation = app is BufferedApplication buffered
-                    ? buffered.Reserve(mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
+                    ? buffered.Reserve(this, mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
                     : default;
                 timeout.CancelAfter(handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
                     ? options.HandlerTimeout : options.BodyTimeout);
+                phase = handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
+                    ? ExchangeOutcome.HandlerTimeout : ExchangeOutcome.BodyTimeout;
                 if (expect)
                 {
                     await Write("HTTP/1.1 100 Continue\r\n\r\n");

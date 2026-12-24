@@ -49,6 +49,12 @@ if (args is ["field-names"])
     return;
 }
 
+if (args is ["metrics"])
+{
+    await MetricsChecks.Check();
+    return;
+}
+
 if (args is ["request-body"])
 {
     await RequestBodyChecks.Check();

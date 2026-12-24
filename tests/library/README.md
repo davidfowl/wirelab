@@ -377,3 +377,14 @@ python -m tests.library.pipeline_pressure --repeat 10 > pressure.jsonl
 ```
 
 Each round exercises stopped, slow and resumed TCP readers in all three clients, plus C# cancellation from the caller. The [observer](../../conformance#exercise-a-blocked-tcp-write) checks unsent bytes, the old request prefix and the next request on the wire. Compare `heads_visible` when a fresh request arrives with `heads_received` at EOF in a stopped trial. [Why the two counts can differ](../../spec/DELAYED-DELIVERY.md).
+
+## How did each exchange end?
+
+The [C# outcome checks](csharp/MetricsChecks.cs) end one connection in each way the server can and compare every counter with an exact expected total. A missing count, a second count and a wrong category all fail.
+
+```sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
+```
+
+The 39 schedules use loopback sockets. They include an application that throws an `IOException` without touching the connection, a producer that fails after its deadline has already passed, and a stop with an idle peer, a partial head and a stuck handler. We made 15 separate changes to the implementation, such as counting the 503 as a rejection or keeping the previous phase after a deadline moves on. The checks caught 14. The survivor counts a stop that lands between a complete head and dispatch as a rejection. No schedule can hit that window yet. Blood and Rattle have no counters yet.

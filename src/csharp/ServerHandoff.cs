@@ -16,7 +16,7 @@ namespace Http11
         readonly CancellationToken cancellation;
         Stream? transport;
         ReadOnlyMemory<byte> prefix;
-        bool reading, writing;
+        bool reading, writing, broken;
         TaskCompletionSource? pending;
 
         internal ServerHandoff(Stream transport, ReadOnlyMemory<byte> prefix, CancellationToken cancellation)
@@ -39,10 +39,13 @@ namespace Http11
             }
         }
 
-        void Finish(bool read)
+        internal bool Broken { get { lock (gate) return broken; } }
+
+        void Finish(bool read, bool success)
         {
             lock (gate)
             {
+                if (!success) broken = true;
                 if (read) reading = false;
                 else writing = false;
                 if (!reading && !writing) pending?.TrySetResult();
@@ -53,31 +56,46 @@ namespace Http11
         public async ValueTask<int> ReadAsync(Memory<byte> destination)
         {
             var source = Begin(true);
+            bool success = false;
             try
             {
-                if (destination.IsEmpty) return 0;
-                if (prefix.IsEmpty) return await source.ReadAsync(destination, cancellation);
-                int count = Math.Min(destination.Length, prefix.Length);
-                prefix[..count].CopyTo(destination);
-                prefix = prefix[count..];
+                int count = 0;
+                if (!destination.IsEmpty && prefix.IsEmpty) count = await source.ReadAsync(destination, cancellation);
+                else if (!destination.IsEmpty)
+                {
+                    count = Math.Min(destination.Length, prefix.Length);
+                    prefix[..count].CopyTo(destination);
+                    prefix = prefix[count..];
+                }
+                success = true;
                 return count;
             }
-            finally { Finish(true); }
+            finally { Finish(true, success); }
         }
 
         /// <summary>Write protocol bytes without HTTP framing.</summary>
         public async ValueTask WriteAsync(ReadOnlyMemory<byte> data)
         {
             var destination = Begin(false);
-            try { await destination.WriteAsync(data, cancellation); }
-            finally { Finish(false); }
+            bool success = false;
+            try
+            {
+                await destination.WriteAsync(data, cancellation);
+                success = true;
+            }
+            finally { Finish(false, success); }
         }
 
         public async ValueTask FlushAsync()
         {
             var destination = Begin(false);
-            try { await destination.FlushAsync(cancellation); }
-            finally { Finish(false); }
+            bool success = false;
+            try
+            {
+                await destination.FlushAsync(cancellation);
+                success = true;
+            }
+            finally { Finish(false, success); }
         }
 
         internal async ValueTask RevokeAsync(CancellationTokenSource lifetime)
@@ -96,6 +114,7 @@ namespace Http11
             // returns the prefix to its pool or the listener begins teardown.
             if (drain != null)
             {
+                bool expired = lifetime.IsCancellationRequested;
                 try { await lifetime.CancelAsync(); }
                 catch (AggregateException error) { throw new IOException("Protocol cancellation failed", error); }
                 finally
@@ -103,7 +122,8 @@ namespace Http11
                     await drain;
                     prefix = default;
                 }
-                throw new IOException("Protocol callback returned with pending I/O");
+                const string message = "Protocol callback returned with pending I/O";
+                throw expired ? new IOException(message) : new ApplicationFailure(message);
             }
             prefix = default;
         }
@@ -174,9 +194,10 @@ sealed partial class Wire
             else await operation.AsTask().WaitAsync(token);
             token.ThrowIfCancellationRequested();
         }
-        catch (Exception error) when (error is not IOException and not OperationCanceledException)
+        catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && channel.Broken))
         {
-            throw new IOException("Protocol callback failed after switching", error);
+            const string message = "Protocol callback failed after switching";
+            throw token.IsCancellationRequested ? new IOException(message, error) : new ApplicationFailure(message, error);
         }
         finally { await channel.RevokeAsync(lifetime); }
     }
