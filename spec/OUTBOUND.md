@@ -173,3 +173,38 @@ Consider a length of three and application writes of one and two bytes. If the f
 [StreamLength](../lean/StreamLength.lean) expresses the obligation for any implementation of a single debit. The independent oracle adds all write lengths. For any finite sequence of successful writes, the remaining count is zero exactly when the sum equals the declaration. Splitting a write cannot change the result. A weaker contract requiring only that no debit overflow permits two one-byte writes for a three-byte declaration.
 
 [The CIL adapter](../lean/StreamLengthIL.lean) recognizes the entire compiled .NET 11 debit method. It models signed comparison and subtraction on nonnegative Int32 arguments, extending the arithmetic to natural numbers. A changed branch rejecting equality fails [the check](../evidence/check-stream-length.py). This covers one helper. Call order, cancellation, write lifetime and socket behavior remain outside the theorem. [The public API tests](../tests/library/csharp/AsyncResponseChecks.cs) hold transport writes pending across cancellation, abandonment and attempted overlap. [The portable profiles](../conformance) exercise the bytes and successor over TCP.
+
+## Can a failed writer recover?
+
+Consider a response with a length of two. The producer writes `a`, tries to write `bc`, ignores the error, then writes `b`. An implementation that merely rejects the middle call could still produce exactly two bytes. Under our application contract, the first failure ends permission to write. The library cannot assume the caller inspected the error.
+
+```mermaid
+stateDiagram-v2
+    [*] --> TwoLeft
+    TwoLeft --> OneLeft: write a
+    OneLeft --> Complete: write b successfully
+    OneLeft --> Failed: attempt bc
+    Failed --> Failed: retry b
+    Failed --> Closed: producer returns
+    Complete --> Finish: producer succeeds
+    Complete --> Closed: producer fails
+    Finish --> ReuseCheck: terminal framing succeeds
+    Finish --> Closed: output fails
+```
+
+[StreamCommit](../lean/StreamCommit.lean) compares the transition loop with an independent sum of completed writes. Any failure invalidates the sum. For any sequence and any initial length, successful producer completion requires no failure and an exact total if a length was promised. A write exceeding the remaining budget fails permanently for every possible suffix. The server still has to finish framing and check persistence before it can reuse the connection.
+
+A second example tests the relationship between the API and the wire. A handler promises three bytes and supplies a trailer. After negotiation the header contains Transfer-Encoding and no Content-Length. The promise still belongs to the application. If the handler stops after one byte, sending the zero chunk would make that short reply look complete to the peer. The [tail-short case](../conformance/cases.json) expects this entire body before EOF.
+
+```text
+1\r\na\r\n
+```
+
+| Layer | Evidence | Where the argument stops |
+| --- | --- | --- |
+| Native Rattle | [stream_fits](../src/rattle/outbound/src/lib.rt) allows a segment exactly when its count fits. The compiler rejected both excluding equality and admitting oversize. Lean rejected removing the acceptance clause. | The transport call and later subtraction remain in [the worker](../src/rattle/src/lib.rs). |
+| Blood | [The IR match](../verification/ir/stream_fits.template) checks the unsigned comparison, argument order and return. The checker also locates the call in write_segment. Lean rejected replacing ≤ with <. | The [borrowed callback](../src/blood/response_stream.blood), offset handling and failure flag need their own implementation proof. |
+| C# | [StreamLengthIL](../lean/StreamLengthIL.lean) includes both the check and subtraction. [Async transport tests](../tests/library/csharp/AsyncResponseChecks.cs) suspend actual writes. | The lock, leases, runtime and cancellation are outside this CIL theorem. |
+| Another server | Replace [Candidate.step](../conformance/Adapter.lean) and prove its refinement. The kit derives the completion theorem for this transition. Run [the same eleven schedules](../conformance#streaming-server-adapter). | Supply evidence that a failed write is recorded and the modeled completion rule actually controls the connection. |
+
+[StreamDecision](../lean/StreamDecision.lean) uses an explicit model of the subtraction after a successful write. [Reproduce the artifact checks](../tests/library#streaming-responses). These tests exercise handler output. All three servers still buffer incoming requests.

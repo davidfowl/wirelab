@@ -2,7 +2,7 @@
 
 Take one rule from the specification, make it observable at the application boundary, and run it against your own implementation. The [wire cases](cases.json) need Python 3.10+ and a loopback TCP adapter. The [Lean contracts](../lean/StreamLength.lean) and [TLA+ model](../tla/Reuse.tla) run separately. None of these steps imports the project's server or client code.
 
-This is a starter suite. It checks 34 behaviors across eight profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 42 behaviors across eight profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -50,11 +50,18 @@ python conformance/test_runner.py
 python conformance/suite.py adapters.json --require server --require client > coverage.json
 ```
 
-Each `--require` applies to **every** candidate. Choose the requirements your project intends to support. The checker validates the whole manifest before starting a process. A candidate can assign each profile to one command. Commands run in the current working directory. Use separate arguments without shell quoting inside the JSON. Ports default to ephemeral. For a fixed port, add a numeric `port` beside `command`. The report includes command arguments, so keep secrets out of them.
+Each `--require` applies to **every** candidate. Use `--require-all-for NAME` to require a particular candidate and every profile on it. Removing that candidate or one of its profiles then fails the check even if other candidates pass. The checker validates the whole manifest before starting a process. A candidate can assign each profile to one command. Commands run in the current working directory. Use separate arguments without shell quoting inside the JSON. Ports default to ephemeral. For a fixed port, add a numeric `port` beside `command`. The report includes command arguments, so keep secrets out of them.
 
 The suite prints a summary to stderr. The JSON records the hashes of the manifest, vectors and both Python runners. Each candidate has one row per profile. A failure ends that profile, preserves the failing case and lists unrun cases under `untested`. The next profile can still run. A missing adapter leaves an entire profile untested. Exit 0 means every configured profile passed. Exit 1 means a test or launch failed. Invalid configuration or a missing required profile returns 2. Save the report alongside your candidate revision and binary hashes. Run [the proof checks](#3-connect-an-implementation-to-a-proof) separately.
 
-The [project manifest](project.json) is a worked example. Its programs come from the [HTTP/1.1 checkout](https://github.com/davidfowl/http11), outside the source kit. With those programs built, run `python conformance/suite.py conformance/project.json > coverage.json` from that checkout. The public libraries cover 127 schedules in .NET and 124 each in Blood and native Rattle. The latter two leave server streaming open. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+The [project manifest](project.json) is a worked example. Its programs come from the [HTTP/1.1 checkout](https://github.com/davidfowl/http11), outside the source kit. With those programs built, run the following from that checkout.
+
+```sh
+python conformance/suite.py conformance/project.json --require client \
+  --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > coverage.json
+```
+
+Each public library covers 135 schedules, including eleven for streaming output. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -79,13 +86,19 @@ For your implementation, record which blocks are full, the number of valid bytes
 
 ### Streaming server adapter
 
-Use the same process convention and implement these test routes. The stream profile checks exact chunk boundaries as a local policy so coalescing a pair of writes into one legal HTTP chunk would fail this particular profile.
+Use the same process convention and implement these test routes. Run **eleven schedules**. For each successful multi-write body, include an empty write between segments. The stream profile checks exact chunk boundaries as a local policy so coalescing a pair of writes into one legal HTTP chunk would fail this particular profile.
 
-| GET target | Producer behavior |
+| Target | Producer behavior |
 | --- | --- |
 | /stream/fixed | Declare length 3. Write `a`, await completion, then write CR LF |
 | /stream | Same writes without a known length. Emit a chunk per write |
 | /stream/fail | Fail after committing the first chunk. Close without the zero chunk or a second status |
+| /stream/empty | Unknown size. Perform one empty write and return successfully. Only the terminal chunk goes out. |
+| /stream/short | Declare three bytes, write one and return. Close after that byte. |
+| /stream/over | Declare two bytes. Write `a`, then try `bc`, then `b`. Ignore both failures. Close after `a`. |
+| /stream/tail | Same as /stream/fixed with optional X-End trailer set to yes. With TE nominated and trailers offered, announce it and use chunked framing. Without an offer, omit the announcement and trailer and send a fixed response. |
+| /stream/tail-short | Same offer and declaration. Return success after one byte. Close before the zero chunk and trailer. |
+| HEAD /stream and /stream/fixed | Skip production in both. The first omits framing fields. The second sends Content-Length 3. |
 | /ok | Return 200 and zero length |
 
 The runner queues /ok behind each first request. Success must preserve that request. Failure must prevent a response to it. A correct byte sequence cannot establish that the producer really suspended. In your own transport tests, stall a write, force cancellation, and check that memory stays valid and the next request cannot run until the lease ends.
@@ -157,7 +170,10 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 | server.chunk-trailer-reuse, client.short-trailer | [RFC 9112 §7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) requires a complete trailer section. The suffix belongs to the next message. | [TrailerBody.complete](../lean/TrailerBody.lean) and [InterruptedTrailers.everyCut](../lean/InterruptedTrailers.lean) cover the modeled encoding. [Reuse](../tla/Reuse.tla) distinguishes the zero chunk from the final blank line. |
 | storage.echo-boundary | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) and [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) require the full content. Staging and allocation are local decisions. | [BodyStorage.exact and segmented](../lean/BodyStorage.lean) prove copy order and independence from unused bytes under the full-block assumption. The same file gives an optional growth policy. |
 | server.fixed-binary-reuse, client.short-fixed, stream.fixed | [§6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) and [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) require the exact declared size. | [StreamLength.exact](../lean/StreamLength.lean) applies to completed fixed-length writes. The receive side needs its own evidence. |
-| stream.chunked, stream.abort | [§7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) gives zero a special role. An aborted producer cannot signal success. | [Writes.streamRoundTrip and interruption](../lean/Writes.lean) model segmented output. TCP completion and application cancellation are assumptions. |
+| stream.short, stream.over, stream.tail-short | [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) governs incomplete messages. Keeping a local length promise with trailers and retiring on a failed write are API policies. | [StreamCommit.exact and overrun](../lean/StreamCommit.lean) characterize completion and show that a later write cannot repair an overrun. |
+| stream.head, stream.head-fixed | [RFC 9110 §9.3.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.2) forbids HEAD content. | The response must leave the queued GET intact. The observer cannot tell if a suppressed producer ran. |
+| stream.tail, stream.no-offer | [RFC 9110 §10.1.4](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.4) describes trailer willingness. | The profile requires a TE nomination and an offer before sending optional metadata. |
+| stream.chunked, stream.empty, stream.abort | [§7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) gives zero a special role. An aborted producer cannot signal success. | [Writes.streamRoundTrip and interruption](../lean/Writes.lean) model segmented output. TCP completion and application cancellation are assumptions. |
 | client.hints-head-chunks | [§9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) associates responses with requests. A 103 leaves HEAD outstanding. | [Outstanding.ordered](../lean/Outstanding.lean) assumes the caller classifies events correctly. |
 | client.reset-reuse, client-api.nonempty-reset | [RFC 9110 §15.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-15.3.6) prohibits content on 205. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) still determines the end of the response. | These cases distinguish empty framing from forbidden content. The event model assumes this classification. |
 | client-api.sections | [RFC 9110 §§5.3 and 6.5.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1) govern field order and trailer handling. | Separate sections are a local API choice. The observer checks the recorded order, including duplicates. |
@@ -177,7 +193,7 @@ python conformance/check.py --continue-adapter conformance/ContinueAdapter.lean
 python conformance/check.py --tlc /path/to/tla2tools.jar
 ```
 
-Lean 4.19.0 with Std suffices. The [sample adapter](Adapter.lean) defines a candidate debit operation. Replace it with a model justified by your implementation. Prove `Candidate.refines` for every remaining count and segment size. The checker specializes the shared exact-length and segmentation theorems to that candidate and reports axioms. It allows only propext, Classical.choice and Quot.sound in these conclusions. The same arithmetic also applies to admission. `candidateFits` shows that the debit succeeds exactly when all current charges plus the new charge fit. For a concurrent server, identify the atomic step that commits a charge. Relate every outstanding request to one charge and show how each completion or failure removes it. Review the adapter and extraction independently. A restatement of the specification can trivially pass.
+Lean 4.19.0 with Std suffices. The [sample adapter](Adapter.lean) defines a candidate debit operation. Replace it with a model justified by your implementation. Prove `Candidate.refines` for every remaining count and segment size. The checker specializes the shared exact-length and segmentation theorems to that candidate and reports axioms. It allows only propext, Classical.choice and Quot.sound in these conclusions. The derived `candidateCommit` theorem adds unknown lengths, producer failure and ignored errors. Map a failed write or producer abort to a failure event. Show separately that your code consults this result before ending a chunked response or dispatching another request. The same arithmetic also applies to admission. `candidateFits` shows that the debit succeeds exactly when all current charges plus the new charge fit. For a concurrent server, identify the atomic step that commits a charge. Relate every outstanding request to one charge and show how each completion or failure removes it. Review the adapter and extraction independently. A restatement of the specification can trivially pass.
 
 As a negative control, replace `left < n` with `left ≤ n` in a copy. The proof must reject it because the last write can fit exactly. As a specification control, drop the final equality and try two one-byte writes against length three. Every debit succeeds, yet a receiver is still waiting. See [the .NET artifact check](https://github.com/davidfowl/http11/blob/main/evidence/check-stream-length.py) for a compiled example.
 

@@ -13,7 +13,7 @@
       "name": "Blood",
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["examples/blood/hello"]},
-        {"profiles": ["admission"], "command": ["tests/library/blood/checks"]},
+        {"profiles": ["stream", "admission"], "command": ["tests/library/blood/checks"]},
         {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["examples/client/blood/client", "{port}"]}
       ]
     },
@@ -21,7 +21,7 @@
       "name": "Native Rattle",
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["src/rattle/bazel-bin/hello"]},
-        {"profiles": ["admission"], "command": ["src/rattle/bazel-bin/handler_checks"]},
+        {"profiles": ["stream", "admission"], "command": ["src/rattle/bazel-bin/handler_checks"]},
         {"profiles": ["client", "client-api", "duplex", "expect"], "command": ["src/rattle/bazel-bin/client_example", "{port}"]}
       ]
     },

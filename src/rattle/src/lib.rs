@@ -1,4 +1,4 @@
-//! Buffered HTTP/1.1 request/response API. The caller owns routing.
+//! HTTP/1.1 API with buffered requests and buffered or streaming responses. The caller owns routing.
 mod capability;
 mod connection;
 pub use connection::{ClientConnection, ClientOptions, ClientRequest};
@@ -33,6 +33,10 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn stream_fits(left: usize, count: usize) -> u8 {
+        (count <= left) as u8
+    }
+
     pub fn continue_action(status: usize, remaining: usize) -> u8 {
         if status < 100 || status == 101 || status > 599 { 3 }
         else if status >= 200 { 2 }
@@ -103,7 +107,85 @@ struct Envelope {
     end: Vec<u8>,
 }
 
+// Only the session can finish the message. A producer borrows one writer
+// until it returns, including while a socket write is blocked.
+type Producer = Box<dyn FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send>;
+
+struct Stream {
+    length: Option<usize>,
+    produce: Producer,
+}
+
+pub struct ResponseBody<'a> {
+    socket: &'a mut TcpStream,
+    started: std::time::Instant,
+    timeout: Duration,
+    remaining: Option<usize>,
+    chunked: bool,
+    failed: bool,
+    prefix: Vec<u8>,
+}
+
+impl ResponseBody<'_> {
+    fn budget(&self) -> io::Result<Duration> {
+        let left = self.timeout.saturating_sub(self.started.elapsed());
+        if left.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
+        Ok(left)
+    }
+
+    fn send(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        while !bytes.is_empty() {
+            self.socket.set_write_timeout(Some(self.budget()?))?;
+            match self.socket.write(bytes) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => bytes = &bytes[n..],
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// Write one segment. The slice can be reused after this call returns.
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        // RFC 9112 §§6.3, 8. Reject the whole segment before any output.
+        // Even a producer that swallows the error cannot signal success.
+        if self.failed { return Err(io::ErrorKind::BrokenPipe.into()); }
+        self.failed = true;
+        let next = match self.remaining {
+            Some(n) if outbound::stream_fits(n, bytes.len()) == 1 => Some(n - bytes.len()),
+            Some(_) => return Err(io::ErrorKind::InvalidInput.into()),
+            None => None,
+        };
+        self.budget()?;
+        // RFC 9112 §7.1. An empty producer write cannot be a last chunk.
+        if !bytes.is_empty() {
+            if self.chunked {
+                let mut prefix = std::mem::take(&mut self.prefix);
+                prefix.clear();
+                write!(prefix, "{:x}\r\n", bytes.len())?;
+                self.send(&prefix)?;
+                self.prefix = prefix;
+            }
+            self.send(bytes)?;
+            if self.chunked { self.send(b"\r\n")?; }
+        }
+        self.remaining = next;
+        self.failed = false;
+        Ok(())
+    }
+
+    fn complete(&mut self, end: &[u8]) -> io::Result<()> {
+        self.budget()?;
+        if self.failed || self.remaining.unwrap_or(0) != 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.send(end)
+    }
+}
+
 pub struct Response {
+    stream: Option<Stream>,
     pub status: usize,
     pub headers: Fields,
     pub body: Vec<u8>,
@@ -113,7 +195,15 @@ pub struct Response {
 
 impl Response {
     pub fn new(status: usize, body: Vec<u8>) -> Self {
-        Self { status, headers: Vec::new(), body, trailers: Vec::new() }
+        Self { status, headers: Vec::new(), body, trailers: Vec::new(), stream: None }
+    }
+
+    /// Supply an exact length, or None for chunked output. HEAD skips the producer.
+    pub fn stream(status: usize, length: Option<usize>,
+                  produce: impl FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send + 'static) -> Self {
+        let mut response = Self::new(status, Vec::new());
+        response.stream = Some(Stream { length, produce: Box::new(produce) });
+        response
     }
 
     pub fn text(status: usize, text: &str) -> Self {
@@ -143,11 +233,14 @@ impl Response {
     }
 
     fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool) -> Option<Envelope> {
-        let plan = outbound::plan(self.status, self.body.len(), head_only);
+        if self.stream.is_some() && !self.body.is_empty() { return None; }
+        let length = match &self.stream { Some(s) => s.length, None => Some(self.body.len()) };
+        if length.is_none() && matches!(self.status, 204 | 205 | 304) { return None; }
+        let plan = outbound::plan(self.status, length.unwrap_or(0), head_only);
         if plan == 0 { return None; }
         let chunked = outbound::trailers(plan, nominated, willing, !self.trailers.is_empty()) == 1;
         // The length slot becomes Transfer-Encoding. Trailer needs one more.
-        let slots = outbound::capacity(close, plan >= 2);
+        let slots = outbound::capacity(close, plan == 3 || (plan == 2 && length.is_some()));
         if self.headers.len() + chunked as usize > slots || self.trailers.len() > message::MAX_FIELDS {
             return None;
         }
@@ -197,7 +290,14 @@ impl Response {
                 end.clear();
             }
         }
-        if !chunked && plan >= 2 { write!(head, "Content-Length: {}\r\n", self.body.len()).ok()?; }
+        if !chunked && plan >= 2 {
+            if let Some(size) = length {
+                write!(head, "Content-Length: {size}\r\n").ok()?;
+            } else if plan == 3 {
+                head.extend_from_slice(b"Transfer-Encoding: chunked\r\n");
+                end.extend_from_slice(b"0\r\n\r\n");
+            }
+        }
         head.extend_from_slice(b"\r\n");
         if head.len() > message::SECTION { return None; }
         // RFC 9112 §7.1. Empty content has only the final zero chunk.
@@ -393,9 +493,23 @@ impl Server {
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
                 return date::reject(reader.get_mut(), "500 Internal Server Error");
             };
-            reader.get_mut().write_all(&envelope.head).ok()?;
-            if envelope.send_body { reader.get_mut().write_all(&response.body).ok()?; }
-            if !envelope.end.is_empty() { reader.get_mut().write_all(&envelope.end).ok()?; }
+            let socket = reader.get_mut();
+            if let Some(stream) = response.stream {
+                let mut writer = ResponseBody {
+                    socket, started: std::time::Instant::now(), timeout: self.options.write_timeout,
+                    remaining: stream.length, chunked: !envelope.end.is_empty(), failed: false, prefix: Vec::new(),
+                };
+                writer.send(&envelope.head).ok()?;
+                if envelope.send_body {
+                    (stream.produce)(&mut writer).ok()?;
+                    writer.complete(&envelope.end).ok()?;
+                }
+                socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
+            } else {
+                socket.write_all(&envelope.head).ok()?;
+                if envelope.send_body { socket.write_all(&response.body).ok()?; }
+                if !envelope.end.is_empty() { socket.write_all(&envelope.end).ok()?; }
+            }
             if close { break; }
         }
         Some(())

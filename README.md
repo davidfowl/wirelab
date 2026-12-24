@@ -1,6 +1,6 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. C# handlers can also [stream responses asynchronously](src/csharp/Http11#streaming-a-response). All three expose [client connections](examples/client) for sequential buffered exchanges and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). Separate protocol fixtures exercise pipelining and handoff.
+Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. All three can stream responses through [C# async writes](src/csharp/Http11#streaming-a-response), [Blood callbacks](src/blood#streaming-a-response) and [Rattle producers](src/rattle#streaming-a-response). All three expose [client connections](examples/client) for sequential buffered exchanges and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). Separate protocol fixtures exercise pipelining and handoff.
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
@@ -17,7 +17,8 @@ python conformance/check.py --export http11-kit.zip
 For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report lists every untested profile and any cases left after a failure. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
 
 ```sh
-python conformance/suite.py conformance/project.json --require client > coverage.json
+python conformance/suite.py conformance/project.json --require client \
+    --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > coverage.json
 ```
 
 ## Build an application

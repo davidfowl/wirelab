@@ -25,7 +25,7 @@ python -m tests.library.clients
 dotnet run --project tests/library/csharp -c Release -- client
 ```
 
-[clients.py](clients.py) verifies both Rattle binaries against their verdicts. Each client must reject seven invalid requests including Expect without content without sending a byte. Each of nine pairs then runs GET, HEAD, binary POST, GET and a missing resource on one connection. On a fresh connection it runs a binary POST with Expect followed by a GET. Both must permit reuse. The exact response record checks for lost bytes, a HEAD body and accidental route sharing. The [C# stream checks](csharp/ClientChecks.cs) force read-ahead, a pending operation, concurrent access, preflight failure, a final at zero interim budget and cancellation while waiting for 100. [ClientUploadChecks](csharp/ClientUploadChecks.cs) suspends the write while delivering a complete reply one byte at a time or in one block. It tests both sides of the 400 cutoff and holds the request buffer beyond cancellation. For an independently scripted origin, run the [portable client profiles](../../conformance#client-adapter) including [blocked uploads](../../conformance#uploads-with-simultaneous-responses).
+[clients.py](clients.py) verifies both Rattle binaries against their verdicts. Each client must reject seven invalid requests before sending a byte. One requests Expect with an empty body. Each of nine pairs then runs GET, HEAD, binary POST, GET and a missing resource on one connection. On a fresh connection it runs a binary POST with Expect followed by a GET. Both must permit reuse. The exact response record checks for lost bytes, a HEAD body and accidental route sharing. The [C# stream checks](csharp/ClientChecks.cs) force read-ahead, a pending operation, concurrent access, preflight failure, a final at zero interim budget and cancellation while waiting for 100. [ClientUploadChecks](csharp/ClientUploadChecks.cs) suspends the write while delivering a complete reply one byte at a time or in one block. It tests both sides of the 400 cutoff and holds the request buffer beyond cancellation. For an independently scripted origin, run the [portable client profiles](../../conformance#client-adapter) including [blocked uploads](../../conformance#uploads-with-simultaneous-responses).
 
 ## Fixture isolation
 
@@ -167,15 +167,20 @@ dotnet build tests/library/csharp -c Release
 DOTNET_TieredCompilation=0 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
 ```
 
-## Async response writes
+## Streaming responses
 
 ```sh
 source env.sh
 dotnet build tests/library/csharp -c Release
 dotnet build verification/inspect -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
+(cd tests/library/blood && blood build -o checks)
+(cd src/rattle && bazel build :handler_checks)
 python evidence/check-stream-length.py
+python evidence/check-native-grant.py --outbound
+python conformance/run.py stream -- tests/library/blood/checks
+python conformance/run.py stream -- src/rattle/bazel-bin/handler_checks
 python conformance/run.py stream -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll
 ```
 
-[Deterministic checks](csharp/AsyncResponseChecks.cs) pause the second transport call, attempt an overlapping write, abandon a pending operation, cancel, and try a retained writer after the producer has returned. They also check short and oversized producers, empty writes, HEAD and negotiated trailers. The [independent observer](../../conformance) checks three exact wire outcomes through a real TCP listener.
+[Deterministic checks](csharp/AsyncResponseChecks.cs) pause the second transport call, attempt an overlapping write, abandon a pending operation, cancel, and try a retained writer after the producer has returned. They also check short and oversized producers, empty writes, HEAD and negotiated trailers. The [independent observer](../../conformance) checks eleven wire outcomes on each public library. The [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs) producers include a deliberate retry after a rejected write. [Why that matters](../../spec/OUTBOUND.md#can-a-failed-writer-recover).

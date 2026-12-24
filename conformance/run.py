@@ -55,12 +55,15 @@ def reply(reader, expected, data=None):
         for forbidden in (b"content-length", b"transfer-encoding"):
             equal(head.get(forbidden), None, "framing on interim response")
         return
-    if ("length" in expected) == ("coding" in expected):
+    choices = ("length" in expected, "coding" in expected, expected.get("unframed") is True)
+    if sum(choices) != 1:
         raise ValueError("expected exactly one framing decision")
     length = [wire(str(expected["length"]))] if "length" in expected else []
     coding = [wire(expected["coding"])] if "coding" in expected else []
     equal(head.get(b"content-length", []), length, "length")
     equal([v.lower() for v in head.get(b"transfer-encoding", [])], coding, "coding")
+    for name in expected.get("absent", []):
+        equal(head.get(wire(name.lower())), None, name)
     for name, value in expected.get("fields", {}).items():
         values = head.get(wire(name.lower()), [])
         if name.lower() == "connection":

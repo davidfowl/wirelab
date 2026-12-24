@@ -21,7 +21,24 @@ fn greeting(name: &str) -> Response {
 }
 ```
 
-The server buffers the complete body to determine framing. It builds the head and optional trailer block separately, copying field names and values into those buffers. When the response permits content, the server writes the original body slice to the socket between them. The OS can still copy the bytes into its send buffer.
+The buffered constructors use the complete body to determine framing. It builds the head and optional trailer block separately, copying field names and values into those buffers. When the response permits content, the server writes the original body slice to the socket between them. The OS can still copy the bytes into its send buffer.
+
+## Streaming a response
+
+```rust
+fn reply() -> http11::Response {
+    http11::Response::stream(200, Some(3), |body| {
+        body.write(b"a")?;
+        body.write(b"\r\n")
+    })
+}
+```
+
+Pass `None` for an unknown length. The [writer](src/lib.rs) borrows each slice for the duration of the call. The callback may move owned state into the response. It runs once on the connection's blocking worker, after header validation and commitment. It cannot retain the writer. HEAD skips the callback. An unknown length omits framing fields on HEAD. Use the constructors when creating a response because the producer is a private field.
+
+Each nonempty write produces a chunk when the length is unknown or optional trailers are negotiated. A supplied length remains binding in both cases. Empty writes do nothing. If any write fails, propagate the error. A later success cannot undo that failure. The library owns the terminal chunk, trailer section and permission to process another request. See the [test handler](checks/handler.rs) and [proof boundaries](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
+
+The streaming timeout covers the head, callback and writes under one elapsed-time budget. The worker checks it at I/O and completion boundaries. It cannot preempt application code, and a blocked socket occupies a worker.
 
 ## Connection ownership
 
@@ -33,7 +50,7 @@ The library and the protocol fixture use the [same scoped workers and phase read
 | `accept_retry_delay` | 100 ms | Pause after accept failure. Interrupted calls retry immediately |
 | `header_timeout` | 10 s | Start line and all headers, including refills |
 | `body_timeout` | 30 s | Entire request body, including chunk framing and trailers |
-| `write_timeout` | 30 s | Each blocking write |
+| `write_timeout` | 30 s | Per buffered write or one streaming response |
 | `drain_timeout` | 100 ms | One budget for up to eight late reads after [output shutdown](../../spec/TEARDOWN.md) |
 | `max_requests` | 100 | Request count per connection |
 | `max_body_bytes` | 16 MiB | Decoded request body per exchange |

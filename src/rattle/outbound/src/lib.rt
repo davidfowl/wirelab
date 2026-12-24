@@ -116,3 +116,13 @@ pub fn continue_action(status: usize, remaining: usize) -> u8
     else if status == 100 { 1 }
     else { 0 }
 }
+
+// RFC 9112 §§6.3 and 8. Accept an exact final segment, never a prefix
+// of an oversized one. The caller subtracts only after a successful send.
+#[total]
+pub fn stream_fits(left: usize, count: usize) -> u8
+    ensures { count ≤ left → result ≡ 1 }
+    ensures { left < count → result ≡ 0 }
+{
+    if count > left { 0 } else { 1 }
+}

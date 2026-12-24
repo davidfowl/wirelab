@@ -75,6 +75,26 @@ class ObserverTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 equal(reader.read(1), b"", "EOF")
 
+    def test_streaming_metadata(self):
+        status = b"HTTP/1.1 200 OK\r\n"
+        head = self.cases["stream.head"]["expect"][0]
+        reply(io.BytesIO(status + b"\r\n"), head)
+        for field in (b"Transfer-Encoding: chunked", b"Content-Length: 0"):
+            with self.assertRaises(ValueError):
+                reply(io.BytesIO(status + field + b"\r\n\r\n"), head)
+        ordinary = self.cases["stream.no-offer"]["expect"][0]
+        with self.assertRaisesRegex(ValueError, "Trailer"):
+            reply(io.BytesIO(status + b"Content-Length: 3\r\nTrailer: X-End\r\n\r\na\r\n"), ordinary)
+
+    def test_swallowed_overrun(self):
+        expected = self.cases["stream.over"]["expect"][0]
+        prefix = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\na"
+        for unwanted in (b"bc", b"b", b"HTTP/1.1 200 OK\r\n"):
+            reader = io.BytesIO(prefix + unwanted)
+            reply(reader, expected)
+            with self.assertRaises(ValueError):
+                equal(reader.read(1), b"", "EOF")
+
     def test_wrong_block_same_length(self):
         expected = {"status": 200, "length": 16384}
         head = b"HTTP/1.1 200 OK\r\nContent-Length: 16384\r\n\r\n"
@@ -120,6 +140,16 @@ class SuiteTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
                 suite.report(b'{"version": 1, "version": 1}', CASES.read_bytes(), ())
             observer.assert_not_called()
+
+    def test_required_candidate_cannot_disappear_or_drop_a_profile(self):
+        with patch("run.observe") as observer:
+            for name, problem in (("missing", "missing required candidates"), ("demo", "missing required profiles")):
+                with self.assertRaisesRegex(ValueError, problem):
+                    suite.report(json.dumps(self.config).encode(), CASES.read_bytes(), [], [name])
+            observer.assert_not_called()
+        self.config["candidates"].append({"name": "full", "adapters": [
+            {"profiles": list(suite.run.PROFILES), "command": ["./all"]}]})
+        self.assertEqual(set(suite.plans(self.config, ["server"], ["full"])), {"demo", "full"})
 
     def test_untested_is_distinct_from_passed(self):
         def successful(profile, cases, command, port):

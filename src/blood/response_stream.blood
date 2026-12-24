@@ -1,0 +1,57 @@
+namespace wire
+
+/// Select a producer in Handler.handle. Omit length to use chunked framing.
+@derive(Copy)
+pub struct Stream {
+    pub length: Option<u64> = .None,
+}
+
+priv struct Output {
+    remaining: Option<u64>,
+    chunked: bool,
+    until: u64,
+    prefix: std.bytes.Bytes = std.bytes.Bytes.new(),
+    failed: bool = false,
+}
+
+// RFC 9112 §§6.3, 8. Never send a partial segment to fill the last slot.
+priv fn stream_fits(left: u64, count: u64) -> bool {
+    count <= left
+}
+
+priv fn write_segment(peer: std.os.Fd, mut output: Output, data: [u8]) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    if output.failed { return false }
+    // Keep a failure sticky even when the application ignores the result.
+    output.failed = true
+    if std.sys.Clock.now() >= output.until || std.tasks.scope_cancelled() { return false }
+    if output.remaining is .Some(left) {
+        if !stream_fits(left, data.len) { return false }
+    }
+    // RFC 9112 §7.1. A zero-length write cannot end the message.
+    if data.len != 0 {
+        let start: u64 = 0
+        if output.chunked {
+            output.prefix.clear()
+            output.prefix.push_hex(data.len, 0, .Lower)
+            output.prefix.push_str("\r\n")
+            start = transmit_prefix(peer, output.prefix.view_of(), data, output.until)?
+        }
+        let end: [u8] = if output.chunked { b"\r\n" } else { b"" }
+        let sent = transmit_prefix(peer, data[start..data.len], end, output.until)?
+        let _ = transmit_prefix(peer, end[sent..end.len], b"", output.until)?
+    }
+    if output.remaining is .Some(left) { output.remaining = .Some(left - data.len) }
+    output.failed = false
+    true
+}
+
+priv fn produce_response<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request, stream: Stream, tx: std.bytes.Bytes, tail: std.bytes.Bytes, until: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    transmit(peer, tx, until)?
+    let output = Output { remaining: stream.length, chunked: tail.len() != 0, until }
+    let ok = Handler.produce(app, req) { data => write_segment(peer, mut output, data) ?? false }
+    if !ok || output.failed || std.sys.Clock.now() >= until || std.tasks.scope_cancelled() { return false }
+    if output.remaining is .Some(left) && left != 0 { return false }
+    // Only successful completion may commit a zero chunk and trailers.
+    transmit(peer, tail, until)?
+    true
+}

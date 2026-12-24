@@ -210,6 +210,78 @@
       "expect": [{"status": 200, "coding": "chunked", "data": "1\r\na\r\n"}]
     },
     {
+      "id": "stream.short",
+      "rfc": ["9112#6.3", "9112#9.3", "9112#8"],
+      "rule": "The producer returns after one of three bytes. End the connection without a successor.",
+      "head": "GET /stream/short HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "length": 3, "data": "a"}]
+    },
+    {
+      "id": "stream.over",
+      "rfc": ["9112#6.3", "9112#9.3", "9112#8"],
+      "rule": "With one byte left, the producer attempts two bytes, ignores failure and tries one. Neither attempt may write.",
+      "head": "GET /stream/over HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "length": 2, "data": "a"}]
+    },
+    {
+      "id": "stream.empty",
+      "rfc": ["9112#6.3", "9112#9.3", "9112#7.1"],
+      "rule": "An empty write emits no bytes. Successful completion sends the only last chunk.",
+      "head": "GET /stream/empty HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "coding": "chunked", "data": "0\r\n\r\n"}, {"status": 200, "length": 0, "data": ""}]
+    },
+    {
+      "id": "stream.head",
+      "rfc": ["9112#6.3", "9112#9.3", "9110#9.3.2"],
+      "rule": "HEAD skips the unknown-length producer and omits framing in this profile.",
+      "head": "HEAD /stream HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "unframed": true, "data": ""}, {"status": 200, "length": 0, "data": ""}]
+    },
+    {
+      "id": "stream.head-fixed",
+      "rfc": ["9112#6.3", "9112#9.3", "9110#9.3.2"],
+      "rule": "HEAD advertises the known length without sending any content.",
+      "head": "HEAD /stream/fixed HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "length": 3, "data": ""}, {"status": 200, "length": 0, "data": ""}]
+    },
+    {
+      "id": "stream.tail",
+      "rfc": ["9112#6.3", "9112#9.3", "9112#7.1", "9110#10.1.4", "9112#7.4"],
+      "rule": "A TE offer permits trailers and replaces the known-length wire framing with chunks.",
+      "head": "GET /stream/tail HTTP/1.1\r\nHost: example.org\r\nConnection: TE\r\nTE: trailers\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "coding": "chunked", "fields": {"Trailer": "X-End"}, "data": "1\r\na\r\n2\r\n\r\n\r\n0\r\nX-End: yes\r\n\r\n"}, {"status": 200, "length": 0, "data": ""}]
+    },
+    {
+      "id": "stream.no-offer",
+      "rfc": ["9112#6.3", "9112#9.3", "9110#10.1.4", "9112#7.4"],
+      "rule": "Without an offer, suppress the optional trailer and retain fixed framing.",
+      "head": "GET /stream/tail HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "absent": ["Trailer"], "length": 3, "data": "a\r\n"}, {"status": 200, "length": 0, "data": ""}]
+    },
+    {
+      "id": "stream.tail-short",
+      "rfc": ["9112#6.3", "9112#9.3", "9112#8", "9112#7.1", "9110#10.1.4", "9112#7.4"],
+      "rule": "Negotiation changes framing but keeps the length promise. Suppress the zero chunk and trailer when short.",
+      "head": "GET /stream/tail-short HTTP/1.1\r\nHost: example.org\r\nConnection: TE\r\nTE: trailers\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "coding": "chunked", "fields": {"Trailer": "X-End"}, "data": "1\r\na\r\n"}]
+    },
+    {
       "id": "client.hints-head-chunks",
       "rfc": ["9112#6.3", "9112#7.1", "9112#9.2"],
       "rule": "Keep HEAD outstanding across 103. Ignore the advertised length on HEAD and consume the GET trailer before the next reply.",

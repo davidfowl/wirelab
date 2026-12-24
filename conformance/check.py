@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "ClientReuse", "Duplex", "UploadPolicy",
-           "Expect", "ContinueWait", "StreamLength", "BodyBudget", "BodyStorage")
+           "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
@@ -37,7 +37,7 @@ def proofs(work, adapter, client, upload, gate):
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
         if name == "Check":
-            for claim in ("candidateExact", "candidateSegmentation", "candidateFits", "clientReady", "clientSuffix", "uploadStops", "continueStarts"):
+            for claim in ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "clientReady", "clientSuffix", "uploadStops", "continueStarts"):
                 match = re.search(rf"'{claim}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
                 if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
                     raise RuntimeError("Unexpected assumptions for " + claim + "\n" + result.stdout)
@@ -56,6 +56,7 @@ def proofs(work, adapter, client, upload, gate):
     compile_module("ContinueAdapter")
     (work / "Check.lean").write_text("""import Adapter
 import BodyBudget
+import StreamCommit
 import ClientAdapter
 import UploadAdapter
 import ContinueAdapter
@@ -93,6 +94,11 @@ theorem candidateExact (writes : List Nat) (n : Nat) :
     StreamLength.run Candidate.step n writes = some 0 ↔ writes.sum = n :=
   StreamLength.exact Candidate.refines writes n
 
+theorem candidateCommit (length : Option Nat) (events : List StreamCommit.Event) :
+    StreamCommit.complete (events.foldl (StreamCommit.advance Candidate.step) (.active length)) ↔
+      ∃ size, StreamCommit.total events = some size ∧ (length = none ∨ length = some size) :=
+  StreamCommit.exact Candidate.refines length events
+
 theorem candidateSegmentation (a b : List Nat) (same : a.sum = b.sum) (n : Nat) :
     StreamLength.run Candidate.step n a = StreamLength.run Candidate.step n b :=
   StreamLength.segmented Candidate.refines a b same n
@@ -102,6 +108,7 @@ theorem candidateFits {capacity free live}
     (Candidate.step free n).isSome = true ↔ live.sum + n ≤ capacity :=
   BodyBudget.fits Candidate.refines r n
 
+#print axioms candidateCommit
 #print axioms candidateFits
 #print axioms candidateExact
 #print axioms candidateSegmentation

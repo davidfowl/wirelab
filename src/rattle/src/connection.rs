@@ -206,7 +206,7 @@ fn next_head(reader: &mut phase::Phase<'_>, line: &mut Vec<u8>, method: &str) ->
 
 fn finish(reader: &mut phase::Phase<'_>, h: message::Head) -> Option<Response> {
     let (body, trailers) = message::read_sections(reader, &h)?;
-    Some(Response { status: h.status, headers: h.fields, body, trailers })
+    Some(Response { status: h.status, headers: h.fields, body, trailers, stream: None })
 }
 
 fn receive(reader: &mut phase::Phase<'_>, method: &str, mut remaining: usize,

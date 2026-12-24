@@ -71,10 +71,16 @@ priv fn transmit_pair(peer: std.os.Fd, head: [u8], body: std.bytes.Bytes, until:
 // Return exactly the number of content bytes already accepted alongside
 // the head. A client can start its response reader before any blocked tail.
 priv fn transmit_head(peer: std.os.Fd, head: [u8], body: std.bytes.Bytes, until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    transmit_prefix(peer, head, body.view_of(), until)?
+}
+
+// Fully send the first slice and return the exact prefix of the second
+// accepted by that same write. Both slices remain borrowed across poll.
+priv fn transmit_prefix(peer: std.os.Fd, head: [u8], body: [u8], until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let pos: u64 = 0
     while pos < head.len {
         if std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-        match (try std.sys.Net.send_vectored2(peer, head[pos..head.len], body.view_of())) {
+        match (try std.sys.Net.send_vectored2(peer, head[pos..head.len], body)) {
             .Ok(n) => {
                 if n == 0 { fail std.sys.io_of(std.os.EIO, "") }
                 pos += n

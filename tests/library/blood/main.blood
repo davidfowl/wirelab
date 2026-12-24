@@ -54,9 +54,34 @@ priv fn tails(req: wire.Request, mut res: wire.Response) {
 struct App {}
 
 impl wire.Handler for App {
+    fn produce(_app: App, req: wire.Request, write: [u8] -> bool) -> bool {
+        let path = req.path.view_of()
+        if std.bytes.eq(path, b"/stream/empty") { return write(b"") }
+        if !write(b"a") || !write(b"") || std.bytes.eq(path, b"/stream/fail") { return false }
+        if std.bytes.eq(path, b"/stream/short") || std.bytes.eq(path, b"/stream/tail-short") { return true }
+        if std.bytes.eq(path, b"/stream/over") {
+            let _ = write(b"bc")
+            let _ = write(b"b")
+            return true
+        }
+        write(b"\r\n")
+    }
+
     fn handle(_app: App, req: wire.Request, mut res: wire.Response) {
         let path = req.path.view_of()
-        if path.len >= 7 && std.bytes.eq(path[0..7], b"/tails/") {
+        if std.bytes.eq(path, b"/stream") || std.bytes.eq(path, b"/stream/fail") || std.bytes.eq(path, b"/stream/empty") {
+            res.stream = .Some(wire.Stream {})
+        } else if std.bytes.eq(path, b"/stream/fixed") || std.bytes.eq(path, b"/stream/short") {
+            res.stream = .Some(wire.Stream { length: .Some(3) })
+        } else if std.bytes.eq(path, b"/stream/tail") || std.bytes.eq(path, b"/stream/tail-short") {
+            res.stream = .Some(wire.Stream { length: .Some(3) })
+            let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+            field.name.push_str("X-End")
+            field.value.push_str("yes")
+            res.trailers.push(move field)
+        } else if std.bytes.eq(path, b"/stream/over") {
+            res.stream = .Some(wire.Stream { length: .Some(2) })
+        } else if path.len >= 7 && std.bytes.eq(path[0..7], b"/tails/") {
             tails(req, mut res)
         } else if path.len >= 6 && std.bytes.eq(path[0..6], b"/name/") {
             header(mut res, req.path.to_str_range(6, path.len) ?? "", "x")

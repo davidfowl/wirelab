@@ -6,6 +6,8 @@ The [.NET 11 allocation study](csharp) separates request reading, handler execut
 
 [Writing response bodies](WRITERS.md) compares the three native libraries and measures the .NET 11 callback against new and reused arrays.
 
+[Streaming three bytes](STREAMING.md) measures server CPU and RSS for fixed, chunked and trailer-bearing response producers across the three public libraries.
+
 [One slot, four waiting clients](RECOVERY.md) measures how closing a connection affects the next client under load.
 
 [Four overlapping uploads](UPLOADS.md) compares reserved content, CPU time and process memory over repeated waves.

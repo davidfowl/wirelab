@@ -12,7 +12,7 @@ There are two costs to distinguish. A handler might allocate an array just to ha
 | [Blood](../src/blood) | Append to `res.body` in the handler. | Small fixed bodies share the header buffer when they fit. Larger fixed bodies use vectored I/O. The chunked path still copies the content. |
 | [Rattle](../src/rattle#writing-a-response) | Write to `response.body`, move a vector, or pass an owned UTF-8 string to `Response::from_string`. | Send the original body slice between the head and optional trailers. Header validation avoids a temporary lowercase string per field. |
 
-These buffered APIs hold complete representations. C# now also has a [streaming option](#what-does-async-writing-cost). The OS may also copy the data. See the [partial write proof and its limits](../spec/OUTBOUND.md#who-owns-the-body-during-a-write).
+These buffered APIs hold complete representations. [All three libraries can stream output](STREAMING.md). See also the [.NET async write experiment](#what-does-async-writing-cost). The OS may also copy the data. See the [partial write proof and its limits](../spec/OUTBOUND.md#who-owns-the-body-during-a-write).
 
 ## Allocation inside .NET 11
 

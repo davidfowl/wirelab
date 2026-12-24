@@ -16,6 +16,7 @@ pub struct Request {
 }
 
 pub struct Response {
+    pub stream: Option<Stream> = .None,
     pub status: u16 = 200,
     // Optional ordered metadata. See spec/RESPONSE-TRAILERS.md.
     pub trailers: Vec<Field> = [],
@@ -116,14 +117,21 @@ priv enum EncodedResponse {
     Invalid,
     Buffered,
     SeparateBody,
+    Streaming,
 }
 
-priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool) -> EncodedResponse needs { std.sys.Clock } {
+priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool) -> EncodedResponse needs { std.sys.Clock } {
     let code = res.status
     let size = res.body.len()
+    let unknown = false
+    if res.stream is .Some(stream) {
+        if size != 0 { return .Invalid }
+        if stream.length is .Some(n) { size = n } else { unknown = true }
+        if unknown && (code == 204 || code == 205 || code == 304) { return .Invalid }
+    }
     let plan = response_plan(code, size, head)
     if plan == REJECT_RESPONSE { return .Invalid }
-    let length = plan == LENGTH_ONLY || plan == SEND_CONTENT
+    let length = (plan == LENGTH_ONLY && !unknown) || plan == SEND_CONTENT
     let chunked = response_trailers(plan, nominated, willing, res.trailers.len() != 0)
     // Transfer-Encoding takes the length slot. Reserve one more for Trailer.
     let slots = response_capacity(close, length)
@@ -152,9 +160,19 @@ priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, clos
             tx.push_str("\r\n")
         }
     }
-    if !chunked && length { tx.push_str("Content-Length: $size\r\n") }
+    if !chunked && length {
+        if unknown { tx.push_str("Transfer-Encoding: chunked\r\n") }
+        else { tx.push_str("Content-Length: $size\r\n") }
+    }
     tx.push_str("\r\n")
     if tx.len() > MAX_SECTION_BYTES { return .Invalid }
+    if res.stream is .Some(_) && plan == SEND_CONTENT {
+        if chunked || unknown {
+            tail.push_str("0\r\n")
+            if chunked { tail.push_bytes(block.view_of()) } else { tail.push_str("\r\n") }
+        }
+        return .Streaming
+    }
     if chunked {
         // RFC 9112 §7.1. Empty content produces just the last chunk.
         if size != 0 {
@@ -176,6 +194,10 @@ priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, clos
 
 pub trait Handler {
     fn handle(app: Self, req: Request, mut res: Response);
+
+    /// Return true only after all writes succeed. The borrowed callback
+    /// waits for socket capacity and cannot escape the response.
+    fn produce(_app: Self, _req: Request, _write: [u8] -> bool) -> bool { false }
 }
 
 priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
@@ -221,9 +243,14 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             Handler.handle(app, req.request, mut res)
-            match encode_response(mut tx, res, req.head_only, req.close, req.te, req.willing) {
+            let tail = std.bytes.Bytes.new()
+            match encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing) {
                 .Invalid => { status = 500 },
                 .Buffered => transmit(peer, tx, deadline(options.write_timeout_ms))?,
+                .Streaming => {
+                    let .Some(stream) = res.stream else { return }
+                    if !produce_response(peer, app, req.request, stream, tx, tail, deadline(options.write_timeout_ms))? { return }
+                },
                 .SeparateBody => transmit_pair(peer, tx.view_of(), res.body, deadline(options.write_timeout_ms))?,
             }
         }

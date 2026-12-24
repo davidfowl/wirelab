@@ -12,7 +12,28 @@ Implement `wire.Handler` on a shareable type and provide `std.tasks.PoolTasks` a
 
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 
-Handlers build the full body in `Response.body`. For a fixed-length response, the writer appends the body to the encoded head if it fits in the spare buffer capacity. Otherwise it passes both buffers to `Net.send_vectored2`, avoiding a second body copy. A short write resumes at the first unsent byte under the original deadline. Chunked responses still assemble the body and trailer block in the output buffer.
+Buffered handlers build the full body in `Response.body`. For a fixed-length response, the writer appends the body to the encoded head if it fits in the spare buffer capacity. Otherwise it passes both buffers to `Net.send_vectored2`, avoiding a second body copy. A short write resumes at the first unsent byte under the original deadline. Buffered chunked responses still assemble the body and trailer block in the output buffer.
+
+## Streaming a response
+
+```blood
+@derive(Copy)
+struct App {}
+
+impl wire.Handler for App {
+    fn handle(_app: App, _req: wire.Request, mut res: wire.Response) {
+        res.stream = .Some(wire.Stream { length: .Some(3) })
+    }
+
+    fn produce(_app: App, _req: wire.Request, write: [u8] -> bool) -> bool {
+        write(b"a") && write(b"\r\n")
+    }
+}
+```
+
+For an unknown length use `wire.Stream {}`. Leave `res.body` empty. The server validates the head and trailers before calling the producer and skips it on HEAD. A known length remains binding if negotiated trailers select chunked framing. Each nonempty write produces one chunk in that mode. An empty write cannot finish the message.
+
+The [writer](response_stream.blood) borrows the bytes until the call returns. It uses a nonblocking descriptor and waits on poll for capacity. All writes share one deadline. The callback is sequential, and the deadline cannot interrupt computation inside the handler. Return false on failure. Ignoring a failed write still suppresses the last chunk and prevents reuse. The default producer returns false. See the [test application](../../tests/library/blood/main.blood) and [completion proof](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
 ## Protocol fixture
 

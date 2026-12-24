@@ -26,7 +26,7 @@ def strings(items):
     return isinstance(items, list) and items and all(isinstance(x, str) and x.strip() for x in items)
 
 
-def plans(config, required):
+def plans(config, required, full):
     require(isinstance(config, dict) and set(config) == {"version", "candidates"}
             and config["version"] == 1 and isinstance(config["candidates"], list)
             and config["candidates"], "expected a version 1 manifest with candidates")
@@ -46,8 +46,10 @@ def plans(config, required):
             for profile in adapter["profiles"]:
                 require(profile in run.PROFILES and profile not in groups, f"{name} unknown or repeated {profile}")
                 groups[profile] = (adapter["command"], port)
-        missing = set(required) - groups.keys()
+        missing = set(run.PROFILES if name in full else required) - groups.keys()
         require(not missing, f"{name} missing required profiles {sorted(missing)}")
+    unknown = set(full) - groups_by_name.keys()
+    require(not unknown, f"missing required candidates {sorted(unknown)}")
     return groups_by_name
 
 
@@ -84,8 +86,8 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def report(manifest, vectors, required):
-    candidates = plans(json.loads(manifest, object_pairs_hook=unique), required)
+def report(manifest, vectors, required, full=()):
+    candidates = plans(json.loads(manifest, object_pairs_hook=unique), required, full)
     spec = json.loads(vectors, object_pairs_hook=unique)
     require(spec["version"] == 1, "unsupported vector version")
     ids = [c["id"] for c in spec["cases"]]
@@ -96,7 +98,7 @@ def report(manifest, vectors, required):
     rows = [row for candidate in results.values() for row in candidate]
     return dict(version=1, manifestSha256=digest(manifest), vectorsSha256=digest(vectors),
                 observerSha256=digest(Path(run.__file__).read_bytes()), suiteSha256=digest(Path(__file__).read_bytes()),
-                required=sorted(set(required)), candidates=results,
+                required=sorted(set(required)), requireAllFor=sorted(set(full)), candidates=results,
                 passedSchedules=sum(row["passedSchedules"] for row in rows),
                 failedProfiles=sum(row["status"] == "failed" for row in rows),
                 untestedProfiles=sum(row["status"] == "untested" for row in rows))
@@ -106,9 +108,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--require", choices=run.PROFILES, action="append", default=[])
+    parser.add_argument("--require-all-for", metavar="NAME", action="append", default=[],
+                        help="require this named candidate and every profile on it")
     args = parser.parse_args()
     try:
-        result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require)
+        result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require, args.require_all_for)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))

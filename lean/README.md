@@ -13,6 +13,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 | Waiting for 100 Continue | [ContinueWait](ContinueWait.lean) · [portable adapter](../conformance/ContinueAdapter.lean) | [ContinueDecision](ContinueDecision.lean) · [artifact checks](../evidence/check-upload-decision.py) |
 | Final response ownership | [Outstanding](Outstanding.lean) | [103 counterexample](../evidence/OUTSTANDING.md) |
 | Pipelined PUT and GET | [PipelineEffects](PipelineEffects.lean) · [EmitPipeline](EmitPipeline.lean) | [Two-key histories](../comparison/boundary/histories.py) · [TLA+ schedules](../spec/PIPELINING.md) |
+| Streaming response completion | [StreamLength](StreamLength.lean) · [StreamCommit](StreamCommit.lean) | [Rattle clauses and Blood IR](StreamDecision.lean) · [.NET debit](StreamLengthIL.lean) |
 | Buffered response framing | [Outbound](Outbound.lean) · [OutboundIL](OutboundIL.lean) · [Final field and suffix](ResponseLength.lean) | [Native decision, .NET CIL and Blood IR](../spec/OUTBOUND.md) |
 | Response field bytes, order and segmentation | [ResponseField](ResponseField.lean) · [FieldValue](FieldValue.lean) · [ResponseHead](ResponseHead.lean) | [What changes without changing the length?](../spec/RESPONSE-FIELDS.md) |
 | Response field count and byte budget | [ResponseBudget](ResponseBudget.lean) · [Sections](Sections.lean) | [Exact fit and one-byte excess](../spec/SECTIONS.md#how-many-fields-can-a-handler-return) |

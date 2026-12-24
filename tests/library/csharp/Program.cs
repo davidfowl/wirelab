@@ -31,6 +31,9 @@ if (args is ["response-writer"])
     return;
 }
 
+// The streaming benchmark can omit the deliberate scheduler handoff.
+// Every transport operation is still awaited in either configuration.
+bool yieldBetweenWrites = args is not [_, "--no-yield"];
 var options = new ServerOptions { Port = int.Parse(args[0]), MaxRequests = 2, MaxBodyBytes = 3, MaxBufferedBodyBytes = 4 };
 var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 await HttpServer.ListenAsync(options, (request, _) =>
@@ -55,14 +58,8 @@ await HttpServer.ListenAsync(options, (request, _) =>
             await release.Task.WaitAsync(token);
             await body.WriteAsync(request.Body[1..]);
         }, request.Body.Length),
-        "/stream" or "/stream/fail" or "/stream/fixed" => HttpResponse.Stream(async (body, token) =>
-        {
-            await body.WriteAsync(1, span => { span[0] = (byte)'a'; return 1; });
-            await Task.Yield();
-            token.ThrowIfCancellationRequested();
-            if (request.Path == "/stream/fail") throw new IOException("Stopped after the first write");
-            await body.WriteAsync(2, span => { "\r\n"u8.CopyTo(span); return 2; });
-        }, request.Path == "/stream/fixed" ? 3 : null),
+        "/stream" or "/stream/fail" or "/stream/fixed" or "/stream/empty" or "/stream/over"
+            or "/stream/short" or "/stream/tail" or "/stream/tail-short" => StreamResponse(request.Path, yieldBetweenWrites),
         "/length" => new HttpResponse(200) { Headers = { new("CoNtEnT-LeNgTh", "3") } },
         "/coding" => new HttpResponse(200) { Headers = { new("Transfer-Encoding", "chunked") } },
         "/newline" => new HttpResponse(200) { Headers = { new("X-Test", "a\r\nb") } },
@@ -73,6 +70,35 @@ await HttpServer.ListenAsync(options, (request, _) =>
     };
     return ValueTask.FromResult(response);
 });
+
+static HttpResponse StreamResponse(string path, bool yieldBetweenWrites)
+{
+    int? length = path switch
+    {
+        "/stream/fixed" or "/stream/short" or "/stream/tail" or "/stream/tail-short" => 3,
+        "/stream/over" => 2,
+        _ => null
+    };
+    var response = HttpResponse.Stream(async (body, token) =>
+    {
+        if (path == "/stream/empty") { await body.WriteAsync(ReadOnlyMemory<byte>.Empty); return; }
+        await body.WriteAsync(1, span => { span[0] = (byte)'a'; return 1; });
+        if (yieldBetweenWrites) await Task.Yield();
+        token.ThrowIfCancellationRequested();
+        await body.WriteAsync(ReadOnlyMemory<byte>.Empty);
+        if (path == "/stream/fail") throw new IOException("Stopped after the first write");
+        if (path is "/stream/short" or "/stream/tail-short") return;
+        if (path == "/stream/over")
+        {
+            try { await body.WriteAsync("bc"u8.ToArray()); } catch (InvalidOperationException) { }
+            try { await body.WriteAsync("b"u8.ToArray()); } catch (InvalidOperationException) { }
+            return;
+        }
+        await body.WriteAsync(2, span => { "\r\n"u8.CopyTo(span); return 2; });
+    }, length);
+    if (path is "/stream/tail" or "/stream/tail-short") response.Trailers.Add(new("X-End", "yes"));
+    return response;
+}
 
 static HttpResponse Budget(HttpRequest request)
 {

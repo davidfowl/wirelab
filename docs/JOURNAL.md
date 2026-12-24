@@ -1516,3 +1516,13 @@ We could report 405 passing schedules while leaving a basic question unanswered.
 The [project manifest](../conformance/project.json) separates the three public libraries from their direct client fixtures. The libraries ran 127, 124 and 124 schedules. The other 30 came from the fixtures. All three public clients ran the same tests. Only C# ran the three streaming server schedules.
 
 The [portable runner](../conformance#replay-a-project-in-ci) records a missing adapter as untested. A failed case retains its error and the IDs of the cases that never ran. A startup failure leaves the entire profile outstanding. Require the profiles your project promises in CI so removing one cannot silently turn a failure into a pass.
+
+## 111 · The length disappeared from the wire. Did the promise disappear too?
+
+A handler promises three bytes and adds an optional trailer. A client offers to receive trailers. The server switches to chunked framing and removes Content-Length. If the producer writes just one byte and returns, an unconditional zero chunk turns an incomplete application result into a perfectly framed HTTP response.
+
+We split the decision in two. Choose framing from the request, status and metadata. Keep the producer's original byte budget until completion. [StreamCommit](../lean/StreamCommit.lean) now covers failure, missing length and a producer that ignores a rejected write and retries. [The wire cases](../conformance#streaming-server-adapter) check the resulting bytes and the fate of the next request.
+
+The [Blood callback](../src/blood#streaming-a-response) and [Rattle writer](../src/rattle#streaming-a-response) brought all three libraries to eleven streaming schedules each. We now require every profile for each named library in CI. The separate client fixtures cover their own ten schedules apiece. A passing run contains 405 public library schedules and 30 fixture schedules.
+
+The [CPU and memory experiment](../bench/STREAMING.md) also changed the next question. Removing an explicit scheduler yield from the C# test producer had no consistent effect across framing modes. The worker models, runtime and connection setup differ. We still need to isolate where the CPU goes and measure behavior when writers stay blocked.

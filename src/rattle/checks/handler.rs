@@ -51,6 +51,32 @@ fn handle(request: Request) -> Response {
             }
             return response;
         }
+        "/stream" | "/stream/fixed" | "/stream/fail" | "/stream/short" | "/stream/over"
+        | "/stream/tail" | "/stream/tail-short" | "/stream/empty" => {
+            let trailers = request.path().starts_with("/stream/tail");
+            let length = match request.path() {
+                "/stream/fixed" | "/stream/short" | "/stream/tail" | "/stream/tail-short" => Some(3),
+                "/stream/over" => Some(2),
+                _ => None,
+            };
+            let mut response = Response::stream(200, length, move |body| {
+                if request.path() == "/stream/empty" { return body.write(b""); }
+                body.write(b"a")?;
+                body.write(b"")?;
+                match request.path() {
+                    "/stream/fail" => Err(std::io::ErrorKind::Other.into()),
+                    "/stream/short" | "/stream/tail-short" => Ok(()),
+                    "/stream/over" => {
+                        let _ = body.write(b"bc");
+                        let _ = body.write(b"b");
+                        Ok(())
+                    }
+                    _ => body.write(b"\r\n"),
+                }
+            });
+            if trailers { response.trailers.push(("X-End".to_owned(), b"yes".to_vec())); }
+            return response;
+        }
         "/length" => ("CoNtEnT-LeNgTh", "3"),
         "/coding" => ("Transfer-Encoding", "chunked"),
         "/newline" => ("X-Test", "a\r\nb"),
