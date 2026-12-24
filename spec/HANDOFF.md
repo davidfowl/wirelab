@@ -28,6 +28,8 @@ It does not implement WebSocket or any second HTTP version.
 
 ## Ownership
 
+[The cancellation race](RETIREMENT.md#when-does-the-switch-take-effect) starts with a valid switching response. A transport can return that response after the caller has cancelled. The C# client checks cancellation again before attempting to transfer ownership.
+
 1. A bounded HTTP reader may receive bytes beyond the header terminator.
 2. Validate the transition and finish writing the switching head before
    starting the new protocol. A failed write cannot authorize another HTTP

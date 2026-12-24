@@ -4,6 +4,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 
 | Topic | Start here | Connection to executable code |
 | --- | --- | --- |
+| [Which claimant owns the transport?](../spec/RETIREMENT.md) | [Retirement](Retirement.lean) | [Extracted .NET 11 operands](../evidence/check-retirement.py) |
 | [Delivery after retirement](../spec/DELAYED-DELIVERY.md) | [DelayedDelivery](DelayedDelivery.lean) · [PipelineWrite](PipelineWrite.lean) | [Two store orders](../comparison/boundary/pressure.py) |
 | [Partial batch writes](../spec/CLIENT-PIPELINE.md#what-if-the-write-stops-at-byte-32) | [PipelineWrite](PipelineWrite.lean) · [VectoredWrite](VectoredWrite.lean) · [PhaseClock](PhaseClock.lean) | [Late completion controls](../evidence/check-pipeline-write.py) |
 | [Pipeline ownership](../spec/CLIENT-PIPELINE.md) | [Outstanding](Outstanding.lean) · [ClientPipeline](ClientPipeline.lean) | [Three decision checks](ClientPipelineNative.lean) · [index and caller checks](../spec/CLIENT-PIPELINE.md#a-correct-helper-can-receive-the-wrong-question) |

@@ -50,7 +50,7 @@ namespace Http11
             finally
             {
                 if (reusable) Interlocked.CompareExchange(ref state, Ready, Busy);
-                else await DisposeAsync();
+                else await RetireAsync();
             }
         }
     }

@@ -304,6 +304,10 @@ python conformance/run.py stream -- dotnet tests/library/csharp/bin/Release/net1
 
 [Deterministic checks](csharp/AsyncResponseChecks.cs) pause the second transport call, attempt an overlapping write, abandon a pending operation, cancel, and try a retained writer after the producer has returned. They also check short and oversized producers, empty writes, HEAD and negotiated trailers. The [independent observer](../../conformance) checks eleven wire outcomes on each public library. The [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs) producers include a deliberate retry after a rejected write. [Why that matters](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
+## Retirement in C#
+
+Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll retirement` to check [the primary outcome and transport ownership](../../spec/RETIREMENT.md). The 33 local checks cover synchronous and asynchronous cleanup faults, late completion at four points in four client operations and explicit disposal with and without a protocol switch.
+
 ## Blocked pipeline writes
 
 After building the three library check programs on Linux, run from the repository root.

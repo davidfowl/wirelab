@@ -506,3 +506,19 @@ The [configuration](DelayedDelivery.cfg) checks 11 distinct states, 16 generated
 | Require one fixed version in all orders | OldOnly and NewOnly each fail in a different order |
 
 Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The [checker](../conformance/check.py) validates counterexample endpoints. The [store comparison](../spec/DELAYED-DELIVERY.md) exercises both results in separate runs. This model abstracts TCP, timers and parsing. It assumes a single atomic store read and successful recovery.
+
+## Retirement and handoff
+
+[Retirement](Retirement.tla) starts after I/O has begun. An explicit disposer can race a final result or a protocol handoff. The model distinguishes the token sample from the atomic claim, the start of transport disposal from its completion and the exchange result from the cleanup diagnostic. The actor that starts disposal owns its result. The model abstracts ordinary exchange outcomes and only models the cancellation sample for handoff.
+
+The [configuration](Retirement.cfg) reached 104 distinct states, 196 generated, with one worker and seed 1. Weak fairness of Work prevents permanent stuttering. The actions form finite stages with at most one cancellation, one explicit claim and one cleanup. If cleanup is pending it must eventually succeed or fail. Done has a terminal self-loop. This excludes transports that never return.
+
+| Change | Counterexample |
+|---|---|
+| Ignore a positive cancellation sample | Sampled fails when the caller receives the stream |
+| Claim a stream after explicit disposal won | OneOwner fails with cleanup already started |
+| Return before automatic disposal finishes | Joined fails while disposal is pending |
+| Replace the primary outcome with a cleanup error | Primary fails. Omitting it admits the mutation. |
+| Forbid handoff whenever cancellation has happened by publication | Absolute fails when cancellation arrives between sample and claim |
+
+The [portable runner](../conformance/check.py) checks violation names and final state fields. Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. [Public regressions and the Release code check](../spec/RETIREMENT.md) exercise the corresponding client decisions. There is no deterministic application hook between the sample and atomic claim. The Absolute counterexample is model evidence.

@@ -44,7 +44,7 @@ def run(work):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
 
 
-def control(work, stage, failure):
+def control(work, stage, failure, *, remove_read_guard=False):
     shutil.copy(ROOT / "global.json", work)
     for path in ("src/csharp", "tests/library/csharp"):
         shutil.copytree(ROOT / path, work / path, ignore=shutil.ignore_patterns("bin", "obj"))
@@ -56,6 +56,13 @@ def control(work, stage, failure):
     if code.count(section) != 1:
         raise ValueError("missing cancellation checks")
     source.write_text(code.replace(section, call + statement if stage == "write" else statement + call))
+    if remove_read_guard:
+        reader = work / "src/csharp/Wire.cs"
+        before = reader.read_text()
+        guard = statement + "        pos = 0;\n"
+        if before.count(guard) != 1:
+            raise ValueError("missing read checkpoint")
+        reader.write_text(before.replace(guard, "        pos = 0;\n"))
     subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release",
                     "--disable-build-servers", "-p:UseSharedCompilation=false"],
                    cwd=work, check=True, timeout=240)
@@ -67,15 +74,20 @@ def control(work, stage, failure):
     else:
         raise RuntimeError("CIL inspection missed a removed check")
     test = run(work)
+    if failure is None:
+        test.check_returncode()
+        print("CIL rejected the missing flush checkpoint. The read guard still stopped the socket call.")
+        return
     if not test.returncode or failure not in test.stdout:
         raise RuntimeError(test.stdout[:1000])
-    print(f"Both CIL inspection and the pending I/O probe rejected missing {stage} checkpoint.")
+    removed = "flush and read guards" if remove_read_guard else "write guard"
+    print(f"CIL inspection and the pending I/O probe rejected missing {removed}.")
 
 
 if __name__ == "__main__":
     checkpoints(ROOT / OUTPUT / "Http11.dll")
     run(ROOT).check_returncode()
-    for stage, failure in (("write", b"Cancelled pipeline continued or retained the transport"),
-                           ("flush", b"Read after cancellation")):
+    for stage, failure, both in (("write", b"Cancelled pipeline continued or retained the transport", False),
+                                 ("flush", None, False), ("flush", b"Read after cancellation", True)):
         with TemporaryDirectory() as directory:
-            control(Path(directory), stage, failure)
+            control(Path(directory), stage, failure, remove_read_guard=both)

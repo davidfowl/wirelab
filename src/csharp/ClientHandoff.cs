@@ -45,6 +45,9 @@ public sealed partial class ClientConnection
             timeout.Token.ThrowIfCancellationRequested();
             attempted = true;
             var result = await wire.SwitchAsync(protocol, options.MaxInterim);
+            // A stream may return a valid switching head after cancellation.
+            // Sample the exchange token before committing to the new owner.
+            timeout.Token.ThrowIfCancellationRequested();
             // DisposeAsync and the new protocol compete for one ownership
             // transition. Never return a stream if disposal already won.
             if (Interlocked.CompareExchange(ref state, Closed, Busy) != Busy)
@@ -54,7 +57,7 @@ public sealed partial class ClientConnection
         finally
         {
             if (!attempted) Interlocked.CompareExchange(ref state, Ready, Busy);
-            else if (Volatile.Read(ref state) == Busy) await DisposeAsync();
+            else if (Volatile.Read(ref state) == Busy) await RetireAsync();
         }
     }
 }

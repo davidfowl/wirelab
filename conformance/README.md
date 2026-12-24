@@ -414,6 +414,12 @@ Test every prefix from the six EOF vectors with both endings. Deliver the prefix
 
 The project adapters implement the same input protocol with a [Blood network effect](https://github.com/davidfowl/http11/blob/main/tests/library/blood/window.blood), a [native Rattle transport](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/window.rs) and a [.NET stream](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/WindowProbe.cs). Keep the expected answers out of these adapters.
 
+### Check retirement and cancellation
+
+[Retirement.lean](../lean/Retirement.lean) models a busy connection that can be released or transferred. Supply the constants from your close and claim decisions, prove `Valid` and apply `firstOwner`. Implementations using different state representations can target `winners` directly. [Retirement.tla](../tla/Retirement.tla) separates the cancellation sample from the ownership change. Run both with the proof commands below.
+
+For a local adapter, let write, flush and read each report success after cancellation. Count the next operation, including calls that would immediately fail. Try a partial response head and a complete switching response with an opaque suffix. A cancellation observed at the handoff checkpoint must prevent publication. Also exercise a close that throws immediately and one that fails after suspension. Check the original result, the separate cleanup error, the delivered response count and refusal of another request. Explicit disposal belongs to its caller. Language-specific lifetime tests are separate from the wire schedule totals.
+
 ### Transfer a client connection
 
 A client can accept a tunnel and still lose the first byte. Give the HTTP reader `HTTP/1.1 200 OK\r\n\r\n` followed by bytes `00 ff` in answer to CONNECT. The head ends at byte 19. In the table, each transport read supplies as many bytes as fit, up to its width.

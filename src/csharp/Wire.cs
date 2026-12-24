@@ -30,6 +30,9 @@ sealed partial class Wire(Stream transport, CancellationToken token) : IDisposab
     async ValueTask Fill()
     {
         if (pos < end) return;
+        // A partial read can finish after cancellation on a custom stream.
+        // Do not start a second read for the rest of the line.
+        token.ThrowIfCancellationRequested();
         pos = 0;
         end = await transport.ReadAsync(ReadWindow, token);
         if (end == 0) throw new EndOfStreamException();

@@ -44,7 +44,9 @@ sealed partial class Wire
     internal async Task<ClientHandoff> SwitchAsync(string? protocol, int maxInterim)
     {
         await transport.WriteAsync(output.Written, token);
+        token.ThrowIfCancellationRequested();
         await transport.FlushAsync(token);
+        token.ThrowIfCancellationRequested();
         responseFields = [];
         await AcceptSwitch(protocol == null, protocol, maxInterim);
         // The pooled HTTP buffer is cleared on disposal. Retain just the unread

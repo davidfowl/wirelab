@@ -1804,3 +1804,13 @@ We had proved a statement about the bytes the sender accepted. We still needed t
 We added a deliberately false conjecture to TLC. Once the client retires, the server can never dispatch the old GET. TLC refuted it even with replay forbidden. The [new Lean proof](../lean/DelayedDelivery.lean) separates the byte boundary from the version of the value at that boundary.
 
 [Replaying the same bytes](../spec/DELAYED-DELIVERY.md) against seven stores made the distinction visible. If an independent PUT finished before the final bytes were released, the old GET read the new value. Moving the PUT after the GET reply restored the old value. A caller can safely retire a connection and still know very little about the work it left behind.
+
+## 141 · A failed close erased a 204
+
+We made a duplex stream throw from disposal. A complete 204 disappeared. A failed write and a cancelled pipeline also reported the close error. All three had correctly retired the connection. Our previous tests could check the bytes and ownership and still miss what the caller learned.
+
+[The C# client](../spec/RETIREMENT.md) now preserves the primary result and records a separate automatic cleanup failure. A second experiment cancelled while a custom stream was returning a valid CONNECT or Upgrade head. Both calls used to return a live stream. We added a final token check. TLC refuted our first wording because cancellation can still arrive between that sample and the atomic claim.
+
+We extracted the claim and disposal constants from Release code. Lean rejected a change that left the HTTP client busy after handing the stream to another owner. It accepted a change that rethrew the cleanup error. The ownership theorem had no requirement about exception precedence. A separate TLC invariant and a public test both caught that change.
+
+One earlier control changed meaning. Removing the post-flush check now passes the transport test because the reader also checks cancellation before fetching bytes. The instruction check still detects the omission. Removing both guards lets the pending flush start a read, which the transport test detects again.

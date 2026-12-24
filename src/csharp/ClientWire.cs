@@ -105,10 +105,12 @@ sealed partial class Wire
         int remaining = options.MaxInterim;
         clientBodyLimit = options.MaxResponseBodyBytes;
         await transport.WriteAsync(output.Written, token);
+        token.ThrowIfCancellationRequested();
         responseFields = [];
         if (request.ExpectContinue)
         {
             await transport.FlushAsync(token);
+            token.ThrowIfCancellationRequested();
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
             wait.CancelAfter(options.ContinueTimeout);
             while (await AwaitResponseStartAsync(wait.Token))
@@ -130,6 +132,7 @@ sealed partial class Wire
         if (request.Body.IsEmpty && (request.Upload == null || request.Upload.Length == 0))
         {
             await transport.FlushAsync(token);
+            token.ThrowIfCancellationRequested();
             return await ReadClientReplyAsync(request.Method, remaining, null);
         }
 

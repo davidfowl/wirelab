@@ -229,7 +229,7 @@ bool switching=args is ["switch",_];
 bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
-bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync",_];
+bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
 var asm=Assembly.LoadFile(Path.GetFullPath(upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
@@ -279,6 +279,9 @@ if (upgradeFields) {
         !caller.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { fields }))
         throw new InvalidDataException("Unexpected trailer serializer signature");
     method = args[0] == "declaration" ? append : caller;
+} else if (args is ["DisposeAsync",_]) {
+    method=asm.GetType("Http11.ClientConnection",true)!.GetMethod("DisposeAsync")!;
+    if (method.GetMethodBody()!.ExceptionHandlingClauses.Count != 0) throw new InvalidDataException();
 } else if (chunk) {
     method=wire.GetMethod("Chunk",BindingFlags.NonPublic|BindingFlags.Static)!;
     if (method.ReturnType!=typeof(int) || method.GetMethodBody()!.ExceptionHandlingClauses.Count!=0 ||
@@ -295,7 +298,8 @@ if (upgradeFields) {
     var sessionName=dispatch ? args[0] : switching ? "AcceptSwitch" : ordinary ? "Head" : "Session";
     var visibility=sessionName=="Upload" ? BindingFlags.Public|BindingFlags.Instance : sessionName is "RequestOnce" or "Exchange" ? BindingFlags.Public|BindingFlags.Static :
         BindingFlags.NonPublic|BindingFlags.Instance;
-    var session=wire.GetMethod(sessionName,visibility)!;
+    var owner = sessionName is "HandoffAsync" ? asm.GetType("Http11.ClientConnection", true)! : wire;
+    var session=owner.GetMethod(sessionName,visibility)!;
     var machine=session.GetCustomAttribute<AsyncStateMachineAttribute>()!.StateMachineType;
     method=machine.GetInterfaceMap(typeof(IAsyncStateMachine)).TargetMethods.Single(m=>m.Name.EndsWith("MoveNext"));
 }

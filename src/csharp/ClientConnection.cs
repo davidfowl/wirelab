@@ -107,8 +107,21 @@ public sealed partial class ClientConnection : IAsyncDisposable
         finally
         {
             if (reusable) Interlocked.CompareExchange(ref state, Ready, Busy);
-            else await DisposeAsync();
+            else await RetireAsync();
         }
+    }
+
+    /// <summary>Failure of automatic transport disposal, observable after the
+    /// exchange completes. Explicit disposal reports errors to its caller.</summary>
+    public Exception? RetirementError { get; private set; }
+
+    // A completed final stays complete (RFC 9112 §9.2). A failed request
+    // must also keep its original error, including caller cancellation.
+    // DisposeAsync revokes send permission before entering transport code.
+    async ValueTask RetireAsync()
+    {
+        try { await DisposeAsync(); }
+        catch (Exception error) { RetirementError = error; }
     }
 
     public ValueTask DisposeAsync() =>

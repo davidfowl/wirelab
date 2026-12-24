@@ -2,6 +2,8 @@
 
 For a [client application](../../../examples/client#c-on-net-11), pass an already connected duplex stream to [ClientConnection](../ClientConnection.cs). It owns the stream. For uploads the transport must support a concurrent read and write and honor cancellation. See [half-close behavior](../../../examples/client#when-the-origin-answers-during-an-upload). Await `SendAsync` with a `ClientRequest` to receive a complete `ClientResponse` with separate headers and trailers.
 
+When a response or failure retires the connection, await the operation and check `client.RetirementError` for a separate cleanup failure. A failed automatic close preserves the response or original exception. The client cannot send again. An explicit `DisposeAsync` that starts the close reports its own error directly. [Ownership and cancellation](../../../spec/RETIREMENT.md).
+
 Use [PipelineAsync](../ClientPipeline.cs) to send a bounded batch of bodyless GET, HEAD or OPTIONS requests. The connection awaits one callback per complete final response. [Example and ownership rules](../../../examples/client#pipeline-a-batch).
 
 Use [ClientUpload](../../../examples/client#stream-a-request-in-c) to stream a known prefix or a chunked request through EOF. Both request forms honor `ClientOptions.MaxRequestBodyBytes`. The caller owns the source and any unsent suffix.
