@@ -2,6 +2,8 @@
 
 The [client API](src/connection.rs) takes a connected TCP stream and sends one `ClientRequest` at a time. A short body write starts a scoped writer so the reader can observe refusals. See the [native client](../../examples/client#native-rattle) and [executable](examples/client_example.rs).
 
+[ClientConnection::download](../../examples/client#download-into-a-destination) writes decoded content into a borrowed `Write` destination. The call is synchronous. Check the final status before publishing the output. A failure can leave a prefix.
+
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
 ## Switching protocols

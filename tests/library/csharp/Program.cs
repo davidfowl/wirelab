@@ -30,9 +30,9 @@ if (args is ["--handoff", var kind, var address])
     return;
 }
 
-if (args is ["--window"])
+if (args is ["--window" or "--download"])
 {
-    await WindowProbe.Run();
+    await WindowProbe.Run(args[0] == "--download");
     return;
 }
 
@@ -57,6 +57,7 @@ if (args is [var port, "--dispatch", var mode])
 if (args is ["client"])
 {
     await ClientChecks.Check();
+    await DownloadChecks.Check();
     await HandoffProbe.Check();
     await ClientUploadChecks.Check();
     return;

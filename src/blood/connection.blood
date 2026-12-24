@@ -91,6 +91,34 @@ priv struct ClientRead {
 }
 
 pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    client_send(mut client, req, false, |_bytes: [u8]| -> bool { false })?
+}
+
+pub struct ClientDownload {
+    pub status: u16,
+    pub headers: Vec<Field>,
+    pub trailers: Vec<Field>,
+    pub bytes_written: u64,
+}
+
+/// Writes borrow decoded bytes only for the call. Return false to abort.
+/// Publish the destination only after a successful receipt, including trailers.
+pub fn ClientConnection.download(mut client: ClientConnection, req: ClientRequest, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let count: u64 = 0
+    let result = client_send(mut client, req, true, |data: [u8]| -> bool {
+        if !write(data) { return false }
+        count += data.len
+        true
+    })?
+    let .Some(reply) = move result else { return .None }
+    .Some(ClientDownload {
+        status: reply.status, bytes_written: count,
+        headers: std.mem.replace<Vec<Field>>(mut reply.headers, []),
+        trailers: std.mem.replace<Vec<Field>>(mut reply.trailers, []),
+    })
+}
+
+priv fn client_send(mut client: ClientConnection, req: ClientRequest, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let ms = client.options.exchange_timeout_ms
     let pause = client.options.continue_timeout_ms
     if pause == 0 || pause > MAX_TIMEOUT_MS { return .None }
@@ -105,14 +133,14 @@ pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -
         transmit(client.peer, tx, until)?
         let limit = deadline(pause)
         state.wait_until = if limit < until { limit } else { until }
-        let reply = client_reply(client.peer, false, false, until, mut state)?
+        let reply = client_reply(client.peer, false, false, until, mut state, streaming, write)?
         if !state.release { return move reply }
         if std.sys.Clock.now() >= until || std.tasks.scope_cancelled() { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
         state.wait_until = 0
     } else {
         sent = transmit_head(client.peer, tx.view_of(), req.body, until)?
     }
-    let result = client_exchange(client.peer, req, sent, until, mut state)?
+    let result = client_exchange(client.peer, req, sent, until, mut state, streaming, write)?
     client.ready = state.ready
     move result
 }
@@ -127,14 +155,14 @@ priv fn client_reuse(closing: bool, buffered: u64) -> bool {
     !closing && buffered == 0
 }
 
-priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, until: u64, mut state: ClientRead) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let head = req.method == "HEAD"
     if sent == req.body.len() {
-        return client_reply(peer, head, false, until, mut state)?
+        return client_reply(peer, head, false, until, mut state, streaming, write)?
     }
     scope {
         let writer = fork { try transmit_from(peer, req.body, sent, until) }
-        let read = try client_reply(peer, head, true, until, mut state)
+        let read = try client_reply(peer, head, true, until, mut state, streaming, write)
         let reply = match read {
             .Err(e) => {
                 std.sys.Net.shutdown_write(peer) ?? ()
@@ -164,7 +192,7 @@ priv fn continue_action(status: u64, remaining: u64) -> ContinueAction {
     .Wait
 }
 
-priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let waiting = state.wait_until != 0
     loop {
         // RFC 9110 §10.1.1. Wait only between complete heads. A partial
@@ -195,7 +223,10 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         let refused = stop_upload(status, writing)
         if waiting || refused { std.sys.Net.shutdown_write(peer) ?? () }
         let body = std.bytes.Bytes.new()
-        if body_in(peer, mut state.rx, mut msg, mut body, until)? != 0 || !may_publish(status, body.len()) { return .None }
+        // RFC 9110 §15.3.6. Apply the content prohibition before
+        // delivery while retaining the normal 205 framing and trailers.
+        if streaming && !may_publish(status, 1) { msg.max_body = 0 }
+        if body_to(peer, mut state.rx, mut msg, mut body, until, streaming, write)? != 0 || !may_publish(status, body.len()) { return .None }
         state.ready = client_reuse(waiting || refused || msg.close, state.rx.len())
         // RFC 9110 §6.5.1. Keep trailers separate.
         return .Some(Response {

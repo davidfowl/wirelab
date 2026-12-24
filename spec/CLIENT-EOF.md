@@ -161,4 +161,4 @@ python evidence/check-client-boundary.py
 python comparison/eof/run.py ../comparisons/h11
 ```
 
-Open questions include OS delivery during TCP resets, explicit application cancellation, streaming delivery through the public APIs and a proof that each compiled reader reaches exactly the boundary supplied to the model.
+The [download observer](DOWNLOAD.md) records writes before failure across all three public clients. OS delivery during TCP resets, cross-transport cancellation and proof that each compiled reader reaches exactly the modeled boundary remain open.

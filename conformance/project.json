@@ -5,6 +5,7 @@
       "name": ".NET 11",
       "serverHandoff": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--server-handoff"],
       "handoff": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--handoff"],
+      "download": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--download"],
       "controlledReads": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["dotnet", "examples/csharp/bin/Release/net11.0/Example.dll"]},
@@ -19,6 +20,7 @@
       "name": "Blood",
       "serverHandoff": ["tests/library/blood/checks", "--server-handoff"],
       "handoff": ["tests/library/blood/checks", "--handoff"],
+      "download": ["tests/library/blood/checks", "--download"],
       "controlledReads": ["tests/library/blood/checks", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["examples/blood/hello"]},
@@ -33,6 +35,7 @@
       "name": "Native Rattle",
       "serverHandoff": ["src/rattle/bazel-bin/handler_checks", "--server-handoff"],
       "handoff": ["src/rattle/bazel-bin/handler_checks", "--handoff"],
+      "download": ["src/rattle/bazel-bin/handler_checks", "--download"],
       "controlledReads": ["src/rattle/bazel-bin/handler_checks", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["src/rattle/bazel-bin/hello"]},

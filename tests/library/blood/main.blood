@@ -152,8 +152,8 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             wire.listen(options, SwitchEcho {})?
             return 0
         }
-        if args.len() == 1 && args[0] == "--window" { window_probe(false)?; return 0 }
-        if args.len() == 1 && args[0] == "--handoff" { check_preflight()?; window_probe(true)?; return 0 }
+        if args.len() == 1 && (args[0] == "--window" || args[0] == "--download") { window_probe(false, args[0] == "--download")?; return 0 }
+        if args.len() == 1 && args[0] == "--handoff" { check_preflight()?; window_probe(true, false)?; return 0 }
         if args.len() == 3 && args[0] == "--handoff" {
             let .Some(port) = wire.port_number(args[2]) else { return 2 }
             handoff_echo(args[1], port)?

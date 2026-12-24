@@ -3,7 +3,7 @@ mod capability;
 mod connection;
 mod client_handoff;
 pub use client_handoff::{ClientHandoff, HandoffWriter};
-pub use connection::{ClientConnection, ClientOptions, ClientRequest, ClientTransport};
+pub use connection::{ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTransport};
 pub use phase::TimedRead;
 mod codings;
 mod date;

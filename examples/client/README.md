@@ -10,6 +10,18 @@ dotnet run --project examples/client/csharp -c Release -- 8080 paths GET / HEAD 
 
 The caller connects to the chosen peer and supplies its HTTP authority. The connection owns the transport. Keep request buffers stable until the send finishes. Each successful send returns a complete, buffered final reply with ordered headers, decoded bytes and a separate ordered trailer list.
 
+## Download into a destination
+
+Use these calls in place of the buffered send in each example. Provide a writable destination separate from the HTTP connection. Keep output private until the call completes and you have checked the status. A 404 can have a body. A framing error can leave [a partial or even full file](../../spec/DOWNLOAD.md).
+
+| Client | Call | Successful result |
+|---|---|---|
+| C# | `await client.DownloadAsync(request, destination, cancellationToken)` | `ClientResponse` with an empty `Body` and a non-null `StreamedBytes` count |
+| Blood | `wire.ClientConnection.download(mut client, req, write)?` | `.Some(ClientDownload)` with `bytes_written` |
+| Native Rattle | `client.download(&ClientRequest::new("GET", "/"), &mut destination)?` | `ClientDownload` with `bytes_written` |
+
+In C#, the destination is a `Stream`. The client awaits each write and leaves flushing and disposal to you. Blood calls a [function accepting a borrowed slice](../../tests/library/blood/window.blood) of type `[u8] -> bool`. Return true only after accepting the slice. Rattle takes a `Write` implementation and handles short writes. Both synchronous destinations must bound their own waits. The 16 MiB decoded body ceiling applies to downloads too.
+
 ## C# on .NET 11
 
 ```csharp
@@ -150,7 +162,7 @@ The library starts reading while a body write is pending. A 103 or an early 200 
 - Blood needs the Tasks effect and a task provider. Its first vectored send can include content. A scoped writer resumes at the first unsent byte.
 - Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
 
-The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers and pipelining remain outside these public clients. Server-side handoff still uses [protocol fixtures](../../src#protocol-fixtures). The public connection performs no DNS selection, TLS negotiation or pooling.
+The request head must be written before this monitoring starts. Request bodies are still buffered. Streaming upload producers and pipelining remain outside these public clients. Both public roles support [scoped protocol switches](../../spec/HANDOFF.md). The public connection performs no DNS selection, TLS negotiation or pooling.
 
 ## Repeat the checks
 

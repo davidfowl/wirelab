@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 65 behaviors across eleven network profiles. Scripted [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 65 behaviors across eleven network profiles. Scripted [download](#stream-a-reply), [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -138,6 +138,7 @@ The [project manifest](project.json) is a worked example. Its programs come from
 ```sh
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
@@ -265,6 +266,28 @@ For each vector the origin sends every prefix, including zero bytes and the enti
 | `eof.until-close` | Every orderly FIN after a complete head supplies a valid body boundary, even for the empty body. No reuse. |
 
 The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurate head boundary and encoded length, and an orderly end of input where required. `python conformance/check.py --lean` compares the modeled length and reuse decision to the observer for every offset. This leaves validation of those supplied boundaries and decoding to the implementation. The [worked implementation and mutation](https://github.com/davidfowl/http11/blob/main/spec/CLIENT-EOF.md) show what escapes if the adapter stops after the first error.
+
+### Stream a reply
+
+A download can fail after every decoded byte has arrived. The last chunk, trailers or a destination operation can still be incomplete. [download.py](download.py) tests which **prefix** reached the application, when the first write occurred, whether the operation succeeded and whether the connection accepted another request.
+
+Add `"download": ["./my-client", "--download"]` alongside `adapters` in your manifest. Run `python conformance/suite.py manifest.json --require-download-for my-client` using the candidate name from that file. To run only this adapter, use `python conformance/download.py -- ./my-client --download`.
+
+Each input line is `METHOD WIDTH HEX END`. Use a fresh public client and one request per row. Supply at most WIDTH bytes per read from HEX. A dash means no bytes. After the last byte, return EOF for `fin` or raise a read error for `error`. For `sink`, fail the first nonempty destination write without accepting any bytes. Never pass expected lengths to the client.
+
+Print seven space-separated fields per line.
+
+| Field | Observation |
+|---|---|
+| Status | Final status on completion, otherwise `failed`. |
+| Decoded prefix | Lowercase hex for the bytes the destination accepted, including on failure. Print `-` when empty. |
+| Trailer count | Count in the completed result. Use zero on failure. |
+| First write | Total transport bytes fetched at the first attempted write. Zero for no write. |
+| Fetched | Total transport bytes fetched when the operation ends. |
+| Reuse | `ready` or `refused`. After refusal check that a second request sends nothing. |
+| End | `fin`, `error` or `unread`. A self-delimited message can finish before the next read. |
+
+The 2,447 schedules require prompt delivery of the first available body slice. This is an application policy. [RFC 9112 §§6.3 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) govern framing and incomplete messages. The observer derives payload offsets from annotated fragments, then varies transport cuts without asking the reader to parse its own expected answer. [Download.lean](../lean/Download.lean) assumes correct identification of those fragments. It relates accepted writes, content permission and the wire boundary to completion and reuse. To expose a weak test, defer the first write until completion, or reject a nonempty 205 only after forwarding it.
 
 ### Control the last read
 

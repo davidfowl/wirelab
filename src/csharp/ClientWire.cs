@@ -7,6 +7,10 @@ using Http11;
 
 sealed partial class Wire
 {
+    internal Stream? DownloadDestination { get; init; }
+    int? clientBodyLimit;
+    int downloaded;
+
     internal static bool ClientAuthority(string authority) =>
         authority.Length <= Limits.LineBytes - "Host: ".Length && Host(authority);
 
@@ -91,6 +95,7 @@ sealed partial class Wire
     internal async Task<(ClientResponse Response, bool Reusable)> ExchangeAsync(ClientRequest request, ClientOptions options)
     {
         int remaining = options.MaxInterim;
+        clientBodyLimit = options.MaxResponseBodyBytes;
         await transport.WriteAsync(output.Written, token);
         responseFields = [];
         if (request.ExpectContinue)
@@ -191,11 +196,17 @@ sealed partial class Wire
 
     async Task<ClientResponse> CompleteClientReplyAsync(int status, Mode mode, int size)
     {
-        using var stage = new BodyBuffer();
-        var trailers = await Pump(mode, size, stage);
-        if (!MayPublish(status, stage.Length)) throw new InvalidDataException("Content on 205");
-        // RFC 9110 §6.5.1. Never merge a trailer into the head.
-        return new ClientResponse(status, responseFields!, stage.Retain(),
-            Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
+        // RFC 9110 §15.3.6. A streaming 205 cannot retract content after
+        // the first write. Still parse the last chunk and trailers (§6.5).
+        if (DownloadDestination != null && !MayPublish(status, 1)) clientBodyLimit = 0;
+        using var stage = DownloadDestination == null ? new BodyBuffer() : null;
+        var trailers = await Pump(mode, size, stage, DownloadDestination);
+        token.ThrowIfCancellationRequested();
+        if (!MayPublish(status, stage?.Length ?? downloaded)) throw new InvalidDataException("Content on 205");
+        return new ClientResponse(status, responseFields!, stage?.Retain() ?? default,
+            Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)))
+        {
+            StreamedBytes = stage == null ? downloaded : null
+        };
     }
 }

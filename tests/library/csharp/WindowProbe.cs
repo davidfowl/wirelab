@@ -19,7 +19,23 @@ sealed class WindowProbe(byte[] bytes, int width, string ending) : TestConnectio
         return n;
     }
 
-    public static async Task Run()
+    sealed class Destination(WindowProbe peer, bool reject) : TestConnection([])
+    {
+        public int First { get; private set; }
+        public ReadOnlyMemory<byte> Data => output.WrittenMemory;
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
+        {
+            if (bytes.IsEmpty) throw new Exception("Empty destination write");
+            if (First == 0) First = peer.fetched;
+            if (reject) throw new IOException("Destination refused the write");
+            return base.WriteAsync(bytes, token);
+        }
+
+        public override Task FlushAsync(CancellationToken token) => throw new Exception("Unexpected flush");
+    }
+
+    public static async Task Run(bool download)
     {
         while (await Console.In.ReadLineAsync() is string line)
         {
@@ -28,16 +44,23 @@ sealed class WindowProbe(byte[] bytes, int width, string ending) : TestConnectio
             string ending = args.Length == 4 ? args[3] : "";
             var stream = new WindowProbe(bytes, int.Parse(args[1]), ending);
             await using var client = new ClientConnection(stream, "example.org");
+            var sink = new Destination(stream, ending == "sink");
             string result;
             try
             {
-                var reply = await client.SendAsync(new ClientRequest(args[0], "/1"));
-                var body = reply.Body.IsEmpty ? "-" : Convert.ToHexStringLower(reply.Body.Span);
+                var request = new ClientRequest(args[0], "/1");
+                var reply = download ? await client.DownloadAsync(request, sink) : await client.SendAsync(request);
+                if (download && (!reply.Body.IsEmpty || reply.StreamedBytes != sink.Data.Length))
+                    throw new Exception("Invalid download receipt");
+                var data = download ? sink.Data : reply.Body;
+                var body = data.IsEmpty ? "-" : Convert.ToHexStringLower(data.Span);
                 result = $"{reply.StatusCode} {body}";
+                if (download) result += $" {reply.Trailers.Count} {sink.First}";
             }
-            catch (Exception ex) when (stream.ended && ex is IOException or InvalidDataException)
+            catch (Exception ex) when ((download || stream.ended) && ex is IOException or InvalidDataException)
             {
-                result = "failed -";
+                var prefix = sink.Data.IsEmpty ? "-" : Convert.ToHexStringLower(sink.Data.Span);
+                result = download ? $"failed {prefix} 0 {sink.First}" : "failed -";
             }
             if (stream.output.WrittenCount == 0) throw new InvalidOperationException("Missing request");
             bool ready = client.CanSend;

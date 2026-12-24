@@ -138,7 +138,7 @@ sealed partial class Wire
         if (mode == Mode.Empty) return [];
         if (mode is not (Mode.Fixed or Mode.Chunks or Mode.Eof)) throw new InvalidDataException();
         int fixedLength = mode == Mode.Fixed ? size : 0;
-        int remaining = options.MaxBodyBytes, overhead = Limits.ChunkOverhead;
+        int remaining = clientBodyLimit ?? options.MaxBodyBytes, overhead = Limits.ChunkOverhead;
         while (true)
         {
             if (mode == Mode.Eof)
@@ -173,8 +173,12 @@ sealed partial class Wire
                 int n = Math.Min(size, end - pos);
                 if (destination != null)
                 {
+                    // Never refill or return this pooled buffer until the
+                    // destination releases the slice, even on cancellation.
+                    token.ThrowIfCancellationRequested();
                     await destination.WriteAsync(input.AsMemory(pos, n), token);
-                    await destination.FlushAsync(token);
+                    if (DownloadDestination == null) await destination.FlushAsync(token);
+                    else downloaded += n;
                 }
                 else if (stage != null) stage.Append(input.AsSpan(pos, n), fixedLength);
                 else throw new InvalidOperationException("Missing body destination");

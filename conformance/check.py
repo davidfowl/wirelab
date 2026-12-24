@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Handoff", "Relay", "HandoffReads", "Upgrade", "HandoffDecision", "ServerHandoff",
            "Sections", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "UpgradeMember", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
-           "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ReadEnd", "ClientWindow", "Duplex", "UploadPolicy",
+           "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ReadEnd", "Download", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
@@ -24,7 +24,7 @@ def export(path):
     files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -40,7 +40,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
+        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
             claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
@@ -57,12 +57,17 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                           "UpgradeFields.exact", "UpgradeFields.compose", "UpgradeFields.combine", "UpgradeFields.roles")
             if name == "HandoffReads":
                 claims = ("HandoffReads.partition", "HandoffReads.ownership", "HandoffReads.refused")
+            if name == "Download":
+                claims = ("Download.order", "Download.segmentation", "Download.receipt", "Download.reuse",
+                          "Download.tooLate", "Download.lastLF")
             if name == "ReadEnd":
                 claims = ("ReadEnd.observes", "ReadEnd.publication", "ReadEnd.ready", "ReadEnd.distinguish")
             if name == "ClientBoundary":
                 claims = ("ClientBoundary.segmented", "ClientBoundary.delivery", "ClientBoundary.reuse",
                           "ClientBoundary.ambiguous")
             for claim in claims:
+                if f"'{claim}' does not depend on any axioms" in result.stdout:
+                    continue
                 match = re.search(rf"'{re.escape(claim)}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
                 if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
                     raise RuntimeError("Unexpected assumptions for " + claim + "\n" + result.stdout)

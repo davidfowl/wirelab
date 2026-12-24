@@ -91,7 +91,7 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
 
 priv fn unused() -> std.sys.IoError { std.sys.io_of(std.os.ENOTSUP, "unexpected network operation") }
 
-priv fn window_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn window_row(row: str, download: bool) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let fields = row.split(" ")
     if fields.len() != 3 && fields.len() != 4 { fail unused() }
     let end = if fields.len() == 4 { fields[3].clone() } else { "" }
@@ -105,7 +105,37 @@ priv fn window_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll,
         let client = wire.ClientConnection.new(move peer, "example.org", wire.ClientOptions {})
         defer { wire.ClientConnection.close(move client) ?? () }
         let req = wire.ClientRequest { method: fields[0].clone(), target: "/1" }
-        let response = try wire.ClientConnection.send(mut client, req)
+        let body = std.bytes.Bytes.new()
+        let first: u64 = 0
+        let trailers: u64 = 0
+        let status = if download {
+            let receipt = try wire.ClientConnection.download(mut client, req, |data: [u8]| -> bool {
+                assert data.len != 0
+                if first == 0 {
+                    first = std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 { s.fetched })
+                }
+                if end == "sink" { return false }
+                body.push_bytes(data)
+                true
+            })
+            match move receipt {
+                .Ok(.Some(reply)) => {
+                    if reply.bytes_written != body.len() { fail unused() }
+                    trailers = reply.trailers.len()
+                    "${reply.status}"
+                },
+                _ => "failed",
+            }
+        } else {
+            let response = try wire.ClientConnection.send(mut client, req)
+            match move response {
+                .Ok(.Some(reply)) => {
+                    body.push_bytes(reply.body.view_of())
+                    "${reply.status}"
+                },
+                _ => "failed",
+            }
+        }
         let before = sent_bytes(state)
         if before == 0 { fail unused() }
         let ready = wire.ClientConnection.can_send(client)
@@ -114,28 +144,21 @@ priv fn window_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll,
             if wire.ClientConnection.send(mut client, next)? is .Some(_) || wire.ClientConnection.can_send(client) || sent_bytes(state) != before { fail unused() }
         }
         let (fetched, ended) = std.sync.Shared.with_mutex<Script, (u64, bool)>(state, |mut s: Script| -> (u64, bool) { (s.fetched, s.ended) })
-        let published = match move response {
-            .Ok(.Some(reply)) => {
-                let body = if reply.body.len() == 0 { "-" } else { std.enc.hex_str(reply.body.view_of()) }
-                "${reply.status} $body"
-            },
-            _ => {
-                if !ended { fail unused() }
-                "failed -"
-            },
-        }
+        if !download && status == "failed" && !ended { fail unused() }
+        let hex = if body.len() == 0 { "-" } else { std.enc.hex_str(body.view_of()) }
+        let published = if download { "$status $hex $trailers $first" } else { "$status $hex" }
         let terminal = if end == "" { "" } else if ended { " $end" } else { " unread" }
         let result = if ready { "ready" } else { "refused" }
         std.sys.Stdio.write_out("$published $fetched $result$terminal\n")?
     }
 }
 
-priv fn window_probe(handoff: bool) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn window_probe(handoff: bool, download: bool) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let input = std.io.StdinLineReader.new(std.io.Options.default())
     loop {
         let line: Option<Option<str>> = try input.next_line()
         match move line {
-            .Some(.Some(row)) => if handoff { handoff_row(row)? } else { window_row(row)? },
+            .Some(.Some(row)) => if handoff { handoff_row(row)? } else { window_row(row, download)? },
             .Some(.None) => return,
             .None => fail unused(),
         }

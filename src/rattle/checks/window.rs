@@ -79,7 +79,26 @@ impl ClientTransport for Script<'_> {
     fn shutdown_write(&self) -> io::Result<()> { Err(io::ErrorKind::Unsupported.into()) }
 }
 
-pub fn run() -> io::Result<()> {
+struct Destination<'a> {
+    trace: &'a Trace,
+    reject: bool,
+    first: usize,
+    data: Vec<u8>,
+}
+
+impl Write for Destination<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        assert!(!data.is_empty());
+        if self.first == 0 { self.first = self.trace.fetched.get(); }
+        if self.reject { return Err(io::ErrorKind::PermissionDenied.into()); }
+        // Force short writes, even when the network supplied a whole body.
+        self.data.push(data[0]);
+        Ok(1)
+    }
+    fn flush(&mut self) -> io::Result<()> { panic!("caller owns flush") }
+}
+
+pub fn run(download: bool) -> io::Result<()> {
     let mut out = io::stdout();
     for line in io::stdin().lock().lines() {
         let row = line?;
@@ -92,7 +111,19 @@ pub fn run() -> io::Result<()> {
         let trace = Trace::default();
         let peer = trace.peer(width, hex, end == Some("error"))?;
         let mut client = ClientConnection::new(peer, "example.org", ClientOptions::default())?;
-        let reply = client.send(&ClientRequest::new(method, "/1"));
+        let request = ClientRequest::new(method, "/1");
+        let mut sink = Destination { trace: &trace, first: 0, reject: end == Some("sink"), data: Vec::new() };
+        let reply = if download {
+            client.download(&request, &mut sink).map(|receipt| {
+                assert_eq!(receipt.bytes_written, sink.data.len());
+                (receipt.status, receipt.trailers.len())
+            })
+        } else {
+            client.send(&request).map(|response| {
+                sink.data.extend_from_slice(&response.body);
+                (response.status, response.trailers.len())
+            })
+        };
         let before = trace.sent.borrow().len();
         if before == 0 { return Err(io::ErrorKind::InvalidData.into()); }
         let state = if client.can_send() { "ready" } else {
@@ -102,15 +133,18 @@ pub fn run() -> io::Result<()> {
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             }
         };
-        match reply {
-            Ok(reply) => {
-                write!(out, "{} ", reply.status)?;
-                if reply.body.is_empty() { write!(out, "-")?; }
-                for b in &reply.body { write!(out, "{b:02x}")?; }
+        let trailers = match reply {
+            Ok((status, n)) => { write!(out, "{status} ")?; n }
+            Err(e) if download || trace.ended.get() => {
+                if sink.reject { assert_eq!(e.kind(), io::ErrorKind::PermissionDenied); }
+                write!(out, "failed ")?;
+                0
             }
-            Err(_) if trace.ended.get() => write!(out, "failed -")?,
             Err(e) => return Err(e),
-        }
+        };
+        if sink.data.is_empty() { write!(out, "-")?; }
+        for b in &sink.data { write!(out, "{b:02x}")?; }
+        if download { write!(out, " {trailers} {}", sink.first)?; }
         write!(out, " {} {state}", trace.fetched.get())?;
         if let Some(kind) = end {
             write!(out, " {}", if trace.ended.get() { kind } else { "unread" })?;

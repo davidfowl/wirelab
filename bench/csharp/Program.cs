@@ -9,6 +9,12 @@ if (args is ["--uploads", var port])
     return;
 }
 
+if (args is ["--downloads"])
+{
+    await DownloadProbe.Run();
+    return;
+}
+
 if (args is ["--bodies"])
 {
     BodyProbe.Run();

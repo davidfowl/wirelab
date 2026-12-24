@@ -11,6 +11,7 @@ public sealed record ClientOptions
     public TimeSpan ExchangeTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan ContinueTimeout { get; init; } = TimeSpan.FromSeconds(1);
     public int MaxInterim { get; init; } = 16;
+    public int MaxResponseBodyBytes { get; init; } = Limits.BodyBytes;
 }
 
 public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<byte> Body = default)
@@ -20,7 +21,11 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
 }
 
 public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Headers,
-    ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers);
+    ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers)
+{
+    /// <summary>Null for buffered sends. For downloads Body is empty and this counts decoded bytes.</summary>
+    public int? StreamedBytes { get; internal init; }
+}
 
 /// <summary>Owns an already connected duplex stream. Send one request at a time.</summary>
 public sealed partial class ClientConnection : IAsyncDisposable
@@ -39,7 +44,8 @@ public sealed partial class ClientConnection : IAsyncDisposable
         if (!Wire.ClientAuthority(authority)) throw new ArgumentException("Invalid authority", nameof(authority));
         this.options = options ?? new();
         if (this.options.ExchangeTimeout.TotalMilliseconds is < 1 or > int.MaxValue ||
-            this.options.ContinueTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0)
+            this.options.ContinueTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0 ||
+            this.options.MaxResponseBodyBytes is < 0 or > Limits.BodyBytes)
             throw new ArgumentOutOfRangeException(nameof(options));
         this.transport = transport;
         this.authority = authority;
@@ -47,7 +53,23 @@ public sealed partial class ClientConnection : IAsyncDisposable
 
     public bool CanSend => Volatile.Read(ref state) == Ready;
 
-    public async ValueTask<ClientResponse> SendAsync(ClientRequest request, CancellationToken cancellationToken = default)
+    public ValueTask<ClientResponse> SendAsync(ClientRequest request, CancellationToken cancellationToken = default) =>
+        SendCoreAsync(request, null, cancellationToken);
+
+    /// <summary>Write decoded content, including error bodies, to a caller-owned stream.
+    /// A failure can leave a prefix. Publish the destination only after this completes.
+    /// The destination is neither flushed nor disposed by the client.</summary>
+    public ValueTask<ClientResponse> DownloadAsync(ClientRequest request, Stream destination,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (ReferenceEquals(destination, transport) || !destination.CanWrite)
+            throw new ArgumentException("Expected a separate writable destination", nameof(destination));
+        return SendCoreAsync(request, destination, cancellationToken);
+    }
+
+    async ValueTask<ClientResponse> SendCoreAsync(ClientRequest request, Stream? destination,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (Interlocked.CompareExchange(ref state, Busy, Ready) != Ready)
@@ -57,7 +79,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(options.ExchangeTimeout);
-            using var wire = new Wire(transport, timeout.Token);
+            using var wire = new Wire(transport, timeout.Token) { DownloadDestination = destination };
             wire.PrepareRequest(authority, request);
             timeout.Token.ThrowIfCancellationRequested();
             // From the first attempted write through complete framing, every

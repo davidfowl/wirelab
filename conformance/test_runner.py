@@ -13,6 +13,7 @@ import shutdown
 import suite
 import upgrade_fields
 import window
+import download
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
 
@@ -562,6 +563,40 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("timed out", first["error"])
         self.assertEqual(second["status"], "passed")
         self.assertEqual(result["passedReadSchedules"], 1572)
+
+    def test_download_required_and_distinct_from_buffered(self):
+        with self.assertRaisesRegex(ValueError, "missing required download"):
+            suite.plans(self.config, [], [], downloads=["demo"])
+        self.config["candidates"][0].update(adapters=[], download=["probe"])
+        with patch("download.check", side_effect=ValueError("late write")):
+            result = self.report()
+        self.assertEqual(result["failedDownloads"], 1)
+        self.assertEqual(result["downloads"]["demo"]["error"], "late write")
+        self.assertEqual(result["untestedReadModes"], 2)
+
+    def test_download_detects_buffering_and_missing_trailer_terminator(self):
+        cases = list(download.schedules())
+        self.assertEqual(len({label for label, _, _ in cases}), len(cases))
+        with patch("download.subprocess.run") as run:
+            lines = [result for _, _, result in cases]
+            for prefix, change in [("fixed ", "buffer"), ("chunked ", "publish")]:
+                answers = lines.copy()
+                for i, (label, _, result) in enumerate(cases):
+                    status, data, count, first, fetched, *tail = result.split()
+                    if not label.startswith(prefix) or "width=1 " not in label:
+                        continue
+                    if change == "buffer" and status == "200" and int(first) < int(fetched):
+                        first = fetched
+                    elif change == "publish" and status == "failed" and data == download.DATA.hex():
+                        status = "200"
+                    else:
+                        continue
+                    answers[i] = " ".join([status, data, count, first, fetched, *tail])
+                    break
+                self.assertNotEqual(answers, lines)
+                run.return_value.stdout = ("\n".join(answers) + "\n").encode()
+                with self.assertRaisesRegex(ValueError, prefix):
+                    download.check(["probe"])
 
     def test_server_handoff_requires_its_own_adapter(self):
         with self.assertRaisesRegex(ValueError, "missing required server handoff"):

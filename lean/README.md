@@ -4,6 +4,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 
 | Topic | Start here | Connection to executable code |
 | --- | --- | --- |
+| [Streaming downloads](../spec/DOWNLOAD.md) | [Download](Download.lean) | [ResetContent](ResetContent.lean) · [Late guard control](../evidence/check-download.py) |
 | Line endings | [StrictLine](StrictLine.lean) | [LineBridge](LineBridge.lean) · [StrictLineIL](StrictLineIL.lean) |
 | Ordered transfer codings | [Codings](Codings.lean) | [ChainBridge](ChainBridge.lean) · [CodingIL](CodingIL.lean) |
 | Recovering the declared names | [TrailerNames](TrailerNames.lean) · [FieldWire](FieldWire.lean) | [Token alphabet, order and separator controls](../spec/DECLARATIONS.md) |

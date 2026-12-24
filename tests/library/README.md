@@ -56,6 +56,10 @@ Run `python -m tests.library.teardown` to check [closure with late bytes](../../
 
 Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](../../bench/RECOVERY.md), an unread echo and interrupted uploads.
 
+## Client downloads
+
+Use the same three test binaries as the handoff checks below. Pass `--download` to [observe each destination](../../spec/DOWNLOAD.md) across 2,447 schedules per client. The [portable protocol](../../conformance#stream-a-reply) records the first write and the accepted prefix even on failure. Run `dotnet run --project tests/library/csharp -c Release -- client` for [pending-write cancellation and buffer ownership](csharp/DownloadChecks.cs).
+
 ## Public client handoff
 
 Build the [three direct servers](../../src) and the public client probes. From the repository root run

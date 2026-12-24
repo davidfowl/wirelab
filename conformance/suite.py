@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import download
 import handoff
 import server_handoff
 import run
@@ -31,15 +32,15 @@ def strings(items):
     return isinstance(items, list) and items and all(isinstance(x, str) and x.strip() for x in items)
 
 
-def plans(config, required, full, reads=(), switches=(), server_switches=()):
+def plans(config, required, full, reads=(), switches=(), server_switches=(), downloads=()):
     require(isinstance(config, dict) and set(config) == {"version", "candidates"}
             and config["version"] == 1 and isinstance(config["candidates"], list)
             and config["candidates"], "expected a version 1 manifest with candidates")
     groups_by_name = {}
     for item in config["candidates"]:
-        probes = {"controlledReads", "handoff", "serverHandoff"}
+        probes = {"download", "controlledReads", "handoff", "serverHandoff"}
         require(isinstance(item, dict) and {"name", "adapters"} <= set(item) <= {"name", "adapters"} | probes,
-                "expected name, adapters and optional controlledReads, handoff or serverHandoff")
+                "expected name, adapters and optional download, controlledReads, handoff or serverHandoff")
         name = item["name"]
         require(isinstance(name, str) and name.strip() and name not in groups_by_name, "missing or duplicate candidate")
         for probe in probes.intersection(item):
@@ -70,6 +71,8 @@ def plans(config, required, full, reads=(), switches=(), server_switches=()):
     require(not missing_switches, f"missing required handoff for {sorted(missing_switches)}")
     missing_servers = set(server_switches) - {item["name"] for item in config["candidates"] if "serverHandoff" in item}
     require(not missing_servers, f"missing required server handoff for {sorted(missing_servers)}")
+    missing_downloads = set(downloads) - {item["name"] for item in config["candidates"] if "download" in item}
+    require(not missing_downloads, f"missing required download for {sorted(missing_downloads)}")
     return groups_by_name
 
 
@@ -123,9 +126,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def report(manifest, vectors, required, full=(), reads=(), switches=(), server_switches=()):
+def report(manifest, vectors, required, full=(), reads=(), switches=(), server_switches=(), downloads=()):
     config = json.loads(manifest, object_pairs_hook=unique)
-    candidates = plans(config, required, full, reads, switches, server_switches)
+    candidates = plans(config, required, full, reads, switches, server_switches, downloads)
     spec = json.loads(vectors, object_pairs_hook=unique)
     require(spec["version"] == 1, "unsupported vector version")
     ids = [c["id"] for c in spec["cases"]]
@@ -134,17 +137,23 @@ def report(manifest, vectors, required, full=(), reads=(), switches=(), server_s
             "each profile needs uniquely named cases")
     results = {name: replay(plan, spec["cases"]) for name, plan in candidates.items()}
     rows = [row for candidate in results.values() for row in candidate]
-    controlled, handoffs, servers = {}, {}, {}
+    controlled, handoffs, servers, streams = {}, {}, {}, {}
     for item in config["candidates"]:
         controlled[item["name"]] = [
             scripted(mode, item.get("controlledReads"), window.check, terminal=mode == "endings", source=spec["cases"])
             for mode in ("widths", "endings")]
+        streams[item["name"]] = scripted("download", item.get("download"), download.check)
         handoffs[item["name"]] = scripted("handoff", item.get("handoff"), handoff.check)
         servers[item["name"]] = scripted("serverHandoff", item.get("serverHandoff"), server_handoff.check)
     modes = [mode for candidate in controlled.values() for mode in candidate]
     return dict(version=1, manifestSha256=digest(manifest), vectorsSha256=digest(vectors),
                 shutdownSha256=digest(Path(run.__file__).with_name("shutdown.py").read_bytes()),
                 observerSha256=digest(Path(run.__file__).read_bytes()), suiteSha256=digest(Path(__file__).read_bytes()),
+                downloadSha256=digest(Path(download.__file__).read_bytes()),
+                requireDownloadFor=sorted(set(downloads)), downloads=streams,
+                passedDownloadSchedules=sum(row["passedSchedules"] for row in streams.values()),
+                failedDownloads=sum(row["status"] == "failed" for row in streams.values()),
+                untestedDownloads=sum(row["status"] == "untested" for row in streams.values()),
                 windowSha256=digest(Path(window.__file__).read_bytes()),
                 upgradeFieldsSha256=digest(Path(upgrade_fields.__file__).read_bytes()),
                 serverHandoffSha256=digest(Path(server_handoff.__file__).read_bytes()),
@@ -177,12 +186,15 @@ def main():
                         help="require this named candidate and both controlled read modes")
     parser.add_argument("--require-server-handoff-for", metavar="NAME", action="append", default=[],
                         help="require this named candidate and its server handoff adapter")
+    parser.add_argument("--require-download-for", metavar="NAME", action="append", default=[],
+                        help="require this named candidate and its streaming download adapter")
     parser.add_argument("--require-handoff-for", metavar="NAME", action="append", default=[],
                         help="require this named candidate and its client handoff adapter")
     args = parser.parse_args()
     try:
         result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require,
-                        args.require_all_for, args.require_reads_for, args.require_handoff_for, args.require_server_handoff_for)
+                        args.require_all_for, args.require_reads_for, args.require_handoff_for,
+                        args.require_server_handoff_for, args.require_download_for)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
@@ -191,12 +203,14 @@ def main():
         for row in rows:
             if row["status"] == "failed":
                 print(name, row["profile"], row.get("error") or row["results"][-1], file=sys.stderr)
-        modes = [*result["controlledReads"][name], result["handoffs"][name], result["serverHandoffs"][name]]
+        modes = [*result["controlledReads"][name], result["handoffs"][name], result["serverHandoffs"][name],
+                 result["downloads"][name]]
         print(name, *(f"{r['mode']}={r['status']}({r['passedSchedules']})" for r in modes), file=sys.stderr)
         for mode in modes:
             if mode["status"] == "failed":
                 print(name, mode["mode"], mode["error"], file=sys.stderr)
-    return int(result["failedProfiles"] + result["failedReadModes"] + result["failedHandoffs"] + result["failedServerHandoffs"] > 0)
+    return int(any(result[key] for key in ("failedProfiles", "failedReadModes", "failedHandoffs",
+                                           "failedServerHandoffs", "failedDownloads")))
 
 
 if __name__ == "__main__":

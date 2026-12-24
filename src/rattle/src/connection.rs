@@ -25,6 +25,35 @@ impl Default for ClientOptions {
     }
 }
 
+/// Returned only after framing and trailers complete. The caller owns the sink.
+pub struct ClientDownload {
+    pub status: usize,
+    pub headers: Fields,
+    pub bytes_written: usize,
+    pub trailers: Fields,
+}
+
+struct Delivery<'a> {
+    sink: &'a mut dyn Write,
+    count: usize,
+    error: Option<io::Error>,
+}
+
+impl Write for Delivery<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // Pump uses an Option for framing errors. Preserve the original
+        // destination failure separately, including a short write of zero.
+        if let Err(error) = self.sink.write_all(bytes) {
+            let kind = error.kind();
+            self.error = Some(error);
+            return Err(kind.into());
+        }
+        self.count += bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> { self.sink.flush() }
+}
+
 pub struct ClientRequest<'a> {
     pub method: &'a str,
     pub target: &'a str,
@@ -144,6 +173,24 @@ impl<T: ClientTransport> ClientConnection<T> {
     }
 
     pub fn send(&mut self, request: &ClientRequest<'_>) -> io::Result<Response> {
+        let mut body = Vec::new();
+        let reply = self.download(request, &mut body)?;
+        Ok(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,
+                      stream: None, switch: None })
+    }
+
+    /// Stream decoded content, including error responses. The sink can
+    /// contain a prefix on failure. Do not commit it until this returns Ok.
+    pub fn download(&mut self, request: &ClientRequest<'_>, sink: &mut dyn Write) -> io::Result<ClientDownload> {
+        let mut delivery = Delivery { sink, count: 0, error: None };
+        let result = self.deliver(request, &mut delivery);
+        match delivery.error {
+            Some(error) => Err(error),
+            None => result,
+        }
+    }
+
+    fn deliver(&mut self, request: &ClientRequest<'_>, out: &mut Delivery<'_>) -> io::Result<ClientDownload> {
         let head = request.encode(&self.authority).ok_or(io::ErrorKind::InvalidInput)?;
         // Take before writing. Every failure drops the socket, including a
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
@@ -151,12 +198,12 @@ impl<T: ClientTransport> ClientConnection<T> {
         reader.get_mut().write_all(&head)?;
         let mut options = self.options;
         if request.expect_continue {
-            if let Some(response) = wait_for_continue(&mut reader, request.method, &mut options)? {
+            if let Some(response) = wait_for_continue(&mut reader, request.method, &mut options, out)? {
                 // The declared request body was never sent. Always retire.
                 return Ok(response);
             }
         }
-        let (response, close) = exchange(&mut reader, request, &options)?;
+        let (response, close) = exchange(&mut reader, request, &options, out)?;
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
         if outbound::client_reuse(close, reader.buffer().len()) == 1 {
@@ -168,8 +215,8 @@ impl<T: ClientTransport> ClientConnection<T> {
 
 // RFC 9110 §10.1.1. One silence deadline across hints. A partial head
 // belongs to the normal parser until completion or the read deadline.
-fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str, options: &mut ClientOptions)
-    -> io::Result<Option<Response>>
+fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str, options: &mut ClientOptions,
+                                         out: &mut Delivery<'_>) -> io::Result<Option<ClientDownload>>
 {
     let start = Instant::now();
     let mut line = Vec::new();
@@ -197,7 +244,7 @@ fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str
             2 => {
                 let _ = reader.get_ref().shutdown_write();
                 let mut content = phase::Phase::new(reader, options.read_timeout.saturating_sub(start.elapsed()));
-                return finish(&mut content, h).map(Some).ok_or(io::ErrorKind::InvalidData.into());
+                return finish(&mut content, h, out).map(Some).ok_or(io::ErrorKind::InvalidData.into());
             }
             _ => return Err(io::ErrorKind::InvalidData.into()),
         }
@@ -209,15 +256,15 @@ fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str
 
 // Give a small body one nonblocking write. Only a short send needs a
 // second worker. Resume at the exact offset accepted by the kernel.
-fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>, options: &ClientOptions)
-    -> io::Result<(Response, bool)>
+fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>, options: &ClientOptions,
+                                out: &mut Delivery<'_>) -> io::Result<(ClientDownload, bool)>
 {
     let socket = reader.get_mut();
     let body = request.body;
     let offset = if body.is_empty() { 0 } else { socket.try_upload(body)? };
     if offset > body.len() { return Err(io::ErrorKind::InvalidData.into()); }
     if offset == body.len() {
-        return read_response(reader, request.method, options, false);
+        return read_response(reader, request.method, options, false, out);
     }
 
     let mut writer = socket.upload_writer()?;
@@ -225,7 +272,7 @@ fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientReque
         let sending = std::thread::Builder::new().spawn_scoped(scope, move || {
             writer.write_all(&body[offset..])
         })?;
-        let reply = read_response(reader, request.method, options, true);
+        let reply = read_response(reader, request.method, options, true, out);
         if reply.is_err() { let _ = reader.get_ref().shutdown_write(); }
         // A borrowed upload cannot outlive send, even on a parser failure.
         let sent = sending.join().map_err(|_| io::ErrorKind::Other)?;
@@ -236,9 +283,9 @@ fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientReque
 }
 
 fn read_response<T: ClientTransport>(reader: &mut BufReader<T>, method: &str, options: &ClientOptions,
-                 writing: bool) -> io::Result<(Response, bool)> {
+                 writing: bool, out: &mut Delivery<'_>) -> io::Result<(ClientDownload, bool)> {
     let mut phase = phase::Phase::new(reader, options.read_timeout);
-    if let Some(reply) = receive(&mut phase, method, options.max_interim, writing) {
+    if let Some(reply) = receive(&mut phase, method, options.max_interim, writing, out) {
         return Ok(reply);
     }
     Err(if phase.timed_out { io::ErrorKind::TimedOut } else { io::ErrorKind::InvalidData }.into())
@@ -249,13 +296,14 @@ fn next_head<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, line: &mut Ve
     message::read_head(reader, line, Some(method))
 }
 
-fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, h: message::Head) -> Option<Response> {
-    let (body, trailers) = message::read_sections(reader, &h)?;
-    Some(Response { status: h.status, headers: h.fields, body, trailers, stream: None, switch: None })
+fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, h: message::Head,
+                              out: &mut Delivery<'_>) -> Option<ClientDownload> {
+    let trailers = message::download(reader, &h, out)?;
+    Some(ClientDownload { status: h.status, headers: h.fields, bytes_written: out.count, trailers })
 }
 
 fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, mut remaining: usize,
-           writing: bool) -> Option<(Response, bool)> {
+           writing: bool, out: &mut Delivery<'_>) -> Option<(ClientDownload, bool)> {
     let mut line = Vec::new();
     loop {
         let h = next_head(reader, &mut line, method)?;
@@ -274,6 +322,6 @@ fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, m
             let _ = reader.transport().shutdown_write();
         }
         let close = h.close || refused;
-        return Some((finish(reader, h)?, close));
+        return Some((finish(reader, h, out)?, close));
     }
 }

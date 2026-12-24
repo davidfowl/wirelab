@@ -1708,3 +1708,13 @@ We changed the .NET Connection reader to clear the Upgrade summary and empty-mem
 A second temporary build compared the name of a versioned protocol case-sensitively. The original counter, lookup and server eligibility checks could not distinguish it. Lean evaluated the two extracted modes on `ChAt/Ab`. Both observers rejected the changed build. To isolate the reason on the server, we stopped at the end of the head. With an HTTP-looking suffix, a refused switch could dispatch another request and fail the handler count first.
 
 The unchanged C#, Blood and native Rattle libraries each passed 3,805 client and 3,486 server schedules. This round extends the tests in all three languages and the classifier evidence in C#. The proof still assumes delivery of the right fields across awaits. Blood and Rattle still need their own links from the byte classifier to the shared grammar.
+
+## 132 · A failed response can still write five bytes
+
+Our old 205 check asked whether the client returned a response. That was enough to keep a private response buffer out of the caller's hands. Once a caller supplied the destination, we needed a second question. What reached it before the failure?
+
+We [removed the early guard](../evidence/check-download.py) in a temporary .NET build. Both versions failed and retired the connection. The changed build delivered five bytes first, with either a Content-Length or chunked framing. We now [observe the prefix](../spec/DOWNLOAD.md) in all three languages. A bad trailer is a useful counterexample to a blanket promise of no writes on failure. The application may already have every byte it expected.
+
+[Lean](../lean/Download.lean) separates ordered delivery, the completed response and reuse. We reused the Rattle content predicate to choose a budget before delivery. The proof assumes correct byte classification. The tests observe actual calls. Proving the decoder and the lifetime of each borrowed slice remains open.
+
+For a 1 MiB fixed response, the [.NET allocation probe](../bench/csharp#client-downloads) measured 1,376 managed bytes for a download versus 1,050,200 for a buffered send. The next measurement needs delayed destinations and real I/O. The Blood callback and Rattle writer still block their calling thread.

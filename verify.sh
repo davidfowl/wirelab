@@ -120,6 +120,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-shutdown.py
   python evidence/check-shutdown-action.py
   python evidence/check-client-boundary.py
+  python evidence/check-download.py
   python evidence/check-handoff-gate.py
   python evidence/check-blood-handoff.py
   python evidence/check-blood-server.py
@@ -135,6 +136,7 @@ if [[ ${1:-native} == native ]]; then
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"
   python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > ../scratch/http11-coverage.json

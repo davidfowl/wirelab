@@ -143,7 +143,8 @@ fn main() -> std::io::Result<()> {
             None => handoff::run(),
         };
     }
-    if port == "--window" { return window::run(); }
+    if port == "--download" { return window::run(true); }
+    if port == "--window" { return window::run(false); }
     if port == "--eof" {
         return eof::run(&args.next().unwrap(), &args.next().unwrap(), args.next().unwrap().parse().unwrap());
     }

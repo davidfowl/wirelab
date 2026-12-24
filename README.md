@@ -1,6 +1,6 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP share one [specification](spec), [proof obligations](spec/PROOFS.md) and [conformance kit](conformance). The servers handle [independent connections concurrently](spec/CONNECTIONS.md), preserve request order on each connection and buffer incoming requests. The [public clients](examples/client) support sequential buffered exchanges and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The fixtures also exercise pipelining.
+Three HTTP/1.1 libraries built from scratch over TCP share one [specification](spec), [proof obligations](spec/PROOFS.md) and [conformance kit](conformance). The servers handle [independent connections concurrently](spec/CONNECTIONS.md), preserve request order on each connection and buffer incoming requests. The [public clients](examples/client) send one request at a time, [stream or buffer replies](examples/client#download-into-a-destination) and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The fixtures also exercise pipelining.
 
 | Library | Stream a response | Accept CONNECT or Upgrade | Take over the stream as a client |
 |---|---|---|---|
@@ -24,17 +24,19 @@ Start with one decision. Write down the expected outcome before running the libr
 
 | Question | Observation to expose | Worked example |
 |---|---|---|
+| Can two failed downloads leave different files? | Check the prefix written before rejection. | [Five bytes the final status missed](spec/DOWNLOAD.md) |
 | Can moving Connection change the outcome? | Record whether the new protocol takes ownership in each field order. | [The state a different field can erase](spec/HANDOFF.md#does-the-order-of-connection-and-upgrade-matter) |
 | Can joining two field lines change the outcome? | Count empty list members across the whole head. | [How a seven-byte change passed 3,363 handoff tests](spec/HANDOFF.md#can-a-line-break-change-the-decision) |
 | Can the server switch protocols? | Count the callbacks and record how many bytes were flushed before the first callback. | [Two GET requests that differ by one field](spec/HANDOFF.md#can-a-server-select-an-unoffered-protocol) |
 | Does the client recognize every successful CONNECT? | Record the status and which reader receives the next byte. | [How 841 passing tests missed status 299](spec/HANDOFF.md#what-did-841-handoff-tests-miss) |
 | Did queued work run after shutdown? | Count handler calls even when the response and EOF look correct. | [From a host counter to Lean, Rattle and TLA+](spec/SHUTDOWN.md) |
 
-For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report gives separate totals for network tests, [controlled reads](conformance#control-the-last-read), [client handoffs](conformance#transfer-a-client-connection) and [server handoffs](conformance#transfer-a-server-connection). Missing profiles stay visible. The [19-byte example](spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) shows why the distinction matters. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
+For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report gives separate totals for network tests, [downloads](conformance#stream-a-reply), [controlled reads](conformance#control-the-last-read), [client handoffs](conformance#transfer-a-client-connection) and [server handoffs](conformance#transfer-a-server-connection). Missing profiles stay visible. The [19-byte example](spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) shows why the distinction matters. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
 
 ```sh
 python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json

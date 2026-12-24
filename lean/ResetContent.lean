@@ -37,6 +37,20 @@ theorem publish (s n : Nat) :
   unfold permitted
   split <;> omega
 
+-- Before streaming, ask whether even one byte would be permitted.
+-- The full Rattle contract and the CIL and Blood decisions give the
+-- same admission bound for every nonnegative decoded size.
+theorem streaming (s limit n result : Nat) (native : resetSpec s 1 result) :
+    let cap := if result = 0 then 0 else limit
+    (n ≤ cap ↔ n ≤ limit ∧ permitted s n) ∧
+    cil s 1 = some result ∧ blood s 1 = result := by
+  refine ⟨?_, (agreement s 1 result).mp native⟩
+  rw [(unique s 1 result).mp native]
+  unfold permitted
+  by_cases hs : s = 205 <;> simp [hs] <;> omega
+
+#print axioms streaming
+
 -- Changing 205 to a no-body role loses the end of a chunked response.
 theorem framing :
     Wire.decide (Wire.responseRole false false 205) .chunked .absent = .chunks ∧

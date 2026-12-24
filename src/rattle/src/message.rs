@@ -413,6 +413,13 @@ pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mu
     Some(Vec::new())
 }
 
+// RFC 9110 §15.3.6. A 205 still needs its HTTP framing, but the
+// destination may never see even a prefix of forbidden content.
+pub fn download<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {
+    let limit = if reset_content::publish(h.status, 1) == 0 { 0 } else { MAX_BODY };
+    pump_bounded(r, h, out, limit)
+}
+
 pub fn read_body<R: BufRead>(r: &mut R, h: &Head) -> Option<Vec<u8>> {
     read_sections(r, h).map(|(body, _)| body)
 }

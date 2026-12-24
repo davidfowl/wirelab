@@ -77,3 +77,20 @@ DOTNET_TieredCompilation=0 python -m bench.allocations "$tmp/before" --socket > 
 python -m bench.allocations "$tmp/before" --socket --wide > "$tmp/socket-wide.csv"
 for file in "$tmp"/*.csv; do python -m bench.report "$file"; done
 ```
+
+## Client downloads
+
+For a 1 MiB fixed-length response, managed allocations fell from 1,050,200 bytes per call to 1,376 when the client wrote into a caller-owned destination. [All three trials](downloads.csv) gave the same readings on Linux with .NET SDK 11.0.101 and tiered compilation disabled.
+
+| Decoded bytes | Buffered send, allocated bytes per call | Download, allocated bytes per call |
+|---:|---:|---:|
+| 1,024 | 2,456 | 1,360 |
+| 131,072 | 132,608 | 1,376 |
+| 1,048,576 | 1,050,200 | 1,376 |
+
+[DownloadProbe](DownloadProbe.cs) reuses a connected client, a GET request and a checking destination. The simulated peer fills reads of up to 8 KiB. Both paths check every byte, the count and reuse. After eight warmups, each trial measures 64 exchanges with `GC.GetAllocatedBytesForCurrentThread`. The probe fails if an exchange suspends. These figures exclude setup, retained pool capacity, pending I/O, files and sockets. They cannot establish throughput, process memory or the cost of a slow destination.
+
+```sh
+dotnet build bench/csharp -c Release
+DOTNET_TieredCompilation=0 dotnet bench/csharp/bin/Release/net11.0/AllocationProbe.dll --downloads
+```
