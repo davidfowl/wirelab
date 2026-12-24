@@ -31,6 +31,16 @@ The runner appends arguments, launches the adapter directly without a shell and 
 python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-server
 ```
 
+### Run just the public servers
+
+After building the [public adapters](../tests/library), select the server candidates by name. The same command accepts names from a different manifest.
+
+```sh
+python conformance/suite.py conformance/project.json --servers-only ".NET 11" Blood "Native Rattle" > servers.json
+```
+
+Every named candidate must provide server, storage, stream, admission, pressure and shutdown profiles, plus request body and server handoff probes. A missing candidate or adapter fails before launch. The JSON report keeps excluded client capabilities marked untested. The [controlled write checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) run separately because they require control of the local transport.
+
 ### Graceful shutdown adapter
 
 Run the shutdown profile from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period unless a third argument specifies a request body budget in milliseconds. That argument selects the streaming request handler for the first generation. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.

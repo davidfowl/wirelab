@@ -171,8 +171,34 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def report(manifest, vectors, required, full=(), reads=(), **requirements):
+def server_config(config, names):
+    # Validate the original manifest too. A mixed adapter may legitimately
+    # serve both roles. Only its server profiles belong in this run.
+    plans(config, (), ())
+    selected = []
+    for item in config["candidates"]:
+        if item["name"] not in names:
+            continue
+        server = {k: item[k] for k in ("name", "requestBody", "serverHandoff") if k in item}
+        server["adapters"] = []
+        for adapter in item["adapters"]:
+            profiles = [p for p in adapter["profiles"] if p not in run.CLIENTS]
+            if profiles:
+                server["adapters"].append(dict(adapter, profiles=profiles))
+        selected.append(server)
+    missing = set(names) - {item["name"] for item in selected}
+    require(not missing, f"missing required servers {sorted(missing)}")
+    return dict(version=1, candidates=selected)
+
+
+def report(manifest, vectors, required, full=(), reads=(), servers=(), **requirements):
     config = json.loads(manifest, object_pairs_hook=unique)
+    if servers:
+        require(not (required or full or reads or any(requirements.values())),
+                "--servers-only cannot be combined with --require options")
+        config = server_config(config, servers)
+        required = [p for p in run.PROFILES if p not in run.CLIENTS]
+        requirements = dict(server_switches=servers, request_bodies=servers)
     candidates = plans(config, required, full, reads, **requirements)
     spec = json.loads(vectors, object_pairs_hook=unique)
     require(spec["version"] == 1, "unsupported vector version")
@@ -219,6 +245,8 @@ def report(manifest, vectors, required, full=(), reads=(), **requirements):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--servers-only", nargs="+", metavar="NAME", default=[],
+                        help="require all server profiles, request input and handoff for each named server")
     parser.add_argument("--require", choices=run.PROFILES, action="append", default=[])
     parser.add_argument("--require-all-for", metavar="NAME", action="append", default=[],
                         help="require this named candidate and every profile on it")
@@ -231,7 +259,7 @@ def main():
     args = parser.parse_args()
     try:
         result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require,
-                        args.require_all_for, args.require_reads_for,
+                        args.require_all_for, args.require_reads_for, servers=args.servers_only,
                         **{key: getattr(args, key) for key in PROBES})
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))

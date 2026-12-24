@@ -589,6 +589,32 @@ class SuiteTests(unittest.TestCase):
                 suite.report(b'{"version": 1, "version": 1}', CASES.read_bytes(), ())
             observer.assert_not_called()
 
+    def test_servers_only_excludes_client_commands_and_requires_every_server(self):
+        self.adapter["profiles"] = list(suite.run.PROFILES)
+        self.config["candidates"][0].update(requestBody=["read"], serverHandoff=["switch"], source=["upload"])
+        self.config["candidates"].append(dict(name="other", adapters=[], source=["other"]))
+        selected = suite.server_config(self.config, ["demo"])
+        [candidate] = selected["candidates"]
+        self.assertEqual(set(candidate), {"name", "adapters", "requestBody", "serverHandoff"})
+        self.assertEqual(candidate["adapters"][0]["profiles"],
+                         ["server", "storage", "stream", "admission", "pressure", "shutdown"])
+        self.assertIn("client", self.adapter["profiles"])
+        with self.assertRaisesRegex(ValueError, "missing required servers"):
+            suite.server_config(self.config, ["demo", "missing"])
+
+    def test_servers_only_fails_closed_before_launch(self):
+        def check(message, required=()):
+            with self.assertRaisesRegex(ValueError, message):
+                suite.report(json.dumps(self.config).encode(), CASES.read_bytes(), required, servers=["demo"])
+        with patch("run.observe") as observer:
+            check("cannot be combined", ["client"])
+            check("missing required profiles")
+            self.adapter["profiles"] = list(suite.run.PROFILES)
+            check("missing required server handoff")
+            self.config["candidates"][0]["serverHandoff"] = ["switch"]
+            check("missing required request body")
+            observer.assert_not_called()
+
     def test_pressure_slots(self):
         with patch("run.observe") as observer:
             for profiles, slots in [(["server"], 8), (["pressure", "stream"], 8), (["pressure"], None),
