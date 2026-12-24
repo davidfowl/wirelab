@@ -8,6 +8,8 @@ The [.NET 11 allocation study](csharp) separates request reading, handler execut
 
 [One slot, four waiting clients](RECOVERY.md) measures how closing a connection affects the next client under load.
 
+[Four overlapping uploads](UPLOADS.md) compares reserved content, CPU time and process memory over repeated waves.
+
 ## Protocol fixtures
 
 From the project root, use the builds that passed the conformance suite.

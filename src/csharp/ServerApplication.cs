@@ -28,8 +28,31 @@ internal abstract class ServerApplication
         BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime);
 }
 
-internal sealed class BufferedApplication(RequestHandler handler) : ServerApplication
+internal sealed class BufferedApplication(RequestHandler handler, long capacity) : ServerApplication
 {
+    private long _available = capacity;
+
+    internal readonly struct Reservation(BufferedApplication owner, int bytes) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (bytes != 0) Interlocked.Add(ref owner._available, bytes);
+        }
+    }
+
+    internal Reservation Reserve(int bytes)
+    {
+        if (bytes == 0) return default;
+        long free = Volatile.Read(ref _available);
+        while (free >= bytes)
+        {
+            long observed = Interlocked.CompareExchange(ref _available, free - bytes, free);
+            if (observed == free) return new Reservation(this, bytes);
+            free = observed;
+        }
+        throw new Wire.Rejection(503);
+    }
+
     public override bool CaptureHeaders => true;
 
     public override Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,

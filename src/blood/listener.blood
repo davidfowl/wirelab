@@ -7,6 +7,8 @@ pub struct ServerOptions {
     pub backlog: i32 = 128,
     pub max_requests: u64 = MAX_REQUESTS,
     pub max_body_bytes: u64 = MAX_BODY_BYTES,
+    /// Listener-wide limit on reserved decoded request bytes.
+    pub max_buffered_body_bytes: u64 = 134217728, // 128 MiB
     pub header_timeout_ms: u64 = 10000,
     pub body_timeout_ms: u64 = 30000,
     pub write_timeout_ms: u64 = 30000,
@@ -17,14 +19,15 @@ pub struct ServerOptions {
 pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let listener = bind_listener(options)?
     defer { std.sys.Net.close(move listener) ?? () }
-    workers(listener, options, app, options.workers.to_u64())
+    let budget = std.sync.Semaphore.new(options.max_buffered_body_bytes)
+    workers(listener, options, app, budget, options.workers.to_u64())
 }
 
 priv fn bind_listener(options: ServerOptions) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
     if options.port == 0 || options.backlog <= 0 ||
         options.workers == 0 || options.workers.to_u64() > MAX_WORKERS ||
         options.max_requests == 0 || options.max_requests > MAX_REQUESTS ||
-        options.max_body_bytes > MAX_BODY_BYTES {
+        options.max_body_bytes > MAX_BODY_BYTES || options.max_buffered_body_bytes < options.max_body_bytes {
         fail std.sys.io_of(std.os.EINVAL, "")
     }
     for ms in [options.header_timeout_ms, options.body_timeout_ms, options.write_timeout_ms,
@@ -36,16 +39,16 @@ priv fn bind_listener(options: ServerOptions) -> std.os.Fd needs { std.sys.Net }
 
 // RFC 9112 §9.3.2 orders responses within each connection. An idle
 // keep-alive must leave other workers free to serve independent clients.
-priv fn workers<H: ?Discard + Handler + std.Shareable>(listener: std.os.Fd, options: ServerOptions, app: H, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn workers<H: ?Discard + Handler + std.Shareable>(listener: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
     if count > 1 {
         scope {
-            let other = fork { workers(listener, options, app, count / 2) }
-            workers(listener, options, app, count - count / 2)
+            let other = fork { workers(listener, options, app, budget, count / 2) }
+            workers(listener, options, app, budget, count - count / 2)
             std.tasks.Task.join_ok(move other)
         }
         return
     }
-    accept_loop(listener, options) { peer => serve_application(peer, options, app) ?? () }
+    accept_loop(listener, options) { peer => serve_application(peer, options, app, budget) ?? () }
 }
 
 // Only a worker that already owns a slot may accept a connection. Each

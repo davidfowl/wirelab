@@ -35,8 +35,9 @@ The library and the protocol fixture use the [same scoped workers and phase read
 | `drain_timeout` | 100 ms | One budget for up to eight late reads after [output shutdown](../../spec/TEARDOWN.md) |
 | `max_requests` | 100 | Request count per connection |
 | `max_body_bytes` | 16 MiB | Decoded request body per exchange |
+| `max_buffered_body_bytes` | 128 MiB | [Shared reservations](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for all requests on this Server, including full per-request charges for chunks |
 
-The synchronous handler has no deadline. The public listener validates Upgrade syntax and supplies the headers to the handler. Only the [fixture](src/handoff.rs) selects its test protocol or opens a tunnel.
+Callers constructing every field explicitly must supply the new shared limit. You can also use `..ServerOptions::default()` for unspecified fields. The synchronous handler has no deadline. The public listener validates Upgrade syntax and supplies the headers to the handler. Only the [fixture](src/handoff.rs) selects its test protocol or opens a tunnel.
 
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 

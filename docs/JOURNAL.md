@@ -1466,3 +1466,13 @@ The first C# writer filled one span synchronously. That was useful for formattin
 A three-byte declaration illustrates a missing obligation. One byte followed by one byte never exceeds the length. The receiver still waits for a third. The [shared proof](../lean/StreamLength.lean) now compares a sequence of writes with an independent sum. A candidate supplies its own transition and evidence for that transition. We tested this with the [compiled .NET check](../evidence/check-stream-length.py). Tightening one comparison to disallow equality breaks the proof.
 
 The [portable kit](../conformance) starts with eight cases. Each native example passed 60 server schedules, and each client fixture passed six. The .NET streaming adapter passed three more. The archive ran outside the checkout with a Blood server, a Rattle client and the .NET streaming handler. The same exported proof modules and reuse model ran independently of those binaries. A new server still needs its own refinement argument. Blood and Rattle still need public async streaming APIs.
+
+## 105 · How can a server stay under budget forever and still fail?
+
+We gave the [listener model](../tla/Admission.tla) four bytes of capacity. An upload took three, failed, and never returned them. The next two requests each needed two bytes. Both got refused. Every request finished and the server stayed under budget. TLC accepted that behavior when we removed one invariant.
+
+The missing rule was **free bytes plus all live charges must equal capacity**. With that rule restored, the first lost reservation fails the check. [Lean](../lean/BodyBudget.lean) generalizes the accounting to arbitrary charges and completion orders. It relies on atomic updates and actual releases. The executable models deliberately break those assumptions.
+
+The [portable admission profile](../conformance#buffered-admission-adapter) also exposed a gap in all three previous listeners. While a two-byte upload was pending, each granted a chunked upload that could need three more. They enforced a limit per request. We added a configurable shared limit and moved the decision before Continue. All three now pass both schedules. A [C# regression](../tests/library/admission.py) pauses a response after one byte so a competing upload can test whether the reservation survived the first asynchronous write.
+
+Finally, we [ran the same four uploads](../bench/UPLOADS.md) eight times in each server. Socket counts recovered in every wave. The C# process finished with over five times the content reservation in resident memory. We have a proof about accounting and a new measurement problem.

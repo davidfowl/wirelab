@@ -40,7 +40,7 @@ Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](
 
 ## Handler errors and configured limits
 
-The [handler tests](handlers.py) use test applications in [C#](csharp/Program.cs), [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs). Each listener accepts two requests per connection with a three-byte body limit.
+The [handler tests](handlers.py) use test applications in [C#](csharp/Program.cs), [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs). Each listener accepts two requests per connection with a three-byte body limit and a four-byte shared reservation limit.
 
 ```sh
 source env.sh
@@ -48,7 +48,13 @@ dotnet build tests/library/csharp -c Release
 (cd tests/library/blood && blood check && blood lint && blood build -o checks)
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
 python -m tests.library.handlers
+python -m tests.library.admission
+python conformance/run.py admission -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll
+python conformance/run.py admission -- tests/library/blood/checks
+python conformance/run.py admission -- src/rattle/bazel-bin/handler_checks
 ```
+
+[Admission](admission.py) sends two competing heads before reading either answer. Exactly one upload fits. It also suspends a C# response producer while a second client requests capacity. The [portable profile](../../conformance#buffered-admission-adapter) uses named peers to fix the order of decisions and test release after abort.
 
 For every status from 100 through 600, the application returns either zero or three bytes to GET and HEAD. A successor in the same write must produce a complete second response after accepted output. Rejected output must produce a single empty 500 and close. [The writer contract](../../spec/OUTBOUND.md) explains the choices. Separate checks exercise custom framing fields, a newline in a value, the body limit before 100 Continue and connection quota.
 

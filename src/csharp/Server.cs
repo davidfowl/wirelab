@@ -286,6 +286,11 @@ sealed partial class Wire
                     await app.RespondAsync(this, head with { Close = true }, headers, null, [], timeout);
                     return;
                 }
+                // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
+                // the full bound for chunks and hold through async response writes.
+                using var reservation = app is BufferedApplication buffered
+                    ? buffered.Reserve(mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
+                    : default;
                 timeout.CancelAfter(options.BodyTimeout);
                 if (expect) await Write("HTTP/1.1 100 Continue\r\n\r\n");
                 bool buffer = handling == BodyHandling.Buffer;

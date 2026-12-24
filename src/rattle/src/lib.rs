@@ -26,6 +26,7 @@ mod line_table;
 
 use std::io::{self, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
@@ -209,6 +210,8 @@ pub struct ServerOptions {
     pub accept_retry_delay: Duration,
     pub max_requests: usize,
     pub max_body_bytes: usize,
+    /// Listener-wide limit on reserved decoded request bytes.
+    pub max_buffered_body_bytes: usize,
     /// Absolute budget for the start line and all header fields.
     pub header_timeout: Duration,
     /// Includes chunk framing and trailers. Starts after any 100 Continue.
@@ -226,6 +229,7 @@ impl Default for ServerOptions {
             accept_retry_delay: Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
             max_requests: MAX_REQUESTS,
             max_body_bytes: message::MAX_BODY,
+            max_buffered_body_bytes: 128 * 1024 * 1024,
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
@@ -246,6 +250,7 @@ impl ServerOptions {
         if !(1..=MAX_WORKERS).contains(&self.workers)
             || !(1..=MAX_REQUESTS).contains(&self.max_requests)
             || self.max_body_bytes > message::MAX_BODY
+            || self.max_buffered_body_bytes < self.max_body_bytes
             || durations.iter().any(|d| d.is_zero() || d.as_nanos() > u64::MAX as u128)
         {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid server options"));
@@ -254,7 +259,22 @@ impl ServerOptions {
     }
 }
 
+// Only the counter is shared. No payload is published through it.
+struct Reservation<'a> {
+    available: &'a AtomicUsize,
+    bytes: usize,
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        if self.bytes != 0 {
+            self.available.fetch_add(self.bytes, Ordering::Relaxed);
+        }
+    }
+}
+
 pub struct Server {
+    available: AtomicUsize,
     listener: TcpListener,
     options: ServerOptions,
 }
@@ -262,7 +282,16 @@ pub struct Server {
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
         options.validate()?;
-        Ok(Self { listener: TcpListener::bind(address)?, options })
+        let available = AtomicUsize::new(options.max_buffered_body_bytes);
+        Ok(Self { listener: TcpListener::bind(address)?, options, available })
+    }
+
+    fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
+        if bytes != 0 {
+            self.available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+                |free| free.checked_sub(bytes)).ok()?;
+        }
+        Some(Reservation { available: &self.available, bytes })
     }
 
     /// Share the handler across workers. RFC 9112 §9.3.2 orders responses
@@ -320,6 +349,12 @@ impl Server {
             if h.method == "CONNECT" {
                 return date::reject(reader.get_mut(), "501 Not Implemented");
             }
+            // Local admission policy before RFC 9110 §10.1.1 Continue. Chunk
+            // sizes are unknown until decoding. Hold capacity through output.
+            let bytes = if h.mode == policy::Mode::Chunks { limit } else { h.size };
+            let Some(_reservation) = self.reserve(bytes) else {
+                return date::reject(reader.get_mut(), "503 Service Unavailable");
+            };
             if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
                 reader.get_mut().write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
             }

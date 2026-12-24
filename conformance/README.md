@@ -2,7 +2,7 @@
 
 Take one rule from the specification, make it observable at the application boundary, and run it against your own implementation. The [wire cases](cases.json) need Python 3.10+ and a loopback TCP adapter. The [Lean contracts](../lean/StreamLength.lean) and [TLA+ model](../tla/Reuse.tla) run separately. None of these steps imports the project's server or client code.
 
-This is a starter suite. It checks eight behaviors across three profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks ten behaviors across four profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -12,6 +12,7 @@ From the root of the repository or extracted kit, replace the executable after `
 python conformance/test_runner.py
 python conformance/run.py server -- ./my-echo-server
 python conformance/run.py stream -- ./my-streaming-server
+python conformance/run.py admission -- ./my-buffered-server
 python conformance/run.py client -- ./my-client
 ```
 
@@ -47,6 +48,14 @@ Use the same process convention and implement these test routes. The stream prof
 
 The runner queues /ok behind each first request. Success must preserve that request. Failure must prevent a response to it. A correct byte sequence cannot establish that the producer really suspended. In your own transport tests, stall a write, force cancellation, and check that memory stays valid and the next request cannot run until the lease ends.
 
+### Buffered admission adapter
+
+Use the same port convention. Give the listener at least three available connections, a **three-byte** decoded request limit and a **four-byte** shared budget. GET and POST to `/ok` return 200, exact Content-Length and a copy of the decoded body. Configure the library to make the admission decision. A handler that makes it after reading the body is too late.
+
+For this optional policy, reserve the declared length for fixed uploads and three bytes for chunked uploads. Refuse individual oversize declarations with 413. If the charge would exceed the shared budget, send 503 immediately, even without Expect. Both refusals require zero length and connection close. A grant with Expect sends 100 before reading the body. Keep the reservation through response completion or abort. Return 400 and close on incomplete input or decoding failure.
+
+Each step in [cases.json](cases.json) sends bytes to a named peer. The first occurrence opens a socket. `endInput` half-closes its sending side. A 100 keeps the socket open for a later step. A final reply must be followed by EOF. All observations happen before the next step, so no sleeps determine who obtained capacity. The first schedule has 16 steps and the second has 10. A server can implement RFC 9110 with another overload policy. Report that choice separately.
+
 ### Client adapter
 
 The runner starts a local origin on port 18093 by default. Override it with `--port` before the profile. A new adapter process gets `HTTP11_PORT` and arguments such as `exchange HEAD GET GET`. Send requests sequentially on one connection to /1, /2, /3 with Host equal to `127.0.0.1:PORT`. Publish each complete final response to stdout as ASCII `STATUS SPACE BYTE_COUNT LF` immediately followed by exactly that many raw content bytes. Skip interim responses. Do not add a newline after the body.
@@ -61,6 +70,7 @@ Exit 0 on success. For either incomplete case exit 1, publish nothing, and do no
 | server.fixed-binary-reuse, client.short-fixed, stream.fixed | [§6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) and [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) require the exact declared size. | [StreamLength.exact](../lean/StreamLength.lean) applies to completed fixed-length writes. The receive side needs its own evidence. |
 | stream.chunked, stream.abort | [§7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) gives zero a special role. An aborted producer cannot signal success. | [Writes.streamRoundTrip and interruption](../lean/Writes.lean) model segmented output. TCP completion and application cancellation are assumptions. |
 | client.hints-head-chunks | [§9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) associates responses with requests. A 103 leaves HEAD outstanding. | [Outstanding.ordered](../lean/Outstanding.lean) assumes the caller classifies events correctly. |
+| admission.overlap, admission.release | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits an immediate final response. [§15.6.4](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) describes temporary overload. Exact charging is local policy. | [BodyBudget.fits](../lean/BodyBudget.lean) assumes atomic debits and one release per live charge. [Admission](../tla/Admission.tla) tests what happens if a caller breaks those assumptions. |
 
 ## 3. Connect an implementation to a proof
 
@@ -70,11 +80,13 @@ python conformance/check.py --adapter conformance/Adapter.lean
 python conformance/check.py --tlc /path/to/tla2tools.jar
 ```
 
-Lean 4.19.0 with Std suffices. The [sample adapter](Adapter.lean) defines a candidate debit operation. Replace it with a model justified by your implementation. Prove `Candidate.refines` for every remaining count and segment size. The checker specializes the shared exact-length and segmentation theorems to that candidate and reports axioms. It allows only propext, Classical.choice and Quot.sound in these conclusions. Review the adapter and extraction independently. A restatement of the specification can trivially pass.
+Lean 4.19.0 with Std suffices. The [sample adapter](Adapter.lean) defines a candidate debit operation. Replace it with a model justified by your implementation. Prove `Candidate.refines` for every remaining count and segment size. The checker specializes the shared exact-length and segmentation theorems to that candidate and reports axioms. It allows only propext, Classical.choice and Quot.sound in these conclusions. The same arithmetic also applies to admission. `candidateFits` shows that the debit succeeds exactly when all current charges plus the new charge fit. For a concurrent server, identify the atomic step that commits a charge. Relate every outstanding request to one charge and show how each completion or failure removes it. Review the adapter and extraction independently. A restatement of the specification can trivially pass.
 
 As a negative control, replace `left < n` with `left ≤ n` in a copy. The proof must reject it because the last write can fit exactly. As a specification control, drop the final equality and try two one-byte writes against length three. Every debit succeeds, yet a receiver is still waiting. See [the .NET artifact check](https://github.com/davidfowl/http11/blob/main/evidence/check-stream-length.py) for a compiled example.
 
 The TLC command needs Java and the jar pinned by SHA-256 in [check.py](check.py). The [configuration](../tla/Reuse.cfg) covers a producer, forwarder and consumer with zero through four abstract input events. Weak fairness applies to work as a whole. The normal model must finish with no deadlock or invariant failure. Three altered models finish early, reuse after one data event or ignore close. The checker requires the corresponding invariant failures. No network timing or unbounded queue behavior follows.
+
+[Admission.cfg](../tla/Admission.cfg) checks three peers with charges 2, 3 and 2 against capacity 4. Weak fairness applies to the finite set of work as a whole, including completion or failure. The normal model visits 469 states. The controls use an old balance, free capacity before output completes or leak it on abort. Drop the accounting invariant and the leaking model passes in 712 states. An upper bound alone permits a server to exhaust its own capacity. Neither model proves the synchronization or cleanup of a compiled implementation.
 
 ## 4. Add a rule without changing the candidate
 
@@ -83,4 +95,4 @@ The TLC command needs Java and the jar pinned by SHA-256 in [check.py](check.py)
 3. State the invariant over inputs beyond those examples. Write down what is assumed about the caller, transport, time, intermediaries and ownership. Weaken one requirement, then break one implementation decision separately. Record what escapes each check.
 4. Save the revision, artifact hashes, profile, command, JSON results, proof assumptions and uncovered paths. A skipped profile is an open obligation. Repeat the same observations against a second independent implementation.
 
-Use `python conformance/check.py --export kit.zip` to create a deterministic source archive including the runner, vectors, observer controls, Lean sources and TLA+ model. It excludes compilers, the TLC jar and server binaries.
+Use `python conformance/check.py --export kit.zip` to create a deterministic source archive including the runner, vectors, observer controls, Lean sources and TLA+ models. It excludes compilers, the TLC jar and server binaries.

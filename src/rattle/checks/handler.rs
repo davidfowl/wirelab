@@ -73,6 +73,6 @@ fn handle(request: Request) -> Response {
 
 fn main() -> std::io::Result<()> {
     let port = std::env::args().nth(1).unwrap();
-    let options = ServerOptions { max_requests: 2, max_body_bytes: 3, ..ServerOptions::default() };
+    let options = ServerOptions { max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4, ..ServerOptions::default() };
     Server::bind(&format!("127.0.0.1:{port}"), options)?.serve(handle)
 }

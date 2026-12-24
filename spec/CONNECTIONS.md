@@ -29,9 +29,53 @@ The last GET matters. Closing A to make room for B would look like progress if t
 A slot covers a connection from acceptance through teardown, including idle reads. The TCP listen backlog can hold pending connections outside this count. A successful handshake alone says nothing about HTTP progress.
 
 * **Bound.** Never serve more than the configured number of simultaneous connections.
-* **Progress.** For one waiting client with a complete valid request, if a slot is available or becomes available, the listener must eventually accept, dispatch and finish the response without requiring another client's release. Assume a functioning transport, runnable workers that receive CPU time, a terminating handler and a client that reads. No other clients compete for the free slot in this scenario.
+* **Progress.** For one waiting client with a complete valid request that fits the available body budget, if a slot is available or becomes available, the listener must eventually accept, dispatch and finish the response without requiring another client's release. Assume a functioning transport, runnable workers that receive CPU time, a terminating handler and a client that reads. No other clients compete for the free slot in this scenario.
 * **At capacity.** A new request may wait. In the test, one occupied slot is released and the queued request must finish while the remaining clients stay connected.
 * **Application state.** One connection owns its parser and buffers. Distinct connections may enter the handler concurrently. In the comparison store, once a PUT succeeds, a later GET on another connection must see the new bytes in the absence of intervening writes. The application owns synchronization. No store lock spans socket I/O.
+
+## How much body data may a listener admit?
+
+A connection slot and a body reservation answer different questions. With 128 slots and a 16 MiB per-request limit, the old C# listener could accept **2 GiB** of request content. The default shared budget is now **128 MiB per public listener** in all three libraries. It can be set lower or higher, independently of slot count, but must accommodate at least one maximum-size request.
+
+Consider a listener with three bytes per request and four bytes in total.
+
+```mermaid
+sequenceDiagram
+    participant A
+    participant S as Listener
+    participant B
+    A->>S: Content-Length 2, Expect
+    S-->>A: 100 Continue
+    Note over S: 2 free
+    B->>S: Chunked, Expect
+    S-->>B: 503 and close
+    Note over S: 2 free, chunked needs 3
+    B->>S: New connection, Content-Length 2, Expect
+    S-->>B: 100 Continue
+    Note over S: 0 free, a GET still fits
+    A->>S: ab
+    S-->>A: 200 with ab
+    Note over S: 2 free after output
+```
+
+[RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) requires an immediate decision for an applicable Continue expectation. [§15.6.4](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) defines 503 for temporary overload. [RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) requires complete consumption or closure before reuse. The following charging algorithm is our local policy.
+
+1. Validate the head. A fixed length above the individual limit gets 413, even under pressure. For a valid request, charge its declared length, zero for no content, or the whole per-request limit for chunked input. The final decoded size is unknown at admission.
+2. Atomically reserve that charge before sending 100 or decoding the body. If it cannot fit, return 503 with zero length and close. Do this even without Expect. Do not queue while holding another reservation. Bodyless requests can progress when only the byte budget is full.
+3. Keep the charge while reading, dispatching and writing. Release exactly once when the exchange finishes or aborts, before processing a successor. This includes an interrupted read, rejection during decoding or failed write. Transport read-ahead may already contain input.
+4. Maintain both `held ≤ capacity` and `free + held = capacity`. A lost reservation can satisfy the first forever.
+
+| Public entry | Charge and release | Boundary |
+| --- | --- | --- |
+| [C# ListenAsync](../src/csharp/HttpServer.cs) | [Compare-exchange](../src/csharp/ServerApplication.cs) and scoped disposal in [Session](../src/csharp/Server.cs) | `MaxBufferedBodyBytes` is shared per listener. Separate `ServeConnectionAsync` calls have separate counters. Their host owns aggregate admission. |
+| [Blood listen](../src/blood/listener.blood) | Shared weighted semaphore and [deferred return](../src/blood/application.blood) | `max_buffered_body_bytes` spans scoped workers. |
+| [Rattle Server](../src/rattle/src/lib.rs) | Atomic checked subtraction and a guard released on drop | `max_buffered_body_bytes` spans calls using that Server, including `serve_connection`. |
+
+[Lean](../lean/BodyBudget.lean) proves conservation and the exact admission condition over arbitrary sequences of atomic charges and releases in any order. If each live request stays within its own charge, the total decoded content fits. Release consumes one matching charge. The proof assumes the implementation actually performs these transitions. It does not establish request identity, compiler correctness or cleanup on every exit.
+
+[Admission.tla](../tla/Admission.tla) explores three competing decisions, including reads that fail and writes that finish. A decision using an old snapshot admits too much. Early return and failure to return a charge break accounting. With only the upper bound and eventual completion, the leaking server passes. See the [portable controls](../conformance#3-connect-an-implementation-to-a-proof) for assumptions and commands. The [socket checks](../tests/library/admission.py) exercise competing heads and a paused C# response. Their interleavings are samples.
+
+Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A timed-out handler can retain its input. See the [four-upload measurements](../bench/UPLOADS.md).
 
 ## How do we know the rule matters?
 
@@ -63,7 +107,7 @@ All three recovered when a single slot opened at capacity. A separate [compariso
 3. B replaces the first key and receives 204 **before** A sends the last byte.
 4. A finishes the upload and reads B’s replacement. B reads the complete upload. See [how to reproduce the tests](../tests/library#independent-connections).
 
-The model checks an abstract scheduler. It does not prove OS scheduling, enforce deadlines, verify resource ownership in compiled code or bound tail latency. The socket test samples real executions. The [finite queue test](../bench/RECOVERY.md) adds competing waiters and one paused reader. Sustained load, cancellation, shutdown and process budgets remain open. For example, 128 simultaneous 16 MiB request bodies alone could account for 2 GiB before accounting for copies, headers or responses. Size the body and connection limits together.
+The model checks an abstract scheduler. It does not prove OS scheduling, enforce deadlines, verify resource ownership in compiled code or bound tail latency. The socket test samples real executions. The [finite queue test](../bench/RECOVERY.md) adds competing waiters and one paused reader. Sustained load, cancellation, shutdown and process budgets remain open. Size the body and connection limits together.
 
 ## Is the last worker available again?
 

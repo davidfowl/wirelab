@@ -24,9 +24,15 @@ if (args is ["response-writer"])
     return;
 }
 
-var options = new ServerOptions { Port = int.Parse(args[0]), MaxRequests = 2, MaxBodyBytes = 3 };
+var options = new ServerOptions { Port = int.Parse(args[0]), MaxRequests = 2, MaxBodyBytes = 3, MaxBufferedBodyBytes = 4 };
+var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 await HttpServer.ListenAsync(options, (request, _) =>
 {
+    if (request.Path == "/release")
+    {
+        release.TrySetResult();
+        return ValueTask.FromResult(new HttpResponse(200));
+    }
     var response = request.Path switch
     {
         var path when path.StartsWith("/tails/", StringComparison.Ordinal) => Tails(request),
@@ -36,6 +42,12 @@ await HttpServer.ListenAsync(options, (request, _) =>
             new HttpResponse(200) { Headers = { new(new string('N', int.Parse(path[6..10])),
                                                    new string('v', int.Parse(path[11..]))) } },
         var path when path.StartsWith("/budget/", StringComparison.Ordinal) => Budget(request),
+        "/hold" => HttpResponse.Stream(async (body, token) =>
+        {
+            await body.WriteAsync(request.Body[..1]);
+            await release.Task.WaitAsync(token);
+            await body.WriteAsync(request.Body[1..]);
+        }, request.Body.Length),
         "/stream" or "/stream/fail" or "/stream/fixed" => HttpResponse.Stream(async (body, token) =>
         {
             await body.WriteAsync(1, span => { span[0] = (byte)'a'; return 1; });

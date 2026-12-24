@@ -15,6 +15,8 @@ successful experiment only when the named property fails.
 | [Pipeline](#which-request-owns-this-response) | 187 | Retiring on 103 leaves a final response waiting |
 | [Continue](#whose-decision-allows-the-upload) | 30 and 58 | A refusal and a body can cross in flight |
 
+[Admission](Admission.tla) checks concurrent listener reservations. The [accounting rule](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) explains how a leaking server can pass both an upper bound and a progress test. Replay it with `python conformance/check.py --tlc ../scratch/tla2tools.jar`.
+
 The separate [PipelineEffects model](PipelineEffects.tla) checks whether a pipelined GET sees a preceding PUT. Run `python tla/check-effects.py --replay` with Node installed. [Trace, assumptions, fairness and controls](../spec/PIPELINING.md) explain why both the order check and a 200 status check can pass with stale data. The checker explores a fresh key and a key with an existing value.
 
 The [empty response model](#when-may-a-client-publish-an-empty-response) checks the point at which a client reports a 205.

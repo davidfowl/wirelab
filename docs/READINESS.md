@@ -23,7 +23,7 @@ Follow the [GitHub release checklist](https://github.com/davidfowl/http11/issues
 
 ### Why a passing concurrency test isn't enough
 
-With default limits, 128 C# slots can each hold a 16 MiB request. That allows **2 GiB of request content alone**. For each of Blood and Rattle, eight slots allow **128 MiB** of request content across the listener. These are capacity calculations. Actual RSS depends on allocations, how much data has arrived, application retention, pool capacity, response sizes and runtime overhead. A per-request cap alone cannot establish a process memory budget.
+The three public listeners now default to a [128 MiB shared reservation limit](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for decoded request content. The old per-request limit alone permitted 2 GiB across 128 C# slots. [Eight waves of four uploads](../bench/UPLOADS.md) reserved just 48 MiB per wave, yet final C# RSS reached 261.2 MiB. The release gate still needs process-level budgets, attribution of retained memory and evidence of cleanup through cancellation and write failures.
 
 For the next qualification run, record the CPU and memory limits, descriptor ceiling, connection and request mix, body sizes, target load and duration. Set numerical budgets for p99 latency, throughput, error rate, peak RSS, queue size and recovery time **before** taking measurements. Exercise one below, at and above the configured connection limit. Hold some clients open while new clients compete, then release capacity and check completion and resource recovery. Repeat during shutdown. A stall, corrupted response or leaked request data fails the run even if aggregate throughput looks good.
 

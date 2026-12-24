@@ -11,6 +11,19 @@ class ObserverTests(unittest.TestCase):
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
 
+    def test_admission(self):
+        grant, deny = [s["expect"] for s in self.cases["admission.overlap"]["steps"][:2]]
+        interim = b"HTTP/1.1 100 Continue\r\n"
+        final = b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n"
+        close = b"Connection: Close\r\n\r\n"
+        reply(io.BytesIO(interim + b"\r\n"), grant)
+        reply(io.BytesIO(final + close), deny)
+        for image, expected in ((interim + b"Content-Length: 0\r\n\r\n", grant),
+                                (interim + b"\r\n" + final + close, deny),
+                                (final + b"\r\n", deny)):
+            with self.subTest(image=image), self.assertRaises(ValueError):
+                reply(io.BytesIO(image), expected)
+
     def test_requires_framing(self):
         expected = self.cases["stream.fixed"]["expect"][0]
         for fields in (b"", b"Content-Length: 4\r\n", b"Content-Length: 3\r\n" * 2,

@@ -87,6 +87,46 @@
       "responses": ["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\nX-Note:end\r\n\r"],
       "exit": 1,
       "stdout": ""
+    },
+    {
+      "id": "admission.overlap",
+      "rfc": ["9110#10.1.1", "9110#15.6.4", "9112#9.3"],
+      "rule": "With 3 bytes per request and 4 total, reserve before Continue, allow exact fits and reject competing requests without waiting.",
+      "steps": [
+        {"peer": "A", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "B", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\n\r\n", "expect": {"status": 503, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "C", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "D", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 1\r\nExpect: 100-continue\r\n\r\n", "expect": {"status": 503, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "E", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n", "expect": {"status": 413, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "F", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 1\r\n\r\n", "expect": {"status": 503, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "G", "send": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n", "expect": {"status": 200, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "C", "send": "xy", "expect": {"status": 200, "length": 2, "data": "xy", "fields": {"connection": "close"}}},
+        {"peer": "H", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "A", "send": "ab", "expect": {"status": 200, "length": 2, "data": "ab", "fields": {"connection": "close"}}},
+        {"peer": "H", "send": "cd", "expect": {"status": 200, "length": 2, "data": "cd", "fields": {"connection": "close"}}},
+        {"peer": "I", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "J", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n", "expect": {"status": 503, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "K", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 1\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "K", "send": "k", "expect": {"status": 200, "length": 1, "data": "k", "fields": {"connection": "close"}}},
+        {"peer": "I", "send": "3\r\nabc\r\n0\r\n\r\n", "expect": {"status": 200, "length": 3, "data": "abc", "fields": {"connection": "close"}}}
+      ]
+    },
+    {
+      "id": "admission.release",
+      "rfc": ["9110#10.1.1", "9110#15.6.4", "9112#9.3"],
+      "rule": "Incomplete input and decoding errors must return capacity before the server closes. A fresh full charge must then fit.",
+      "steps": [
+        {"peer": "A", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 3\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "A", "send": "ab", "endInput": true, "expect": {"status": 400, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "B", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "B", "send": "z\r\n", "expect": {"status": 400, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "C", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "C", "send": "0\r\n\r\n", "expect": {"status": 200, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "D", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 3\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "E", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 1\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "D", "send": "abc", "expect": {"status": 200, "length": 3, "data": "abc", "fields": {"connection": "close"}}},
+        {"peer": "E", "send": "d", "expect": {"status": 200, "length": 1, "data": "d", "fields": {"connection": "close"}}}
+      ]
     }
   ]
 }

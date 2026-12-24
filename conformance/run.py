@@ -1,6 +1,6 @@
 """Standalone HTTP/1.1 loopback profiles. Standard library only."""
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -48,6 +48,10 @@ def reply(reader, expected):
     prefix = b"HTTP/1.1 %d " % expected["status"]
     equal(status[:len(prefix)], prefix, "status")
     head = fields(reader)
+    if expected["status"] == 100:
+        for forbidden in (b"content-length", b"transfer-encoding"):
+            equal(head.get(forbidden), None, "framing on interim response")
+        return
     if ("length" in expected) == ("coding" in expected):
         raise ValueError("expected exactly one framing decision")
     length = [wire(str(expected["length"]))] if "length" in expected else []
@@ -55,7 +59,11 @@ def reply(reader, expected):
     equal(head.get(b"content-length", []), length, "length")
     equal([v.lower() for v in head.get(b"transfer-encoding", [])], coding, "coding")
     for name, value in expected.get("fields", {}).items():
-        equal(head.get(wire(name.lower())), [wire(value)], name)
+        values = head.get(wire(name.lower()), [])
+        if name.lower() == "connection":
+            values = [v.lower() for v in values]
+            value = value.lower()
+        equal(values, [wire(value)], name)
     data = wire(expected["data"])
     equal(reader.read(len(data)), data, "wire data")
 
@@ -117,6 +125,36 @@ def server(case, address):
             yield label
 
 
+def admission(case, address):
+    # The next step starts only after the previous status has been observed.
+    # A 100 leaves that connection live, a final response must end in EOF.
+    live = {}
+    with ExitStack() as stack:
+        for index, step in enumerate(case["steps"], 1):
+            key = step["peer"]
+            try:
+                if key not in live:
+                    peer = stack.enter_context(socket.create_connection(address, TIMEOUT))
+                    reader = stack.enter_context(peer.makefile("rb"))
+                    live[key] = peer, reader
+                peer, reader = live[key]
+                peer.sendall(wire(step["send"]))
+                if step.get("endInput"):
+                    peer.shutdown(socket.SHUT_WR)
+                expected = step["expect"]
+                reply(reader, expected)
+                if expected["status"] != 100:
+                    equal(reader.read(1), b"", "EOF")
+                    del live[key]
+                    reader.close()
+                    peer.close()
+            except Exception as exc:
+                raise ValueError(f"step {index} on {key}: {exc}") from exc
+        equal(list(live), [], "unfinished uploads")
+    if case["steps"]:
+        yield case["id"]
+
+
 def client(case, listener, command):
     port = listener.getsockname()[1]
     for label, size in (("whole", None), ("bytewise", 1)):
@@ -144,7 +182,7 @@ def main():
     parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
     parser.add_argument("--case", help="run one exact case ID")
     parser.add_argument("--vectors", type=Path, default=CASES)
-    parser.add_argument("profile", choices=("server", "stream", "client"))
+    parser.add_argument("profile", choices=("server", "stream", "admission", "client"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     spec = json.loads(args.vectors.read_text())
@@ -161,7 +199,12 @@ def main():
             target.settimeout(TIMEOUT)
         for case in cases:
             try:
-                runs = list(client(case, target, args.command) if is_client else server(case, target))
+                if is_client:
+                    runs = list(client(case, target, args.command))
+                elif args.profile == "admission":
+                    runs = list(admission(case, target))
+                else:
+                    runs = list(server(case, target))
                 if not runs:
                     raise ValueError("empty schedule")
             except Exception as exc:

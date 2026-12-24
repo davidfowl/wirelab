@@ -20,6 +20,8 @@ public sealed record ServerOptions
     public TimeSpan HandoffTimeout { get; init; } = TimeSpan.FromSeconds(5);
     public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromMilliseconds(100);
     public int MaxBodyBytes { get; init; } = Limits.BodyBytes;
+    /// Listener-wide limit on reserved decoded request bytes.
+    public long MaxBufferedBodyBytes { get; init; } = 128L * 1024 * 1024;
     public int MaxRequests { get; init; } = Limits.Requests;
 
     static void ValidateTimeout(TimeSpan timeout, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(timeout))] string? name = null)
@@ -34,6 +36,7 @@ public sealed record ServerOptions
         if (MaxConnections is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(MaxConnections));
         if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
         if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
+        if (MaxBufferedBodyBytes < MaxBodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBufferedBodyBytes));
         if (MaxRequests is < 1 or > Limits.Requests) throw new ArgumentOutOfRangeException(nameof(MaxRequests));
         ValidateTimeout(HeaderTimeout);
         ValidateTimeout(BodyTimeout);

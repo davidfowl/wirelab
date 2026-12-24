@@ -178,7 +178,7 @@ pub trait Handler {
     fn handle(app: Self, req: Request, mut res: Response);
 }
 
-priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
@@ -196,6 +196,12 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
         if status == 1 { return }
         if status == 0 && req.connect { status = 501 }
         if status == 0 && req.length > options.max_body_bytes { status = 413 }
+        // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
+        // the full bound for chunks and keep the charge through output.
+        let charge = if req.chunked { options.max_body_bytes } else { req.length }
+        let held = status == 0 && charge != 0 && budget.try_acquire(charge)
+        defer { if held { budget.release(charge) } }
+        if status == 0 && charge != 0 && !held { status = 503 }
         let data = std.bytes.Bytes.new()
         if status == 0 {
             if req.expect && (req.chunked || req.length > 0) {

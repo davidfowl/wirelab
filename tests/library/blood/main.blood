@@ -106,7 +106,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         let .Some(port) = wire.port_number(args[0]) else { return 2 }
-        wire.listen(wire.ServerOptions { port, max_requests: 2, max_body_bytes: 3 }, App {})?
+        wire.listen(wire.ServerOptions { port, max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4 }, App {})?
         0
     }
 }
