@@ -132,3 +132,39 @@ dotnet bench/csharp/bin/Release/net11.0/AllocationProbe.dll --request-bodies
 | 1 MiB | Chunked | 1,050,896 | 1,872 | 253.44 | 17.73 |
 
 The buffered handler receives an array it can retain. The [streaming handler](../../src/csharp/Http11#reading-a-request-as-it-arrives) can reuse a small destination immediately. Both pay for the HTTP head and connection state. CPU includes garbage collection and JIT activity and varies across trials. The run used SDK 11.0.101 on Linux with a four-CPU quota. It excludes sockets, slow consumers, destination rental, and application storage. It measures neither peak RSS nor sustained network throughput.
+
+## Cost of checking for cancellation after a read
+
+[Issue #19](https://github.com/davidfowl/http11/issues/19) added checks before dispatching a buffered request and before publishing the result of a pulled read. We compared 1e46568 (A) with c1c3f12 (B) using the same [request probe](RequestProbe.cs). [Raw measurements](request-cancellation.csv) cover twelve processes on Linux x86-64 with a four-CPU quota and .NET SDK 11.0.101.
+
+**Fixed-length 64 KiB requests used more CPU in the new streaming reader in all six pairs.** Managed allocation stayed at 1,264 bytes per request in that case. For a buffered request of the same size it stayed at 66,928 bytes. The check is a small source change. The size of the CPU difference warrants a separate comparison with identical binaries, normal tiering and measurements of generated machine code.
+
+| KiB | Framing | Handler | A CPU ms | B CPU ms | Pairs with higher B CPU |
+|---:|---|---|---:|---:|---:|
+| 64 | Fixed | Buffered | 70.63 | 89.52 | 5/6 |
+| 64 | Fixed | Reader | 30.92 | 35.19 | 6/6 |
+| 64 | Chunked | Buffered | 80.54 | 84.83 | 3/6 |
+| 64 | Chunked | Reader | 33.86 | 37.69 | 4/6 |
+| 1024 | Fixed | Buffered | 139.51 | 194.85 | 5/6 |
+| 1024 | Fixed | Reader | 21.97 | 24.37 | 3/6 |
+| 1024 | Chunked | Buffered | 183.74 | 190.05 | 3/6 |
+| 1024 | Chunked | Reader | 23.21 | 27.93 | 5/6 |
+
+Each cell is the median of six process medians. Each process runs five trials per case at 256 MiB per trial. Divide `cpu_ticks` by 10,000 for milliseconds and `managed_bytes` by `requests` for bytes per request. Each consecutive pair contains one process per build. These shared-host measurements include GC and runtime work. They exclude sockets and asynchronous suspension. They do not isolate the cause of the difference.
+
+Run from the repository root. The order is AB, BA, BA, AB, AB, BA. The CSV adds the process number and revision to the probe output.
+
+```sh
+source env.sh
+work=$(mktemp -d)
+for revision in 1e46568 c1c3f12; do
+    mkdir "$work/$revision"
+    git archive "$revision" global.json src/csharp bench/csharp | tar -x -C "$work/$revision"
+    (cd "$work/$revision" && dotnet build bench/csharp -c Release --disable-build-servers)
+done
+i=0
+for revision in 1e46568 c1c3f12 c1c3f12 1e46568 c1c3f12 1e46568 1e46568 c1c3f12 1e46568 c1c3f12 c1c3f12 1e46568; do
+    i=$((i + 1))
+    DOTNET_TieredCompilation=0 dotnet "$work/$revision/bench/csharp/bin/Release/net11.0/AllocationProbe.dll" --request-bodies > "$work/$revision-$i.csv"
+done
+```
