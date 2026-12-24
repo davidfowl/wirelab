@@ -14,9 +14,9 @@ static class RequestDeadlineChecks
     sealed class Peer(string prefix, string suffix) : TestConnection(Encoding.ASCII.GetBytes(prefix))
     {
         public readonly TaskCompletionSource Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<Task> Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Reads, Writes;
-        public bool CancelledAtCompletion;
+        public bool CancelledAtCompletion, RetiredBeforeReturn;
         public string Output => Encoding.ASCII.GetString(output.WrittenSpan);
 
         public override async ValueTask<int> ReadAsync(Memory<byte> bytes, CancellationToken token = default)
@@ -24,9 +24,13 @@ static class RequestDeadlineChecks
             if (++Reads == 1) return Read(bytes.Span);
             if (Reads != 2) throw new InvalidDataException("Unexpected transport read");
             Pending.SetResult();
-            await Release.Task;
+            var server = await Release.Task;
+            int count = Encoding.ASCII.GetBytes(suffix + Next, bytes.Span);
+            // Observe ownership at the end of the pending read, including
+            // work scheduled asynchronously by the cancellation callback.
+            RetiredBeforeReturn = server.IsCompleted;
             CancelledAtCompletion = token.IsCancellationRequested;
-            return Encoding.ASCII.GetBytes(suffix + Next, bytes.Span);
+            return count;
         }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken token = default)
@@ -108,13 +112,12 @@ static class RequestDeadlineChecks
         Require(peer.Pending.Task.IsCompleted && !server.IsCompleted, "Missing pending read");
         var expected = (byte[])destination.Clone();
         if (cancel) stop.Cancel();
-        bool retiredEarly = server.IsCompleted;
-        peer.Release.SetResult();
+        peer.Release.SetResult(server);
         try { await server; Require(!cancel, "Connection ignored cancellation"); }
         catch (OperationCanceledException) when (cancel) { }
         // The connection can retire before a cancelled handler finishes.
         if (application != null) await application;
-        Require(!retiredEarly, "Connection retired with a read outstanding");
+        Require(!peer.RetiredBeforeReturn, "Connection retired with a read outstanding");
         Require(peer.Reads == 2, "Additional transport read");
         Require(peer.CancelledAtCompletion == cancel, "Wrong transport cancellation state");
         if (cancel)
