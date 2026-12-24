@@ -110,6 +110,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | What did the client ask for? | [Start lines](START-LINES.md) · [Targets and authority](TARGETS.md) · [Methods](METHODS.md) |
 | How long is the message? | [Framing decisions](FRAMING.md) · [Response writer](OUTBOUND.md) · [Field limits](SECTIONS.md) · [Field bytes and order](RESPONSE-FIELDS.md) · [Chunk extensions](EXTENSIONS.md) |
 | What if the second request never leaves the client? | [Partial writes, cancellation and deadlines](CLIENT-PIPELINE.md#what-if-the-write-stops-at-byte-32) |
+| Can an earlier request finish after a new one? | [Delayed delivery and two possible replies](DELAYED-DELIVERY.md) |
 | Which request owns the next response? | [Client pipelines](CLIENT-PIPELINE.md) · [Server ordering](PIPELINING.md) |
 | When can the application use the data? | [Streaming](STREAMING.md) · [Trailers](TRAILERS.md) · [Client delivery](DELIVERY.md) · [Borrowed upload sources](UPLOAD-SOURCE.md) · [Stopping a server read](REQUEST-END.md) · [Partial downloads](DOWNLOAD.md) · [EOF and the second send](CLIENT-EOF.md) |
 | Which representation should the server send? | [Dates](DATE.md) · [Validators](VALIDATORS.md) · [Preconditions](CONDITIONS.md) · [Ranges](RANGES.md) |

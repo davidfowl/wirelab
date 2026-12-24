@@ -141,6 +141,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet build bench/csharp -c Release
   python -m bench.upload_storage bench/csharp/bin/Release/net11.0/AllocationProbe.dll --aborts
   python conformance/test_runner.py
+  python conformance/pipeline_pressure.py --cancel -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --pipeline-pressure
   python conformance/framing.py ../scratch/{direct,blood,rattle}-modes
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"
   # The CIL checks inspect the test adapter's copy. Require the same
@@ -152,6 +153,7 @@ if [[ ${1:-native} == native ]]; then
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
     --require-pipeline-write-for ".NET 11" --require-pipeline-write-for Blood --require-pipeline-write-for "Native Rattle" \
+    --require-pipeline-pressure-for ".NET 11" --require-pipeline-pressure-for Blood --require-pipeline-pressure-for "Native Rattle" \
     --require-pipeline-handoff-for ".NET 11" --require-pipeline-handoff-for Blood --require-pipeline-handoff-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \

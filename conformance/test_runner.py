@@ -10,6 +10,7 @@ import framing
 import handoff
 import pipeline_handoff
 import pipeline_write
+import pipeline_pressure
 import server_handoff
 import shutdown
 import suite
@@ -580,6 +581,35 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("timed out", first["error"])
         self.assertEqual(second["status"], "passed")
         self.assertEqual(result["passedReadSchedules"], 1572)
+
+    def test_real_pressure_requires_queued_bytes_and_partial_delivery(self):
+        host = b" HTTP/1.1\r\nHost: 127.0.0.1:12345\r\n\r\n"
+        image = pipeline_pressure.batch(host)
+        self.assertEqual(len(image), 60455)
+        def observed(data, queued=3000, line="timeout 0 0 600000"):
+            return pipeline_pressure.verify("stopped", 600, image, data, 0, 2048, queued, line)
+        row = observed(image[:8096])
+        self.assertEqual((row.heads_visible, row.heads_received), (1, 2))
+        for bad in (image, image[:8095] + b"!", image[:32]):
+            with self.assertRaises(ValueError):
+                observed(bad)
+        with self.assertRaises(ValueError):
+            observed(image[:8096], queued=0)
+        for outcome in ("timeout 0 1 600000", "timeout 1 0 600000", "timeout 0 0 100", "timeout 0 0 3000000"):
+            with self.assertRaises(ValueError):
+                observed(image[:8096], line=outcome)
+        with self.assertRaises(ValueError):
+            pipeline_pressure.verify("resume", 4000, image, image, len(image), len(image), 10, "complete 8 1 50000")
+
+    def test_require_pipeline_pressure(self):
+        with self.assertRaisesRegex(ValueError, "missing required pipeline pressure"):
+            suite.plans(self.config, [], [], pipeline_pressure=["demo"])
+        self.config["candidates"][0].update(adapters=[], pipelinePressure=["probe"])
+        with patch("pipeline_pressure.check", side_effect=ValueError("no queue")):
+            result = self.report()
+        self.assertEqual(result["failedPipelinePressureTests"], 1)
+        self.assertEqual(result["pipelinePressureTests"]["demo"]["error"], "no queue")
+        self.assertEqual(result["untestedPipelineWrites"], 1)
 
     def test_write_probe_checks_the_actual_prefix_and_ownership(self):
         case = pipeline_write.Case(1, len(pipeline_write.HEAD))

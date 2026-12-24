@@ -267,3 +267,15 @@ python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/
 ```
 
 For the project libraries alone, use `python comparison/boundary/run.py --libraries-only --histories --offers` after building the three stores. The runner uses ports 18121–18124 for production engines and 18125–18127 for the libraries. It creates a temporary nginx document root and stops each listener. The in-memory applications retain test keys for the life of the process. They are loopback fixtures with no persistence or eviction policy.
+
+## Replay a delayed GET
+
+Use the binaries built above and the [three client check programs](../../tests/library#blocked-pipeline-writes) on Linux. Omit both flags for the three project stores alone.
+
+```sh
+python comparison/boundary/pressure.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx" > delayed.jsonl
+```
+
+The [driver](pressure.py) needs a particular witness. At recovery only HEAD is complete. After draining, GET /0 is complete as well. If the kernel delivers a different prefix the comparison stops. The general [pressure check](../../conformance#exercise-a-blocked-tcp-write) permits other outcomes.
+
+The first three records give the Host bytes, split offset, received length and SHA-256 of each captured prefix. Reconstruct it with `conformance.pipeline_pressure.batch(row["host"].encode("ascii"))[:row["received"]]`. The next 21 records give the read result before and after replacement for each client and store. The [42 replays](../../spec/DELAYED-DELIVERY.md) keep the bytes and split fixed while changing the order of a PUT on a separate connection.

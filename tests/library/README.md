@@ -303,3 +303,13 @@ python conformance/run.py stream -- dotnet tests/library/csharp/bin/Release/net1
 ```
 
 [Deterministic checks](csharp/AsyncResponseChecks.cs) pause the second transport call, attempt an overlapping write, abandon a pending operation, cancel, and try a retained writer after the producer has returned. They also check short and oversized producers, empty writes, HEAD and negotiated trailers. The [independent observer](../../conformance) checks eleven wire outcomes on each public library. The [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs) producers include a deliberate retry after a rejected write. [Why that matters](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
+
+## Blocked pipeline writes
+
+After building the three library check programs on Linux, run from the repository root.
+
+```sh
+python -m tests.library.pipeline_pressure --repeat 10 > pressure.jsonl
+```
+
+Each round exercises stopped, slow and resumed TCP readers in all three clients, plus C# cancellation from the caller. The [observer](../../conformance#exercise-a-blocked-tcp-write) checks unsent bytes, the old request prefix and the next request on the wire. Compare `heads_visible` when a fresh request arrives with `heads_received` at EOF in a stopped trial. [Why the two counts can differ](../../spec/DELAYED-DELIVERY.md).

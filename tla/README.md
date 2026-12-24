@@ -490,3 +490,19 @@ The [configuration](PipelineWrite.cfg) checks two state invariants, one action p
 | Start reading when a pending flush returns after cancellation | Receive | [Release the suspended flush](../tests/library/csharp/PipelineWriteChecks.cs) |
 
 Removing NoFlush lets the first late completion start another transport operation. The mutated client still closes before reading. All remaining properties hold in the reduced run. The portable checker verifies the failing trace endpoints with one worker and seed 1. Use the TLC command above and [run the .NET mutations](../spec/CLIENT-PIPELINE.md#reproduce) separately.
+
+## Delayed delivery
+
+[DelayedDelivery](DelayedDelivery.tla) starts with a complete HEAD, part of a GET visible to the peer and its remaining bytes queued. The client retires on timeout. A separate request then succeeds. An independent replacement changes one stored value once. Draining the old stream can deliver or lose the remainder. A read samples the store at dispatch, which can follow delivery by several steps.
+
+The [configuration](DelayedDelivery.cfg) checks 11 distinct states, 16 generated, with one worker and seed 1. Weak fairness of Work rules out indefinite stuttering while work is enabled. Each action advances a finite stage, so the store eventually changes and the tail is lost or read. The terminal self-loop permits quiescence. This assumption excludes a forever-blocked transport.
+
+| Change | Result |
+|---|---|
+| Dispatch before the final bytes arrive | Boundary fails |
+| Always return the original value | Snapshot fails. Dropping Snapshot admits this change. |
+| Send the old request again at recovery | NoReplay fails |
+| Require retirement to prevent later dispatch | Fence fails even when replay stays false |
+| Require one fixed version in all orders | OldOnly and NewOnly each fail in a different order |
+
+Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The [checker](../conformance/check.py) validates counterexample endpoints. The [store comparison](../spec/DELAYED-DELIVERY.md) exercises both results in separate runs. This model abstracts TCP, timers and parsing. It assumes a single atomic store read and successful recovery.

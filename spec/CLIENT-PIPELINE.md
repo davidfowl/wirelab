@@ -98,6 +98,10 @@ The .NET stream can finish successfully after cancellation. The [client](../src/
 
 [The model](../tla#writing-a-batch) distinguishes starting a flush from starting a response read. A faulty client can do the first, then correctly refuse the second. Omitting the flush obligation lets this mutation pass the rest of the model. The [compiled-code check](../evidence/check-pipeline-write.py) inspects the instructions at each await completion and removes each check in a temporary build. This inspection assumes the .NET awaiter and token semantics.
 
+### What was still in TCP?
+
+We stalled a real socket until the client retired it. When the next connection delivered a fresh GET, the old peer could read one complete request. After draining, it had two. [Follow the queued bytes](DELAYED-DELIVERY.md) through the observation, two possible store values and a false conjecture about cancellation.
+
 ## Can we switch after a batch?
 
 Consider just HEAD and GET. Both replies start with 103. The HEAD final advertises 900 bytes and ends at the blank line. The GET final contains a two-byte chunk and a trailer. Here are two views of the **same final trailer**. The vertical bar marks the end of the last transport read.

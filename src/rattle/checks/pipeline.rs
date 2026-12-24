@@ -93,3 +93,51 @@ pub fn writes() -> io::Result<()> {
     }
     Ok(())
 }
+
+// The observer passes a connected loopback socket on stdin so it can
+// bound both TCP windows before the handshake and sample the send queue.
+pub fn pressure(port: &str, millis: &str) -> io::Result<()> {
+    use std::os::fd::AsFd;
+    use std::time::Instant;
+    let stream = TcpStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+    let peer = stream.peer_addr()?;
+    let authority = format!("127.0.0.1:{port}");
+    if peer.to_string() != authority { return Err(io::ErrorKind::InvalidInput.into()); }
+    let options = ClientOptions {
+        write_timeout: Duration::from_millis(millis.parse().unwrap()),
+        ..ClientOptions::default()
+    };
+    let mut client = ClientConnection::new(stream, &authority, options)?;
+    let paths: Vec<_> = (0..8).map(|i| format!("/{i}")).collect();
+    let mut batch = vec![ClientRequest::new("HEAD", "/first")];
+    for path in &paths {
+        let mut request = ClientRequest::new("GET", path);
+        request.headers.push(("X-Pad".to_owned(), vec![b'x'; 7500]));
+        batch.push(request);
+    }
+    let mut count = 0;
+    let start = Instant::now();
+    let outcome = client.pipeline(&batch, |res| {
+        assert_eq!(res.status, 204);
+        count += 1;
+        Ok(())
+    });
+    let elapsed = start.elapsed().as_micros();
+    let status = match outcome {
+        Ok(()) => "complete",
+        // Linux can report expiration of SO_SNDTIMEO as EAGAIN.
+        Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => "timeout",
+        Err(e) => return Err(e),
+    };
+    let ready = client.can_send();
+    let next = if ready {
+        client.send(&ClientRequest::new("GET", "/next"))?
+    } else {
+        assert!(client.send(&ClientRequest::new("GET", "/forbidden")).is_err());
+        let mut fresh = ClientConnection::new(TcpStream::connect(&authority)?, &authority, ClientOptions::default())?;
+        fresh.send(&ClientRequest::new("GET", "/fresh"))?
+    };
+    assert_eq!(next.status, 204);
+    println!("{status} {count} {} {elapsed}", ready as u8);
+    Ok(())
+}

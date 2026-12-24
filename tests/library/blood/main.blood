@@ -143,6 +143,11 @@ impl wire.Handler for App {
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
+        if args.len() == 3 && args[0] == "--pipeline-pressure" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            pipeline_pressure(port, std.num.parse_u64(args[2]) ?? 0)?
+            return 0
+        }
         if args.len() == 1 && args[0] == "--pipeline-write" { pipeline_writes()?; return 0 }
         if args.len() == 3 && args[0] == "--pipeline" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

@@ -140,6 +140,7 @@ python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
     --require-pipeline-write-for ".NET 11" --require-pipeline-write-for Blood --require-pipeline-write-for "Native Rattle" \
+    --require-pipeline-pressure-for ".NET 11" --require-pipeline-pressure-for Blood --require-pipeline-pressure-for "Native Rattle" \
     --require-pipeline-handoff-for ".NET 11" --require-pipeline-handoff-for Blood --require-pipeline-handoff-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
@@ -149,7 +150,7 @@ python conformance/suite.py conformance/project.json --require client \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, pipeline handoff, upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -293,6 +294,24 @@ For each input line `WIDTH CUT REPLIES_HEX` create a fresh duplex test transport
 3. Print `SUCCESS READY COUNT FETCHED WRITES_HEX` with flags 0 or 1, decimal counts and a dash for an empty write log. FETCHED is the number of response bytes read from the transport.
 
 We run 63 successful widths and 63 failure positions at each of two widths. For CUT 32 the peer received exactly HEAD. The expected output begins `0 0 0 0`. This local policy ends the batch immediately on failure. The sending application cannot infer whether the peer acted on the complete request. [Lean](../lean/PipelineWrite.lean) covers prefix arithmetic under honest write counts. [TLC](../tla/PipelineWrite.tla) checks a bounded race with late completion. The portable schedules do not measure kernel stalls or cancel blocking system calls.
+
+### Exercise a blocked TCP write
+
+This optional Linux profile uses loopback and a connected TCP socket inherited as file descriptor 0. Declare `"pipelinePressure": ["./my-client", "--pipeline-pressure"]` and require it with `--require-pipeline-pressure-for my-client`. Run the [observer](pipeline_pressure.py) alone with `python conformance/pipeline_pressure.py -- ./my-client --pipeline-pressure`.
+
+The observer appends PORT and TIMEOUT_MS. Use the supplied socket and authority `127.0.0.1:PORT`. Apply the timeout to the batch write or the entire exchange. Time the public pipeline call with a monotonic clock.
+
+1. Submit one batch containing HEAD /first and eight GET requests, /0 through /7. Each request has Host first. Each GET also has X-Pad with exactly 7,500 lowercase x characters. Use a single space after each colon. Count the 204 responses delivered to the application.
+2. Record the batch outcome and reuse permission. On success, send GET /next on the original connection. After failure, verify local refusal of GET /forbidden, then open a fresh loopback connection to PORT and send only GET /fresh. Each successor has just Host. Expect a closing 204.
+3. Print `OUTCOME COUNT READY ELAPSED_US` on stdout. READY is 0 or 1. Report `complete` or `timeout`. The optional `--cancel` argument before the command separator adds a fourth run with `cancel` appended to the adapter command. Cancel from the caller at the same interval and report `cancelled`.
+
+| Schedule | What the peer does | What must happen |
+|---|---|---|
+| stopped | Withhold all reads until the new GET arrives. | Timeout, zero deliveries, no reuse, a proper prefix containing HEAD |
+| slow | Read up to 2 KiB every 100 ms until recovery. | Same result despite partial progress |
+| resume | Drain the batch after observing backpressure. | Nine deliveries and a successor on the same socket |
+
+The runner samples SIOCOUTQNSD twice, 25 ms apart. Failure to observe queued bytes fails the check. A fully written batch followed by a response timeout also fails. The two 600 ms timeout scenarios allow 540–1,200 ms of measured time to accommodate scheduling noise. The resume case allows 4 seconds. These are experiment settings. The standalone JSON includes the number of complete heads visible at recovery and after draining. Exact counts depend on kernel buffering. [Lean](../lean/DelayedDelivery.lean) and [TLA+](../tla/DelayedDelivery.tla) explain how the old stream can still deliver a request after a new one starts.
 
 ### Switch after a pipeline
 

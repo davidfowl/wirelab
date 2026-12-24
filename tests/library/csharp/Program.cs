@@ -1,5 +1,11 @@
 using Http11;
 
+if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
+{
+    await PipelinePressure.Run(int.Parse(peerPort), int.Parse(millis), args is [_, _, _, "cancel"]);
+    return;
+}
+
 if (args is ["--pipeline-write"])
 {
     await PipelineWriteChecks.Observe();

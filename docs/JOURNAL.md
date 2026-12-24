@@ -1796,3 +1796,11 @@ The runtimes expose different evidence. Blood already reused a single exchange d
 The .NET API passes a cancellation token to the transport. A pending operation can still return success. We now check that token immediately after both awaits. Removing either check in a temporary build was caught independently by [Release instruction inspection and the pending-operation test](../evidence/check-pipeline-write.py).
 
 The first property we wanted was that a cancelled exchange never proceeds to a response read. [TLC](../tla#writing-a-batch) showed what that misses. A client can start a flush after cancellation, then stop before reading. We added a separate obligation at the write completion. The model assumes I/O eventually returns. A real socket under sustained backpressure remains a separate experiment.
+
+## 140 · One request became two after recovery
+
+We had proved a statement about the bytes the sender accepted. We still needed to ask what was readable at the other end when the caller moved on. We stopped a TCP reader and waited for a GET on a fresh connection. At that instant the old socket held one complete request. Draining it after the client exited yielded two. We saw this in all 30 stopped-reader timeouts and all ten C# caller cancellations.
+
+We added a deliberately false conjecture to TLC. Once the client retires, the server can never dispatch the old GET. TLC refuted it even with replay forbidden. The [new Lean proof](../lean/DelayedDelivery.lean) separates the byte boundary from the version of the value at that boundary.
+
+[Replaying the same bytes](../spec/DELAYED-DELIVERY.md) against seven stores made the distinction visible. If an independent PUT finished before the final bytes were released, the old GET read the new value. Moving the PUT after the GET reply restored the old value. A caller can safely retire a connection and still know very little about the work it left behind.

@@ -104,3 +104,49 @@ priv fn pipeline_writes() needs { std.sys.Stdio, std.sys.Poll, std.tasks.Tasks }
         }
     }
 }
+
+// The Linux loopback harness passes its connected socket on stdin. The
+// client gets one owned descriptor and the observer retains a sampling fd.
+priv fn pipeline_pressure(port: u16, ms: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let authority = "127.0.0.1:$port"
+    let peer = std.os.from_raw(0)
+    let client = wire.ClientConnection.new(move peer, authority, wire.ClientOptions { exchange_timeout_ms: ms })
+    defer { wire.ClientConnection.close(move client) ?? () }
+    let batch: Vec<wire.ClientRequest> = [wire.ClientRequest { method: "HEAD", target: "/first" }]
+    for i in 0..8 {
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str("X-Pad")
+        for _ in 0..7500 { field.value.push_byte(120) }
+        let request = wire.ClientRequest { method: "GET", target: "/$i" }
+        request.headers.push(move field)
+        batch.push(move request)
+    }
+    let count: u64 = 0
+    let start = std.sys.Clock.now()
+    let result = try wire.ClientConnection.pipeline(mut client, batch, |res: wire.Response| -> bool {
+        count += 1
+        res.status == 204
+    })
+    let elapsed = (std.sys.Clock.now() - start) / 1000
+    let status = match move result {
+        .Ok(true) => "complete",
+        .Ok(false) => { fail unused() },
+        .Err(e) => {
+            if !(e.kind is .TimedOut) { fail unused() }
+            "timeout"
+        },
+    }
+    let ready: u64 = if wire.ClientConnection.can_send(client) { 1 } else { 0 }
+    if ready == 1 {
+        let .Some(reply) = wire.ClientConnection.send(mut client, wire.ClientRequest { method: "GET", target: "/next" })? else { fail unused() }
+        if reply.status != 204 { fail unused() }
+    } else {
+        if wire.ClientConnection.send(mut client, wire.ClientRequest { method: "GET", target: "/forbidden" })? is .Some(_) { fail unused() }
+        let socket = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        let fresh = wire.ClientConnection.new(move socket, authority, wire.ClientOptions {})
+        defer { wire.ClientConnection.close(move fresh) ?? () }
+        let .Some(reply) = wire.ClientConnection.send(mut fresh, wire.ClientRequest { method: "GET", target: "/fresh" })? else { fail unused() }
+        if reply.status != 204 { fail unused() }
+    }
+    std.sys.Stdio.write_out("$status $count $ready $elapsed\n")?
+}
