@@ -26,9 +26,9 @@ def comparison(modules):
             r"bb_14:\n  %r_21 = call fastcc i64 [^\n]+\n  %r_22 = load i64, ptr %slot_\d+, align 8\n"
             r"  %r_23 = icmp (uge|ugt) i64 %r_21, %r_22\n"
             r"  br i1 %r_23, label %bb_15, label %bb_16\nbb_15:\n  br label %bb_12\n", body)
-        flag, = re.findall(r"bb_12:\n  %bz8_8 = zext i1 true to i8\n  store i8 %bz8_8, ptr (%slot_\d+), align 1\n"
+        flag, = re.findall(r"bb_12:\n  %bz8_7 = zext i1 true to i8\n  store i8 %bz8_7, ptr (%slot_\d+), align 1\n"
                            r"  br label %bb_17\n", body)
-        if (f"bb_16:\n  %bz8_9 = zext i1 false to i8\n  store i8 %bz8_9, ptr {flag}, align 1\n"
+        if (f"bb_16:\n  %bz8_8 = zext i1 false to i8\n  store i8 %bz8_8, ptr {flag}, align 1\n"
                 f"  br label %bb_17\nbb_17:\n  %r_26.b8 = load i8, ptr {flag}, align 1," not in body
                 or "  %r_26 = trunc i8 %r_26.b8 to i1\n  br i1 %r_26, label %bb_18, label %bb_19" not in body
                 or not re.search(r"@blood\$std.sys.io_of\$[^\n]+i32 110,", body.split("bb_18:\n")[1].split("bb_19:\n")[0])):

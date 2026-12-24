@@ -4,6 +4,8 @@ Start with [prove.sh](prove.sh). Run `bash verification/prove.sh` at the reposit
 
 The [inspector](inspect) reads .NET method bodies. The Python extractors check instruction patterns and export selected inputs to [Lean](../lean). [Blood IR templates](ir) describe supported LLVM fragments. [grant_contract.py](grant_contract.py) translates selected Rattle clauses.
 
+Run `python evidence/check-connect.py` after building the Release inspector and C# library checks. It [compares the two destination operands](../spec/CONNECT.md), rebuilds a changed Host call, and shows which wire checks distinguish it. The extractor assumes the pinned compiler layout.
+
 For [CONNECT and Upgrade](../spec/HANDOFF.md#what-did-841-handoff-tests-miss), run `python evidence/check-blood-handoff.py` and `python evidence/check-handoff-gate.py`. The [Blood extractor](blood_handoff.py) checks the helper's instruction template and the immediate caller in three transport specializations. Lean checks the extracted constants and the native Rattle postconditions against [one classified-input rule](../lean/HandoffDecision.lean). The [portable adapter](../conformance/HandoffAdapter.lean) lets another implementation supply its own rule.
 
 Run `python evidence/check-switch-deadline.py` for the [deadline experiment](../spec/SWITCH-FAILURE.md). The [extractor](blood_switch_clock.py) reads the unsigned comparison from all three specializations. [Lean](../lean/BloodSwitchClock.lean) checks equality and expiry. The caller still has to provide a monotonic time and the original deadline.

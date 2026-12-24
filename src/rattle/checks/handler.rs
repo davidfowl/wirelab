@@ -140,6 +140,11 @@ fn main() -> std::io::Result<()> {
             None => server_handoff::run(),
         };
     }
+    if port == "--tunnel" || port == "--tunnel-compat" {
+        let proxy = args.next().ok_or(std::io::ErrorKind::InvalidInput)?;
+        let destination = args.next().ok_or(std::io::ErrorKind::InvalidInput)?;
+        return handoff::tunnel(&proxy, &destination, port == "--tunnel-compat");
+    }
     if port == "--switch-failure" { return handoff::retirement(); }
     if port == "--handoff" {
         return match args.next() {

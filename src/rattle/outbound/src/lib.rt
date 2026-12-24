@@ -149,11 +149,27 @@ pub fn client_reuse(closing: bool, buffered: usize) -> u8
     if closing || buffered > 0 { 0 } else { 1 }
 }
 
+// RFC 9112 §§6.3, 9.6. Default to retiring on close. A compatibility
+// option can release a successful CONNECT tunnel, never HTTP reuse.
+#[total]
+pub fn switch_close(tunnel: bool, status: usize, closing: bool, allow: bool) -> u8
+    ensures { closing ≡ false → result ≡ 0 }
+    ensures { closing ≡ true → allow ≡ false → result ≡ 1 }
+    ensures { closing ≡ true → tunnel ≡ false → result ≡ 1 }
+    ensures { closing ≡ true → status < 200 → result ≡ 1 }
+    ensures { closing ≡ true → 299 < status → result ≡ 1 }
+    ensures { tunnel ≡ true → allow ≡ true → 200 ≤ status → status ≤ 299 → result ≡ 0 }
+{
+    if !closing { 0 }
+    else if allow && tunnel && status >= 200 && status < 300 { 0 }
+    else { 1 }
+}
+
 // RFC 9112 §6.3 and RFC 9110 §§7.8, 9.3.6. A 2xx CONNECT ignores
 // framing fields. For an Upgrade offer, only a nominated 101 selecting
 // exactly one matching layer (summary 1) can grant ownership. A 200 can
 // advertise without switching (CVE-2024-23326, evidence/SWITCHES.md).
-// Refusing a close option on either path is local policy.
+// The caller supplies the effective close veto from switch_close.
 #[total]
 pub fn handoff(tunnel: bool, status: usize, closing: bool, nominated: bool, summary: usize, framed: bool) -> u8
     ensures { closing ≡ true → result ≡ 0 }

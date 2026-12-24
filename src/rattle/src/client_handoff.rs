@@ -83,7 +83,7 @@ pub(super) fn exchange<T: ClientTransport>(
     // switch. A partial write or failed flush retires the sole reader.
     connection::write_heads(reader.get_mut(), &request.bytes, options.write_timeout)?;
     let mut phase = phase::Phase::new(&mut reader, options.read_timeout);
-    let head = response(&mut phase, request.protocol, options.max_interim)
+    let head = response(&mut phase, request.protocol, options.max_interim, options.allow_connect_close)
         .ok_or_else(|| connection::read_failure(&phase))?;
     // The last HTTP refill may have armed a nearly exhausted deadline.
     // Restore the configured per-read wait for the protocol stream.
@@ -92,7 +92,7 @@ pub(super) fn exchange<T: ClientTransport>(
 }
 
 fn response<R: BufRead>(
-    reader: &mut R, protocol: Option<message::Protocol<'_>>, mut remaining: usize,
+    reader: &mut R, protocol: Option<message::Protocol<'_>>, mut remaining: usize, allow_close: bool,
 ) -> Option<message::Head> {
     let mut line = Vec::new();
     let tunnel = protocol.is_none();
@@ -100,7 +100,11 @@ fn response<R: BufRead>(
     loop {
         if !message::line(reader, &mut line, message::LINE_WIRE)? { return None; }
         let h = message::read_head_with_upgrade(reader, &line, Some(method), protocol)?;
+        // nginx can mark a 2xx CONNECT as closing (spec/CONNECT.md).
+        // Even with compatibility enabled, a closing interim ends the attempt.
+        let closing = outbound::switch_close(tunnel, h.status, h.close, allow_close) == 1;
         if h.status < 200 && h.status != 101 {
+            if closing { return None; }
             remaining = remaining.checked_sub(1)?;
             continue;
         }
@@ -108,7 +112,7 @@ fn response<R: BufRead>(
         // needs an explicit selection and may not carry framing fields.
         // An advertisement alone cannot switch (CVE-2024-23326).
         let framed = h.fields.iter().any(|(k, _)| k == "content-length" || k == "transfer-encoding");
-        let grant = outbound::handoff(tunnel, h.status, h.close, h.nominates(b"upgrade"), h.protocols, framed);
+        let grant = outbound::handoff(tunnel, h.status, closing, h.nominates(b"upgrade"), h.protocols, framed);
         return (grant == 1).then_some(h);
     }
 }

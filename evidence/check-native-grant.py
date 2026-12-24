@@ -109,6 +109,15 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted always retiring under the weakened client contract', digest(out))
+        allow = '    ensures { tunnel ≡ true → allow ≡ true → 200 ≤ status → status ≤ 299 → result ≡ 0 }\n'
+        exception = 'else if allow && tunnel && status >= 200 && status < 300 { 0 }'
+        if source.count(allow) != 1 or source.count(exception) != 1:
+            raise ValueError("missing CONNECT exception")
+        weak.write_text(source.replace(allow, '').replace(exception, ''))
+        out = work / 'ignore_option.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted ignoring the option under the weakened CONNECT contract', digest(out))
         # Necessity alone permits declining every valid Upgrade.
         grant = ('    ensures { tunnel ≡ false → closing ≡ false → status ≡ 101 → '
                  'nominated ≡ true → summary ≡ 1 → framed ≡ false → result ≡ 1 }\n')
@@ -184,7 +193,10 @@ def run(work,base):
              ['101 < status → result ≡ 0']),
             ('accept_extra_layer', 'summary == 1 && !framed', 'summary >= 1 && !framed',
              ['1 < summary → result ≡ 0']),
-            ('connect_only_200', 'status >= 200 && status < 300', 'status == 200',
+            ('ignore_option', exception, '', ['200 ≤ status → status ≤ 299 → result ≡ 0']),
+            ('force_option', 'allow && tunnel && status', 'tunnel && status',
+             ['closing ≡ true → allow ≡ false → result ≡ 1']),
+            ('connect_only_200', 'if status >= 200 && status < 300', 'if status == 200',
              ['200 ≤ status → status ≤ 299 → result ≡ 1']),
             ('ignore_close','closing || buffered > 0','buffered > 0',
              ['closing ≡ true → result ≡ 0']),

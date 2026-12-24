@@ -60,6 +60,20 @@ All three validate the complete batch before the first write. The defaults allow
 
 The callback sees one buffered final at a time, including 4xx and 5xx responses. Keep a count of successful deliveries. After an interrupt the server may have processed requests you have no reply for. The libraries never replay them automatically. Check `CanSend` or `can_send` before the next operation. [Why a complete batch can still retire the connection](../../spec/CLIENT-PIPELINE.md).
 
+## Choosing a tunnel destination
+
+If a connection already has a default authority, supply a destination just for CONNECT. Start after all previous responses have completed and the connection is reusable. For example, a client connected to `proxy.test:8080` can request a tunnel to `origin.test:443`.
+
+| Library | Call | Optional setting on ClientOptions |
+|---|---|---|
+| C# | `await client.OpenTunnelToAsync("origin.test:443", cancellationToken)` | `AllowConnectClose = true` |
+| Blood | `wire.ClientConnection.open_tunnel_to(move client, "origin.test:443")?` | `allow_connect_close: true` |
+| Native Rattle | `client.open_tunnel_to("origin.test:443")?` | `allow_connect_close: true` |
+
+Keep the setting off unless you have a [known proxy that marks successful tunnels as closing](../../spec/CONNECT.md). Rattle callers with a full options literal must add the field or use `..ClientOptions::default()`. The configured-authority methods below remain available.
+
+A malformed destination leaves the previous authority usable. Blood returns the original client in `Invalid`. Once the attempt starts, the old client is spent even if the proxy refuses. After success, read and write only through the new owner.
+
 ## Download into a destination
 
 Use these calls in place of the buffered send in each example. Provide a writable destination separate from the HTTP connection. Keep output private until the call completes and you have checked the status. A 404 can have a body. A framing error can leave [a partial or even full file](../../spec/DOWNLOAD.md).

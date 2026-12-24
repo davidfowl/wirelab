@@ -1830,3 +1830,13 @@ Then we tried a 19-byte success with a 19 ms budget and charged a millisecond pe
 The C# and Blood probes used to shut down the send side at the end of stdin. In [13 of 18 nginx trials](../comparison/upgrade/results.csv) a clean exit hid a short echo. Native Rattle already waited for the expected count. We added that option to the other two probes. All nine pairs through both proxies returned the full 262,171 bytes in each of three runs.
 
 We almost turned that result into a general rule. [TLC](../tla#when-can-the-client-send-fin) showed a deadlock if the origin itself waits for EOF. [Lean](../lean/EchoRelay.lean) requires an ordered prefix. The observer catches a repeated byte even when the length matches. The actionable requirement is to specify how the next protocol signals completion and whether each intermediary supports it. The HTTP parser cannot decide that.
+
+## 144 · A proxy and an origin shared one test value
+
+We changed the C# CONNECT serializer to write the connection default into Host. All 3,805 existing handoff schedules still passed. In those checks the default was the destination. Changing status codes or moving read boundaries could never separate those expressions.
+
+We added an explicit destination to the three public clients. [Lean checked the selected operands](../spec/CONNECT.md) in the C# build and the control. A new socket case caught the wrong Host. A TLA+ control still passed when we removed the destination invariant. For future protocols, give each role its own value before enumerating schedules.
+
+Then nginx accepted CONNECT and all three clients refused the tunnel. Its 200 carried `Connection: close`. The [comparison](../comparison/connect) reads headers directly because the log variable also reported close for two keep-alive replies. We kept strict closure as the default and made the exception explicit. With the positive requirement removed, Rattle verified a client decision that ignored the option. Lean showed why both decisions fit. Restoring the requirement made the distinction testable.
+
+All nine pairings completed HEAD, binary echo and GET through the opted-in tunnel. We still need independent release builds, more intermediaries, sustained pressure and evidence that the real callers supply every modeled input correctly.

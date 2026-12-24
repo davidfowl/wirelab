@@ -22,7 +22,7 @@ def experiment(work, app, control):
         shutil.copy(ROOT / "lean/BloodHandoffAgreement.lean", work)
         compile_lean(work, "BloodHandoffAgreement", "refines", "ownerAgreement")
         # Preserve the helper, but drop the selection state at the call.
-        changed = {p: text.replace("i64 %r_187, i1 %r_188)", "i64 1, i1 %r_188)")
+        changed = {p: text.replace("i64 %r_204, i1 %r_205)", "i64 1, i1 %r_205)")
                    for p, text in modules.items()}
         try:
             decision(changed)
@@ -65,9 +65,9 @@ def check(work):
     copy_probe(ROOT, work)
     source = work / "src/blood/handoff.blood"
     text = source.read_text()
-    if text.count("status >= 200 && status < 300") != 1:
+    if text.count("if tunnel { return status >= 200 && status < 300") != 1:
         raise ValueError("missing CONNECT gate")
-    source.write_text(text.replace("status >= 200 && status < 300", "status >= 200 && status < 299"))
+    source.write_text(text.replace("if tunnel { return status >= 200 && status < 300", "if tunnel { return status >= 200 && status < 299"))
     app = work / "tests/library/blood"
     experiment(work, app, True)
 

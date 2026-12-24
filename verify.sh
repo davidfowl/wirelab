@@ -133,6 +133,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-source-read.py
   python evidence/check-source-native.py
   python evidence/check-handoff-gate.py
+  python evidence/check-connect.py
   python evidence/check-blood-handoff.py
   python evidence/check-switch-deadline.py
   python evidence/check-blood-server.py

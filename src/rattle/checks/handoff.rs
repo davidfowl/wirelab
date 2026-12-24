@@ -95,6 +95,32 @@ pub fn run() -> io::Result<()> {
     Ok(())
 }
 
+// Contact only the loopback observer. It can serve two local responses
+// before acting as a CONNECT proxy. The inner application ends on EOF.
+pub fn tunnel(proxy: &str, destination: &str, allow_connect_close: bool) -> io::Result<()> {
+    let port = proxy.parse::<u16>().map_err(|_| io::ErrorKind::InvalidInput)?;
+    let socket = TcpStream::connect(("127.0.0.1", port))?;
+    let options = ClientOptions { allow_connect_close, ..ClientOptions::default() };
+    let mut client = ClientConnection::new(socket, &format!("localhost:{port}"), options)?;
+    assert_eq!(batch(&mut client), (2, true));
+    match client.open_tunnel_to(destination) {
+        Ok(mut owner) => {
+            assert!(!client.can_send());
+            drop(client);
+            println!("switched {}", owner.status);
+            io::copy(&mut io::stdin(), &mut owner)?;
+            io::copy(&mut owner, &mut io::stdout())?;
+        }
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput && client.can_send() => {
+            assert_eq!(batch(&mut client), (2, true));
+            println!("invalid");
+        }
+        Err(e) if e.kind() == io::ErrorKind::InvalidData && !client.can_send() => println!("refused"),
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}
+
 pub fn echo(kind: &str, port: &str) -> io::Result<()> {
     let socket = TcpStream::connect(format!("127.0.0.1:{port}").as_str())?;
     let mut client = ClientConnection::new(socket, &format!("localhost:{port}"), ClientOptions::default())?;

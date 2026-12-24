@@ -7,6 +7,8 @@ pub struct ClientOptions {
     pub max_interim: u64 = 16,
     pub max_pipeline_requests: u64 = 16,
     pub max_request_body_bytes: u64 = MAX_BODY_BYTES,
+    // Only for a successful CONNECT through a known proxy (spec/CONNECT.md).
+    pub allow_connect_close: bool = false,
 }
 
 pub struct ClientRequest {

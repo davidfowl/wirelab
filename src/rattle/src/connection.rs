@@ -14,6 +14,9 @@ pub struct ClientOptions {
     pub read_timeout: Duration,
     pub write_timeout: Duration,
     pub max_interim: usize,
+    /// Interoperate with CONNECT proxies that send close on a 2xx (spec/CONNECT.md).
+    /// The original HTTP connection is still consumed.
+    pub allow_connect_close: bool,
     pub max_pipeline_requests: usize,
     pub max_request_body_bytes: usize,
 }
@@ -25,6 +28,7 @@ impl Default for ClientOptions {
             read_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(phase::BODY_SECONDS),
             max_interim: 16,
+            allow_connect_close: false,
             max_pipeline_requests: 16,
             max_request_body_bytes: message::MAX_BODY,
         }
@@ -213,16 +217,23 @@ impl<T: ClientTransport> ClientConnection<T> {
 
     /// CONNECT to the configured authority through the supplied transport.
     pub fn open_tunnel(&mut self) -> io::Result<ClientHandoff<T>> {
-        self.switch(None)
+        self.switch(client_handoff::prepare(&self.authority, None))
+    }
+
+    /// Request CONNECT to an explicit host:port over this transport.
+    /// RFC 9112 §3.2.3. Use the destination for both target and Host.
+    /// Invalid input leaves the connection and its default authority intact.
+    pub fn open_tunnel_to(&mut self, destination: &str) -> io::Result<ClientHandoff<T>> {
+        self.switch(client_handoff::prepare(destination, None))
     }
 
     /// Offer one protocol with a bodyless GET to an origin-form target.
     pub fn upgrade(&mut self, target: &str, protocol: &str) -> io::Result<ClientHandoff<T>> {
-        self.switch(Some((target, protocol)))
+        self.switch(client_handoff::prepare(&self.authority, Some((target, protocol))))
     }
 
-    fn switch(&mut self, offer: Option<(&str, &str)>) -> io::Result<ClientHandoff<T>> {
-        let request = client_handoff::prepare(&self.authority, offer).ok_or(io::ErrorKind::InvalidInput)?;
+    fn switch(&mut self, request: Option<client_handoff::Handshake<'_>>) -> io::Result<ClientHandoff<T>> {
+        let request = request.ok_or(io::ErrorKind::InvalidInput)?;
         // After preflight the reader leaves HTTP permanently. Failure drops
         // it. Success transfers the very same buffer to the protocol owner.
         let reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;

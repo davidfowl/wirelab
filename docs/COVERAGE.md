@@ -1,5 +1,7 @@
 # Acceptance matrix
 
+[Explicit CONNECT destinations](../spec/CONNECT.md) cover RFC 9112 §§3.2 and 3.2.3 for a supplied host and port. A [closing 2xx through nginx](../comparison/connect) exercises the interaction of §§6.3 and 9.6. The optional compatibility policy departs from strict closure.
+
 [Connection teardown](../spec/TEARDOWN.md) covers RFC 9112 §9.6, bounded discard and worker recovery.
 
 [How Lean compares Rattle contracts, Blood LLVM output and C# bytecode](../evidence/BLOOD-IR.md) covers request framing across repeated field lines. Tokenization and socket behavior remain separate obligations.

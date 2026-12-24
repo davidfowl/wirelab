@@ -229,7 +229,7 @@ bool switching=args is ["switch",_];
 bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
-bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
+bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
 var asm=Assembly.LoadFile(Path.GetFullPath(upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
@@ -279,6 +279,17 @@ if (upgradeFields) {
         !caller.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { fields }))
         throw new InvalidDataException("Unexpected trailer serializer signature");
     method = args[0] == "declaration" ? append : caller;
+} else if (args is ["PrepareSwitch",_]) {
+    method = wire.GetMethod("PrepareSwitch", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    if (method.IsGenericMethod || method.ReturnType != typeof(void) ||
+        method.GetMethodBody()!.ExceptionHandlingClauses.Count != 0 ||
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(Enumerable.Repeat(typeof(string), 3)))
+        throw new InvalidDataException("Unexpected switch serializer");
+} else if (args is ["OpenTunnelToAsync",_]) {
+    method = asm.GetType("Http11.ClientConnection", true)!.GetMethod("OpenTunnelToAsync")!;
+    if (method.IsGenericMethod || method.GetMethodBody()!.ExceptionHandlingClauses.Count != 0 ||
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(string), typeof(System.Threading.CancellationToken) }))
+        throw new InvalidDataException("Unexpected tunnel entry");
 } else if (args is ["DisposeAsync",_]) {
     method=asm.GetType("Http11.ClientConnection",true)!.GetMethod("DisposeAsync")!;
     if (method.GetMethodBody()!.ExceptionHandlingClauses.Count != 0) throw new InvalidDataException();
@@ -364,7 +375,7 @@ foreach(var clause in body.ExceptionHandlingClauses) {
     roots.Add(clause.HandlerOffset);
     if(clause.Flags==ExceptionHandlingClauseOptions.Filter) roots.Add(clause.FilterOffset);
 }
-if (buffered || declaration) {
+if (buffered || declaration || args is ["PrepareSwitch" or "OpenTunnelToAsync",_]) {
     Console.WriteLine(JsonSerializer.Serialize(new { bytes=Convert.ToHexString(bytes), rows }));
     return;
 }

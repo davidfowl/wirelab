@@ -22,8 +22,9 @@ def decision(modules):
     # Check the immediate loads and the result branch. Slot layout and
     # meanings are assumptions of this pinned compiler, not derived here.
     template = (TEMPLATES / "accept_switch_call.template").read_text().replace("$HASH", "$" + symbol)
-    sites = [template.replace("STATUS", status).replace("HEAD", head)
-             for status, head in (("7", "9"), ("9", "11"), ("10", "12"))]
+    # Extra locals shift all slots together in each specialization.
+    sites = [re.sub(r"%slot_(\d+)", lambda m: f"%slot_{int(m[1]) + offset}", template)
+             for offset in (0, 2, 3)]
     call = "call fastcc i1 @blood$wire_wire.handoff_gate$" + symbol + "("
     parsers = [body for text in modules.values() for body in re.findall(
         r"^define [^\n]*@blood\$wire_wire\.accept_switch_[a-f0-9]+\$[^\n]*\n.*?^}", text, re.M | re.S)]

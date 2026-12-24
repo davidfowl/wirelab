@@ -67,6 +67,10 @@ mod outbound {
         (allowed && !closing && !expect && !payload) as u8
     }
 
+    pub fn switch_close(tunnel: bool, status: usize, closing: bool, allow: bool) -> u8 {
+        (closing && !(allow && tunnel && (200..300).contains(&status))) as u8
+    }
+
     pub fn handoff(tunnel: bool, status: usize, closing: bool, nominated: bool, summary: usize, framed: bool) -> u8 {
         let eligible = if tunnel { (200..300).contains(&status) }
             else { status == 101 && nominated && summary == 1 && !framed };

@@ -18,11 +18,23 @@ pub struct ClientHandoff {
 }
 
 pub fn ClientConnection.open_tunnel(move client: ClientConnection) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
-    start_switch(move client, true, "", "")?
+    let tx = std.bytes.Bytes.new()
+    if !switch_request(mut tx, client.authority.view_of(), true, "", "") { return .Invalid(move client) }
+    start_switch(move client, tx, "")?
+}
+
+// RFC 9112 §3.2.3. Use this destination for the CONNECT target and Host
+// without replacing the default on a connection returned after preflight.
+pub fn ClientConnection.open_tunnel_to(move client: ClientConnection, destination: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let tx = std.bytes.Bytes.new()
+    if !switch_request(mut tx, destination, true, "", "") { return .Invalid(move client) }
+    start_switch(move client, tx, "")?
 }
 
 pub fn ClientConnection.upgrade(move client: ClientConnection, target: str, protocol: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
-    start_switch(move client, false, target, protocol)?
+    let tx = std.bytes.Bytes.new()
+    if !switch_request(mut tx, client.authority.view_of(), false, target, protocol) { return .Invalid(move client) }
+    start_switch(move client, tx, protocol)?
 }
 
 priv fn single_offer(d: [u8]) -> bool {
@@ -36,7 +48,7 @@ priv fn single_offer(d: [u8]) -> bool {
 
 priv fn switch_request(mut tx: std.bytes.Bytes, authority: [u8], tunnel: bool, target: str, protocol: str) -> bool {
     // RFC 9112 §§3.2.1 and 3.2.3. CONNECT requires a port. The
-    // configured authority is the destination, not the proxy's address.
+    // selected authority goes in both the target and Host.
     if authority.len+6 > MAX_LINE_BYTES || !valid_host(authority, tunnel) { return false }
     if tunnel {
         tx.push_str("CONNECT ")
@@ -64,7 +76,7 @@ priv fn switch_exchange(peer: std.os.Fd, tx: std.bytes.Bytes, mut rx: std.bytes.
     let until = deadline(options.exchange_timeout_ms)
     std.sys.Net.set_nonblocking(peer, true)?
     transmit(peer, tx, until)?
-    let reply = accept_switch(peer, mut rx, offer, until, options.max_interim)?
+    let reply = accept_switch(peer, mut rx, offer, until, options)?
     // RFC 9112 §9.5 leaves the deadline local. A recv started in time
     // can still complete late with a valid head and an opaque suffix.
     if reply is .Some(_) && (std.tasks.scope_cancelled() || std.sys.Clock.now() >= until) {
@@ -73,12 +85,9 @@ priv fn switch_exchange(peer: std.os.Fd, tx: std.bytes.Bytes, mut rx: std.bytes.
     move reply
 }
 
-priv fn start_switch(move client: ClientConnection, tunnel: bool, target: str, protocol: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
-    let tx = std.bytes.Bytes.new()
+priv fn start_switch(move client: ClientConnection, tx: std.bytes.Bytes, protocol: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let ms = client.options.exchange_timeout_ms
-    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || !switch_request(mut tx, client.authority.view_of(), tunnel, target, protocol) {
-        return .Invalid(move client)
-    }
+    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS { return .Invalid(move client) }
     let ClientConnection { peer, options, .. } = move client
     let rx = std.bytes.Bytes.new()
     match (try switch_exchange(peer, tx, mut rx, protocol, options)) {

@@ -138,6 +138,37 @@ priv fn read_channel(owner: view wire.ClientHandoff, expected: Option<u64>) need
     }
 }
 
+priv fn tunnel_probe(port: u16, destination: str, allow_connect_close: bool) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let options = wire.ClientOptions { allow_connect_close }
+    let client = wire.ClientConnection.new(move peer, "localhost:$port", options)
+    let count: u64 = 0
+    if !handoff_batch(mut client, mut count) || count != 2 {
+        wire.ClientConnection.close(move client)?
+        fail unused()
+    }
+    let attempt = wire.ClientConnection.open_tunnel_to(move client, destination)?
+    match move attempt {
+        .Invalid(original) => {
+            let again: u64 = 0
+            let ok = handoff_batch(mut original, mut again)
+            wire.ClientConnection.close(move original)?
+            if !ok || again != 2 { fail unused() }
+            std.sys.Stdio.write_out("invalid\n")?
+        },
+        .Refused(cleanup) => {
+            if cleanup is .Some(e) { fail e }
+            std.sys.Stdio.write_out("refused\n")?
+        },
+        .Switched(owner) => {
+            defer { wire.ClientHandoff.close(move owner) ?? () }
+            std.sys.Stdio.write_out("switched ${owner.status}\n")?
+            send_channel(owner, false)?
+            read_channel(owner, .None)?
+        },
+    }
+}
+
 priv fn handoff_echo(op: str, port: u16, expected: Option<u64>) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     let client = wire.ClientConnection.new(move peer, "localhost:$port", wire.ClientOptions {})

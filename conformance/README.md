@@ -452,6 +452,16 @@ The first exchange holds the final echo byte for 200 ms and checks that the sock
 
 For a local adapter, let write, flush and read each report success after cancellation. Count the next operation, including calls that would immediately fail. Try a partial response head and a complete switching response with an opaque suffix. A cancellation observed at the handoff checkpoint must prevent publication. Also exercise a close that throws immediately and one that fails after suspension. Check the original result, the separate cleanup error, the delivered response count and refusal of another request. Explicit disposal belongs to its caller. Language-specific lifetime tests are separate from the wire schedule totals.
 
+### Choose a CONNECT destination
+
+Run `python conformance/tunnel.py -- ./client`. The [observer](tunnel.py) appends `--tunnel PORT DESTINATION` or `--tunnel-compat PORT DESTINATION`. These 50 socket cases run separately from the manifest. A client with only a strict mode can reuse the strict cases through `tunnel.observe` and report the compatibility cases as unsupported.
+
+1. Connect to loopback with default authority `localhost:PORT`. Pipeline HEAD /1 and GET /2. Read both 204 replies.
+2. Use the public CONNECT API with the explicit destination. If local validation fails, send the original batch again, read the two replies and print `invalid` followed by LF. After a refusal, verify the connection is retired and print `refused` followed by LF.
+3. On success, verify the HTTP handle has retired. Print `switched STATUS` and LF. Write stdin to the new stream without sending FIN and copy the incoming bytes through EOF to stdout. Do not parse the apparent HTTP response inside the tunnel.
+
+Only compatibility mode accepts a closing 2xx. Both reject a closing 103. The observer samples a withheld LF for 100 ms. This catches an observed early send or close and cannot exclude every possible race. The [decision model](../tla/Connect.tla) maps five altered decisions to these cases.
+
 ### Transfer a client connection
 
 A client can accept a tunnel and still lose the first byte. Give the HTTP reader `HTTP/1.1 200 OK\r\n\r\n` followed by bytes `00 ff` in answer to CONNECT. The head ends at byte 19. In the table, each transport read supplies as many bytes as fit, up to its width.

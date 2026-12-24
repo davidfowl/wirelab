@@ -66,6 +66,12 @@ if (args is ["--switch-failure"])
     return;
 }
 
+if (args is ["--tunnel" or "--tunnel-compat", var proxyPort, var destination])
+{
+    await HandoffProbe.Tunnel(int.Parse(proxyPort), destination, args[0] == "--tunnel-compat");
+    return;
+}
+
 if (args is ["--handoff"])
 {
     await HandoffProbe.Run();

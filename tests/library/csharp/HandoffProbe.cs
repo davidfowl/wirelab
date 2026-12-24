@@ -164,6 +164,32 @@ sealed class HandoffProbe(byte[] bytes, int width) : TestConnection(bytes, width
         }
     }
 
+    public static async Task Tunnel(int port, string destination, bool allowClose)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        var options = new ClientOptions { AllowConnectClose = allowClose };
+        await using var client = new ClientConnection(socket.GetStream(), $"localhost:{port}", options);
+        if (await Batch(client) != (2, true)) throw new Exception("Pipeline incomplete");
+        ClientHandoff owner;
+        try { owner = await client.OpenTunnelToAsync(destination); }
+        catch (InvalidDataException)
+        {
+            if (!client.CanSend) { Console.WriteLine("refused"); return; }
+            if (await Batch(client) != (2, true)) throw new Exception("Default authority lost");
+            Console.WriteLine("invalid");
+            return;
+        }
+        await using (owner)
+        {
+            if (client.CanSend) throw new Exception("HTTP resumed");
+            await client.DisposeAsync();
+            Console.WriteLine($"switched {owner.StatusCode}");
+            await Console.OpenStandardInput().CopyToAsync(owner.Stream);
+            await owner.Stream.CopyToAsync(Console.OpenStandardOutput());
+        }
+    }
+
     static async Task CopyEcho(Stream source, Stream destination, int remaining)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(8192);

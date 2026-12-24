@@ -6,6 +6,8 @@ Imagine a server reading two requests from the same TCP connection. The first as
 
 What could a test that checks only the echo have missed?
 
+For a client example, see [what 3,805 handoff schedules missed](CONNECT.md). A proxy and a tunnel destination can have different addresses. The existing checks made them indistinguishable.
+
 [1 · Follow the bytes](#follow-the-bytes) &nbsp; / &nbsp; [2 · Resolve ambiguity](DECISIONS.md) &nbsp; / &nbsp; [3 · Read a proof](PROOFS.md) &nbsp; / &nbsp; [4 · Compare servers](../comparison/boundary)
 
 **Building another server or client?** Use the [portable kit](../conformance) to run this example against your own program. The kit separates shared rules from application choices, includes the proofs and shows where a new implementation must supply evidence.

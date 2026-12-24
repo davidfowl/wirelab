@@ -13,6 +13,7 @@ import pipeline_write
 import pipeline_pressure
 import switch_failure
 import echo_relay
+import tunnel
 import server_handoff
 import shutdown
 import suite
@@ -22,6 +23,18 @@ import download
 import source
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_client_close, observe_request, quiet, reply, upload_bytes, wire
+
+
+class TunnelTests(unittest.TestCase):
+    def test_destination_is_independent_of_proxy(self):
+        self.assertEqual(tunnel.request("origin.test:443"),
+                         b"CONNECT origin.test:443 HTTP/1.1\r\nHost: origin.test:443\r\n\r\n")
+        self.assertEqual(tunnel.batch(1234).count(b"Host: localhost:1234\r\n"), 2)
+        cases = list(tunnel.cases())
+        self.assertEqual(len(set(cases)), 50)
+        self.assertEqual({c.status for c in cases if c.granted and c.closing}, {200, 201, 204, 299})
+        self.assertFalse(any(c.granted and c.closing_hint for c in cases))
+        self.assertFalse(any(c.granted and c.closing and not c.compat for c in cases))
 
 
 class EchoRelayTests(unittest.TestCase):

@@ -10,6 +10,8 @@ Use [ClientUpload](../../../examples/client#stream-a-request-in-c) to stream a k
 
 Use [DownloadAsync](../../../examples/client#download-into-a-destination) to await writes to a separate caller-owned stream. Check the status before publishing the output. A failure can leave a prefix. Set `ClientOptions.MaxResponseBodyBytes` from zero through 16 MiB for both calls.
 
+Use [`OpenTunnelToAsync`](../../../examples/client#choosing-a-tunnel-destination) to choose a CONNECT destination separately from the connection's default authority. A closing success response is refused by default.
+
 Use [OpenTunnelAsync or UpgradeAsync](../../../examples/client#taking-ownership-of-a-stream) for a protocol switch. On success, use the returned `ClientHandoff.Stream` for all later I/O. On a refused handshake the client closes the connection.
 
 Reference [Http11.csproj](Http11.csproj) as in the [example](../../../examples/csharp/Example.csproj). Use [HttpServer.ListenAsync](../HttpServer.cs) to start a TCP listener or ServeConnectionAsync to serve a duplex stream. The caller owns the stream and closes it after the task finishes.

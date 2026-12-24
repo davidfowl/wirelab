@@ -24,6 +24,14 @@ public sealed partial class ClientConnection
     public ValueTask<ClientHandoff> OpenTunnelAsync(CancellationToken cancellationToken = default) =>
         HandoffAsync(authority, null, cancellationToken);
 
+    /// <summary>Request CONNECT to a destination host:port over this transport.
+    /// Local validation failure leaves the default authority and connection intact.</summary>
+    public ValueTask<ClientHandoff> OpenTunnelToAsync(string destination, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        return HandoffAsync(destination, null, cancellationToken);
+    }
+
     /// <summary>Send a bodyless GET offering one protocol, with an optional case-sensitive version.</summary>
     public ValueTask<ClientHandoff> UpgradeAsync(string target, string protocol, CancellationToken cancellationToken = default)
     {
@@ -44,7 +52,7 @@ public sealed partial class ClientConnection
             wire.PrepareSwitch(authority, target, protocol);
             timeout.Token.ThrowIfCancellationRequested();
             attempted = true;
-            var result = await wire.SwitchAsync(protocol, options.MaxInterim);
+            var result = await wire.SwitchAsync(protocol, options);
             // A stream may return a valid switching head after cancellation.
             // Sample the exchange token before committing to the new owner.
             timeout.Token.ThrowIfCancellationRequested();

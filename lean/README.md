@@ -2,6 +2,8 @@
 
 Start with a decision and inspect what its theorem takes as input. A proof about parsed tokens assumes that the reader supplied the right tokens.
 
+Follow [CONNECT through a proxy](../spec/CONNECT.md) from [policy and suffix ownership](ConnectPolicy.lean) to the [Rattle close contract](ConnectGate.lean) and [C# operand check](ConnectDestination.lean). Run `python evidence/check-handoff-gate.py` and `python evidence/check-connect.py` to supply the generated inputs.
+
 | Topic | Start here | Connection to executable code |
 | --- | --- | --- |
 | [When can a client send FIN after Upgrade?](../spec/UPGRADE-RELAY.md) | [EchoRelay](EchoRelay.lean) · [Relay](Relay.lean) | [Two proxies and three clients](../comparison/upgrade) |

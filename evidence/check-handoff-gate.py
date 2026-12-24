@@ -62,6 +62,32 @@ theorem bothAnswers :
         else:
             compile_module("HandoffGate", "HandoffGate.exact", "HandoffGate.agreement")
 
+    for module in ("ConnectPolicy", "ConnectGate"):
+        shutil.copyfile(ROOT / "lean" / (module + ".lean"), work / (module + ".lean"))
+    compile_module("ConnectPolicy", "ConnectPolicy.policy", "ConnectPolicy.owner", "ConnectPolicy.unchanged")
+    exception = "    ensures { tunnel ≡ true → allow ≡ true → 200 ≤ status → status ≤ 299 → result ≡ 0 }\n"
+    if source.count(exception) != 1:
+        raise ValueError("Expected one CONNECT compatibility obligation")
+    for control in (False, True):
+        path = work / "close.rt"
+        path.write_text(source.replace(exception, "") if control else source)
+        translate_clauses(path, work / "CloseClauses.lean",
+                          "pub fn switch_close(tunnel: bool, status: usize, closing: bool, allow: bool) -> u8",
+                          rf"(?:tunnel|closing|allow) ≡ (?:true|false)|{term} (?:≡|≤|<) {term}",
+                          "def closeSpec (tunnel : Bool) (status : Nat) (closing allow : Bool) "
+                          "(result : Nat) : Prop :=")
+        compile_module("CloseClauses")
+        if control:
+            (work / "CloseWitness.lean").write_text("""import CloseClauses
+theorem ambiguousClose :
+    closeSpec true 200 true true 0 ∧ closeSpec true 200 true true 1 := by
+  simp [closeSpec]
+#print axioms ambiguousClose
+""")
+            compile_module("CloseWitness", "ambiguousClose")
+        else:
+            compile_module("ConnectGate", "ConnectGate.exact", "ConnectGate.agreement")
+
     # Server-side controls. Removing the destination rejection permits a
     # wrong Host even if the implementation still checks the CONNECT target.
     for module in ("ServerHandoff", "ServerHandoffGate"):

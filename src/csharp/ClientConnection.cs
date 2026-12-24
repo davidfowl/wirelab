@@ -12,6 +12,8 @@ public sealed record ClientOptions
     public TimeSpan ContinueTimeout { get; init; } = TimeSpan.FromSeconds(1);
     public int MaxPipelineRequests { get; init; } = 16;
     public int MaxInterim { get; init; } = 16;
+    /// <summary>Accept a closing 2xx CONNECT from a known proxy. HTTP reuse stays forbidden.</summary>
+    public bool AllowConnectClose { get; init; }
     public int MaxRequestBodyBytes { get; init; } = Limits.BodyBytes;
     public int MaxResponseBodyBytes { get; init; } = Limits.BodyBytes;
 }

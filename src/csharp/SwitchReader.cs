@@ -7,12 +7,14 @@ sealed partial class Wire
 {
     int switchStatus;
 
-    internal void PrepareSwitch(string authority, string target, string? protocol)
+    internal void PrepareSwitch(string defaultAuthority, string target, string? protocol)
     {
+        // RFC 9112 §§3.2, 3.2.3. CONNECT puts the destination in both
+        // the request line and Host. A GET still uses the connection default.
+        string authority = protocol is null ? target : defaultAuthority;
         if (protocol == null)
         {
-            // RFC 9112 §3.2.3. CONNECT uses authority-form with an explicit port.
-            if (!Host(authority, requirePort: true) || authority.Length > Limits.LineBytes - "CONNECT  HTTP/1.1".Length)
+            if (authority.Length > Limits.LineBytes - "CONNECT  HTTP/1.1".Length || !Host(authority, requirePort: true))
                 throw new InvalidDataException("CONNECT requires a host and port");
             output.Append("CONNECT "u8);
             output.AsciiText(authority);
@@ -41,21 +43,21 @@ sealed partial class Wire
         output.Append("\r\n"u8);
     }
 
-    internal async Task<ClientHandoff> SwitchAsync(string? protocol, int maxInterim)
+    internal async Task<ClientHandoff> SwitchAsync(string? protocol, ClientOptions options)
     {
         await transport.WriteAsync(output.Written, token);
         token.ThrowIfCancellationRequested();
         await transport.FlushAsync(token);
         token.ThrowIfCancellationRequested();
         responseFields = [];
-        await AcceptSwitch(protocol == null, protocol, maxInterim);
+        await AcceptSwitch(protocol == null, protocol, options.MaxInterim, options.AllowConnectClose);
         // The pooled HTTP buffer is cleared on disposal. Retain just the unread
         // suffix for the new owner, before that lease ends (spec/HANDOFF.md).
         var stream = new PrefixedStream(transport, input.AsSpan(pos, end - pos).ToArray());
         return new ClientHandoff(switchStatus, responseFields, stream);
     }
 
-    async Task AcceptSwitch(bool connect, string? protocol, int remaining)
+    async Task AcceptSwitch(bool connect, string? protocol, int remaining, bool allowConnectClose = false)
     {
         while (true)
         {
@@ -80,8 +82,12 @@ sealed partial class Wire
             switchStatus = status;
             // RFC 9112 §6.3. A successful CONNECT ignores both framing fields,
             // even when both are present. No decoder may consume the tunnel.
-            if (negotiation.Closing) throw new InvalidDataException("Connection closing");
-            if (connect && status is >= 200 and < 300) return;
+            // RFC 9112 §§6.3, 9.6. Only a successful CONNECT can opt into
+            // nginx's closing tunnel response. HTTP never resumes (spec/CONNECT.md).
+            bool tunnel = connect && status is >= 200 and < 300;
+            if (negotiation.Closing && !(tunnel && allowConnectClose))
+                throw new InvalidDataException("Connection closing");
+            if (tunnel) return;
             if (framing) throw new InvalidDataException("Unexpected framing on switch");
             // RFC 9110 §§7.8 and 15.2.2. A 200 may advertise Upgrade.
             // Require 101 and the single offered layer before transfer.
