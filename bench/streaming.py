@@ -12,10 +12,13 @@ from tests.interop import server
 from tests.library.handlers import APPS
 
 
-def measure(name, case, warmup, pairs):
+def measure(name, case, warmup, pairs, baseline=None):
     omit_yield = name == "csharp-inline"
-    command, port = APPS["csharp" if omit_yield else name]
-    if name == "rattle":
+    engine = "rattle" if name == "rattle-before" else "csharp" if omit_yield else name
+    command, port = APPS[engine]
+    if engine == "rattle":
+        if name == "rattle-before":
+            command = [str(baseline)]
         exe = Path(command[0])
         if exe.read_bytes() != exe.with_suffix(".verdict").read_bytes():
             raise ValueError("Rattle test executable differs from its native verdict")
@@ -51,16 +54,24 @@ def main():
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--warmup", type=int, default=256)
     parser.add_argument("--pairs", type=int, default=1024)
+    parser.add_argument("--rattle-before", type=Path,
+                        help="compare two native Rattle handler_checks builds in alternating order")
     args = parser.parse_args()
+    if args.rattle_before:
+        if args.trials % 2:
+            parser.error("use an even number of trials for paired runs")
+        if args.rattle_before.samefile(APPS["rattle"][0][0]):
+            parser.error("supply a separate baseline binary")
     if min(args.trials, args.warmup, args.pairs) <= 0:
         parser.error("all counts must be positive")
     cases = {c["id"]: c for c in json.loads(CASES.read_text())["cases"]}
-    engines = ["csharp", "blood", "rattle", "csharp-inline"]
+    engines = (["rattle-before", "rattle"] if args.rattle_before
+               else ["csharp", "blood", "rattle", "csharp-inline"])
     writer = None
     for trial in range(1, args.trials + 1):
         for case in ("stream.fixed", "stream.chunked", "stream.tail"):
             for name in engines:
-                row = dict(trial=trial, **measure(name, cases[case], args.warmup, args.pairs))
+                row = dict(trial=trial, **measure(name, cases[case], args.warmup, args.pairs, args.rattle_before))
                 if writer is None:
                     writer = csv.DictWriter(sys.stdout, list(row), lineterminator="\n")
                     writer.writeheader()

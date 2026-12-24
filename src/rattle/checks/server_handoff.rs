@@ -2,7 +2,8 @@
 // the HTTP parser, eligibility decision and all writes of HTTP bytes.
 use super::window::{Script, Trace};
 use http11::{Response, Server, ServerHandoff, ServerOptions, ServerProtocol, ServerTransport, TimedRead};
-use std::io::{self, BufRead, Read, Write};
+use std::cell::Cell;
+use std::io::{self, BufRead, IoSlice, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -150,6 +151,122 @@ pub fn write_budget() -> io::Result<()> {
         }
     }
     println!("{} server write budget checks passed", cases.len());
+    vectored_writes()
+}
+
+// Keep Transport's default scalar fallback under test above. This adapter
+// accepts a prefix of the whole vector, even across two slice boundaries.
+struct VectorPeer<'a> {
+    inner: Transport<'a>,
+    first: usize,
+    second: &'static str,
+    calls: &'a Cell<usize>,
+}
+
+impl Read for VectorPeer<'_> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.inner.read(dst) }
+}
+
+impl TimedRead for VectorPeer<'_> {
+    fn read_timeout(&self, timeout: Duration) -> io::Result<()> { self.inner.read_timeout(timeout) }
+}
+
+impl ServerTransport for VectorPeer<'_> {
+    fn write_timeout(&self, timeout: Duration) -> io::Result<()> { self.inner.write_timeout(timeout) }
+}
+
+impl Write for VectorPeer<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { self.inner.write(bytes) }
+    fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
+
+    fn write_vectored(&mut self, parts: &[IoSlice<'_>]) -> io::Result<usize> {
+        let call = self.calls.get() + 1;
+        self.calls.set(call);
+        let mut bytes = Vec::new();
+        for part in parts { bytes.extend_from_slice(part); }
+        if call == 1 {
+            assert_eq!(&parts[1][..], b"0123456789abcdef");
+            bytes.truncate(self.first);
+        }
+        if call == 2 { self.inner.trace.write_fault.set(Some(self.second)); }
+        let result = self.inner.write(&bytes);
+        self.inner.trace.write_fault.set(None);
+        result
+    }
+}
+
+fn vectored_writes() -> io::Result<()> {
+    const GET: &[u8] = b"GET / HTTP/1.1\r\nHost: test\r\nConnection: TE\r\nTE: trailers\r\n\r\n";
+    const NEXT: &[u8] = b"GET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
+    const STATUS: &str = "HTTP/1.1 200 OK\r\nDate: ";
+    const CHUNK: &str = "10\r\n0123456789abcdef\r\n";
+    const TAIL: &str = "0\r\nX-End: ok\r\n\r\n";
+    let headers = "Transfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n";
+    let fixed = "Content-Length: 16\r\n\r\n0123456789abcdef";
+    let chunked = format!("{headers}{CHUNK}{TAIL}");
+    let skip = STATUS.len() + 29 + 2; // Skip only the changing IMF-fixdate and CRLF.
+    let mut hex = Vec::new();
+    emit(&mut hex, GET)?;
+    emit(&mut hex, NEXT)?;
+    let mut schedules = 0;
+    for kind in ["fixed", "trailers", "stream"] {
+        let stream = kind == "stream";
+        let expected = if kind == "fixed" { fixed } else { chunked.as_str() };
+        let size = if stream { CHUNK.len() } else { skip + expected.len() };
+        // Every possible first positive write, then three faults on the
+        // last byte. A failed producer must never release the final chunk.
+        let faults = ["interrupt", "zero", "late"].map(|fault| (size - 1, fault));
+        for (first, second) in (1..=size).map(|n| (n, "ok")).chain(faults) {
+            let timeout = if second == "late" { Duration::from_millis(50) } else { Duration::from_secs(5) };
+            let server = ServerProtocol::new(ServerOptions { write_timeout: timeout, ..options() })?;
+            let trace = Trace { delayed: timeout, ..Trace::default() };
+            let calls = Cell::new(0);
+            let events = Arc::new(Mutex::new(Observations::default()));
+            let inner = Transport {
+                stream: trace.peer(4096, std::str::from_utf8(&hex).unwrap(), false)?,
+                trace: &trace, mode: "vector", events: events.clone(),
+            };
+            let peer = VectorPeer { inner, first, second, calls: &calls };
+            let mut handled = 0;
+            let result = server.serve_transport(peer, |request| {
+                handled += 1;
+                if request.path() == "/next" { return Response::new(204, Vec::new()); }
+                let mut res = if stream {
+                    Response::stream(200, None, |out| {
+                        out.write(b"")?;
+                        // Deliberately swallow the error to check sticky failure.
+                        let _ = out.write(b"0123456789abcdef");
+                        Ok(())
+                    })
+                } else {
+                    Response::new(200, b"0123456789abcdef".to_vec())
+                };
+                if kind != "fixed" { res.trailers.push(("X-End".to_owned(), b"ok".to_vec())); }
+                res
+            });
+            let ok = matches!(second, "ok" | "interrupt");
+            assert_eq!(result.is_some(), ok, "{kind} {first} {second}");
+            assert_eq!(handled, if ok { 2 } else { 1 });
+            assert_eq!(calls.get(), if first == size { 1 } else if second == "interrupt" { 3 } else { 2 });
+            let sent = trace.sent.borrow();
+            assert!(sent.starts_with(STATUS.as_bytes()));
+            let rest = &sent[skip..];
+            if ok {
+                assert!(rest.starts_with(expected.as_bytes()));
+                let next = &rest[expected.len()..];
+                assert!(next.starts_with(b"HTTP/1.1 204 \r\nDate: "));
+                assert_eq!(&next[b"HTTP/1.1 204 \r\nDate: ".len() + 29..], b"\r\nConnection: close\r\n\r\n");
+            } else {
+                let end = expected.len() - if stream { TAIL.len() } else { 0 };
+                assert_eq!(rest, &expected.as_bytes()[..end - usize::from(second == "zero")]);
+            }
+            let log = events.lock().unwrap();
+            let waits = &log.waits[..calls.get() + usize::from(stream)];
+            assert!(waits.windows(2).all(|pair| pair[1] <= pair[0]));
+            schedules += 1;
+        }
+    }
+    println!("{schedules} vectored response write schedules passed");
     Ok(())
 }
 

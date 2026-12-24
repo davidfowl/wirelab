@@ -57,4 +57,66 @@ theorem restartDuplicates (head body : Bytes) (pos : Nat)
   simp only [List.length_append, List.length_take] at valid sizes
   omega
 
+
+-- Model of IoSlice::advance_slices used by Rattle's Output.write_parts.
+-- The Write contract bounds n by the total bytes offered. Advancing by
+-- exactly the first slice's size must also skip any following empty slices.
+def advance : List Bytes → Nat → List Bytes
+  | [], _ => []
+  | b :: bs, n =>
+    if n < b.length then b.drop n :: bs else advance bs (n - b.length)
+
+theorem suffix (bs : List Bytes) (n : Nat) :
+    (advance bs n).flatten = bs.flatten.drop n := by
+  induction bs generalizing n with
+  | nil => simp [advance]
+  | cons b bs ih =>
+    rw [advance, List.flatten_cons]
+    split
+    next h => rw [List.flatten_cons, List.drop_append_of_le_length (Nat.le_of_lt h)]
+    next h => rw [ih, ← List.drop_append (l₁ := b), Nat.add_sub_of_le (Nat.le_of_not_gt h)]
+
+theorem drained (bs : List Bytes) (n : Nat) :
+    advance bs n = [] ↔ bs.flatten.length ≤ n := by
+  induction bs generalizing n with
+  | nil => simp [advance]
+  | cons b bs ih =>
+    rw [advance, List.flatten_cons, List.length_append]
+    split
+    · simp only [List.cons_ne_nil, false_iff]; omega
+    · rw [ih]; omega
+
+-- Multiple short writes may span any number of slices. Only successful
+-- returns advance the cursor. An interruption contributes no count.
+def remaining (bs : List Bytes) (counts : List Nat) :=
+  counts.foldl advance bs
+
+def delivered (bs : List Bytes) : List Nat → Bytes
+  | [] => []
+  | n :: ns => bs.flatten.take n ++ delivered (advance bs n) ns
+
+theorem conservation (bs : List Bytes) (counts : List Nat) :
+    delivered bs counts ++ (remaining bs counts).flatten = bs.flatten := by
+  induction counts generalizing bs with
+  | nil => simp [delivered, remaining]
+  | cons n ns ih =>
+    change (bs.flatten.take n ++ delivered (advance bs n) ns) ++
+      (remaining (advance bs n) ns).flatten = _
+    rw [List.append_assoc, ih, suffix, List.take_append_drop]
+
+theorem exactOutput (bs : List Bytes) (counts : List Nat)
+    (empty : remaining bs counts = []) : delivered bs counts = bs.flatten := by
+  simpa [empty] using conservation bs counts
+
+-- One successful bounded write consumes bytes even when it crosses more
+-- than one boundary. Ok(0) cannot establish progress with pending bytes.
+theorem decreases (bs : List Bytes) (n : Nat) (fits : n ≤ bs.flatten.length) :
+    (advance bs n).flatten.length < bs.flatten.length ↔ 0 < n := by
+  rw [suffix, List.length_drop]; omega
+
+#print axioms suffix
+#print axioms drained
+#print axioms conservation
+#print axioms exactOutput
+#print axioms decreases
 end VectoredWrite

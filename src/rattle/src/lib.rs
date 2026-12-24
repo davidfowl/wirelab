@@ -40,7 +40,7 @@ use lines as line_table;
 #[cfg(not(feature = "contracts"))]
 mod line_table;
 
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufReader, IoSlice, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -185,12 +185,35 @@ impl<'a> Output<'a> {
     fn new(socket: &'a mut dyn ServerTransport, timeout: Duration) -> Self {
         Self { socket, budget: phase::Budget::start(timeout) }
     }
+
+    // A short write may stop inside any slice. Keep borrowing the original
+    // bytes until all three parts drain, even on a scalar-only transport.
+    fn write_parts(&mut self, first: &[u8], body: &[u8], end: &[u8]) -> io::Result<()> {
+        let mut parts = [IoSlice::new(first), IoSlice::new(body), IoSlice::new(end)];
+        let mut pending = &mut parts[..];
+        while !pending.is_empty() {
+            match self.write_vectored(pending) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => IoSlice::advance_slices(&mut pending, n),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Write for Output<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.socket.write_timeout(self.budget.wait()?)?;
         let count = self.socket.write(bytes)?;
+        self.budget.wait()?;
+        Ok(count)
+    }
+
+    fn write_vectored(&mut self, parts: &[IoSlice<'_>]) -> io::Result<usize> {
+        self.socket.write_timeout(self.budget.wait()?)?;
+        let count = self.socket.write_vectored(parts)?;
         self.budget.wait()?;
         Ok(count)
     }
@@ -208,7 +231,6 @@ pub struct ResponseBody<'a> {
     remaining: Option<usize>,
     chunked: bool,
     failed: bool,
-    prefix: Vec<u8>,
 }
 
 impl ResponseBody<'_> {
@@ -227,14 +249,16 @@ impl ResponseBody<'_> {
         // RFC 9112 §7.1. An empty producer write cannot be a last chunk.
         if !bytes.is_empty() {
             if self.chunked {
-                let mut prefix = std::mem::take(&mut self.prefix);
-                prefix.clear();
-                write!(prefix, "{:x}\r\n", bytes.len())?;
-                self.output.write_all(&prefix)?;
-                self.prefix = prefix;
+                // Two hex digits per byte of usize, followed by CRLF.
+                const WIDTH: usize = usize::BITS as usize / 4 + 2;
+                let mut prefix = [0u8; WIDTH];
+                let mut free = &mut prefix[..];
+                write!(free, "{:x}\r\n", bytes.len())?;
+                let used = WIDTH - free.len();
+                self.output.write_parts(&prefix[..used], bytes, b"\r\n")?;
+            } else {
+                self.output.write_all(bytes)?;
             }
-            self.output.write_all(bytes)?;
-            if self.chunked { self.output.write_all(b"\r\n")?; }
         }
         self.remaining = next;
         self.failed = false;
@@ -658,19 +682,17 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             };
             let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
-            output.write_all(&envelope.head).ok()?;
-            if envelope.send_body {
-                if let Some(stream) = response.stream {
-                    let mut writer = ResponseBody {
-                        output, remaining: stream.length, chunked: !envelope.end.is_empty(),
-                        failed: false, prefix: Vec::new(),
-                    };
-                    (stream.produce)(&mut writer).ok()?;
-                    writer.complete(&envelope.end).ok()?;
-                } else {
-                    output.write_all(&response.body).ok()?;
-                    output.write_all(&envelope.end).ok()?;
-                }
+            if !envelope.send_body {
+                output.write_all(&envelope.head).ok()?;
+            } else if let Some(stream) = response.stream {
+                output.write_all(&envelope.head).ok()?;
+                let mut writer = ResponseBody {
+                    output, remaining: stream.length, chunked: !envelope.end.is_empty(), failed: false,
+                };
+                (stream.produce)(&mut writer).ok()?;
+                writer.complete(&envelope.end).ok()?;
+            } else {
+                output.write_parts(&envelope.head, &response.body, &envelope.end).ok()?;
             }
             if close { break; }
         }
