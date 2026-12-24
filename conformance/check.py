@@ -13,23 +13,24 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "ClientReuse", "Duplex", "UploadPolicy",
-           "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage")
+           "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown") for ext in ("tla", "cfg")]
     files += ["conformance/" + name for name in
               ("README.md", "framing.py", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
-               "ContinueAdapter.lean", "PressureAdapter.lean", "project.json", "cases.json", "run.py", "suite.py", "check.py", "test_runner.py")]
+               "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
+               "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
         for name in sorted(files):
             bundle.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def proofs(work, adapter, client, upload, gate, pressure):
+def proofs(work, adapter, client, upload, gate, pressure, shutdown):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
                                 text=True, cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
@@ -39,7 +40,7 @@ def proofs(work, adapter, client, upload, gate, pressure):
         if name == "Check":
             for claim in ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "uploadStops", "continueStarts",
-                          "pressureProgress", "Pressure.stalled", "Pressure.enabledIff"):
+                          "shutdownLive", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff"):
                 match = re.search(rf"'{claim}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
                 if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
                     raise RuntimeError("Unexpected assumptions for " + claim + "\n" + result.stdout)
@@ -58,6 +59,8 @@ def proofs(work, adapter, client, upload, gate, pressure):
     compile_module("ContinueAdapter")
     shutil.copyfile(pressure, work / "PressureAdapter.lean")
     compile_module("PressureAdapter")
+    shutil.copyfile(shutdown, work / "ShutdownAdapter.lean")
+    compile_module("ShutdownAdapter")
     (work / "Check.lean").write_text("""import Adapter
 import BodyBudget
 import StreamCommit
@@ -65,6 +68,15 @@ import ClientAdapter
 import UploadAdapter
 import ContinueAdapter
 import PressureAdapter
+import ShutdownAdapter
+
+open ShutdownCandidate in
+theorem shutdownLive (xs : List Shutdown.Event) (s : State) (i : Nat) :
+    live (xs.foldl step s) i ↔ live s i ∧ .retire i ∉ xs ∧
+      (xs.map Shutdown.duration).sum < left s :=
+  Shutdown.exact refines xs s i (fun h => Nat.sub_pos_of_lt h.2)
+
+#print axioms shutdownLive
 
 open Pressure in
 theorem pressureProgress (size window : Nat) (trace : Nat → State)
@@ -175,6 +187,9 @@ def model(work, jar):
     check_model(work, jar, "Dispatch", {"inline": "deadlock", "zero": "deadlock",
                                         "early": "NoExtraGrant", "double": "NoExtraGrant", "leak": "Returned"})
     check_model(work, jar, "Dispatch", {"double": None}, omit="NoExtraGrant")
+    check_model(work, jar, "Shutdown", {"late": "NoSuccessor", "zero": "Completion",
+               "early": "Grace", "renew": "OneDeadline", "rebind": "Quiescent", "persist": "Announce"})
+    check_model(work, jar, "Shutdown", {"late": None}, omit="NoSuccessor")
 
     # A leaked reservation obeys the upper bound and can finish every peer.
     check_model(work, jar, "Admission", {"leak": None}, omit="Accounting")
@@ -195,8 +210,8 @@ def check_model(work, jar, name, faults, omit=None):
                                  "tlc2.TLC", "-workers", "1", "-seed", "1", name],
                                 cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
-        if prop == "Deadline":
-            expected = "Action property Deadline is violated"
+        if prop in ("Deadline", "Announce"):
+            expected = f"Action property {prop} is violated"
         if prop == "deadlock":
             expected = "Deadlock reached"
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
@@ -228,17 +243,20 @@ if __name__ == "__main__":
     parser.add_argument("--upload-adapter", type=Path, help="check a local Lean model of stopping an upload")
     parser.add_argument("--continue-adapter", type=Path, help="check a local Lean model of Expect decisions")
     parser.add_argument("--pressure-adapter", type=Path, help="check a local model of independent dispatch")
+    parser.add_argument("--shutdown-adapter", type=Path, help="check a local model of graceful stop")
     parser.add_argument("--tlc", type=Path, help="run the models and their controls with this tla2tools.jar")
     args = parser.parse_args()
     if not any(vars(args).values()):
         parser.error("select a check or --export")
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        if args.lean or args.adapter or args.client_adapter or args.upload_adapter or args.continue_adapter or args.pressure_adapter:
+        if any((args.lean, args.adapter, args.client_adapter, args.upload_adapter,
+                args.continue_adapter, args.pressure_adapter, args.shutdown_adapter)):
             proofs(work, args.adapter or HERE / "Adapter.lean", args.client_adapter or HERE / "ClientAdapter.lean",
                    args.upload_adapter or HERE / "UploadAdapter.lean",
                    args.continue_adapter or HERE / "ContinueAdapter.lean",
-                   args.pressure_adapter or HERE / "PressureAdapter.lean")
+                   args.pressure_adapter or HERE / "PressureAdapter.lean",
+                   args.shutdown_adapter or HERE / "ShutdownAdapter.lean")
         if args.lean:
             client_control(work)
         if args.tlc:

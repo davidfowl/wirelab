@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import framing
+import shutdown
 import suite
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
@@ -15,6 +16,15 @@ class ObserverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
+
+    def test_shutdown_write_boundary(self):
+        with patch.object(shutdown, "LENGTH", 4):
+            self.assertEqual(shutdown.body_prefix(io.BytesIO(b"wwww"), False), 4)
+            self.assertEqual(shutdown.body_prefix(io.BytesIO(b"ww"), True), 2)
+            for data, expire in ((b"", True), (b"wwww", True), (b"ww", False),
+                                 (b"wwwww", False), (b"wx", True)):
+                with self.subTest(data=data, expire=expire), self.assertRaises(ValueError):
+                    shutdown.body_prefix(io.BytesIO(data), expire)
 
     def test_framing_order_and_diagnostics(self):
         inputs = framing.INPUTS

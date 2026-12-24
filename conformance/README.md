@@ -29,6 +29,34 @@ The runner appends arguments, launches the adapter directly without a shell and 
 python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-server
 ```
 
+### Graceful shutdown adapter
+
+Run this separate lifecycle check from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.
+
+```sh
+python conformance/shutdown.py -- ./my-lifecycle-adapter
+python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean
+```
+
+The observer warms an idle connection and one with a partial next head. It pauses the third connection at each of four boundaries. Implement the following fixture behavior on top of the public server API. Return 200 for each successful response. Use fixed lengths except for the chunked stream.
+
+| Request | Adapter behavior |
+|---|---|
+| GET /probe | Return `ok` before restart and `new` afterwards. |
+| GET /held | Print `entered` from the handler. Wait for release before returning `done`. |
+| GET /stream | Write one chunk containing `d`. Wait for release before writing a chunk containing `one` and ending normally. |
+| POST /echo | Accept a four-byte upload with Expect. The client waits for 100 Continue before asking the host to stop. Echo the bytes when received. |
+| GET /write | Start an asynchronous write of 16 MiB of lowercase `w`. Print `writing`. Check that the write is still pending at stop and that its final result agrees with the shutdown outcome. |
+| GET /next | Count every invocation, including when writing the response fails. |
+
+1. Print `ready` after binding. When stdin says `stop`, close admission and the listener, initiate draining, then print `draining`. Leave the host control pipe operational.
+2. Read `release` or `wait`. Release permits the paused handler or producer to proceed. Wait leaves it paused for the grace period. The client controls upload and socket progress. Run both variants with a five-second grace for release and one second for expiry.
+3. After every slot exits, print `stopped Drained 0` or `stopped TimedOut 0`. The number is the actual successor count. On `restart`, rebind in the same process, print `ready` and serve the new probe. The last `stop` needs only the final drained report. Exit successfully.
+
+A newly serialized final head signals closure. An already committed head stays unchanged. An expired stream must end without a zero chunk. For the fixed write, the observer keeps the receive window small, waits for the shutdown report before reading on expiry and requires a nonempty proper prefix. A platform that buffers the entire write cannot establish this precondition. The timing checks allow 50 ms for early timer granularity and one second for scheduling after the deadline. These are test tolerances. The eight schedules report individually, separately from the nine-profile manifest.
+
+[Shutdown.lean](../lean/Shutdown.lean) takes a model of remaining grace and live exchange IDs. Implement the clock and membership laws for one event in [ShutdownAdapter.lean](ShutdownAdapter.lean). The checker derives the exact surviving set over arbitrary finite histories. Map the stop gate and each retirement to your own code. The proof assumes fresh IDs and a trustworthy elapsed clock. [Shutdown.cfg](../tla/Shutdown.cfg) checks a different abstraction with one active exchange, one idle slot, a queued successor, two ticks and weak fairness for work as a whole. Six controls change admission, output completion, expiry, the deadline, restart or the close field. Removing `NoSuccessor` makes the late dispatch pass. Neither model checks wall-clock scheduling or compiles your server.
+
 ### Replay a project in CI
 
 Put the commands you trust in a file named `adapters.json`. This example covers an echo server and a client in the same project. Remove either adapter to start with just one side.

@@ -112,6 +112,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | When can the application use the data? | [Streaming](STREAMING.md) · [Trailers](TRAILERS.md) · [Client delivery](DELIVERY.md) |
 | Which representation should the server send? | [Dates](DATE.md) · [Validators](VALIDATORS.md) · [Preconditions](CONDITIONS.md) · [Ranges](RANGES.md) |
 | Can B finish while A stays idle? | [Independent connections, capacity and recovery](CONNECTIONS.md) |
+| Did a queued handler run after shutdown? | [A clean EOF can hide a second dispatch](SHUTDOWN.md) |
 | Who can use the connection next? | [Expect](../evidence/EXPECT.md) · [Pipelining](../evidence/OUTSTANDING.md) · [Handoff](HANDOFF.md) · [Deadlines and close](TEARDOWN.md) |
 
 [What is implemented and still open](../docs/COVERAGE.md) · [Historical cases](../evidence/CASES.md) · [Run the experiments](../docs/guide.md)

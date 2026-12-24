@@ -10,17 +10,20 @@ sealed partial class Wire
 {
     readonly ServerOptions options = new();
 
-    Wire(Stream stream, CancellationToken cancellation, ServerOptions settings)
+    readonly CancellationToken draining;
+
+    Wire(Stream stream, CancellationToken cancellation, ServerOptions settings, CancellationToken draining)
         : this(stream, cancellation)
     {
         options = settings;
+        this.draining = draining;
     }
 
     internal static async Task RunAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
-        CancellationToken cancellation)
+        CancellationToken cancellation, CancellationToken draining = default)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        using var connection = new Wire(stream, lifetime.Token, settings);
+        using var connection = new Wire(stream, lifetime.Token, settings, draining);
         try { await connection.Session(lifetime, createApplication); }
         catch (EndOfStreamException) { }
     }
@@ -48,6 +51,9 @@ sealed partial class Wire
                 throw new InvalidDataException();
             bool trailers = UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);
             chunked = trailers || (plan == BodyPlan.Content && response.ContentLength is null);
+            // RFC 9112 §9.6. Signal closure while the head is still ours.
+            // Already committed streams finish under their original framing.
+            close |= draining.IsCancellationRequested;
             headStart = SerializeEnvelope(response, close, plan, chunked, trailers);
             if (response.Producer != null)
             {

@@ -112,6 +112,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
+  python conformance/shutdown.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --shutdown
+  python evidence/check-shutdown.py
   python evidence/check-upload-decision.py
   python evidence/check-stream-length.py
   python evidence/check-body-storage.py

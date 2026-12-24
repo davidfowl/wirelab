@@ -14,27 +14,61 @@ sealed partial class Wire
     {
         using var listener = new TcpListener(settings.Address, settings.Port);
         listener.Start(settings.Backlog);
+        await RunSlots(listener, settings, createApplication, stop, stop, default);
+        stop.ThrowIfCancellationRequested();
+    }
+
+    internal static async Task<ShutdownResult> ListenGracefully(ServerOptions settings,
+        Func<ServerApplication> createApplication, CancellationToken stopping)
+    {
+        if (stopping.IsCancellationRequested) return ShutdownResult.Drained;
+        using var listener = new TcpListener(settings.Address, settings.Port);
+        listener.Start(settings.Backlog);
+        using var deadline = new CancellationTokenSource();
+        using var draining = new CancellationTokenSource();
+        await using var stop = stopping.Register(() =>
+        {
+            // One non-renewable deadline, even when all slots are occupied and
+            // there is no pending accept to wake up. Close the backlog too.
+            deadline.CancelAfter(settings.ShutdownTimeout);
+            draining.Cancel();
+            listener.Stop();
+        });
+        await RunSlots(listener, settings, createApplication, draining.Token, deadline.Token, draining.Token);
+        return deadline.IsCancellationRequested ? ShutdownResult.TimedOut : ShutdownResult.Drained;
+    }
+
+    static async Task RunSlots(TcpListener listener, ServerOptions settings, Func<ServerApplication> createApplication,
+        CancellationToken accepting, CancellationToken abort, CancellationToken draining)
+    {
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
         // socket so a slow peer holds no lock or thread while waiting for I/O.
         async Task ConnectionSlot()
         {
-            while (true)
+            while (!accepting.IsCancellationRequested)
             {
                 TcpClient accepted;
-                try { accepted = await listener.AcceptTcpClientAsync(stop); }
-                catch (SocketException) when (!stop.IsCancellationRequested)
+                try { accepted = await listener.AcceptTcpClientAsync(accepting); }
+                catch (Exception ex) when (accepting.IsCancellationRequested &&
+                    ex is OperationCanceledException or SocketException or InvalidOperationException)
                 {
-                    await Task.Delay(settings.AcceptRetryDelay, stop);
+                    return;
+                }
+                catch (SocketException)
+                {
+                    try { await Task.Delay(settings.AcceptRetryDelay, accepting); }
+                    catch (OperationCanceledException) when (accepting.IsCancellationRequested) { return; }
                     continue;
                 }
                 using var socket = accepted;
                 try
                 {
                     socket.NoDelay = true;
-                    await RunAsync(socket.GetStream(), settings, createApplication, stop);
+                    await RunAsync(socket.GetStream(), settings, createApplication, abort, draining);
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Client.Shutdown(SocketShutdown.Send);
-                    using var closing = new CancellationTokenSource(settings.DrainTimeout);
+                    using var closing = CancellationTokenSource.CreateLinkedTokenSource(abort);
+                    closing.CancelAfter(settings.DrainTimeout);
                     byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
                     try
                     {
@@ -177,14 +211,19 @@ sealed partial class Wire
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
         uint used = 0;
-        while (Quota.Admit(used))
+        while (!draining.IsCancellationRequested && Quota.Admit(used))
         {
             bool committed = false;
+            BufferedApplication.Reservation reservation = default;
             try
             {
                 // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
                 // whole head so each byte cannot restart the clock (CVE-2018-12122,
                 // lean/PhaseClock.lean).
+                // Local shutdown policy (spec/SHUTDOWN.md). Wake an idle or
+                // partial head immediately, including on reused connections.
+                using var pendingHead = draining.UnsafeRegister(
+                    static state => ((CancellationTokenSource)state!).Cancel(), timeout);
                 timeout.CancelAfter(options.HeaderTimeout);
                 string line = await RequestLine(true);
                 string[] parts = line.Split(' ');
@@ -263,6 +302,10 @@ sealed partial class Wire
                 if (connect && app.TunnelAuthority == null) throw new Rejection(501);
                 if (length > options.MaxBodyBytes) throw new Rejection(413);
                 if (connect && parts[1] != app.TunnelAuthority) throw new Rejection(403);
+                // Retire the wakeup before sampling the admission gate. A stop
+                // after this point must honor even an outstanding 100 Continue.
+                pendingHead.Dispose();
+                if (draining.IsCancellationRequested) return;
                 bool expect = expectations.Pending && (mode == Mode.Chunks || length > 0);
                 var head = new RequestHead(parts[0], parts[1], path, SelectAuthority(absolute, host),
                     close, expect, negotiation.Te, preferences.Willing);
@@ -288,7 +331,10 @@ sealed partial class Wire
                 }
                 // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
                 // the full bound for chunks and hold through async response writes.
-                using var reservation = app is BufferedApplication buffered
+                // Keep the grant and Continue in the same protected region.
+                // A nested using here creates a second resume switch before
+                // the write, obscuring the admission cut in lean/CallerIL.lean.
+                reservation = app is BufferedApplication buffered
                     ? buffered.Reserve(mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
                     : default;
                 timeout.CancelAfter(options.BodyTimeout);
@@ -327,6 +373,7 @@ sealed partial class Wire
                 if (!committed) await Write(Start(ex is Rejection r ? r.Status : 400, true) + "Content-Length: 0\r\n\r\n");
                 return;
             }
+            finally { reservation.Dispose(); }
         }
     }
 }

@@ -1,9 +1,9 @@
 """Extract the actual .NET async caller and its normal-flow predecessor cut."""
 from pathlib import Path
+import argparse
 import hashlib
 import json
 import subprocess
-import sys
 
 INSPECT=Path(__file__).resolve().parent/'inspect/bin/Release/net11.0/Inspect.dll'
 
@@ -71,4 +71,20 @@ def extract(assembly,output):
         print(f'def preds : List (Nat × List Nat) := {preds}',file=f)
         print('end CallerBytes',file=f)
 
-if __name__=='__main__': extract(sys.argv[1],sys.argv[2])
+    # Exactly the graph inputs to CallerIL.mustCross. Metadata tokens and
+    # table contents are assembly-specific and outside this comparison.
+    return start, write, sorted(interior), sorted(roots), preds
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("assembly", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--library", type=Path, help="compare the public library's Continue control flow")
+    args = parser.parse_args()
+    direct = extract(args.assembly, args.output)
+    if args.library:
+        public = extract(args.library, args.output.with_name("LibraryCallerBytes.lean"))
+        if public != direct:
+            raise ValueError("Control flow differs. Check CallerIL.mustCross separately for this library.")
+        print("Identical Continue gate, write site, roots and predecessor evidence in both assemblies.")

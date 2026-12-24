@@ -1,5 +1,11 @@
 using Http11;
 
+if (args is ["--shutdown", var bind, var milliseconds])
+{
+    await ShutdownProbe.Run(int.Parse(bind), int.Parse(milliseconds));
+    return;
+}
+
 if (args is [var port, "--dispatch", var mode])
 {
     await DispatchProbe.Run(int.Parse(port), mode);

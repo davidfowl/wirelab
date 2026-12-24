@@ -20,6 +20,17 @@ Timeouts are independent. The header budget covers the request line and all fiel
 
 Add optional response metadata to `HttpResponse.Trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../../examples#optional-response-trailers) and [delivery rules](../../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 
+## Stopping a listener
+
+Cancel the token passed to `ListenAsync` for immediate cancellation. To finish admitted exchanges under a shared deadline, use the [graceful shutdown policy](../../../spec/SHUTDOWN.md).
+
+```csharp
+var options = new ServerOptions { ShutdownTimeout = TimeSpan.FromSeconds(15) };
+ShutdownResult result = await HttpServer.ListenGracefullyAsync(options, Handle, stoppingToken);
+```
+
+The default grace is 30 seconds. Stop closes the listener and wakes idle connections. A request already granted 100 Continue can still reach `Handle`. A pipelined successor cannot. Await the returned task before restarting. `Drained` means the slots exited before the shared timer fired. `TimedOut` means the deadline triggered cancellation. Both results describe connection ownership. Observe the handler and writer tokens and await all writes. Synchronous work can delay shutdown and a detached task can outlive the listener.
+
 ## Writing a response
 
 When you know the byte count, [HttpResponse.Write](../Messages.cs) gives your callback a span in the final output buffer. Return the number of bytes written. For example, a handler can format an identifier directly into a response.

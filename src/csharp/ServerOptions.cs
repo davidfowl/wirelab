@@ -18,6 +18,9 @@ public sealed record ServerOptions
     public TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan AcceptRetryDelay { get; init; } = TimeSpan.FromMilliseconds(100);
     public TimeSpan HandoffTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    /// One deadline across all connections after a graceful stop.
+    public TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// Per-connection wait for late peer bytes after sending FIN.
     public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromMilliseconds(100);
     public int MaxBodyBytes { get; init; } = Limits.BodyBytes;
     /// Listener-wide limit on reserved decoded request bytes.
@@ -42,6 +45,7 @@ public sealed record ServerOptions
         ValidateTimeout(BodyTimeout);
         ValidateTimeout(HandlerTimeout);
         ValidateTimeout(WriteTimeout);
+        ValidateTimeout(ShutdownTimeout);
         ValidateTimeout(DrainTimeout);
         ValidateTimeout(HandoffTimeout);
         ValidateTimeout(AcceptRetryDelay);

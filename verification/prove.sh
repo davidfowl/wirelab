@@ -13,7 +13,9 @@ cp src/csharp/*.cs src/csharp/*.csproj "$tmp/csharp/"
 # Restoring or copying sources can preserve timestamps older than a stale DLL.
 dotnet build src/csharp -c Release -t:Rebuild
 dotnet build verification/inspect -c Release -t:Rebuild
-sha256sum src/csharp/bin/Release/net11.0/Direct.dll verification/inspect/bin/Release/net11.0/Inspect.dll
+dotnet build src/csharp/Http11 -c Release -t:Rebuild
+sha256sum src/csharp/bin/Release/net11.0/Direct.dll src/csharp/Http11/bin/Release/net11.0/Http11.dll \
+    verification/inspect/bin/Release/net11.0/Inspect.dll
 dotnet build "$tmp/csharp" -c Release
 cmp src/csharp/bin/Release/net11.0/Direct.dll "$tmp/csharp/bin/Release/net11.0/Direct.dll"
 echo "Release DLL matches a clean build from copied sources."
@@ -26,7 +28,8 @@ python verification/notice_path.py src/csharp/bin/Release/net11.0/Direct.dll "$t
 python verification/close_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CloseBytes.lean"
 python verification/budget_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/BudgetGateBytes.lean"
 python verification/ext_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/ChunkBytes.lean"
-python verification/caller.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CallerBytes.lean"
+python verification/caller.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CallerBytes.lean" \
+    --library src/csharp/Http11/bin/Release/net11.0/Http11.dll
 cd "$tmp"
 export LEAN_PATH="$PWD/lean"
 python "$project/tools/cil.py" "$project/src/csharp/bin/Release/net11.0/Direct.dll"
