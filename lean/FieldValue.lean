@@ -44,6 +44,36 @@ theorem interior (x y : UInt8) (hx : ows x = false) (hy : ows y = false) :
     trim [x, 9, y] = [x, 9, y] := by
   simp [trim, List.dropWhile, hx, hy]
 
+-- Model the .NET reader after token validation. The API compares the
+-- entire name to Host, then lowercases only the name. ASCII primitives
+-- and the caller's split at the colon are separate trust assumptions.
+def foldAscii (b : UInt8) : UInt8 :=
+  if 65 ≤ b ∧ b ≤ 90 then b + 32 else b
+
+def host : Bytes := [104, 111, 115, 116]
+
+def key (name : Bytes) : Bytes :=
+  if name.map foldAscii = host then host else name.map foldAscii
+
+set_option maxRecDepth 2048 in
+set_option maxHeartbeats 1000000 in
+private theorem letter : ∀ i : Fin 128,
+    foldAscii (UInt8.ofNat i.val) = lower (UInt8.ofNat i.val) := by decide
+
+theorem canonical (name value : Bytes) (ascii : ∀ b ∈ name, b.toNat < 128) :
+    (key name, trim value) = normalize (name, value) := by
+  have equal : name.map foldAscii = name.map lower := by
+    apply List.map_congr_left
+    intro b mem
+    simpa using letter ⟨b.toNat, ascii b mem⟩
+  unfold key normalize
+  split <;> simp_all
+
+-- Treating a prefix as a full match would turn Host-X into Host.
+theorem prefixDistinct : key (host ++ [45, 88]) ≠ host := by decide
+
+#print axioms canonical
+#print axioms prefixDistinct
 #print axioms padding
 #print axioms interior
 end FieldValue

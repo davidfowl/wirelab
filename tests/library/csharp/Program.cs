@@ -30,6 +30,12 @@ if (args is ["--pipeline", var pipelinePort, var pipelineMode])
     return;
 }
 
+if (args is ["field-names"])
+{
+    await FieldNameChecks.Check();
+    return;
+}
+
 if (args is ["request-body"])
 {
     await RequestBodyChecks.Check();

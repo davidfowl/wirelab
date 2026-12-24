@@ -4,6 +4,8 @@
 
 How much work does each server do to send the same small response? We ran the [seven comparison applications](../comparison/boundary) one at a time. Each served a persistent connection with one request outstanding. The client waited for a complete, validated response before sending the next request.
 
+[New seven-server run after changing field normalization](csharp/fields#how-do-the-seven-servers-compare-now) · [Paired allocation and CPU measurements](csharp/fields)
+
 ## Seven servers
 
 5 trials per server, 2,048 warmup and 8,192 measured requests per trial. Each column gives the median across trials. Brackets show the full CPU range.

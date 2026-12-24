@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -95,7 +96,17 @@ sealed partial class Wire
         int k = s.IndexOf(':');
         if (k < 1) throw new InvalidDataException();
         for (int i = 0; i < k; i++) if (!Token(s[i])) throw new InvalidDataException();
-        return (s[..k].ToLowerInvariant(), s.AsSpan(k + 1).Trim(" \t").ToString());
+        // RFC 9110 §5.1. Only validated ASCII tokens reach case folding.
+        // Host occurs on every HTTP/1.1 request. Reuse its canonical spelling
+        // and write other names directly into their final string.
+        var name = s.AsSpan(0, k);
+        string key = Ascii.EqualsIgnoreCase(name, "host") ? "host" :
+            string.Create(k, name, static (destination, source) =>
+            {
+                if (Ascii.ToLower(source, destination, out _) != OperationStatus.Done)
+                    throw new InvalidDataException();
+            });
+        return (key, s.AsSpan(k + 1).Trim(" \t").ToString());
     }
 
     public sealed class Rejection(int status) : Exception

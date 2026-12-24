@@ -45,6 +45,42 @@ end LineBytes
         f"abbrev SearchBytes.fits (n cap : Nat) := n {translate(body)} cap\n")
 
 
+def check_field_names(work):
+    # Keep the token check unchanged but compare only the first four
+    # letters. A valid Host-X after Host would become a duplicate Host.
+    model = (ROOT / "lean/FieldValue.lean").read_text()
+    (work / "FieldValue.lean").write_text(model)
+    compile_module(work, "FieldValue")
+    key = "if name.map foldAscii = host"
+    if model.count(key) != 1:
+        raise ValueError("Missing exact name comparison")
+    weakened = model.replace(key, "if (name.take 4).map foldAscii = host")
+    (work / "FieldValue.lean").write_text(weakened)
+    compile_module(work, "FieldValue", reject="FieldValue.prefixDistinct")
+
+    shutil.copy(ROOT / "global.json", work)
+    for name in ("src/csharp", "tests/library/csharp"):
+        shutil.copytree(ROOT / name, work / name, ignore=shutil.ignore_patterns("bin", "obj"))
+    source = work / "src/csharp/Server.cs"
+    text = source.read_text()
+    match = 'Ascii.EqualsIgnoreCase(name, "host")'
+    if text.count(match) != 1:
+        raise ValueError("Missing Host comparison")
+    command = ["dotnet", str(work / "tests/library/csharp" / BIN / "Checks.dll"), "field-names"]
+    for changed in (False, True):
+        if changed:
+            source.write_text(text.replace(match, 'name.Length >= 4 && Ascii.EqualsIgnoreCase(name[..4], "host")'))
+        subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release"], cwd=work, check=True)
+        result = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=30)
+        if not changed:
+            result.check_returncode()
+            print(result.stdout, end="")
+        elif result.returncode == 0 or "Changed request fields" not in result.stderr:
+            raise RuntimeError("Unexpected Host prefix control result " + result.stderr[:500])
+        else:
+            print("The public handler check rejected treating Host-X as Host.")
+
+
 def main():
     for project in ("verification/inspect", "src/csharp/Http11", "src/csharp"):
         subprocess.run(["dotnet", "build", project, "-c", "Release"], cwd=ROOT, check=True)
@@ -82,6 +118,7 @@ def main():
         write_inputs(work, data, body)
         compile_module(work, "SearchBytes")
         compile_module(work, "BufferedLine", reject="BufferedLine.observed")
+        check_field_names(work)
 
 
 if __name__ == "__main__":

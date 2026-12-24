@@ -1,6 +1,6 @@
 # HTTP/1.1 performance experiments
 
-Start with [CPU, memory and latency across seven servers](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
+Start with the [latest seven-server comparison](csharp/fields#how-do-the-seven-servers-compare-now) and [how we measure CPU, memory and latency](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
 
 The [.NET 11 allocation study](csharp) separates request reading, handler execution and response writing. It includes the before and after socket measurements.
 

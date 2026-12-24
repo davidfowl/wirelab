@@ -2,6 +2,8 @@
 
 # How much does reading a line cost?
 
+[Field names](fields) measures the cost of normalizing Host and repeated names and includes a new comparison with six other servers.
+
 [Follow-up on the response writer](response) covers pooled buffers, single writes and the difference between allocation and socket performance.
 
 The [first comparison](../LIBRARY.md) showed a large gap between C# and the other libraries on a short GET. To find out where the C# library allocates memory, we used its public connection API with a stream that completes every read and write synchronously. Then we repeated the comparison with real sockets.
