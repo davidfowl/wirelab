@@ -98,6 +98,7 @@ if [[ ${1:-native} == native ]]; then
   python -u tla/check-reset.py --replay
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.handlers
+  python -u -m tests.library.response_limits --replay-clients
   python -u -m tests.library.consumers
   python -u -m tests.library.boundaries
   python -u -m tests.library.deadlines

@@ -9,12 +9,12 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from verification.outbound import blood, csharp, emit, translate
+from verification.outbound import blood, capacity, csharp, emit, translate, translate_capacity
 
 NATIVE = ROOT / "src/rattle/outbound/src/lib.rt"
 
 
-def verify(work, code, modules):
+def verify(work, code, budget_code, modules):
     env = dict(os.environ, LEAN_PATH=str(work))
 
     def lean(name, *theorems, reject=None, namespace="Outbound"):
@@ -31,7 +31,8 @@ def verify(work, code, modules):
             raise RuntimeError(proc.stdout[:1800])
         print(proc.stdout, end="")
 
-    for name in ("Policy", "Outbound", "OutboundIL", "DecimalBytes", "Decimal", "Positional", "ResponseLength"):
+    for name in ("Policy", "Outbound", "OutboundIL", "DecimalBytes", "Decimal", "Positional",
+                 "ResponseLength", "Sections", "ResponseBudget"):
         shutil.copy(ROOT / "lean" / (name + ".lean"), work)
 
     translate(NATIVE, work / "OutboundSpec.lean")
@@ -80,6 +81,29 @@ end Outbound
         lean("OutboundIL", "bloodAgreement", "csharpAgreement", "boundary", "wireBoundary", reject=reject)
 
     check(code, modules)
+
+    translate_capacity(NATIVE, work / "CapacitySpec.lean")
+    lean("CapacitySpec")
+    lean("Sections")
+
+    def check_slots(binary, ir, reject=None):
+        emit(work / "CapacityBytes.lean", binary, capacity(ir), "CapacityBytes")
+        lean("CapacityBytes")
+        lean("ResponseBudget", "unique", "exact", "accepted", "cilAgreement", "bloodAgreement",
+             reject=reject, namespace="ResponseBudget")
+
+    check_slots(budget_code, modules)
+    if budget_code[:2] != bytes([31, 99]):
+        raise ValueError("Unexpected initial field capacity")
+    check_slots(bytes([31, 100]) + budget_code[2:], modules, "cilAgreement")
+    print("Lean rejected a CIL response capacity that forgot Date.")
+    old_slot = "bb_6:\n  store i64 1, ptr %slot_5, align 8"
+    changed = {p: text.replace(old_slot, old_slot.replace("i64 1", "i64 0")) for p, text in modules.items()}
+    if changed == modules:
+        raise ValueError("Missing length reservation in Blood IR")
+    check_slots(budget_code, changed, "bloodAgreement")
+    print("Lean rejected a Blood response capacity that forgot Content-Length.")
+
     if code[61] != 0x18:
         raise ValueError("Unexpected HEAD opcode")
     check(code[:61] + bytes([0x19]) + code[62:], modules, "csharpAgreement")
@@ -103,7 +127,7 @@ def main():
         ir = work / "ir"
         subprocess.run(["blood", "build", "--emit", "ir", "-o", ir],
                        cwd=ROOT / "tests/library/blood", check=True)
-        verify(work, code, {p: p.read_text() for p in ir.glob("*.ll")})
+        verify(work, code, csharp(assembly, "capacity"), {p: p.read_text() for p in ir.glob("*.ll")})
 
 
 if __name__ == "__main__":

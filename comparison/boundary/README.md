@@ -2,7 +2,7 @@
 
 # Where does the next HTTP/1.1 message begin?
 
-[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
+[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
 
 **74 cases on each of seven servers.** All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
 
@@ -105,6 +105,24 @@ For each project writer we also checked the exact final field, including capital
 We captured the four responses after each PUT, then [replayed those bytes](replay.py) to the three project clients. Each had to report the ordered statuses 200, 200, 205, 200 and exactly the expected content for each. Our client fixtures use their own numbered targets, so the harness waits for all four requests and plays back the original response stream unchanged. This isolates the response reader from request generation and routing.
 
 All **21 pairings** passed. Each client read 84 streams, plus six two-write schedules around Node’s five-byte terminator for the ten-byte resource. That gives **270 successful replays**. TCP may coalesce writes. [The model and EOF tests](../../spec/OUTBOUND.md#when-can-the-client-report-success) check a different claim about partial input.
+
+## Does closing a connection cost a field?
+
+For a ten-byte resource the client sent HEAD, GET, a GET for the empty 205, then a final GET for the original resource with `Connection: close`. The [driver](run.py) prints the field names of all four responses, counting each occurrence. Compare the two GETs for the same bytes.
+
+| Application | HEAD | GET | 205 | Closing GET | Change from GET |
+| --- | ---: | ---: | ---: | ---: | --- |
+| ASP.NET Core on Kestrel | 5 | 5 | 3 | 6 | Adds Connection |
+| Go | 4 | 4 | 2 | 5 | Adds Connection |
+| Node | 3 | 4 | 4 | 3 | Drops Keep-Alive, retains Connection |
+| nginx | 8 | 8 | 5 | 8 | Retains Connection |
+| Project C#, Blood and native Rattle | 2 | 2 | 2 | 3 | Adds Connection |
+
+The counts include application and engine fields. For example, the ASP.NET Core result sets an ETag, while the Go handler uses ServeContent. This is a comparison of specific configurations. It does not measure header limits, wire efficiency or speed.
+
+[Node](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L604-L627) can send both `Connection` and `Keep-Alive` on a persistent response. [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L562-L578) writes a Connection field on either path. [Kestrel](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L1268-L1296) and [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1656-L1671) can leave persistence implicit under [RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3).
+
+The difference matters at the limit. Our buffered writers add Connection only on close. A handler that fills the last available slot on the first GET may exceed our local policy on the last one. [See the calculation, proofs and exact wire tests](../../spec/SECTIONS.md#how-many-fields-can-a-handler-return).
 
 ## Can an empty PUT carry a trailer?
 

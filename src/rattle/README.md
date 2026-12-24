@@ -10,6 +10,6 @@ The [native build](BUILD.bazel) compiles Rattle’s Rust dialect with the `contr
 - [message.rs](src/message.rs) parses message heads and bodies. [client.rs](src/client.rs) handles requests, uploads and pipelined responses.
 - [handoff.rs](src/handoff.rs) handles CONNECT and Upgrade.
 
-The seven native components cover [read budgets](clock/src/lib.rt), [line endings](lines/src/lib.rt), [transfer codings](chain/src/lib.rt), [framing](framing/src/lib.rt), [upload permission](grant/src/lib.rt), [205 content](reset/src/lib.rt) and [buffered response writing](outbound/src/lib.rt). Their proofs cover individual decisions. See the [build instructions and proof limits](../../evidence/NATIVE.md).
+The seven native components cover [read budgets](clock/src/lib.rt), [line endings](lines/src/lib.rt), [transfer codings](chain/src/lib.rt), [framing](framing/src/lib.rt), [upload permission](grant/src/lib.rt), [205 content](reset/src/lib.rt) and [buffered response writing](outbound/src/lib.rt). The outbound component checks both the [body plan](../../spec/OUTBOUND.md) and the [space reserved for generated fields](../../spec/SECTIONS.md#how-many-fields-can-a-handler-return). Their proofs cover individual decisions. See the [build instructions and proof limits](../../evidence/NATIVE.md).
 
 From the repository root in the provisioned workspace, run `./demo.sh --build` and then `./demo.sh serve rattle`.

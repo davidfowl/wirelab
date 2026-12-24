@@ -30,3 +30,24 @@ pub fn plan(status: usize, size: usize, head: bool) -> u8
         3
     }
 }
+
+// RFC 9110 §§5.4, 6.6.1 and 8.6. The 100-field cap is local policy.
+// Date always occupies one slot. Connection and Content-Length each
+// occupy another when emitted, including a length of zero.
+const MAX_FIELDS: usize = 100;
+
+#[total]
+pub fn capacity(close: bool, length: bool) -> usize
+    ensures { close ≡ false → length ≡ false → result ≡ 99 }
+    ensures { close ≡ false → length ≡ true → result ≡ 98 }
+    ensures { close ≡ true → length ≡ false → result ≡ 98 }
+    ensures { close ≡ true → length ≡ true → result ≡ 97 }
+{
+    if close {
+        if length { MAX_FIELDS - 3 } else { MAX_FIELDS - 2 }
+    } else if length {
+        MAX_FIELDS - 2
+    } else {
+        MAX_FIELDS - 1
+    }
+}

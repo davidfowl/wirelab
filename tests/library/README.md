@@ -36,6 +36,20 @@ rustc --edition=2024 src/rattle/checks/handler.rs --extern http11="$out/libhttp1
 RUST_CHECKS="$out/rust" python -m tests.library.handlers rust
 ```
 
+## Response field limits
+
+Build the three handler test programs above. The [budget tests](response_limits.py) check 288 cases per language. The test handler at `/budget/{status}` uses `X-Count` to request repeated short fields and each `X-Pad` to request a single field of a given value length. The [worked example](../../spec/SECTIONS.md#how-many-fields-can-a-handler-return) shows how this fills the section without exceeding the request limit.
+
+```sh
+python -m tests.library.response_limits
+```
+
+For the cross-language replay, also [build the native protocol fixtures](../../comparison/boundary#reproduce-the-run). The test takes eight successful GET and HEAD pipelines per writer at exactly 100 fields and 65,536 bytes. It replays their unmodified response bytes to all three clients on port 18093. The requests use the same methods and the clients’ numbered test targets.
+
+```sh
+python -m tests.library.response_limits --replay-clients
+```
+
 ## Follow the examples in the specification
 
 [boundaries.py](boundaries.py) runs the [illustrated chunk and trailer example](../../spec). [deadlines.py](deadlines.py) checks that progress midway through a header or body does not restart its clock. Both commands accept a subset of the same language names as consumers.py.

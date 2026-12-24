@@ -30,6 +30,10 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn capacity(close: bool, length: bool) -> usize {
+        super::message::MAX_FIELDS - 1 - close as usize - length as usize
+    }
+
     pub fn plan(status: usize, size: usize, head: bool) -> u8 {
         match status {
             204 | 304 if size == 0 => 1,
@@ -82,8 +86,8 @@ impl Response {
         let plan = outbound::plan(self.status, self.body.len(), head_only);
         if plan == 0 { return None; }
         let length = plan >= 2;
-        let reserved = 1 + close as usize + length as usize;
-        if self.headers.len() > message::MAX_FIELDS - reserved { return None; }
+        // Include generated fields before accepting the application fields.
+        if self.headers.len() > outbound::capacity(close, length) { return None; }
         let status = if self.status == 200 { "200 OK".to_string() } else { format!("{} ", self.status) };
         let mut bytes = date::start(&status)?.into_bytes();
         for (name, value) in &self.headers {

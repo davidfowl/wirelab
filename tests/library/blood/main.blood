@@ -9,7 +9,24 @@ priv fn header(mut res: wire.Response, name: str, value: str) {
 
 priv fn handle(req: wire.Request, mut res: wire.Response) {
     let path = req.path.view_of()
-    if std.bytes.eq(path, b"/length") { header(mut res, "CoNtEnT-LeNgTh", "3") }
+    if path.len >= 8 && std.bytes.eq(path[0..8], b"/budget/") {
+        let status = req.path.to_str_range(8, path.len) ?? ""
+        res.status = std.num.parse_u16(status) ?? 0
+        if res.status == 200 { res.body.push_str("0123456789") }
+        for i in 0..req.headers.len() {
+            let h = req.headers[i]
+            let digits = h.value.to_str_range(0, h.value.len()) ?? ""
+            let n = (std.num.parse_u16(digits) ?? 0).to_u64()
+            if std.bytes.eq(h.name.view_of(), b"x-count") && n <= 101 {
+                for j in 0..n { header(mut res, "X-Pad", "x") }
+            } else if std.bytes.eq(h.name.view_of(), b"x-pad") && n <= 8193 {
+                let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                field.name.push_str("X-Pad")
+                for j in 0..n { field.value.push_byte(120) }
+                res.headers.push(move field)
+            }
+        }
+    } else if std.bytes.eq(path, b"/length") { header(mut res, "CoNtEnT-LeNgTh", "3") }
     else if std.bytes.eq(path, b"/coding") { header(mut res, "Transfer-Encoding", "chunked") }
     else if std.bytes.eq(path, b"/newline") { header(mut res, "X-Test", "a\r\nb") }
     else if std.bytes.eq(path, b"/reset") { res.status = 205 }

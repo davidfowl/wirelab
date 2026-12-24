@@ -5,6 +5,7 @@ await HttpServer.ListenAsync(options, (request, _) =>
 {
     var response = request.Path switch
     {
+        var path when path.StartsWith("/budget/", StringComparison.Ordinal) => Budget(request),
         "/length" => new HttpResponse(200) { Headers = { new("CoNtEnT-LeNgTh", "3") } },
         "/coding" => new HttpResponse(200) { Headers = { new("Transfer-Encoding", "chunked") } },
         "/newline" => new HttpResponse(200) { Headers = { new("X-Test", "a\r\nb") } },
@@ -15,6 +16,21 @@ await HttpServer.ListenAsync(options, (request, _) =>
     };
     return ValueTask.FromResult(response);
 });
+
+static HttpResponse Budget(HttpRequest request)
+{
+    int status = int.Parse(request.Path[8..]);
+    var response = new HttpResponse(status, status == 200 ? "0123456789"u8.ToArray() : ReadOnlyMemory<byte>.Empty);
+    foreach (var (name, value) in request.Headers)
+    {
+        if (!int.TryParse(value, out int n) || n < 0) continue;
+        if (name == "x-count" && n <= 101)
+            for (int i = 0; i < n; i++) response.Headers.Add(new("X-Pad", "x"));
+        if (name == "x-pad" && n <= 8193)
+            response.Headers.Add(new("X-Pad", new string('x', n)));
+    }
+    return response;
+}
 
 static HttpResponse Planned(string path)
 {

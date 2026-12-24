@@ -3,6 +3,21 @@ use http11::{Request, Response, Server, ServerOptions};
 fn handle(request: Request) -> Response {
     let mut response = Response::new(200, Vec::new());
     let (name, value) = match request.path() {
+        path if path.starts_with("/budget/") => {
+            response.status = path[8..].parse().unwrap_or(0);
+            if response.status == 200 { response.body.extend_from_slice(b"0123456789"); }
+            for (name, value) in &request.headers {
+                let n = std::str::from_utf8(value).ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+                match name.as_str() {
+                    "x-count" if n <= 101 => {
+                        for _ in 0..n { response.headers.push(("X-Pad".to_owned(), vec![b'x'])); }
+                    }
+                    "x-pad" if n <= 8193 => response.headers.push(("X-Pad".to_owned(), vec![b'x'; n])),
+                    _ => {}
+                }
+            }
+            return response;
+        }
         "/length" => ("CoNtEnT-LeNgTh", "3"),
         "/coding" => ("Transfer-Encoding", "chunked"),
         "/newline" => ("X-Test", "a\r\nb"),

@@ -20,6 +20,59 @@ inform the rejection of obsolete folding and the chunk delimiter rules.
 Our strict policy also excludes a lone LF in start and field lines even
 where an RFC recipient has tolerance options.
 
+## How many fields can a handler return?
+
+Suppose your handler returns 98 fields and a ten-byte representation. The server adds Date and Content-Length. That fits the 100-field limit exactly. Now send the same request as the last request allowed on the connection. The server adds `Connection: close`. The same handler output would now require 101 fields.
+
+```mermaid
+flowchart LR
+    A["98 handler fields"] --> D["99 with Date"]
+    D --> L["100 with Content-Length"]
+    L -->|Reuse| OK["Write the response"]
+    L -->|Close| C["101 with Connection"]
+    C --> E["Discard staged head · send 500 · close"]
+```
+
+[RFC 9110 §5.4](https://www.rfc-editor.org/rfc/rfc9110#section-5.4) sets no universal field count. Our library applies its own limit to **every occurrence on the wire**. It reserves Date, adds Connection for closure, and accounts for [the response plan](OUTBOUND.md) before accepting handler fields. HEAD suppresses content but still uses a length slot when advertising the GET size.
+
+| Final response | Generated fields on a reusable connection | Handler slots on reuse | Handler slots on close |
+| --- | --- | ---: | ---: |
+| 200 to GET or HEAD | Date, Content-Length | 98 | 97 |
+| Empty 205 | Date, Content-Length | 98 | 97 |
+| 204 or 304 | Date | 99 | 98 |
+
+The server decides to close if the peer requests closure or the configured request quota runs out. In both cases the handler gets the same budget. Other servers can make different choices. [Closing a GET changed the count by −1, 0 or +1 in our comparison](../comparison/boundary#does-closing-a-connection-cost-a-field).
+
+### Reconstruct an exact fit
+
+For a reusable 200 with ten bytes of content, the status line takes 17 bytes, Date takes 37, `Content-Length: 10` takes 20 and the final CRLF takes 2. That leaves **65,460 bytes for 98 fields**. We used repeated `X-Pad` fields and measured every delimiter.
+
+| Part | Wire bytes |
+| --- | ---: |
+| 90 short fields of 10 bytes each | 900 |
+| Seven full lines of 8,192 bytes plus CRLF | 57,358 |
+| Last field including CRLF | 7,202 |
+| Status, generated fields and blank line | 76 |
+| **Total** | **65,536** |
+
+The last field has room to grow within its line limit. Add one byte and the section alone exceeds its limit. The [test](../tests/library/response_limits.py) requires a single empty 500 followed by EOF. Even a prefix of the proposed 200 or a single custom field fails the check. The libraries can provide this guarantee because the buffered writer validates the head before its first write. This recovery is unavailable once streaming output has begun.
+
+### Which parts are proved?
+
+* [Native Rattle](../src/rattle/outbound/src/lib.rt) checks four clauses for the available slots. Both returning an extra slot and needlessly losing one fail the proof.
+* [Lean](../lean/ResponseBudget.lean) derives the count from the list of generated fields and proves those clauses select exactly one answer. It recognizes the complete 13-byte Release CIL method. The [extractor](../verification/outbound.py) matches the [Blood IR template](../verification/ir/response_capacity.template) and Lean checks its arithmetic, including the precondition for unsigned subtraction. Forgetting Date in CIL or Content-Length in Blood IR breaks agreement.
+* `ResponseBudget.exact` proves that for any list of application field widths, the writer’s count, line and total checks agree with the [incremental receiver](../lean/Sections.lean). The budget result tolerates any permutation of those widths. This says nothing about whether a field may be reordered semantically. `ResponseBudget.accepted` connects a successful budget to [the final length field and untouched suffix](OUTBOUND.md#from-decimal-digits-to-the-next-response).
+
+These claims assume accurately measured widths, the modeled generated fields and a valid response plan. Each implementation still has to validate field syntax, call the helpers correctly and write the bytes. The [C#](../src/csharp/Application.cs), [Blood](../src/blood/application.blood) and [Rattle](../src/rattle/src/lib.rs) callers have socket evidence for those steps.
+
+Each library passed **288 cases**. We crossed GET and HEAD, four statuses, three connection decisions, four ways to fill the budget and three positions around the limit. All nine writer–reader pairs also passed eight captured pipelines each with exactly 100 fields and 65,536 head bytes. Each reader had to return the body appropriate to the method and then the exact next response. The [reproduction instructions](../tests/library#response-field-limits) separate writer checks from client replays. With [the native build and toolchains](../evidence/NATIVE.md), run the proofs and deliberate mutations from the project root.
+
+```sh
+source env.sh
+python evidence/check-native-grant.py --outbound
+python evidence/check-outbound.py
+```
+
 ## What a zero chunk tells us
 
 [Go TestBodyReadBadTrailer](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer_test.go#L19-L43)

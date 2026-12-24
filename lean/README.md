@@ -10,6 +10,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 | Final response ownership | [Outstanding](Outstanding.lean) | [103 counterexample](../evidence/OUTSTANDING.md) |
 | Pipelined PUT and GET | [PipelineEffects](PipelineEffects.lean) · [EmitPipeline](EmitPipeline.lean) | [Two-key histories](../comparison/boundary/histories.py) · [TLA+ schedules](../spec/PIPELINING.md) |
 | Buffered response framing | [Outbound](Outbound.lean) · [OutboundIL](OutboundIL.lean) · [Final field and suffix](ResponseLength.lean) | [Native decision, .NET CIL and Blood IR](../spec/OUTBOUND.md) |
+| Response field count and byte budget | [ResponseBudget](ResponseBudget.lean) · [Sections](Sections.lean) | [Exact fit and one-byte excess](../spec/SECTIONS.md#how-many-fields-can-a-handler-return) |
 | Empty content on 205 | [ResetContent](ResetContent.lean) · [ResetBoundary](ResetBoundary.lean) | [ReaderIL](ReaderIL.lean) · [Changed reader](../evidence/RESET.md) |
 | Permission to upload | [Invitation](Invitation.lean) | [BloodGrant](BloodGrant.lean) · [GrantBridge](GrantBridge.lean) |
 

@@ -63,16 +63,21 @@ priv fn response_plan(code: u16, size: u64, head: bool) -> u8 {
     if head { LENGTH_ONLY } else { SEND_CONTENT }
 }
 
+// RFC 9110 §§5.4, 6.6.1 and 8.6. Reserve Date, then count Connection
+// and Content-Length when present, including a length of zero.
+priv fn response_capacity(close: bool, length: bool) -> u64 {
+    let connection: u64 = if close { 1 } else { 0 }
+    let framing: u64 = if length { 1 } else { 0 }
+    MAX_FIELDS - 1 - connection - framing
+}
+
 priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, close: bool) -> bool needs { std.sys.Clock } {
     let code = res.status
     let size = res.body.len()
     let plan = response_plan(code, size, head)
     if plan == REJECT_RESPONSE { return false }
     let length = plan == LENGTH_ONLY || plan == SEND_CONTENT
-    let count: u64 = 1
-    if length { count += 1 }
-    if close { count += 1 }
-    if count + res.headers.len() > MAX_FIELDS { return false }
+    if res.headers.len() > response_capacity(close, length) { return false }
     reply_start(mut tx, code, close)
     for i in 0..res.headers.len() {
         let name = res.headers[i].name.view_of()

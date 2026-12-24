@@ -71,6 +71,10 @@ def run(work,base):
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted omitting the 205 length under the weakened contract', digest(out))
         controls=[
+            ('forget_close','MAX_FIELDS - 3','MAX_FIELDS - 2',
+             ['close ≡ true → length ≡ true → result ≡ 97']),
+            ('waste_slot','MAX_FIELDS - 1','MAX_FIELDS - 2',
+             ['close ≡ false → length ≡ false → result ≡ 99']),
             ('omit_205_length',before,after,['status ≡ 205 → size ≡ 0 → result ≡ 2']),
             ('send_on_head','else if head {','else if !head {',['status < 204 → head ≡ true → result ≡ 2'])]
     elif CRATE=='reset':

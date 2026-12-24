@@ -93,6 +93,8 @@ We changed only the model writer to declare one extra byte. The proof of `recove
 
 **Where the proof stops.** The model starts immediately before the optional last Content-Length field. It assumes correct earlier fields, status and method correlation, and no competing framing field. The scanner uses [previously extracted arithmetic](../lean/DecimalBytes.lean). The live libraries use their own formatters and readers. Their correspondence to this byte model is tested at [12 sizes across seven servers](../comparison/boundary#two-ways-to-send-an-empty-205). We have no general proof about those formatting routines, the entire header block or socket writes.
 
+Before writing that length the library also has to reserve a slot and enough bytes for the line. [What if the application already supplied 98 fields?](SECTIONS.md#how-many-fields-can-a-handler-return)
+
 ## When can the client report success?
 
 In the [production comparison](../comparison/boundary#two-ways-to-send-an-empty-205), Node framed a 205 with a zero chunk. The other six applications sent a zero length. In both cases the application receives zero content bytes. The client has to wait for **different numbers of framing bytes**.

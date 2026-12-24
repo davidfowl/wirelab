@@ -74,14 +74,19 @@ sealed partial class Wire
         return head ? BodyPlan.LengthOnly : BodyPlan.Content;
     }
 
+    // RFC 9110 §§5.4, 6.6.1 and 8.6. Reserve Date once and count
+    // Content-Length even if it is zero or the request was HEAD.
+    static int ResponseCapacity(bool close, bool length) =>
+        Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+
     static string SerializeHead(int status, List<HttpField> headers, int size, bool close, BodyPlan plan)
     {
         var head = new StringBuilder(Start(status, close));
         bool length = plan is BodyPlan.LengthOnly or BodyPlan.Content;
-        int fields = 1 + (close ? 1 : 0) + (length ? 1 : 0);
+        int remaining = ResponseCapacity(close, length);
         foreach (var (name, value) in headers)
         {
-            if (++fields > Limits.Fields || string.IsNullOrEmpty(name) || value is null ||
+            if (remaining-- == 0 || string.IsNullOrEmpty(name) || value is null ||
                 (long)name.Length + value.Length + 2 > Limits.LineBytes ||
                 !name.All(Token) || value.Any(c => c != '\t' && (c < ' ' || c > '~')))
                 throw new InvalidDataException();

@@ -172,16 +172,16 @@ def read_length(reader, engine, status, data, *, head=False):
     codings = fields.get_all("Transfer-Encoding", [])
     if head and not lengths:
         assert not codings
-        return "absent"
+        return "absent", fields.keys()
     if status == 205 and codings:
         # RFC 9112 §7.1. The zero-size chunk occupies five bytes here.
         assert not lengths and codings == ["chunked"] and not data
         assert reader.read(5) == b"0\r\n\r\n"
-        return "chunked"
+        return "chunked", fields.keys()
     assert not codings and lengths == [size], (codings, lengths, size)
     if not head:
         assert reader.read(len(data)) == data
-    return "length"
+    return "length", fields.keys()
 
 
 def check_empty_trailers(engine, port):
@@ -219,12 +219,18 @@ def check_lengths(engine, port):
                 # responses verbatim, including both sets of GET payload bytes.
                 wire = reader.read()
                 stream = io.BytesIO(wire)
-                head = read_length(stream, engine, 200, data, head=True)
-                read_length(stream, engine, 200, data)
-                reset = read_length(stream, engine, 205, b"")
+                head, metadata = read_length(stream, engine, 200, data, head=True)
+                _, first = read_length(stream, engine, 200, data)
+                reset, empty = read_length(stream, engine, 205, b"")
                 body_start = stream.tell() - (5 if reset == "chunked" else 0)
-                read_length(stream, engine, 200, data)
+                _, last = read_length(stream, engine, 200, data)
                 assert stream.read(1) == b""
+                if size == 10:
+                    # Report every occurrence. Extra fields are application and
+                    # engine choices, so field counts are observations only.
+                    for label, fields in zip(("HEAD", "GET", "205", "closing GET"),
+                                             (metadata, first, empty, last), strict=True):
+                        print(engine, label, len(fields), "fields", ", ".join(fields))
                 captures.append((wire, data, body_start, reset))
                 observed.add((head, reset))
         except Exception as error:

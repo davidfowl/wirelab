@@ -79,6 +79,8 @@ On HEAD, six servers sent `Content-Length: 3` and Node omitted it. All seven sen
 
 On 205, the same Node application sent five bytes after the blank line. The other six sent none. [Follow the five bytes](OUTBOUND.md#when-can-the-client-report-success) into a TLA+ counterexample and the three client readers.
 
+Closing the connection changed the header count by −1, 0 or +1 depending on the server. [See what happens when the writer has no room left](SECTIONS.md#how-many-fields-can-a-handler-return).
+
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)
 
 ## How we build the specification

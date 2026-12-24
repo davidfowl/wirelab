@@ -7,6 +7,18 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
 
+if (args is ["capacity", var responseLibrary]) {
+    var type = Assembly.LoadFile(Path.GetFullPath(responseLibrary)).GetType("Wire", true)!;
+    var capacityMethod = type.GetMethod("ResponseCapacity", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var capacityBody = capacityMethod.GetMethodBody()!;
+    if (capacityMethod.IsGenericMethod || capacityBody.ExceptionHandlingClauses.Count != 0 || capacityBody.LocalVariables.Count != 0 ||
+        !capacityMethod.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(bool), typeof(bool)}) ||
+        capacityMethod.ReturnType != typeof(int))
+        throw new InvalidDataException("Unexpected response capacity method");
+    Console.WriteLine(Convert.ToHexString(capacityBody.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["outbound", var libraryPath]) {
     var type = Assembly.LoadFile(Path.GetFullPath(libraryPath)).GetType("Wire", true)!;
     var plan = type.GetMethod("PlanResponse", BindingFlags.Static | BindingFlags.NonPublic)!;

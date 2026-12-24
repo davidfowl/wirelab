@@ -1316,3 +1316,11 @@ Zero turned out to be the most informative size. Our Kestrel comparison handler 
 The Node handler sent five framing bytes on a 205. The other six sent none after the header block. We captured the replies and [replayed them](../comparison/boundary#what-did-the-three-clients-read) in all three project clients.
 
 In the [TLA+ experiment](../tla#when-may-a-client-publish-an-empty-response), we let the client publish success just after the zero chunk line. The client later rejected an interrupted response. Our final error check passed. We added an invariant for the moment the application first sees the 205, then replayed every premature EOF offset from TLC. All three clients kept the two earlier results and withheld the 205 at every cut.
+
+## 86 · Closing a connection can free a field
+
+We counted the fields on two GET responses for the same ten bytes. Kestrel and Go each added one on close. nginx kept eight. Node went from four to three because it dropped Keep-Alive. [The comparison](../comparison/boundary#does-closing-a-connection-cost-a-field) includes fields supplied by the applications. A universal rule that closing always adds one would describe only some of these writers.
+
+Our library uses implicit persistence. Closing costs one slot whether the client requests closure or the server reaches its request quota. The original [length decision](../spec/OUTBOUND.md) could be correct while the caller ran out of room to write it. We now reserve the generated slots in a [native Rattle function](../src/rattle/outbound/src/lib.rt) and check the compiled C# and Blood calculations against the same limit.
+
+We filled all 100 slots and all 65,536 bytes at once. All nine writer–reader pairings preserved the next response. Adding one byte to the last handler field made each writer discard the staged head, send an empty 500 and close. Our first test expected an empty reason phrase on that error. Rattle writes `Internal Server Error`. [RFC 9112 §4](https://www.rfc-editor.org/rfc/rfc9112#section-4) permits both choices. We kept the exact byte count for the successful cases and checked the 500 status, field set, empty content and EOF independently of the phrase.

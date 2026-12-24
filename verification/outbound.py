@@ -1,4 +1,4 @@
-"""Extract the entire .NET plan method and match Blood's unoptimized response helper."""
+"""Extract .NET response decisions and match the corresponding Blood IR helpers."""
 from pathlib import Path
 import re
 import subprocess
@@ -10,17 +10,31 @@ INSPECT = ROOT / "verification/inspect/bin/Release/net11.0/Inspect.dll"
 
 
 def translate(source, dest):
-    """Accept only implications over the inputs and result of the total plan function."""
+    term = r"(?:result|status|size|[0-9]+)"
+    translate_clauses(source, dest,
+                      "pub fn plan(status: usize, size: usize, head: bool) -> u8",
+                      rf"head ≡ (?:true|false)|{term} (?:≡|≤|<) {term}",
+                      "def outboundSpec (status size : Nat) (head : Bool) (result : Nat) : Prop :=")
+
+
+def translate_capacity(source, dest):
+    translate_clauses(source, dest,
+                      "pub fn capacity(close: bool, length: bool) -> usize",
+                      r"(?:close|length) ≡ (?:true|false)|result ≡ [0-9]+",
+                      "def capacitySpec (close length : Bool) (result : Nat) : Prop :=")
+
+
+def translate_clauses(source, dest, signature, pattern, declaration):
+    """Translate the conjunction of all implications. Reject unknown syntax."""
     text = source.read_text()
-    header = "#[total]\npub fn plan(status: usize, size: usize, head: bool) -> u8\n"
+    header = "#[total]\n" + signature + "\n"
     if text.count(header) != 1:
-        raise ValueError("Expected one total plan function")
+        raise ValueError(signature)
     clauses, brace, _ = text.split(header)[1].partition("\n{")
     if not brace or not clauses:
-        raise ValueError("Missing plan contract or body")
-    term = r"(?:result|status|size|[0-9]+)"
-    atom = re.compile(rf"head ≡ (?:true|false)|{term} (?:≡|≤|<) {term}")
-    lines = ["def outboundSpec (status size : Nat) (head : Bool) (result : Nat) : Prop :="]
+        raise ValueError("Missing contract or body")
+    atom = re.compile(pattern)
+    lines = [declaration]
     conditions = []
     for clause in clauses.splitlines():
         raw = re.fullmatch(r"    ensures \{ (.+) \}", clause)
@@ -31,8 +45,8 @@ def translate(source, dest):
     dest.write_text("\n".join(lines) + "\n")
 
 
-def csharp(library):
-    return bytes.fromhex(subprocess.check_output(["dotnet", INSPECT, "outbound", library], text=True))
+def csharp(library, mode="outbound"):
+    return bytes.fromhex(subprocess.check_output(["dotnet", INSPECT, mode, library], text=True))
 
 
 def blood(modules):
@@ -49,19 +63,37 @@ def blood(modules):
     }
     for body in bodies:
         compare("response_plan", body, values)
+    check_call(modules, "response_plan", symbol, "i8")
+    return values
+
+
+def capacity(modules):
+    symbol, bodies = definitions(modules, "response_capacity")
+    values = {
+        "MAXIMUM": number(bodies[0], r"sub nuw i64 (\d+), \d+"),
+        "DATE": number(bodies[0], r"sub nuw i64 \d+, (\d+)"),
+        "CONNECTION": number(bodies[0], r"bb_2:\n  store i64 (\d+), ptr %slot_4"),
+        "LENGTH": number(bodies[0], r"bb_6:\n  store i64 (\d+), ptr %slot_5"),
+    }
+    for body in bodies:
+        compare("response_capacity", body, values)
+    check_call(modules, "response_capacity", symbol, "i64")
+    return values
+
+
+def check_call(modules, name, symbol, result):
     specializations = {name for text in modules.values() for name in
                re.findall(r"^define [^\n]*@blood\$wire_wire\.(encode_response_[a-f0-9]+)\$", text, re.M)}
     if len(specializations) != 1:
         raise ValueError("Expected one encode_response specialization")
     _, callers = definitions(modules, specializations.pop())
-    call = "call fastcc i8 @blood$wire_wire.response_plan$" + symbol + "("
+    call = f"call fastcc {result} @blood$wire_wire.{name}${symbol}("
     if any(m[0].count(call) != 1 for m in callers):
-        raise ValueError("Expected one response_plan call in encode_response")
-    return values
+        raise ValueError(f"Expected one {name} call in encode_response")
 
 
-def emit(path, code, values):
-    text = f"def OutboundBytes.cil : List Nat := {list(code)}\n"
+def emit(path, code, values, namespace="OutboundBytes"):
+    text = f"def {namespace}.cil : List Nat := {list(code)}\n"
     for name, value in values.items():
-        text += f"def OutboundBytes.{name.lower()} : Nat := {value}\n"
+        text += f"def {namespace}.{name.lower()} : Nat := {value}\n"
     path.write_text(text)
