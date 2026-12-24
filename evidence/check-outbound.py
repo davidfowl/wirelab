@@ -35,7 +35,7 @@ def verify(work, code, budget_code, field_code, modules):
 
     for name in ("Policy", "Outbound", "OutboundIL", "DecimalBytes", "Decimal", "Positional",
                  "ResponseLength", "Sections", "ResponseBudget", "Trailers", "TrailerPairs",
-                 "ResponseField", "ResponseHead"):
+                 "ResponseField", "FieldValue", "ResponseHead"):
         shutil.copy(ROOT / "lean" / (name + ".lean"), work)
 
     translate(NATIVE, work / "OutboundSpec.lean")
@@ -108,7 +108,8 @@ end Outbound
              reject=reject, namespace="ResponseField")
 
     check_field(field_code, modules)
-    lean("ResponseHead", "fitsHead", "boundary", "segmented", "ordered", "reversed",
+    lean("FieldValue", "padding", "interior", namespace="FieldValue")
+    lean("ResponseHead", "normalized", "fitsHead", "boundary", "segmented", "ordered", "reversed",
          namespace="ResponseHead")
 
     writer = (work / "ResponseHead.lean").read_text()
@@ -118,6 +119,13 @@ end Outbound
     (work / "Reversed.lean").write_text(writer.replace(ordered, "TrailerPairs.write (fs.reverse.map spaced)"))
     lean("Reversed", reject="ordered", namespace="ResponseHead")
     print("Lean rejected reversing the response field list.")
+
+    capture = "fs.map FieldValue.normalize, rest"
+    if writer.count(capture) != 1:
+        raise ValueError("Missing normalized reader")
+    (work / "RawValue.lean").write_text(writer.replace(capture, "fs, rest"))
+    lean("RawValue", reject="normalized", namespace="ResponseHead")
+    print("Lean rejected publishing raw field bytes as normalized values.")
 
     if field_code[14] != 254:
         raise ValueError("Unexpected low byte of the CIL field budget")

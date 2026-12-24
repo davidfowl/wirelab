@@ -64,3 +64,17 @@ def replay_cuts(capture, cuts, timeout):
                     conn.shutdown(socket.SHUT_WR)
                     result(client, complete, 1)
             print(name, "withheld the 205 at offsets", cuts)
+
+
+def replay_fields(engine, captures, timeout):
+    """Check ordered, normalized final fields and body against the original byte stream."""
+    with port_lock(ADDR[1]), socket.create_server(ADDR) as listener:
+        listener.settimeout(timeout)
+        for name, cmd in CLIENTS.items():
+            for methods, wire, expected in captures:
+                with process(cmd, methods, fields=True) as client, peer(listener) as (conn, reader):
+                    for i, method in enumerate(methods, 1):
+                        request(reader, method, i)
+                    conn.sendall(wire)
+                    result(client, expected)
+            print(engine, len(captures), "ordered field pipelines passed in the", name, "client", flush=True)

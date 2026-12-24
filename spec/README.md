@@ -81,7 +81,7 @@ On 205, the same Node application sent five bytes after the blank line. The othe
 
 Closing the connection changed the header count by −1, 0 or +1 depending on the server. [See what happens when the writer has no room left](SECTIONS.md#how-many-fields-can-a-handler-return).
 
-Go wrote four fewer bytes for the same label. All seven servers preserved two Link entries in order. [Which differences matter to a reader?](RESPONSE-FIELDS.md)
+Go wrote four fewer bytes for the same label. All seven servers preserved two Link entries in order. [Which differences matter to a reader?](RESPONSE-FIELDS.md) · [What the clients published](RESPONSE-FIELDS.md#what-did-the-clients-publish)
 
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)
 

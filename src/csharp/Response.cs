@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text;
+using Http11;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -7,8 +10,21 @@ using System.Threading.Tasks;
 
 sealed partial class Wire
 {
+    // The buffered client fixture can report the ordered fields of the
+    // final response. A 103 must never contribute fields to its successor.
+    List<HttpField>? responseFields;
+
+    byte[] FieldBlock()
+    {
+        var text = new StringBuilder();
+        foreach (var field in responseFields!)
+            text.Append(field.Name).Append(':').Append(field.Value).Append("\r\n");
+        return Encoding.Latin1.GetBytes(text.Append("\r\n").ToString());
+    }
+
     async Task<(int status, Mode mode, int size, bool close)> Head(bool headOnly)
     {
+        responseFields?.Clear();
         string start = await Line();
         rangeValue = null; repeatedRange = false; multipartRange = false;
         int status = Status(start);
@@ -29,6 +45,7 @@ sealed partial class Wire
             if (line.Length == 0) break;
             if (fields >= 100) throw new InvalidDataException("Too many fields");
             var (name, value) = Field(line);
+            if (status >= 200) responseFields?.Add(new(name, value));
             switch (name)
             {
                 case "content-type":
@@ -92,7 +109,8 @@ sealed partial class Wire
             if (stage != null)
             {
                 if (!MayPublish(status, stage.Length)) throw new InvalidDataException("Content on 205");
-                await output.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"{status} {stage.Length}\n"), token);
+                if (responseFields != null) await output.WriteAsync(FieldBlock(), token);
+                await output.WriteAsync(Encoding.ASCII.GetBytes($"{status} {stage.Length}\n"), token);
                 await output.WriteAsync(stage.GetBuffer().AsMemory(0, (int)stage.Length), token);
             }
             return close;
@@ -100,7 +118,7 @@ sealed partial class Wire
         throw new InvalidDataException("Too many interim responses");
     }
 
-    public static async Task Exchange(string[] methods, bool live, bool pipeline, Stream output)
+    public static async Task Exchange(string[] methods, bool live, bool pipeline, Stream output, bool fields = false)
     {
         foreach (var method in methods)
             if (method is not ("GET" or "HEAD")) throw new InvalidDataException();
@@ -113,6 +131,7 @@ sealed partial class Wire
             using var socket = new TcpClient { NoDelay = true };
             await socket.ConnectAsync(IPAddress.Loopback, 18093, timeout.Token);
             var wire = new Wire(socket.GetStream(), timeout.Token);
+            if (fields) wire.responseFields = [];
             int issued = index;
             while (index < methods.Length)
             {

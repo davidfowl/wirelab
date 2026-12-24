@@ -25,7 +25,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             provide { std.tasks.PoolTasks } { return switch_client(args[1], args[2])? }
         }
         if args.len() == 1 && args[0] == "download" { return exchanges(args, true)? }
-        if args.len() > 1 && (args[0] == "exchange" || args[0] == "pipeline") { return exchanges(args, false)? }
+        if args.len() > 1 && (args[0] == "exchange" || args[0] == "pipeline" || args[0] == "pipeline-fields") { return exchanges(args, false)? }
         if args.len() == 1 && args[0] == "serve" {
             provide { std.tasks.PoolTasks } {
                 let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(18095), std.sys.ListenOptions { backlog: 128 })?

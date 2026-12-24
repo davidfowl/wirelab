@@ -56,7 +56,7 @@ impl<W: Write> Write for Prompt<W> {
     }
 }
 
-pub fn exchange(methods: &[String], download: bool, mut pipeline: bool) -> Option<()> {
+pub fn exchange(methods: &[String], download: bool, mut pipeline: bool, fields: bool) -> Option<()> {
     if methods.iter().any(|m| m != "HEAD" && m != "GET") { return None; }
     let allow_retry = pipeline;
     let mut previous_end = 0;
@@ -127,6 +127,11 @@ pub fn exchange(methods: &[String], download: bool, mut pipeline: bool) -> Optio
             return message::pump(stream, &response, &mut Prompt(output)).map(|_| ());
         }
         let data = message::read_body(stream, &response)?;
+        // RFC 9110 §5.3. Keep occurrence order and withhold the entire
+        // result until the final response has passed its body checks.
+        if fields {
+            output.write_all(&message::field_block(&response.fields, false)).ok()?;
+        }
         let record = format!("{} {}\n", response.status, data.len());
         output.write_all(record.as_bytes()).ok()?;
         output.write_all(&data).ok()?;
@@ -202,7 +207,7 @@ pub fn upload(port: &str, trace: bool) -> Option<()> {
                 let mut out=std::io::stdout();
                 if trace { writeln!(out,"{}",body.len()).ok()?; }
                 out.write_all(&body).ok()?;
-                if trace { out.write_all(&message::trailer_block(&trailers,false)).ok()?; }
+                if trace { out.write_all(&message::field_block(&trailers,false)).ok()?; }
                 return Some(());
             }
         }

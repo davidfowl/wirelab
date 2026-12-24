@@ -88,7 +88,7 @@ also sends a second empty echo to catch stale state on a reused connection.
 3. **One application decision.** `signaled` proves both directions. A positive
    signal requires a matching trailer and every matching trailer produces a
    signal. Initial fields can have any values. The model defines trimming as
-   removing outer spaces and tabs.
+   removing outer spaces and tabs. The [response reader](RESPONSE-FIELDS.md#what-did-the-clients-publish) now shares that definition and the Blood name helper.
 
 Run `source env.sh` and `python evidence/check-trailer-observation.py` in the
 [provisioned workspace](../docs/guide.md#toolchains). Changing the compiled

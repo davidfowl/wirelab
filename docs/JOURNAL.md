@@ -1332,3 +1332,11 @@ We gave seven servers a padded label and two Link entries. [Go trimmed four spac
 We split the claim. The [line proof](../lean/ResponseField.lean) counts the bytes our buffered writers choose to emit. The [ordered reader](../lean/ResponseHead.lean) recovers the raw pairs across any partition, then the body reader locates the next response. Reversing the list broke the order proof. Granting one extra byte broke the arithmetic checks.
 
 Testing names exposed a different problem. Blood’s shared filter reserved Host and Expect, while the C# and Rattle library code allowed them. We adopted Blood’s restriction across the buffered APIs and [tested the names separately from size](../tests/library#response-field-limits). That choice came from API design. The proof could have supported either policy.
+
+## 88 · A green client replay could discard every Link
+
+The first 270 [client replays](../comparison/boundary#what-did-the-three-clients-read) compared status and body. Removing both Link entries from a client's result would have changed neither. We added [ordered field output](../tests/client) to the buffered fixtures and checked every occurrence against the captured response. Seven servers, three clients and both method orders gave 42 more replays.
+
+We reused the [name and value rules](../lean/FieldValue.lean) from trailers. Lean proves that any amount of surrounding SP or HTAB leaves the same extracted value. Deleting all spaces and tabs would satisfy that claim too, so we added an interior tab to the model and socket test. Returning raw fields instead of normalized ones breaks the [ordered application result](../lean/ResponseHead.lean).
+
+Timing matters here as well. The client received a 103 with a Link, then two more links on the 200, followed by a trailer. Only the two final Link entries belong in that header list. Ending the stream one byte early withheld the whole record in all three buffered clients. The timing of publication still has test evidence only for this example.

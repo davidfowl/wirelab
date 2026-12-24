@@ -15,8 +15,9 @@ WIRES=[HINT*2+OK+HUGE,CHUNKS,b"HTTP/1.1 304 Not Modified\r\n"+HUGE,
 EXPECTED=b"200 0\n200 5\n"+BINARY+b"304 0\n204 0\n200 0\n200 1\nz"
 
 @contextmanager
-def process(cmd, methods):
-    with subprocess.Popen(cmd+["pipeline"]+methods,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as p:
+def process(cmd, methods, *, fields=False):
+    mode = "pipeline-fields" if fields else "pipeline"
+    with subprocess.Popen(cmd+[mode]+methods,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as p:
         try:
             yield p
         finally:
@@ -40,6 +41,23 @@ def batch(listener,cmd,step):
         wire=b"".join(WIRES)
         for i in range(0,len(wire),step): s.sendall(wire[i:i+step])
         result(p,EXPECTED)
+
+def field_results(listener,cmd):
+    # A 103 and trailers are separate from the final initial fields.
+    # Keep repeated lines in order, including a quoted comma and a colon.
+    fields = (b'LiNk: </a>; rel=first; title="a,b"\r\nX-Pad:\t red:blue \t\r\n'
+              b'LINK:</b>; rel=last\r\nX-Blank: \t\r\nX-Inside: a\tb\r\nTransfer-Encoding: chunked\r\n\r\n')
+    final = OK + fields + b"1\r\nx\r\n0\r\nX-Tail: ignored\r\n\r\n"
+    expected = (b'link:</a>; rel=first; title="a,b"\r\nx-pad:red:blue\r\n'
+                b'link:</b>; rel=last\r\nx-blank:\r\nx-inside:a\tb\r\ntransfer-encoding:chunked\r\n\r\n200 1\nx')
+    for wire, want, code in ((HINT+final+EMPTY, expected+b"\r\n204 0\n", 0),
+                             (HINT+final[:-1], b"", 1)):
+        with process(cmd,["GET","GET"],fields=True) as p, peer(listener) as (s,r):
+            request(r,"GET",1)
+            request(r,"GET",2)
+            s.sendall(wire)
+            s.shutdown(socket.SHUT_WR)
+            result(p,want,code)
 
 def window(listener,cmd):
     with process(cmd,["GET"]*18) as p, peer(listener) as (s,r):
@@ -88,8 +106,9 @@ if __name__=="__main__":
         listener.settimeout(6)
         for cmd in DIRECT_CLIENTS:
             for step in [8192,7,1]: batch(listener,cmd,step)
+            field_results(listener,cmd)
             window(listener,cmd)
             close_retry(listener,cmd)
             truncated(listener,cmd)
             eof_boundary(listener,cmd)
-            print(cmd,"passed FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF")
+            print(cmd,"passed ordered final fields, FIFO correlation, 16-request window, serial recovery, truncated trailers and EOF")

@@ -1,3 +1,4 @@
+import FieldValue
 import ResponseField
 import ResponseBudget
 
@@ -235,6 +236,22 @@ theorem segmented (fs : List Field) (rest : Bytes) (packets : List Bytes)
   rw [splitAll, cover]
   exact ordered fs rest
 
+-- Unlike raw fields, application values exclude surrounding SP and HTAB.
+-- The writer-supplied separator SP disappears even for empty values.
+def observe (packets : List Bytes) : Option (List (Bytes × Bytes) × Bytes) := do
+  let (fs, rest) ← receiveFields packets
+  return (fs.map FieldValue.normalize, rest)
+
+theorem normalized (fs : List Field) (rest : Bytes) (packets : List Bytes)
+    (cover : packets.flatten = write fs ++ rest) :
+    observe packets = some (fs.map (fun f => FieldValue.normalize (f.name, f.value)), rest) := by
+  have removeSpace (v : Bytes) : FieldValue.trim (32 :: v) = FieldValue.trim v := by
+    simpa using FieldValue.padding [32] v [] (by simp [FieldValue.ows]) (by simp)
+  unfold observe
+  rw [segmented fs rest packets cover]
+  simp [Function.comp_def, raw, FieldValue.normalize, removeSpace]
+
+#print axioms normalized
 #print axioms segmented
 #print axioms reversed
 #print axioms ordered

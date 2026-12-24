@@ -136,7 +136,15 @@ We requested `/control/links` twice on one connection, first GET then HEAD. On a
 
 The [Go handler](origin.go) passed the same padded label as the other applications. Go’s [Header.writeSubset](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/header.go#L196-L214) iterates over each value and calls `textproto.TrimString` before writing. The four-byte difference is expected.
 
-The [driver](run.py) splits a line at its first colon. For production engines it accepts the two ordered Link entries or their exact comma-joined forms with or without a space. It checks the stricter raw spelling and separate occurrences for our libraries. This is a comparison of one list-valued fixture. The [field guide](../../spec/RESPONSE-FIELDS.md) explains why a proof of size alone accepts reversing the entries. The optional client replay covers the length cases above.
+The [driver](run.py) splits a line at its first colon. For production engines it accepts the two ordered Link entries or their exact comma-joined forms with or without a space. It checks the stricter raw spelling and separate occurrences for our libraries. This is a comparison of one list-valued fixture. The [field guide](../../spec/RESPONSE-FIELDS.md) explains why a proof of size alone accepts reversing the entries.
+
+### Did the clients get the same fields?
+
+With `--replay-clients`, we captured both pipelines from each engine and replayed each byte stream unchanged to the three project clients. The [harness](replay.py) requires every field occurrence in order, including generated fields. Its reference calculation lowercases the name, splits at the first colon and removes only outer spaces and tabs from the value. It also checks the status and content for each method.
+
+**42 of 42 field replays passed** across 21 pairings. Each reader returned the same label value from both wire spellings and preserved the two links. These replays and the 270 length replays above give **312 client replays**. They measure response parsing on loopback. The client fixtures use numbered targets, so this does not exercise routing on the original servers.
+
+[Follow a field into the client](../../spec/RESPONSE-FIELDS.md#what-did-the-clients-publish) for the 103, trailer and incomplete-response controls.
 
 ## Can an empty PUT carry a trailer?
 

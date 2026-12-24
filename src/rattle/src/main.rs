@@ -210,7 +210,7 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
             let nominated = |name: &[u8]| h.fields.iter().any(|(k,v)| k == "connection" &&
                 v.split(|&b| b == b',').any(|x| message::trim(x).eq_ignore_ascii_case(name)));
             let block = if h.willing && nominated(b"te") && !nominated(b"x-trace") {
-                message::trailer_block(&trailers,true)
+                message::field_block(&trailers,true)
             } else { b"\r\n".to_vec() };
             let declaration = if block.len()>2 { "Trailer: X-Trace\r\n" } else { "" };
             let out=stream.get_mut();
@@ -317,10 +317,11 @@ fn main() {
         return;
     }
     let download = args.len() == 2 && args[1] == "download";
-    let pipeline = args.len() > 2 && args[1] == "pipeline";
+    let fields = args.len() > 2 && args[1] == "pipeline-fields";
+    let pipeline = fields || (args.len() > 2 && args[1] == "pipeline");
     if pipeline || download || (args.len() > 2 && args[1] == "exchange") {
         let methods = [String::from("GET")];
-        if client::exchange(if download { &methods } else { &args[2..] }, download, pipeline).is_none() {
+        if client::exchange(if download { &methods } else { &args[2..] }, download, pipeline, fields).is_none() {
             std::process::exit(1);
         }
         return;

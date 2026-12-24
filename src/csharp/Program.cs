@@ -23,10 +23,11 @@ try
         await Wire.Handoff(kind, target);
         return 0;
     }
-    if (args is ["download"] or ["exchange", _, ..] or ["pipeline", _, ..])
+    if (args is ["download"] or ["exchange", _, ..] or ["pipeline" or "pipeline-fields", _, ..])
     {
         bool live = args[0] == "download";
-        await Wire.Exchange(live ? ["GET"] : args[1..], live, args[0] == "pipeline", Console.OpenStandardOutput());
+        await Wire.Exchange(live ? ["GET"] : args[1..], live, args[0] is "pipeline" or "pipeline-fields",
+            Console.OpenStandardOutput(), args[0] == "pipeline-fields");
         return 0;
     }
     bool range = args is ["range", _, _, _];

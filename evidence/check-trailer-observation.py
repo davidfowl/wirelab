@@ -22,15 +22,17 @@ def extract(modules):
     }
     for body in bodies:
         compare("field_name_byte", body, constants)
-    # Check both calls still exist, without inferring facts about control flow.
-    names = {name for text in modules.values() for name in
-             re.findall(r"^define [^\n]*@blood\$wire_wire\.(field_[a-f0-9]{48})\$", text, re.M)}
-    if len(names) != 1:
-        raise ValueError(f"Expected one specialized field function, got {names}")
-    _, callers = definitions(modules, names.pop())
+    # Require the same helper in the request/trailer and response paths.
+    # This checks the call sites, without inferring facts about control flow.
     call = "call fastcc i8 @blood$wire_wire.field_name_byte$" + symbol + "("
-    if any(m[0].count(call) != 2 for m in callers):
-        raise ValueError("Expected two field_name_byte calls in field")
+    for helper, count in (("field", 2), ("reply_field", 1)):
+        pattern = rf"^define [^\n]*@blood\$wire_wire\.({helper}_[a-f0-9]+)\$"
+        names = {name for text in modules.values() for name in re.findall(pattern, text, re.M)}
+        if len(names) != 1:
+            raise ValueError(f"Expected one specialized {helper} function, got {names}")
+        _, callers = definitions(modules, names.pop())
+        if any(m[0].count(call) != count for m in callers):
+            raise ValueError(f"Expected {count} field_name_byte calls in {helper}")
     return "".join(f"def FieldNameBytes.{key.lower()} : Nat := {value}\n"
                    for key, value in constants.items())
 
@@ -47,6 +49,8 @@ def check(tmp, prebuilt):
                            cwd=tmp, env=env, check=True)
 
 
+    shutil.copy(ROOT / "lean/FieldValue.lean", tmp)
+    subprocess.run(["lean", "-o", "FieldValue.olean", "FieldValue.lean"], cwd=tmp, env=env, check=True)
     src = tmp / "src"
     src.mkdir()
     for p in (ROOT / "src/blood").glob("[!.]*.blood"):

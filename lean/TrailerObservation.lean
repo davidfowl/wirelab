@@ -1,11 +1,11 @@
+import FieldValue
 import FieldNameBytes
 import SegmentedTrailers
 
 namespace TrailerObservation
 open Chunks TrailerBody SegmentedTrailers
 
--- Independent reference from Lean's character library.
-def lower (b : UInt8) : UInt8 := UInt8.ofNat (Char.ofNat b.toNat).toLower.toNat
+open FieldValue (lower trim normalize)
 
 -- The matched Blood IR branches on unsigned comparisons. Its add nuw
 -- cannot return a defined byte if the addition overflows.
@@ -26,12 +26,6 @@ theorem name (bs : Bytes) : bs.mapM emitted = some (bs.map lower) := by
   induction bs with
   | nil => rfl
   | cons b bs ih => simp [List.mapM_cons, correct, ih]
-
-def trim (v : Bytes) : Bytes :=
-  let ows := fun b : UInt8 => b == 32 || b == 9
-  ((v.dropWhile ows).reverse.dropWhile ows).reverse
-
-def normalize (p : Bytes × Bytes) := (p.1.map lower, trim p.2)
 
 def capture (p : Bytes × Bytes) : Option (Bytes × Bytes) := do
   let n ← p.1.mapM emitted

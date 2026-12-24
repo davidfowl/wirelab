@@ -321,7 +321,7 @@ fn forward<R: BufRead, W: std::io::Write>(
 
 pub type Trailers = Vec<(String, Vec<u8>)>;
 
-pub fn trailer_block(fields: &Trailers, trace_only: bool) -> Vec<u8> {
+pub fn field_block(fields: &[(String, Vec<u8>)], trace_only: bool) -> Vec<u8> {
     let mut out = Vec::new();
     for (name, value) in fields {
         if !trace_only || name == "x-trace" {

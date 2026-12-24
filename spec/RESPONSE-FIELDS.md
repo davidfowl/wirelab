@@ -37,6 +37,30 @@ flowchart TD
     F --> G["Compare label value and ordered links across servers"]
 ```
 
+## What did the clients publish?
+
+The initial comparison could catch a missing field on the wire. The client fixtures exposed only status and content, so they could discard **both** links and still pass. We added [an opt-in field result](../tests/client) and replayed the [two captured pipelines from every server](../comparison/boundary#did-the-clients-get-the-same-fields). All 21 server–client pairs passed both orders.
+
+Here is a separate control with three possible sources of fields on one request.
+
+```mermaid
+sequenceDiagram
+    participant S as Origin
+    participant C as Buffered client
+    participant A as Consumer
+    S->>C: 103 with a Link
+    S->>C: 200 with two Link entries and a label
+    S->>C: One content byte, zero chunk, X-Tail
+    alt Final blank line complete
+        S->>C: CR LF
+        C->>A: Final headers in order, status 200 and one byte
+    else EOF after CR
+        C->>A: Failure with no published fields or body
+    end
+```
+
+The first Link belongs to the informational response. The trailer belongs to its own section. Neither appears in the initial fields of the final response. The [socket test](../tests/client/client_pipeline.py) also checks that a following 204 inherits nothing. Withholding all output until completion is the buffered fixture’s policy. A streaming interface needs a separate way to signal late failure.
+
 ## How many bytes fit?
 
 Our line limit is 8,192 bytes **before** CRLF. [RFC 9110 §5.4](https://www.rfc-editor.org/rfc/rfc9110#section-5.4) leaves limits to implementations. Even an empty value costs the separator. The complete head also pays for each line ending, the status line and the final blank line.
@@ -60,6 +84,7 @@ The fixtures use `N` for each name byte and `v` for each value byte. The impleme
 | Do the other compiled decisions agree? | Lean recognizes the complete 28-byte .NET 11 Release CIL helper. The [extractor](../verification/outbound.py) matches the [Blood LLVM helper](../verification/ir/response_field_fits.template) and checks its use in the encoder. Lean checks both arithmetic models, including defined unsigned subtraction. | C# lengths must come from nonnegative string lengths and accepted text must be ASCII. The extractor and instruction interpretations are trusted. Neither the JIT nor optimized machine code is verified. |
 | Will the head fit? | [`ResponseHead.fitsHead`](../lean/ResponseHead.lean) derives all widths from bytes. It proves equivalence with the receiver budget for 100 fields, 8,192 bytes per field and 65,536 bytes in the head. | Date has 29 bytes without CR or LF. C# and Blood put Connection before handler fields, Rattle after. The theorem covers both placements and the optional final length. |
 | What does the reader get back? | `ordered` recovers every raw pair, including the inserted space. `segmented` gives the same pairs and untouched remainder for every partition of the field section and remainder, even between CR and LF. | Names are nonempty and exclude colon, CR and LF. Values exclude CR and LF. This models structural separation. Token validity, name reservations, whitespace normalization and Link grammar are separate. |
+| What is the application value? | `normalized` proves ordered pairs for every partition after name conversion and trimming. [`FieldValue.padding`](../lean/FieldValue.lean) proves that adding any number of outer spaces and tabs leaves the value unchanged, even if the original value is empty. `interior` checks a tab between two non-whitespace bytes. | The [Blood check](../evidence/check-trailer-observation.py) verifies the compiled name conversion for all 256 byte inputs and checks for its call in the response parser. The complete loops and the time of publication still rely on tests. |
 | Where does the next response start? | `boundary` scans the modeled fields after the status line, finds the generated length if present, applies the accepted body plan and returns the exact original suffix. | The method and status are known. The writer uses canonical Content-Length spelling, the application supplies no competing length, the body is at most 16 MiB and the head fits. This reader is specific to the writer. |
 
 These results connect selected compiled decisions to a Lean serializer and reader. The [C#](../src/csharp/Application.cs), [Blood](../src/blood/application.blood) and [Rattle](../src/rattle/src/lib.rs) loops that validate, assemble and send a response still have to implement that model. Socket checks exercise that connection. A proof that no partial head reaches the transport on every error path remains open.
@@ -67,7 +92,7 @@ These results connect selected compiled decisions to a Lean serializer and reade
 ## Try to break the claim
 
 1. Charge only the colon, or reject an exactly full line. The [native mutation checks](../evidence/check-native-grant.py) require Rattle to reject both changes. Lean also rejects an extra byte in CIL and a one-byte separator in Blood IR.
-2. Reverse the modeled fields. The theorem `reversed` shows that for any two same-name fields with different values, the lengths still agree and the decoded pairs differ. The [proof runner](../evidence/check-outbound.py) requires the changed encoder to fail `ordered`.
+2. Reverse the modeled fields. The theorem `reversed` shows that for any two same-name fields with different values, the lengths still agree and the decoded pairs differ. The [proof runner](../evidence/check-outbound.py) requires the changed encoder to fail `ordered`. Returning raw pairs unchanged must also break `normalized`.
 3. Run the [handler checks](../tests/library#response-field-limits). At the exact limit they exercise all 8,191 allocations between name and value. Including nearby sizes and name tests, each writer passed **8,235 responses with a successor and 50 refusals**. A refusal must be a single empty 500 followed by EOF.
 
 From the repository root, [build the native handler fixtures](../tests/library#handler-errors-and-configured-limits) and use the [native verification setup](../evidence/NATIVE.md).
@@ -75,6 +100,7 @@ From the repository root, [build the native handler fixtures](../tests/library#h
 ```sh
 python evidence/check-native-grant.py --outbound
 python evidence/check-outbound.py
+python evidence/check-trailer-observation.py
 python -m tests.library.response_fields --all-splits
 ```
 

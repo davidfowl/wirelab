@@ -5,6 +5,8 @@ priv enum Route { Trace, Options, Connect, Upgrade, Download, Echo, Live, Health
 
 priv struct Incoming {
     capture: bool = false,
+    collect_reply: bool = false,
+    reply_headers: Vec<Field> = [],
     request: Request = Request {},
     max_body: u64 = MAX_BODY_BYTES,
     route: Route = .Missing,

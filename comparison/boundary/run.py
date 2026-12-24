@@ -170,36 +170,48 @@ def check_links(engine, port):
     # RFC 9110 §§5.2–5.5. A list may be combined in order, but the comma
     # in the first quoted title is data. Accept only this fixture's forms.
     observations = set()
+    captures = []
     for methods in ((b"GET", b"HEAD"), (b"HEAD", b"GET")):
         batch = request(methods[0], b"/control/links") + request(
             methods[1], b"/control/links", b"Connection: close\r\n")
         with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
             peer.sendall(batch)
-            for method in methods:
-                assert reader.readline().startswith(b"HTTP/1.1 200 "), engine
-                raw = {}
-                while True:
-                    line = reader.readline()
-                    assert line.endswith(b"\r\n"), (engine, line)
-                    if line == b"\r\n":
-                        break
-                    name, value = line[:-2].split(b":", 1)
-                    raw.setdefault(name.lower(), []).append(value)
-                links = tuple(v.strip(b" \t") for v in raw[b"link"])
-                assert links in (LINKS, (b", ".join(LINKS),), (b",".join(LINKS),)), links
-                [label] = raw[b"x-label"]
-                assert label.strip(b" \t") == b"red:blue", label
-                if engine in LIBRARIES:
-                    assert raw[b"link"] == [b" " + value for value in LINKS]
-                    assert label == b"   red:blue  "
-                observations.add((len(links), label))
-                assert b"transfer-encoding" not in raw
-                lengths = [v.strip() for v in raw.get(b"content-length", [])]
-                assert lengths == [b"3"] or (method == b"HEAD" and not lengths), lengths
-                if method == b"GET":
-                    assert reader.read(3) == b"abc"
-            assert reader.read(1) == b""
+            wire = reader.read()
+        reader = io.BytesIO(wire)
+        expected = bytearray()
+        for method in methods:
+            assert reader.readline().startswith(b"HTTP/1.1 200 "), engine
+            raw = {}
+            # Match every occurrence in wire order, including generated fields.
+            while True:
+                line = reader.readline()
+                assert line.endswith(b"\r\n"), (engine, line)
+                if line == b"\r\n":
+                    break
+                name, value = line[:-2].split(b":", 1)
+                raw.setdefault(name.lower(), []).append(value)
+                expected.extend(name.lower() + b":" + value.strip(b" \t") + b"\r\n")
+            expected.extend(b"\r\n")
+            links = tuple(v.strip(b" \t") for v in raw[b"link"])
+            assert links in (LINKS, (b", ".join(LINKS),), (b",".join(LINKS),)), links
+            [label] = raw[b"x-label"]
+            assert label.strip(b" \t") == b"red:blue", label
+            if engine in LIBRARIES:
+                assert raw[b"link"] == [b" " + value for value in LINKS]
+                assert label == b"   red:blue  "
+            observations.add((len(links), label))
+            assert b"transfer-encoding" not in raw
+            lengths = [v.strip() for v in raw.get(b"content-length", [])]
+            assert lengths == [b"3"] or (method == b"HEAD" and not lengths), lengths
+            if method == b"GET":
+                assert reader.read(3) == b"abc"
+                expected.extend(b"200 3\nabc")
+            else:
+                expected.extend(b"200 0\n")
+        assert reader.read(1) == b""
+        captures.append(([method.decode("ascii") for method in methods], wire, bytes(expected)))
     print(engine, "2 Link pipelines passed. Occurrences and raw X-Label after colon", sorted(observations))
+    return captures
 
 
 def read_length(reader, engine, status, data, *, head=False):
@@ -395,7 +407,7 @@ def main():
                 check_bodyless(engine, port)
                 captures = check_lengths(engine, port)
                 check_empty_trailers(engine, port)
-                check_links(engine, port)
+                links = check_links(engine, port)
                 for index, rows in enumerate(sequences):
                     try:
                         check_history(port, rows)
@@ -404,8 +416,9 @@ def main():
                 if sequences:
                     print(engine, len(sequences), "eight-request Lean histories passed", flush=True)
             if args.replay_clients:
-                from comparison.boundary.replay import replay
+                from comparison.boundary.replay import replay, replay_fields
                 replay(engine, captures, TIMEOUT)
+                replay_fields(engine, links, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
             print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 
