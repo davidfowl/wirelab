@@ -22,8 +22,8 @@ def extract(assembly,path):
     values=dict(choose=region(start,store+5),invoke=region(select-26,select+5),
                 headOnly=m.field('Boolean headOnly'),status=m.field(r'Int32 <status>5__\d+'),
                 emptySlot=m.field(r'Boolean <empty>5__\d+'),lengthSlot=m.field(r'System.String <length>5__\d+'),
-                policy=m.operand(select,call),lastCode=m.raw[start+42])
-    print('Head.MoveNext flag',start,'store',store,'final status comparison',256+values['lastCode'],'Select',select)
+                policy=m.operand(select,call),noContent=m.raw[start+29],lastCode=m.raw[start+42])
+    print('Head.MoveNext flag',start,'store',store,'status comparisons',values['noContent'],256+values['lastCode'],'Select',select)
     with path.open('w') as f:
         print('namespace ReaderBytes',file=f)
         for k,v in values.items():

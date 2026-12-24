@@ -8,20 +8,21 @@ open ReaderBytes
 open DispatchIL (load)
 
 -- A brtrue on HEAD and the two short branches on code < 200 or
--- code = 204 produce 1. Otherwise ceq compares with the last constant.
+-- code = the extracted no-content constant produce 1. Otherwise ceq compares with the last constant.
 def recognized : Bool :=
   choose == [0x02] ++ load headOnly ++ [0x2d,44] ++
     load status ++ [0x20,200,0,0,0,0x32,28] ++
-    load status ++ [0x20,204,0,0,0,0x2e,15] ++
+    load status ++ [0x20,noContent,0,0,0,0x2e,15] ++
     load status ++ [0x20,lastCode,1,0,0,0xfe,1,0x2b,4,0x17,0x2b,1,0x17,0x7d] ++ emptySlot &&
   invoke == load emptySlot ++ [0x2d,3,0x17,0x2b,1,0x18,0x11,4] ++
     load lengthSlot ++ [0x2c,3,0x17,0x2b,1,0x16,0x28] ++ policy
 
 theorem shape : recognized = true := by rfl
+theorem noContentCode : noContent = 204 := by rfl
 theorem comparison : 256 + lastCode = 304 := by rfl
 
 def flag (head : Bool) (reply : Nat) : Bool :=
-  head || reply < 200 || reply == 204 || reply == 256 + lastCode
+  head || reply < 200 || reply == noContent || reply == 256 + lastCode
 
 -- Defined at the selector call on a path that passed all field checks.
 -- Length is absent or a non-null, already validated length string.
@@ -44,7 +45,7 @@ theorem classified (head : Bool) (reply : Nat) (te : Wire.Transfer) (hasLength :
     simp [ordinary]
   have role : (if flag head reply then 2 else 1) =
       Selector.role (Wire.responseRole head false reply) := by
-    simp [flag,comparison,Wire.responseRole,ordinary,low]
+    simp [flag,noContentCode,comparison,Wire.responseRole,ordinary,low]
     split <;> rfl
   have len : (if hasLength then 1 else 0) =
       Selector.length (if hasLength then .valid else .absent) := by cases hasLength <;> rfl
@@ -68,6 +69,7 @@ theorem correlated (prior window later : List DispatchIL.Verb) (es : List Outsta
   exact classified _ _ _ _ low ordinary
 
 #print axioms shape
+#print axioms noContentCode
 #print axioms comparison
 #print axioms unsolicited
 #print axioms classified

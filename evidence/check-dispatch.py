@@ -9,6 +9,8 @@ from tests.client.dispatch_checks import ADDR,distinction,metadata,FIVE,HINT,EMP
 from tests.client.client_pipeline import process,peer,result
 from tests.client.responses import request
 from verification import ordinary_path,reader_path
+from verification.reset_extract import cil
+from tests.reset_checks import once,ONE
 
 CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
@@ -60,26 +62,38 @@ end DispatchIL
             print(p.stdout,end='')
             p.check_returncode()
             return
-        for lemma in ('comparison','correlated'):
+        reset=changed=='reset'
+        constant='noContentCode' if reset else 'comparison'
+        for lemma in (constant,'correlated'):
             if p.returncode!=1 or not any('ReaderIL.'+lemma in l and 'sorryAx' in l for l in p.stdout.splitlines()):
                 raise ValueError(p.stdout[:1000]+p.stderr[:250])
+        # Check the semantics of the actual altered program without assuming
+        # the very equality we expect Lean to reject.
         text=(lean/'ReaderIL.lean').read_text().split('theorem unsolicited')[0]
-        text=text.replace('theorem comparison : 256 + lastCode = 304 := by rfl','')
-        (lean/'WrongReader.lean').write_text(text+'''
+        text='\n'.join(line for line in text.splitlines() if not line.startswith('theorem '+constant+' :'))
+        claims="""
+theorem wrong : reader false 205 .absent true = some (Selector.mode .empty) := by rfl
+theorem premature : reader false 205 .absent false = some (Selector.mode .empty) := by rfl
+theorem skipped : reader false 205 .chunked false = some (Selector.mode .empty) := by rfl
+#print axioms premature
+#print axioms skipped
+""" if reset else """
 theorem wrong : reader false 304 .absent true = some (Selector.mode .fixed) := by rfl
-#print axioms wrong
-end ReaderIL
-''')
+"""
+        (lean/'WrongReader.lean').write_text(text+claims+'#print axioms wrong\nend ReaderIL\n')
         subprocess.run(['lean','WrongReader.lean'],cwd=lean,env=env,check=True)
-        print('Lean rejected the 305 comparison and computed fixed length for GET with a 304')
+        print('Lean rejected',constant,'and computed', 'empty for GET with a 205 in three framing modes' if reset else 'fixed for GET with a 304')
     proof(CS/DLL)
     for label in ('oldest','method'):
         proof(work/label/DLL,label)
     reader(CS/DLL,False)
-    reader(work/"status"/DLL,True)
+    reader(work/"status"/DLL,"status")
+    reader(work/"reset"/DLL,"reset")
+    if cil(CS)!=cil(work/"reset"): raise ValueError("publication gate changed")
 
 def build(work,mode):
-    for label,before,after in [('status','status is < 200 or 204 or 304','status is < 200 or 204 or 305'),
+    for label,before,after in [('reset','or 204 or 304','or 205 or 304'),
+                               ('status','status is < 200 or 204 or 304','status is < 200 or 204 or 305'),
                                ('oldest','wire.Receive(methods[index]','wire.Receive(methods[issued-1]'),
                                ('method','Head(method == "HEAD")','Head(method == "GET")')]:
         project=work/label
@@ -119,6 +133,13 @@ def pause(listener,cmd,verb,status,wrong):
         return out
 
 def exercise(work,mode):
+    with create_server(('127.0.0.1',0)) as listener:
+        listener.settimeout(8)
+        for body in (ONE,b'\r\nH'):
+            once(listener,['dotnet',str(CS/DLL)],body,False)
+            once(listener,['dotnet',str(work/'reset'/DLL)],body,True)
+        print('Identical publication CIL. Only the changed reader reported 205 0 for two nonempty bodies.')
+
     pairs=[('C# '+kind,['dotnet',str(CS/DLL)],['dotnet',str(work/kind/DLL)]) for kind in ('oldest','method')]
     pairs.append(('Blood',[str(ROOT/'src/blood/wire')],[str(work/'blood/changed')]))
     if mode=='compat':

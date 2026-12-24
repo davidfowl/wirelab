@@ -130,3 +130,15 @@ Both a single H and a complete following response caused rejection on GET.
 HEAD preserved the following response on the original socket. The 50 ms
 silence check is only a bounded observation. The accepted and rejected
 traces also check output, process exit and unexpected connections.
+
+## A correct check on the wrong input
+
+The [dispatch control](check-dispatch.py) substitutes 205 for 204 in the
+C# response reader. The rebuilt publication check has identical CIL.
+It sees a stage length of zero because the reader skipped the body.
+The changed client reports success on both a one-byte fixed body and a
+close-delimited H. The original rejects both. Lean now reads the earlier
+constant from the compiled decision, rejects its equality to 204 and
+computes the erroneous empty role for fixed, chunked and EOF framing.
+Run `python evidence/check-dispatch.py native` after building the direct
+binaries and .NET inspector. The status and method inputs remain assumptions.

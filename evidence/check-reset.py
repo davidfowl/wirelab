@@ -26,7 +26,7 @@ def check(tmp):
             if name!='Policy':print(p.stdout,end='')
     src=tmp/'blood'
     src.mkdir()
-    for p in (root/'src/blood').glob('*.blood'): shutil.copy(p,src)
+    for p in (root/'src/blood').glob('[!.]*.blood'): shutil.copy(p,src)
     ir=tmp/'ir'
     subprocess.run(['blood','build','--emit','ir','-o',str(ir)],cwd=src,check=True)
     inputs=tmp/'ResetBytes.lean'
