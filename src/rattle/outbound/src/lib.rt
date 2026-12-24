@@ -1,0 +1,32 @@
+// Buffered final responses. 0 rejects before commitment, 1 omits length,
+// 2 writes only the length and 3 writes length and content.
+// RFC 9110 §§8.6, 9.3.2, 15.3.5–6, 15.4.5 and RFC 9112 §6.3.
+#[total]
+pub fn plan(status: usize, size: usize, head: bool) -> u8
+    ensures { status < 200 → result ≡ 0 }
+    ensures { 599 < status → result ≡ 0 }
+    ensures { status ≡ 204 → size ≡ 0 → result ≡ 1 }
+    ensures { status ≡ 204 → 0 < size → result ≡ 0 }
+    ensures { status ≡ 205 → size ≡ 0 → result ≡ 2 }
+    ensures { status ≡ 205 → 0 < size → result ≡ 0 }
+    ensures { status ≡ 304 → size ≡ 0 → result ≡ 1 }
+    ensures { status ≡ 304 → 0 < size → result ≡ 0 }
+    ensures { 200 ≤ status → status < 204 → head ≡ true → result ≡ 2 }
+    ensures { 200 ≤ status → status < 204 → head ≡ false → result ≡ 3 }
+    ensures { 205 < status → status < 304 → head ≡ true → result ≡ 2 }
+    ensures { 205 < status → status < 304 → head ≡ false → result ≡ 3 }
+    ensures { 304 < status → status ≤ 599 → head ≡ true → result ≡ 2 }
+    ensures { 304 < status → status ≤ 599 → head ≡ false → result ≡ 3 }
+{
+    if status < 200 || status > 599 {
+        0
+    } else if status == 204 || status == 304 {
+        if size == 0 { 1 } else { 0 }
+    } else if status == 205 {
+        if size == 0 { 2 } else { 0 }
+    } else if head {
+        2
+    } else {
+        3
+    }
+}

@@ -1,0 +1,97 @@
+"""Compare the native contract, Release CIL and Blood IR with the buffered writer policy."""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from verification.outbound import blood, csharp, emit, translate
+
+NATIVE = ROOT / "src/rattle/outbound/src/lib.rt"
+
+
+def verify(work, code, modules):
+    env = dict(os.environ, LEAN_PATH=str(work))
+
+    def lean(name, *theorems, reject=None):
+        args = ["lean", "-o", name + ".olean", name + ".lean"]
+        proc = subprocess.run(args, cwd=work, env=env, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=180)
+        if reject:
+            if proc.returncode != 1 or not any(f"'Outbound.{reject}'" in line and "sorryAx" in line
+                                               for line in proc.stdout.splitlines()):
+                raise RuntimeError(proc.stdout[:1800])
+            return
+        if proc.returncode or "sorryAx" in proc.stdout or any(
+                f"'Outbound.{name}'" not in proc.stdout for name in theorems):
+            raise RuntimeError(proc.stdout[:1800])
+        print(proc.stdout, end="")
+
+    for name in ("Policy", "Outbound", "OutboundIL"):
+        shutil.copy(ROOT / "lean" / (name + ".lean"), work)
+
+    translate(NATIVE, work / "OutboundSpec.lean")
+    lean("Policy")
+    lean("OutboundSpec")
+    lean("Outbound", "unique", "suffix")
+
+    # Distinguish a missing requirement from a defect in a function body.
+    clause = "    ensures { status ≡ 205 → size ≡ 0 → result ≡ 2 }\n"
+    source = NATIVE.read_text()
+    if source.count(clause) != 1:
+        raise ValueError(clause)
+    weak = work / "weak.rt"
+    weak.write_text(source.replace(clause, ""))
+    witness = work / "Witness.lean"
+    translate(weak, witness)
+    witness.write_text("import Outbound\n" + witness.read_text().replace("def outboundSpec", "def weakSpec") + """
+namespace Outbound
+theorem ambiguous :
+    weakSpec 205 0 false 1 ∧ weakSpec 205 0 false 2 ∧
+    ¬ outboundSpec 205 0 false 1 ∧ outboundSpec 205 0 false 2 ∧
+    Wire.decide (Wire.responseRole false false 205) .absent .absent = .eof ∧
+    Wire.decide (Wire.responseRole false false 205) .absent .valid = .fixed := by
+  simp [weakSpec, outboundSpec, Wire.decide, Wire.responseRole]
+#print axioms ambiguous
+end Outbound
+""")
+    lean("Witness", "ambiguous")
+
+    def check(binary, ir, reject=None):
+        emit(work / "OutboundBytes.lean", binary, blood(ir))
+        lean("OutboundBytes")
+        lean("OutboundIL", "bloodAgreement", "csharpAgreement", "boundary", reject=reject)
+
+    check(code, modules)
+    if code[61] != 0x18:
+        raise ValueError("Unexpected HEAD opcode")
+    check(code[:61] + bytes([0x19]) + code[62:], modules, "csharpAgreement")
+    print("Lean rejected CIL selecting content on HEAD.")
+    old = "store i8 2, ptr %slot_8, align 1\n  br label %bb_31\nbb_30:"
+    changed = {p: text.replace(old, old.replace("i8 2", "i8 1")) for p, text in modules.items()}
+    if changed == modules:
+        raise ValueError("Missing 205 result in IR")
+    check(code, changed, "bloodAgreement")
+    print("Lean rejected Blood IR omitting the length on 205.")
+
+
+def main():
+    for project in ("verification/inspect", "tests/library/csharp"):
+        subprocess.run(["dotnet", "build", project, "-c", "Release"], cwd=ROOT, check=True)
+    assembly = ROOT / "tests/library/csharp/bin/Release/net11.0/Http11.dll"
+    print("Http11.dll", hashlib.sha256(assembly.read_bytes()).hexdigest())
+    code = csharp(assembly)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        ir = work / "ir"
+        subprocess.run(["blood", "build", "--emit", "ir", "-o", ir],
+                       cwd=ROOT / "tests/library/blood", check=True)
+        verify(work, code, {p: p.read_text() for p in ir.glob("*.ll")})
+
+
+if __name__ == "__main__":
+    main()

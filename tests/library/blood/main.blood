@@ -17,12 +17,12 @@ priv fn handle(req: wire.Request, mut res: wire.Response) {
         header(mut res, "X-Test", "yes")
         res.body.push_bytes(req.body.view_of())
     } else {
-        res.status = if std.bytes.eq(path, b"/101") { 101 }
-            else if std.bytes.eq(path, b"/204") { 204 }
-            else if std.bytes.eq(path, b"/205") { 205 }
-            else if std.bytes.eq(path, b"/304") { 304 }
-            else { 600 }
-        res.body.push_byte(1)
+        let empty = path.len >= 7 && std.bytes.eq(path[0..7], b"/empty/")
+        let start: u64 = if empty { 7 } else { 1 }
+        let digits = req.path.to_str_range(start, path.len) ?? ""
+        res.status = std.num.parse_u16(digits) ?? 0
+        if !empty { res.body.push_str("abc") }
+        header(mut res, "X-Test", "planned")
     }
 }
 

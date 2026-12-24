@@ -79,6 +79,7 @@ A formal proof checks a precise proposition under assumptions. It can check a ba
 | --- | --- | --- |
 | Accept LF in the wrong state | Compiled lookup proof and wire control | Ordinary CRLF examples |
 | Remove the rule for waiting on a hint | Lean's comparison with the independent decision | Rattle proof against the weaker clauses |
+| Omit the length on an empty 205 | [Native writer clause and Lean reader model](OUTBOUND.md) | The remaining clauses still allow omission |
 | Skip 205 framing | Earlier status check and exact next response | Empty-content publication check |
 | Restart a deadline on every read | [Elapsed-time model and timed socket test](TEARDOWN.md#one-budget-across-many-reads) | Every immediate split of the same request |
 

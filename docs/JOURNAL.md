@@ -1296,3 +1296,11 @@ We added [a separate model of the lookup](../spec/PIPELINING.md). Removing the r
 [Entry 81](#81--correct-response-order-hid-a-stale-result) started with an empty map. A lookup that ran too early returned 404. We repeated the same schedule after storing three bytes, then replaced them with three different bytes. Both versions of the application returned 204 then 200. Only the response content exposed the stale lookup.
 
 We added `ExactValue` to [the TLA+ model](../tla/PipelineEffects.tla) and proved [the serial rule](../lean/PipelineEffects.lean) for arbitrary request histories. Blood and native Rattle now accept closures that can retain state across requests. We replaced the comparison's POST echoes with actual PUT and GET handlers. [All seven engines](../comparison/boundary) passed 57 cases each, including the 16 eight-request histories emitted by Lean. These observations check a serial application contract on a single connection. They leave concurrent writers and background work open.
+
+## 83 · When does an empty response need a length?
+
+We stored three bytes and sent HEAD followed by GET without waiting. In the [seven-server comparison](../comparison/boundary#when-a-length-does-not-count-body-bytes), our Node v24.22.3 application omitted Content-Length. The other six sent `3`. All seven put the next status line immediately after the blank line. Both choices are legal. We changed the comparison to check a length when present and always check the position of the next response. For conditional GET and HEAD, every application returned 304 without a length.
+
+An empty 205 after GET looks similar, but the reader still needs a delimiter. Our buffered writer chooses `Content-Length: 0` so the connection can stay open. We removed that requirement and changed the writer decision to omit the field. Native Rattle proved the changed function. [Lean showed why](../spec/OUTBOUND.md#what-happens-if-we-leave-out-one-rule). The weakened contract accepts both decisions. One leaves the reader waiting for EOF.
+
+The restored contract determines a unique decision. We connected it to the Blood and C# helpers and the reader model, then checked 2,004 exchanges per library over TCP. The proof assumes the writer encodes the chosen fields correctly. The socket checks exercise that assumption on concrete examples.

@@ -1,8 +1,10 @@
 [Specification guide](../../spec) / **Production comparison**
 
-# Can the server read another request after a trailer?
+# Where does the next HTTP/1.1 message begin?
 
-**57 cases on each of seven servers.** All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
+[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [Run locally](#reproduce-the-run)
+
+**60 cases on each of seven servers.** All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three pipelines with bodyless responses and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
 
 ## What we observed
 
@@ -68,6 +70,22 @@ The final 16 cases send **eight requests on one connection**. PUT creates two ke
 
 [Lean](../../lean/EmitPipeline.lean) generates the requests and expected replies. An [independent Python check](histories.py) reconstructs all 16 inputs and outcomes before sending any traffic. The [proof and TLA+ replay](../../spec/PIPELINING.md#when-both-gets-return-200) show why matching status and length is insufficient.
 
+## When a length does not count body bytes
+
+All seven applications stored three bytes. On a fresh connection for each case, the client sent PUT, a request expecting no response body, then an ordinary GET in a single write. The test reads the next status line immediately after the middle response head. Every final GET returned the original bytes.
+
+| Application | HEAD 200 length | GET 304 length | HEAD 304 length |
+| --- | --- | --- | --- |
+| ASP.NET Core on Kestrel, Go and nginx | 3 | absent | absent |
+| Node | absent | absent | absent |
+| Project C#, Blood and native Rattle | 3 | absent | absent |
+
+These are Content-Length fields. The middle response carried **zero content bytes** in all 21 cases. [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6) permits both observed HEAD responses. [Go's ServeContent](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/fs.go#L426-L433) sets the representation length before deciding whether to copy data. [Node marks HEAD as bodyless](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L233-L240), and its [output logic](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L631-L646) skips automatic length generation in that case.
+
+The conditional requests use `If-None-Match: *` on an existing key. ASP.NET Core file results, Go's ServeContent and [nginx's conditional filter](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_not_modified_filter_module.c#L86-L100) select 304. The Node and project comparison handlers recognize that literal wildcard themselves. This comparison isolates response framing. It does not exercise the full precondition grammar.
+
+[How the project selects a response and checks the exact boundary](../../spec/OUTBOUND.md)
+
 ## How upstream tests shaped the experiment
 
 * [Go's trailer tests](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer_test.go#L19-L43) distinguish reading data from completing the body. This motivated our [incomplete-prefix checks](../../tests/library/boundaries.py).
@@ -81,7 +99,7 @@ The source links identify the revisions we read. The version column identifies t
 
 A useful comparison also shows where we should expect differences. Consider a request line ending in `HTTP/1.2`. [Kestrel’s test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L640-L649) expects 505. [nginx’s request parser](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L749-L822) checks the major digit and accumulates the minor number. A parser reaching that state alone cannot tell us the response the server will send.
 
-We follow [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) by interpreting a higher single-digit minor in the same major version under HTTP/1.1 semantics. Our [start-line chapter](../../spec/START-LINES.md) records the local choice and its limits. This comparison comes from source and upstream tests. The 57 live cases above all use HTTP/1.1.
+We follow [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) by interpreting a higher single-digit minor in the same major version under HTTP/1.1 semantics. Our [start-line chapter](../../spec/START-LINES.md) records the local choice and its limits. This comparison comes from source and upstream tests. The 60 live cases above all use HTTP/1.1.
 
 ## Reproduce the run
 
@@ -95,7 +113,7 @@ bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
-The command above runs 41 cases on the four production engines. For all 57 cases on all seven, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
+The command above runs 44 cases on the four production engines. For all 60 cases on all seven, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
 
 ```sh
 source env.sh

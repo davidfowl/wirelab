@@ -7,6 +7,21 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
 
+if (args is ["outbound", var libraryPath]) {
+    var type = Assembly.LoadFile(Path.GetFullPath(libraryPath)).GetType("Wire", true)!;
+    var plan = type.GetMethod("PlanResponse", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var planBody = plan.GetMethodBody()!;
+    if (plan.IsGenericMethod || planBody.ExceptionHandlingClauses.Count != 0 || planBody.LocalVariables.Count != 0 ||
+        !plan.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int), typeof(bool)}) ||
+        plan.ReturnType != type.GetNestedType("BodyPlan", BindingFlags.NonPublic) ||
+        Enum.GetUnderlyingType(plan.ReturnType) != typeof(byte) ||
+        !Enum.GetNames(plan.ReturnType).SequenceEqual(new[] {"Reject", "NoLength", "LengthOnly", "Content"}) ||
+        !Enum.GetValues(plan.ReturnType).Cast<object>().Select(Convert.ToInt32).SequenceEqual(new[] {0, 1, 2, 3}))
+        throw new InvalidDataException("Unexpected response plan signature or enum");
+    Console.WriteLine(Convert.ToHexString(planBody.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["reset",var resetPath]) {
     var pub=Assembly.LoadFile(Path.GetFullPath(resetPath)).GetType("Wire",true)!
         .GetMethod("MayPublish",BindingFlags.Static|BindingFlags.NonPublic)!;

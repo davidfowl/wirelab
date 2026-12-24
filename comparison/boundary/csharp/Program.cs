@@ -21,10 +21,15 @@ HttpResponse Handle(HttpRequest request)
         return response;
     }
 
-    if (request.Method == "GET")
-        return items.TryGetValue(request.Target, out var data)
-            ? new HttpResponse(200, data)
-            : new HttpResponse(404);
+    if (request.Method is "GET" or "HEAD")
+    {
+        if (!items.TryGetValue(request.Target, out var data))
+            return new HttpResponse(404);
+        // The comparison sends one literal wildcard for an existing key.
+        return request.Headers.Any(field => field is { Name: "if-none-match", Value: "*" })
+            ? new HttpResponse(304)
+            : new HttpResponse(200, data);
+    }
 
     return new HttpResponse(501);
 }

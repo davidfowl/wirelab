@@ -11,7 +11,13 @@ fn handle(request: Request) -> Response {
             response.body = request.body;
             ("X-Test", "yes")
         }
-        path => return Response::new(path[1..].parse().unwrap(), vec![1]),
+        path => {
+            let empty = path.starts_with("/empty/");
+            let number = if empty { &path[7..] } else { &path[1..] };
+            response.status = number.parse().unwrap_or(0);
+            if !empty { response.body.extend_from_slice(b"abc"); }
+            ("X-Test", "planned")
+        }
     };
     response.headers.push((name.to_owned(), value.as_bytes().to_vec()));
     response

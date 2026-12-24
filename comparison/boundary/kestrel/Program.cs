@@ -20,5 +20,12 @@ app.MapPut("/{key}", async (string key, HttpRequest request) =>
     items[key] = bytes;
     return Results.NoContent();
 });
-app.MapGet("/{key}", (string key) => Results.Bytes(items[key]));
+app.MapMethods("/{key}", ["GET", "HEAD"], (string key) =>
+{
+    var data = items[key];
+    // The fixture uses three-byte representations. Let ASP.NET Core
+    // evaluate the condition and suppress the response body.
+    var tag = new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{Convert.ToHexString(data)}\"");
+    return Results.Bytes(data, entityTag: tag);
+});
 await app.RunAsync();

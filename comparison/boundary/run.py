@@ -57,12 +57,16 @@ def check_origin(engine, port, index, fields, first, last, expect_note):
         assert result == (200, PAYLOAD), result
 
 
-def receive(reader, status, expected):
+def read_head(reader, status):
     # Keep one buffered stream across all responses. HTTPResponse.begin()
     # would silently skip 100, which is one of the observations here.
     line = reader.readline()
     assert line.startswith(b"HTTP/1.1 %d " % status) and line.endswith(b"\r\n"), line
-    fields = http.client.parse_headers(reader)
+    return http.client.parse_headers(reader)
+
+
+def receive(reader, status, expected):
+    fields = read_head(reader, status)
     if status in (100, 204):
         assert "Transfer-Encoding" not in fields and "Content-Length" not in fields
     elif fields.get_all("Transfer-Encoding") == ["chunked"]:
@@ -112,6 +116,34 @@ def check_pipeline(engine, port):
             except Exception as error:
                 raise RuntimeError(f"{engine} pipeline {wait=} {trailer=}") from error
     print(engine, "4 pipelines passed, including 2 with 100 Continue", flush=True)
+
+
+def check_bodyless(engine, port):
+    observed = []
+    for method, conditional in ((b"HEAD", False), (b"GET", True), (b"HEAD", True)):
+        target = f"/metadata-{method.decode()}-{int(conditional)}".encode("ascii")
+        condition = b"If-None-Match: *\r\n" if conditional else b""
+        status = 304 if conditional else 200
+        batch = (request(b"PUT", target, b"Content-Length: 3\r\n") + PAYLOAD +
+                 request(method, target, condition) + request(b"GET", target, b"Connection: close\r\n"))
+        try:
+            with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+                peer.sendall(batch)
+                assert receive(reader, 201, b"") == []
+                fields = read_head(reader, status)
+                assert MARKER not in fields
+                # RFC 9110 §8.6 allows omission or the equivalent GET length.
+                # None of these applications uses a transfer coding for GET.
+                assert "Transfer-Encoding" not in fields
+                lengths = fields.get_all("Content-Length", [])
+                assert lengths in ([], [str(len(PAYLOAD))]), fields
+                observed.append(lengths[0] if lengths else "absent")
+                # Read the next status immediately, even with a nonzero length.
+                assert receive(reader, 200, PAYLOAD) == []
+                assert reader.read(1) == b""
+        except Exception as error:
+            raise RuntimeError(f"{engine} {method!r} {status}") from error
+    print(engine, "HEAD 200 / GET 304 / HEAD 304 Content-Length", observed, flush=True)
 
 
 def check_replacement(engine, port):
@@ -220,6 +252,7 @@ def main():
                         raise RuntimeError(f"{engine} failed {case}") from error
                 check_pipeline(engine, port)
                 check_replacement(engine, port)
+                check_bodyless(engine, port)
                 for index, rows in enumerate(sequences):
                     try:
                         check_history(port, rows)

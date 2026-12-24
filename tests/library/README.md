@@ -15,18 +15,26 @@ Pass csharp, blood or rattle to select a subset. BLOOD_EXAMPLE and RATTLE_EXAMPL
 
 ## Handler errors and configured limits
 
-The [handler tests](handlers.py) use test-only applications. The Rust build exercises the Rattle library's compatibility path. The native example above is checked separately.
+The [handler tests](handlers.py) use test applications in [C#](csharp/Program.cs), [Blood](blood/main.blood) and [native Rattle](../../src/rattle/checks/handler.rs). Each listener accepts two requests per connection with a three-byte body limit.
+
+```sh
+source env.sh
+dotnet build tests/library/csharp -c Release
+(cd tests/library/blood && blood check && blood lint && blood build -o checks)
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+python -m tests.library.handlers
+```
+
+For every status from 100 through 600, the application returns either zero or three bytes to GET and HEAD. A successor in the same write must produce a complete second response after accepted output. Rejected output must produce a single empty 500 and close. [The writer contract](../../spec/OUTBOUND.md) explains the choices. Separate checks exercise custom framing fields, a newline in a value, the body limit before 100 Continue and connection quota.
+
+The compatibility path uses rustc without the native contract.
 
 ```sh
 out=$(mktemp -d)
-dotnet build tests/library/csharp -c Release
-(cd tests/library/blood && blood build -o "$out/blood")
 rustc --edition=2024 -A dead_code --crate-name http11 --crate-type=lib src/rattle/src/lib.rs -o "$out/libhttp11.rlib"
-rustc --edition=2024 tests/library/rattle/checks.rs --extern http11="$out/libhttp11.rlib" -o "$out/rust"
-BLOOD_CHECKS="$out/blood" RUST_CHECKS="$out/rust" python -m tests.library.handlers
+rustc --edition=2024 src/rattle/checks/handler.rs --extern http11="$out/libhttp11.rlib" -o "$out/rust"
+RUST_CHECKS="$out/rust" python -m tests.library.handlers rust
 ```
-
-The applications deliberately supply framing fields, a newline in a value, invalid final statuses and forbidden content. Each must produce one empty 500 and close. A separate exchange checks the configured three-byte body limit before 100 Continue. A 205 followed by a three-byte echo checks the exact boundary and the two-request quota.
 
 ## Follow the examples in the specification
 

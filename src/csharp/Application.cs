@@ -31,13 +31,17 @@ sealed partial class Wire
     async Task<bool> DispatchAsync(HttpRequest request, bool close, CancellationTokenSource lifetime)
     {
         string head;
+        BodyPlan plan;
         ReadOnlyMemory<byte> data;
         try
         {
             lifetime.CancelAfter(options.HandlerTimeout);
             var response = await application!(request, token).AsTask().WaitAsync(token);
             data = response.Body;
-            head = SerializeHead(response.StatusCode, response.Headers, data.Length, close);
+            plan = PlanResponse(response.StatusCode, data.Length, request.Method == "HEAD");
+            if (plan == BodyPlan.Reject)
+                throw new InvalidDataException();
+            head = SerializeHead(response.StatusCode, response.Headers, data.Length, close, plan);
         }
         catch (Exception)
         {
@@ -50,20 +54,30 @@ sealed partial class Wire
 
         lifetime.CancelAfter(options.WriteTimeout);
         await Write(head);
-        if (request.Method != "HEAD" && !data.IsEmpty)
+        if (plan == BodyPlan.Content && !data.IsEmpty)
             await transport.WriteAsync(data, token);
         return !close;
     }
 
-    static string SerializeHead(int status, List<HttpField> headers, int size, bool close)
+    enum BodyPlan : byte { Reject, NoLength, LengthOnly, Content }
+
+    // RFC 9110 §§8.6, 9.3.2. HEAD can advertise a representation without
+    // sending it. A persistent 205 needs explicit framing (RFC 9112 §6.3).
+    static BodyPlan PlanResponse(int status, int size, bool head)
     {
-        if (status is < 200 or > 599 || (status is 204 or 205 or 304 && size != 0))
-            throw new InvalidDataException();
+        if (status < 200 || status > 599)
+            return BodyPlan.Reject;
+        if (status == 204 || status == 304)
+            return size == 0 ? BodyPlan.NoLength : BodyPlan.Reject;
+        if (status == 205)
+            return size == 0 ? BodyPlan.LengthOnly : BodyPlan.Reject;
+        return head ? BodyPlan.LengthOnly : BodyPlan.Content;
+    }
+
+    static string SerializeHead(int status, List<HttpField> headers, int size, bool close, BodyPlan plan)
+    {
         var head = new StringBuilder(Start(status, close));
-        // RFC 9110 §8.6 forbids Content-Length on 204 and constrains it on 304.
-        // We omit it on both. A persistent 205 gets an explicit zero so the peer
-        // can locate the next response (RFC 9112 §6.3, evidence/RESET.md).
-        bool length = status is not (204 or 304);
+        bool length = plan is BodyPlan.LengthOnly or BodyPlan.Content;
         int fields = 1 + (close ? 1 : 0) + (length ? 1 : 0);
         foreach (var (name, value) in headers)
         {

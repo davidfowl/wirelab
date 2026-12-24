@@ -1,6 +1,6 @@
 # How far does the native verdict reach?
 
-The HTTP program uses Rattle’s Rust dialect for the network code and six
+The HTTP program uses Rattle’s Rust dialect for the network code and seven
 native Rattle libraries for protocol decisions. For example, a request
 with two Transfer-Encoding field lines must remember a previous chunked
 coding. Looking only at the last line would allow a repeated chunked
@@ -17,20 +17,21 @@ classifying the fields.
 | [grant.step](../src/rattle/grant/src/lib.rt) | [Authorization on finite traces](../lean/GrantBridge.lean), [proof output](grant-bridge.log) | [Late and repeated release](native-grant.log) |
 | [reset.publish](../src/rattle/reset/src/lib.rt) | [Decoded 205 content and exact suffix](RESET.md) | [Accept one byte or reject all empty responses](native-reset.log) |
 | [clock.remaining](../src/rattle/clock/src/lib.rt) | [Time across any sequence of gaps](../lean/ClockBridge.lean), [proof output](clock-bridge.log) | [Renew the entire budget or admit equality](native-clock.log) |
+| [outbound.plan](../src/rattle/outbound/src/lib.rt) | [Final response and following bytes](../lean/OutboundIL.lean) | [Send content on HEAD or omit a 205 length](../spec/OUTBOUND.md) |
 
 ## What the checks establish
 
 Rattle checks each total function against the clauses on its source.
-The [205 reader](../verification/reset_extract.py) handles the reset contract. The [translator](../verification/grant_contract.py) accepts comparison and
-implication clauses and emits a conjunction in Lean. Lean proves facts
+The [205 reader](../verification/reset_extract.py) handles the reset contract. The [shared translator](../verification/grant_contract.py) and the [response writer translator](../verification/outbound.py) accept comparison and implication clauses and emit a conjunction in Lean. Lean proves facts
 about this translation and restricted models of the corresponding C#
 Release instructions. It does not import Rattle proof terms. The
 translator, numeric encodings, CIL extraction and interpretation, both
 toolchains and the runtime remain in the trust boundary.
 
-The [Bazel audit](check-rattle-plan.py) checks that each native library’s
-contracts are inputs to the wire theorem and its typed theorem reaches
-the verdict. An unproved build plan must fail this audit. The [build
+The [Bazel audit](check-rattle-plan.py) traces six components to the wire
+fixture. The outbound component belongs to the buffered application library.
+The audit follows its contract and typed theorem through the library to the
+hello, store and handler_checks executables. An unproved build plan must fail this audit. The [build
 rules](../src/rattle/BUILD.bazel) exclude the compatibility line, coding
 and grant files. The framing wrapper chooses the native implementation
 through the contracts feature. A verdict alone cannot tell whether
@@ -72,6 +73,8 @@ python evidence/check-native-grant.py --chain
 python evidence/check-native-grant.py --framing
 python evidence/check-native-grant.py --reset
 python evidence/check-native-grant.py --clock
+python evidence/check-native-grant.py --outbound
+python evidence/check-outbound.py
 python evidence/check-clock-bridge.py
 bash verification/prove.sh
 python evidence/case_index.py --check

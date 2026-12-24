@@ -9,6 +9,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 | Trailer delivery | [SegmentedTrailers](SegmentedTrailers.lean) · [TrailerObservation](TrailerObservation.lean) | [Blood name conversion and controls](../evidence/check-trailer-observation.py) |
 | Final response ownership | [Outstanding](Outstanding.lean) | [103 counterexample](../evidence/OUTSTANDING.md) |
 | Pipelined PUT and GET | [PipelineEffects](PipelineEffects.lean) · [EmitPipeline](EmitPipeline.lean) | [Two-key histories](../comparison/boundary/histories.py) · [TLA+ schedules](../spec/PIPELINING.md) |
+| Buffered response framing | [Outbound](Outbound.lean) · [OutboundIL](OutboundIL.lean) | [Native decision, .NET CIL and Blood IR](../spec/OUTBOUND.md) |
 | Empty content on 205 | [ResetContent](ResetContent.lean) · [ResetBoundary](ResetBoundary.lean) | [ReaderIL](ReaderIL.lean) · [Changed reader](../evidence/RESET.md) |
 | Permission to upload | [Invitation](Invitation.lean) | [BloodGrant](BloodGrant.lean) · [GrantBridge](GrantBridge.lean) |
 

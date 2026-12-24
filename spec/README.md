@@ -75,6 +75,8 @@ That exposed a bug the original comparison missed. Blood returned the right body
 
 Then we sent the next request before reading the first reply. Our Node application returned `201 Created` followed by `404 Not Found` for the very item it had created. [See why correct response order missed the race](PIPELINING.md) and how we replayed it from a TLA+ counterexample.
 
+On HEAD, six servers sent `Content-Length: 3` and Node omitted it. All seven sent zero content bytes. [See why both answers work](OUTBOUND.md) and why omitting a length can break reuse after 205.
+
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)
 
 ## How we build the specification
@@ -92,7 +94,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | Question | Chapters |
 | --- | --- |
 | What did the client ask for? | [Start lines](START-LINES.md) · [Targets and authority](TARGETS.md) · [Methods](METHODS.md) |
-| How long is the message? | [Framing decisions](FRAMING.md) · [Field limits](SECTIONS.md) · [Chunk extensions](EXTENSIONS.md) |
+| How long is the message? | [Framing decisions](FRAMING.md) · [Response writer](OUTBOUND.md) · [Field limits](SECTIONS.md) · [Chunk extensions](EXTENSIONS.md) |
 | When can the application use the data? | [Streaming](STREAMING.md) · [Trailers](TRAILERS.md) · [Client delivery](DELIVERY.md) |
 | Which representation should the server send? | [Dates](DATE.md) · [Validators](VALIDATORS.md) · [Preconditions](CONDITIONS.md) · [Ranges](RANGES.md) |
 | Who can use the connection next? | [Expect](../evidence/EXPECT.md) · [Pipelining](../evidence/OUTSTANDING.md) · [Handoff](HANDOFF.md) · [Deadlines and close](TEARDOWN.md) |

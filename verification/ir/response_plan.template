@@ -1,0 +1,133 @@
+define internal fastcc noundef i8 @blood$wire_wire.response_plan$HASH(i16 noundef %arg_0, i64 noundef %arg_1, i1 noundef %arg_2) align 64 #0 {
+entry_alloca:
+  %slot_0 = alloca i16, align 2
+  %slot_1 = alloca i64, align 8
+  %slot_2 = alloca i8, align 1
+  %slot_3 = alloca i8, align 1
+  %slot_4 = alloca {}, align 1
+  %slot_5 = alloca i8, align 1
+  %slot_6 = alloca i8, align 1
+  %slot_7 = alloca {}, align 1
+  %slot_8 = alloca i8, align 1
+  %slot_9 = alloca {}, align 1
+  %slot_10 = alloca i8, align 1
+  store i16 %arg_0, ptr %slot_0, align 2
+  store i64 %arg_1, ptr %slot_1, align 8
+  %arg_2.z8 = zext i1 %arg_2 to i8
+  store i8 %arg_2.z8, ptr %slot_2, align 1
+  br label %bb_0
+bb_0:
+  %r_1 = load i16, ptr %slot_0, align 2
+  %r_2 = icmp ult i16 %r_1, LOW
+  br i1 %r_2, label %bb_3, label %bb_4
+bb_1:
+  br label %bb_10
+bb_2:
+  %bz8_0 = zext i1 true to i8
+  store i8 %bz8_0, ptr %slot_3, align 1
+  br label %bb_7
+bb_3:
+  br label %bb_2
+bb_4:
+  %r_4 = load i16, ptr %slot_0, align 2
+  %r_5 = icmp ugt i16 %r_4, HIGH
+  br i1 %r_5, label %bb_5, label %bb_6
+bb_5:
+  br label %bb_2
+bb_6:
+  %bz8_1 = zext i1 false to i8
+  store i8 %bz8_1, ptr %slot_3, align 1
+  br label %bb_7
+bb_7:
+  %r_8.b8 = load i8, ptr %slot_3, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_8 = trunc i8 %r_8.b8 to i1
+  br i1 %r_8, label %bb_8, label %bb_9
+bb_8:
+  ret i8 0
+bb_9:
+  br label %bb_1
+bb_10:
+  %r_11 = select i1 true, i8 0, i8 0
+  %r_13 = load i16, ptr %slot_0, align 2
+  %r_14 = icmp eq i16 %r_13, NOCONTENT
+  br i1 %r_14, label %bb_13, label %bb_14
+bb_11:
+  br label %bb_24
+bb_12:
+  %bz8_2 = zext i1 true to i8
+  store i8 %bz8_2, ptr %slot_5, align 1
+  br label %bb_17
+bb_13:
+  br label %bb_12
+bb_14:
+  %r_16 = load i16, ptr %slot_0, align 2
+  %r_17 = icmp eq i16 %r_16, UNCHANGED
+  br i1 %r_17, label %bb_15, label %bb_16
+bb_15:
+  br label %bb_12
+bb_16:
+  %bz8_3 = zext i1 false to i8
+  store i8 %bz8_3, ptr %slot_5, align 1
+  br label %bb_17
+bb_17:
+  %r_20.b8 = load i8, ptr %slot_5, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_20 = trunc i8 %r_20.b8 to i1
+  br i1 %r_20, label %bb_18, label %bb_19
+bb_18:
+  %r_22 = load i64, ptr %slot_1, align 8
+  %r_23 = icmp eq i64 %r_22, 0
+  br i1 %r_23, label %bb_21, label %bb_22
+bb_19:
+  br label %bb_11
+bb_20:
+  store i8 0, ptr %slot_6, align 1
+  br label %bb_23
+bb_21:
+  store i8 1, ptr %slot_6, align 1
+  br label %bb_23
+bb_22:
+  br label %bb_20
+bb_23:
+  %r_26 = load i8, ptr %slot_6, align 1
+  ret i8 %r_26
+bb_24:
+  %r_28 = select i1 true, i8 0, i8 0
+  %r_30 = load i16, ptr %slot_0, align 2
+  %r_31 = icmp eq i16 %r_30, RESET
+  br i1 %r_31, label %bb_26, label %bb_27
+bb_25:
+  br label %bb_32
+bb_26:
+  %r_33 = load i64, ptr %slot_1, align 8
+  %r_34 = icmp eq i64 %r_33, 0
+  br i1 %r_34, label %bb_29, label %bb_30
+bb_27:
+  br label %bb_25
+bb_28:
+  store i8 0, ptr %slot_8, align 1
+  br label %bb_31
+bb_29:
+  store i8 RESETPLAN, ptr %slot_8, align 1
+  br label %bb_31
+bb_30:
+  br label %bb_28
+bb_31:
+  %r_37 = load i8, ptr %slot_8, align 1
+  ret i8 %r_37
+bb_32:
+  %r_39 = select i1 true, i8 0, i8 0
+  %r_40.b8 = load i8, ptr %slot_2, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_40 = trunc i8 %r_40.b8 to i1
+  br i1 %r_40, label %bb_34, label %bb_35
+bb_33:
+  store i8 3, ptr %slot_10, align 1
+  br label %bb_36
+bb_34:
+  store i8 HEADPLAN, ptr %slot_10, align 1
+  br label %bb_36
+bb_35:
+  br label %bb_33
+bb_36:
+  %r_43 = load i8, ptr %slot_10, align 1
+  ret i8 %r_43
+}

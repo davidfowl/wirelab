@@ -2,7 +2,7 @@
 
 The standalone HTTP/1.1 servers and clients live in [src](../src). This directory contains the reference programs used in experiments.
 
-- [Production HTTP engines](boundary) compares the same valid body encodings on Kestrel, Go, Node, nginx and the three project libraries.
+- [Production HTTP engines](boundary) covers trailers, pipelined reads and writes, HEAD and 304 on Kestrel, Go, Node, nginx and the three project libraries.
 - [Kestrel](kestrel) hosts the ASP.NET Core comparison server and .NET HTTP client.
 - [Blood HTTP](blood-http) exercises the packaged library.
 - [Blood framing](blood-frame) implements the original restricted grammar for the [boundary regression](../tests/regression.py).

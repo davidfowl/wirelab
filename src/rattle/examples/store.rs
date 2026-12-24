@@ -14,7 +14,11 @@ fn handle(items: &mut HashMap<String, Vec<u8>>, request: Request) -> Response {
             }
             response
         }
-        "GET" => match items.get(&request.target) {
+        "GET" | "HEAD" => match items.get(&request.target) {
+            // The comparison sends one literal wildcard for an existing key.
+            Some(_) if request.headers.iter().any(|(name, value)|
+                name == "if-none-match" && value.as_slice() == b"*") =>
+                Response::new(304, Vec::new()),
             Some(data) => Response::new(200, data.clone()),
             None => Response::new(404, Vec::new()),
         },

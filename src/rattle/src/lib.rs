@@ -28,6 +28,20 @@ use std::io::{self, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
+#[cfg(not(feature = "contracts"))]
+mod outbound {
+    pub fn plan(status: usize, size: usize, head: bool) -> u8 {
+        match status {
+            204 | 304 if size == 0 => 1,
+            205 if size == 0 => 2,
+            204 | 205 | 304 => 0,
+            200..=599 if head => 2,
+            200..=599 => 3,
+            _ => 0,
+        }
+    }
+}
+
 pub type Fields = Vec<(String, Vec<u8>)>;
 
 pub struct Request {
@@ -62,15 +76,12 @@ impl Response {
         response
     }
 
-    fn head(&self, close: bool) -> Option<Vec<u8>> {
-        if !(200..=599).contains(&self.status)
-            || (matches!(self.status, 204 | 205 | 304) && !self.body.is_empty()) {
-            return None;
-        }
-        // RFC 9110 §8.6 forbids Content-Length on 204 and constrains it on 304.
-        // We omit it on both. A persistent 205 gets an explicit zero so the peer
-        // can locate the next response (RFC 9112 §6.3, evidence/RESET.md).
-        let length = !matches!(self.status, 204 | 304);
+    fn head(&self, close: bool, head_only: bool) -> Option<(Vec<u8>, bool)> {
+        // RFC 9110 §8.6 and RFC 9112 §6.3. HEAD carries metadata only.
+        // A 205 needs an explicit zero to delimit a persistent response.
+        let plan = outbound::plan(self.status, self.body.len(), head_only);
+        if plan == 0 { return None; }
+        let length = plan >= 2;
         let reserved = 1 + close as usize + length as usize;
         if self.headers.len() > message::MAX_FIELDS - reserved { return None; }
         let status = if self.status == 200 { "200 OK".to_string() } else { format!("{} ", self.status) };
@@ -93,7 +104,7 @@ impl Response {
         if length { write!(bytes, "Content-Length: {}\r\n", self.body.len()).ok()?; }
         bytes.extend_from_slice(b"\r\n");
         if bytes.len() > message::SECTION { return None; }
-        Some(bytes)
+        Some((bytes, plan == 3))
     }
 }
 
@@ -199,11 +210,11 @@ impl Server {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
             });
-            let Some(head) = response.head(close) else {
+            let Some((head, send_body)) = response.head(close, head_only) else {
                 return date::reject(reader.get_mut(), "500 Internal Server Error");
             };
             reader.get_mut().write_all(&head).ok()?;
-            if !head_only { reader.get_mut().write_all(&response.body).ok()?; }
+            if send_body { reader.get_mut().write_all(&response.body).ok()?; }
             if close { break; }
         }
         Some(())

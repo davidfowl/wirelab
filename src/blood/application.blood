@@ -44,15 +44,31 @@ priv fn deadline(ms: u64) -> u64 needs { std.sys.Clock } {
     std.sys.Clock.now() + ms * 1000000
 }
 
+// RFC 9110 §§8.6, 9.3.2 and RFC 9112 §6.3. Reject invalid content
+// before the first write. HEAD can carry length without content. A 205
+// requires an explicit zero here to preserve the next response.
+priv const REJECT_RESPONSE: u8 = 0
+priv const NO_LENGTH: u8 = 1
+priv const LENGTH_ONLY: u8 = 2
+priv const SEND_CONTENT: u8 = 3
+
+priv fn response_plan(code: u16, size: u64, head: bool) -> u8 {
+    if code < 200 || code > 599 { return REJECT_RESPONSE }
+    if code == 204 || code == 304 {
+        return if size == 0 { NO_LENGTH } else { REJECT_RESPONSE }
+    }
+    if code == 205 {
+        return if size == 0 { LENGTH_ONLY } else { REJECT_RESPONSE }
+    }
+    if head { LENGTH_ONLY } else { SEND_CONTENT }
+}
+
 priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, close: bool) -> bool needs { std.sys.Clock } {
     let code = res.status
-    if code < 200 || code > 599 { return false }
     let size = res.body.len()
-    if (code == 204 || code == 205 || code == 304) && size != 0 { return false }
-    // RFC 9110 §8.6 forbids Content-Length on 204 and constrains it on 304.
-    // We omit it on both. A persistent 205 gets an explicit zero so the peer
-    // can locate the next response (RFC 9112 §6.3, evidence/RESET.md).
-    let length = code != 204 && code != 304
+    let plan = response_plan(code, size, head)
+    if plan == REJECT_RESPONSE { return false }
+    let length = plan == LENGTH_ONLY || plan == SEND_CONTENT
     let count: u64 = 1
     if length { count += 1 }
     if close { count += 1 }
@@ -72,7 +88,7 @@ priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, clos
     if length { tx.push_str("Content-Length: $size\r\n") }
     tx.push_str("\r\n")
     if tx.len() > MAX_SECTION_BYTES { return false }
-    if !head { tx.push_bytes(res.body.view_of()) }
+    if plan == SEND_CONTENT { tx.push_bytes(res.body.view_of()) }
     true
 }
 

@@ -2,11 +2,13 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"sync"
+	"time"
 )
 
 func main() {
@@ -33,7 +35,7 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		w.Write(data.([]byte))
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data.([]byte)))
 	})
 	log.Fatal(http.ListenAndServe("127.0.0.1:"+os.Args[1], mux))
 }

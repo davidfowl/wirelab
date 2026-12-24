@@ -1,13 +1,13 @@
 """Re-run native Rattle on the native contract libraries and temporary mutations.
 
 Uses the checked logic and core contracts prepared by Bazel. The independent
-run checks theorem and typing, but only the full wire build links a verdict.
+run checks theorem and typing, but only a full executable build links a verdict.
 """
 from pathlib import Path
 import hashlib,os,subprocess,tempfile,sys
 ROOT=Path(__file__).resolve().parents[1]
 TOOL=ROOT.parent/'.tools/rattle/rattle/build/rattle'
-crates = ('grant', 'lines', 'framing', 'chain', 'reset', 'clock')
+crates = ('grant', 'lines', 'framing', 'chain', 'reset', 'clock', 'outbound')
 CRATE = next((name for name in crates if '--' + name in sys.argv), 'grant')
 PACKAGE=ROOT/'src/rattle'/CRATE
 SOURCE=PACKAGE/'src/lib.rt'
@@ -58,6 +58,21 @@ def run(work,base):
         controls=[
             ('renew','else { limit - elapsed }','else { limit }',['elapsed < limit → result ≡ limit - elapsed']),
             ('allow_equal','if elapsed >= limit','if elapsed == limit { return 1; } if elapsed >= limit',['limit ≤ elapsed → result ≡ 0'])]
+    elif CRATE=='outbound':
+        positive = '    ensures { status ≡ 205 → size ≡ 0 → result ≡ 2 }\n'
+        weak = work / 'weak.rt'
+        source = SOURCE.read_text()
+        if source.count(positive) != 1: raise ValueError(positive)
+        before, after = 'if size == 0 { 2 }', 'if size == 0 { 1 }'
+        if source.count(before) != 1: raise ValueError(before)
+        weak.write_text(source.replace(positive, '').replace(before, after))
+        out = work / 'weak.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted omitting the 205 length under the weakened contract', digest(out))
+        controls=[
+            ('omit_205_length',before,after,['status ≡ 205 → size ≡ 0 → result ≡ 2']),
+            ('send_on_head','else if head {','else if !head {',['status < 204 → head ≡ true → result ≡ 2'])]
     elif CRATE=='reset':
         # Removing the positive clause lets a reader reject every 205.
         positive='    ensures { size ≡ 0 → result ≡ 1 }\n'

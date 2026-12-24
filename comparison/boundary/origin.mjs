@@ -21,8 +21,14 @@ createServer(async (request, response) => {
             const pending = store(request, response);
             items.set(request.url, pending);
             await pending;
-        } else if (request.method === "GET" && items.has(request.url)) {
-            response.end(await items.get(request.url));
+        } else if (["GET", "HEAD"].includes(request.method) && items.has(request.url)) {
+            const data = await items.get(request.url);
+            if (request.headers["if-none-match"] === "*") {
+                response.writeHead(304);
+                response.end();
+            } else {
+                response.end(data);
+            }
         } else {
             response.writeHead(404);
             response.end();

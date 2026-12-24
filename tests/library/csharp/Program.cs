@@ -11,7 +11,17 @@ await HttpServer.ListenAsync(options, (request, _) =>
         "/throw" => throw new InvalidOperationException(),
         "/reset" => new HttpResponse(205),
         "/ok" => new HttpResponse(200, request.Body) { Headers = { new("X-Test", "yes") } },
-        _ => new HttpResponse(int.Parse(request.Path[1..]), new byte[] { 1 })
+        _ => Planned(request.Path)
     };
     return ValueTask.FromResult(response);
 });
+
+static HttpResponse Planned(string path)
+{
+    bool empty = path.StartsWith("/empty/", StringComparison.Ordinal);
+    int status = int.Parse(empty ? path[7..] : path[1..]);
+    return new HttpResponse(status, empty ? ReadOnlyMemory<byte>.Empty : "abc"u8.ToArray())
+    {
+        Headers = { new("X-Test", "planned") }
+    };
+}

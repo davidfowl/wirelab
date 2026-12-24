@@ -40,6 +40,7 @@ python evidence/check-switch-screen.py
 python tools/generate.py
 bash verification/prove.sh
 python -u evidence/check-request-fields.py
+python -u evidence/check-outbound.py
 (cd src/blood && blood check && blood lint)
 python -u evidence/check-blood-repeat.py --install
 python -u evidence/check-dotnet-repeat.py
@@ -52,7 +53,8 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks)
+  cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
   cmp src/rattle/bazel-bin/store.verdict src/rattle/bazel-bin/store
   cmp src/rattle/bazel-bin/hello.verdict src/rattle/bazel-bin/hello
   export RATTLE_EXAMPLE=src/rattle/bazel-bin/hello
@@ -63,6 +65,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --chain
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
+  python -u evidence/check-native-grant.py --outbound
   python -u evidence/check-request-weak.py
   sha256sum ../.tools/rattle/rattle/build/rattle src/rattle/bazel-bin/wire
   export RATTLE_EXE=src/rattle/bazel-bin/wire
@@ -92,6 +95,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet build comparison/boundary/csharp -c Release
   (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
   python -u comparison/boundary/run.py --libraries-only --histories
+  (cd tests/library/blood && blood check && blood lint && blood build -o checks)
+  python -u -m tests.library.handlers
   python -u -m tests.library.consumers
   python -u -m tests.library.boundaries
   python -u -m tests.library.deadlines

@@ -18,7 +18,7 @@ rattle_library(
     root = "src/lib.rs",
     srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/main.rs"]),
     crate_features = ["contracts"],
-    deps = HTTP_DEPS,
+    deps = HTTP_DEPS + ["//outbound:outbound"],
 )
 
 rattle_binary(
@@ -34,5 +34,13 @@ rattle_binary(
     proved = True,
     root = "examples/store.rs",
     srcs = ["examples/store.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    name = "handler_checks",
+    proved = True,
+    root = "checks/handler.rs",
+    srcs = ["checks/handler.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )

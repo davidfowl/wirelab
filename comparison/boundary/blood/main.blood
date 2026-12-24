@@ -19,8 +19,16 @@ priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res:
                 break
             }
         }
-    } else if std.bytes.eq(method, b"GET") {
+    } else if std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD") {
         let .Some(data) = items.get_view(key) else { res.status = 404; return }
+        // The comparison sends one literal wildcard for an existing key.
+        for i in 0..req.headers.len() {
+            let h = req.headers[i]
+            if std.bytes.eq(h.name.view_of(), b"if-none-match") && std.bytes.eq(h.value.view_of(), b"*") {
+                res.status = 304
+                return
+            }
+        }
         res.body.push_bytes(data.view_of())
     } else {
         res.status = 501
