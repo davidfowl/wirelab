@@ -144,7 +144,20 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted reading two bytes at the cap under the weakened contract', digest(out))
+        # A close-only server satisfies both prohibitions but also loses
+        # every eligible successor, even after a successful drain.
+        end = 'if closing || !complete { 1 } else { 0 }'
+        useful = '    ensures { closing ≡ false → complete ≡ true → result ≡ 0 }\n'
+        if source.count(end) != 1 or source.count(useful) != 1:
+            raise ValueError("missing request reuse obligation")
+        weak.write_text(source.replace(useful, '').replace(end, '1'))
+        out = work / 'always_close.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted always closing under the weakened request contract', digest(out))
         controls=[
+            ('always_close_request', end, '1', ['closing ≡ false → complete ≡ true → result ≡ 0']),
+            ('skip_request_end', end, 'if closing { 1 } else { 0 }', ['complete ≡ false → result ≡ 1']),
             ('greedy_source', probe, two, ['left ≡ 0 → chunked ≡ true → result ≡ 1']),
             ('ignore_connect_host', match, '1', ['destination ≡ false → result ≡ 0']),
             ('ignore_upgrade_nomination', 'get && nominated && offered', 'get && offered',

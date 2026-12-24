@@ -1,0 +1,70 @@
+namespace checks
+
+priv struct InputProbe { action: str, events: std.sync.Channel<str> }
+
+impl wire.Handler for InputProbe {
+    fn stream_request(_app: InputProbe, _req: wire.Request) -> bool { true }
+
+    fn handle(_app: InputProbe, _req: wire.Request, mut _res: wire.Response) { assert false }
+
+    fn handle_stream(app: InputProbe, req: wire.Request, mut res: wire.Response, length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        assert req.body.len() == 0 && req.trailers.len() == 0
+        if std.bytes.eq(req.path.view_of(), b"/next") {
+            assert length is .Some(0)
+            let _ = app.events.try_send("next\n")
+            res.status = 204
+            return
+        }
+        let _ = app.events.try_send("head\n")
+        let data = std.bytes.Bytes.new()
+        let .Data(n) = read(mut data, .Read(1)) else { assert false; return }
+        assert n == 1 && std.bytes.eq(data.view_of(), b"a")
+        let _ = app.events.try_send("first\n")
+        if app.action == "stop" {
+            let _ = app.events.try_send("partial\n")
+            return
+        }
+        let action: wire.BodyRead = if app.action == "read" { .Read(5) } else { .Drain }
+        loop {
+            match read(mut data, action) {
+                .Data(count) => { assert count > 0 && count <= 2 && app.action == "read" },
+                .Failed => {
+                    // A second attempt must not turn the error into EOF.
+                    assert read(mut data, .Drain) is .Failed
+                    return
+                },
+                .End(fields) => {
+                    if app.action == "read" { assert std.bytes.eq(data.view_of(), b"abc") }
+                    else { assert std.bytes.eq(data.view_of(), b"a") }
+                    let count = fields.len()
+                    let _ = app.events.try_send("complete $count\n")
+                    return
+                },
+            }
+        }
+    }
+}
+
+priv fn request_probe(action: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
+    defer { std.sys.Net.close(move listener) ?? () }
+    let port = std.sys.Net.local_port(listener)?
+    std.sys.Stdio.write_out("$port\n")?
+    let server = wire.ServerProtocol.new(wire.ServerOptions { port })?
+    let peer = std.sys.Net.accept(listener)?
+    let app = InputProbe { action: action.clone(), events: std.sync.Channel.new<str>(4) }
+    defer { app.events.release() }
+    scope {
+        let announce = fork {
+            loop {
+                let line = app.events.recv() catch { std.sync.ChannelClosed {} => break }
+                std.sys.Stdio.write_out(line) ?? ()
+            }
+        }
+        let outcome = try server.serve_connection(move peer, app, { => true })
+        app.events.close()
+        std.tasks.Task.join_ok(move announce)
+        let .Ok(_) = outcome else { fail unused() }
+    }
+}

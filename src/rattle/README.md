@@ -6,6 +6,27 @@ The [client API](src/connection.rs) takes a connected TCP stream and sends one `
 
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
+## Reading a request as it arrives
+
+```rust
+use std::io::Read;
+use http11::{Server, ServerOptions, Response};
+
+let server = Server::bind("127.0.0.1:8080", ServerOptions::default())?;
+server.serve_streaming(|_request, body| {
+    let mut prefix = [0; 1];
+    match body.read(&mut prefix) {
+        Ok(0) => Response::new(204, Vec::new()),
+        Ok(_) if body.drain().is_ok() => Response::new(200, prefix.to_vec()),
+        _ => Response::new(400, Vec::new()),
+    }
+})?;
+```
+
+The handler borrows a [RequestBody](src/request_body.rs) for one call. `Request.body` and `Request.trailers` stay empty. `content_length()` returns `None` for chunks. Read into a nonempty slice until EOF or call `drain()`. Check `is_complete()` and `trailers()` before publishing the result. The reader validates framing even when discarding data. A failed read overrides the handler response.
+
+Use `serve_connection_streaming` on an accepted socket or `ServerProtocol::serve_transport_streaming` for a custom transport. Reads are synchronous under one body deadline. Bound work and storage in the callback. This path skips the buffered body reservation. [Executable handler](checks/request_body.rs) · [When a partial read closes the connection](../../spec/REQUEST-END.md).
+
 ## Switching protocols
 
 [Open a tunnel or propose an Upgrade](../../examples/client#taking-ownership-in-rattle) with the public client. [ClientHandoff](src/client_handoff.rs) owns the original buffered reader. A separate writer hides the read capability of a cloned TCP handle. Otherwise, a read through that handle could overtake the buffered prefix.

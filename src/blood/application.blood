@@ -203,6 +203,15 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
 pub trait Handler {
     fn handle(app: Self, req: Request, mut res: Response);
 
+    /// Choose streaming input before reservation and 100 Continue.
+    /// Set this only when implementing handle_stream.
+    fn stream_request(_app: Self, _req: Request) -> bool { false }
+
+    /// Borrow one sequential reader. The request carries the validated head.
+    /// A failed read is terminal even if the application returns success.
+    fn handle_stream(_app: Self, _req: Request, mut res: Response, _length: Option<u64>,
+        _read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) { res.status = 500 }
+
     /// These operations borrow the connection until the callback returns.
     /// Read appends up to the limit. None signals failure, Some(0) signals EOF
     /// for a nonempty read. Write waits for the entire slice.
@@ -240,7 +249,9 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
         }
         // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
         // the full bound for chunks and keep the charge through output.
-        let charge = if req.chunked { options.max_body_bytes } else { req.length }
+        if status == 0 { req.request.authority.push_bytes(req.host.view_of()) }
+        let pull = status == 0 && Handler.stream_request(app, req.request)
+        let charge = if pull { 0 } else if req.chunked { options.max_body_bytes } else { req.length }
         let held = status == 0 && charge != 0 && budget.try_acquire(charge)
         defer { if held { budget.release(charge) } }
         if status == 0 && charge != 0 && !held { status = 503 }
@@ -255,26 +266,27 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
             // RFC 9112 §9.3 requires reading the whole request or closing. Even an
             // application that ignores the body must never inherit a partial read
             // as the next request (CVE-2022-22720, evidence/DRAIN.md).
-            status = body_in(peer, mut rx, mut req, mut data, deadline(options.body_timeout_ms))?
+            if !pull { status = body_in(peer, mut rx, mut req, mut data, deadline(options.body_timeout_ms))? }
         }
         if status == 0 {
             if std.tasks.scope_cancelled() { return }
-            req.request.authority.push_bytes(req.host.view_of())
             req.request.body = move data
             let res = Response {}
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
-            Handler.handle(app, req.request, mut res)
+            if pull {
+                status = handle_input(peer, mut rx, mut req, app, mut res, deadline(options.body_timeout_ms))?
+            } else { Handler.handle(app, req.request, mut res) }
             if std.tasks.scope_cancelled() { return }
             if control is .Some(stop) && stop.is_stopping() { req.close = true }
-            if res.handoff is .Some(kind) {
+            if status == 0 && res.handoff is .Some(kind) {
                 if prepare_switch(mut tx, req, res, kind) {
                     // Commitment is terminal, including a partial write or failed flush.
                     run_switch(peer, mut rx, tx, app, req.request, deadline(options.handoff_timeout_ms), flush)?
                     return
                 }
                 status = 500
-            } else if req.connect {
+            } else if status == 0 && req.connect {
                 // RFC 9112 §6.3. A 2xx cannot promise a tunnel without an owner.
                 if res.status >= 200 && res.status < 300 { status = 500 }
                 req.close = true

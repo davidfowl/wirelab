@@ -399,7 +399,7 @@
       "component_proof": null,
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/drain.log",
-      "evidence_limits_markdown": "Lean Ingress.drainError and AnTT drainFailed cover the failure event. A changed transition breaks the Lean proof. [Discard tests](DRAIN.md) observe successful reuse, malformed closure and 32 incomplete bodies per server. [.NET streaming input](../spec/REQUEST-END.md) adds a compiled close decision, a changed build and partial handler returns. Need to show every real discard error raises that event and closes the socket.",
+      "evidence_limits_markdown": "Lean Ingress.drainError and AnTT drainFailed cover the failure event. A changed transition breaks the Lean proof. [Discard tests](DRAIN.md) observe successful reuse, malformed closure and 32 incomplete bodies per server. [Streaming input](../spec/REQUEST-END.md) adds 48 handler schedules per library, local checks of .NET CIL, Blood IR and native Rattle clauses, plus controls for incomplete reads and lost reuse. Need to show every real discard error raises that event and closes the socket.",
       "lean": "Ingress.drainError",
       "native_rattle_verified": false,
       "project_policy": "Failed draining permanently disqualifies the connection from handling another request.",

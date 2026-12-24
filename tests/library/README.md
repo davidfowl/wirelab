@@ -19,15 +19,19 @@ The [external examples](../../comparison/VALIDATION.md) compare a normal respons
 
 ## Streaming server input
 
-Build the .NET checks and run the [request reader tests](csharp/RequestBodyChecks.cs) before starting the example servers.
+Start with the [C# reader](csharp/RequestBodyChecks.cs), [Blood callback](blood/request_body.blood) or [Rattle reader](../../src/rattle/checks/request_body.rs). Each adapter runs on its own loopback port.
 
 ```sh
 dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
+(cd tests/library/blood && blood build -o checks)
+(cd src/rattle && bazel build :handler_checks)
+python conformance/request_body.py -- tests/library/blood/checks --request-body
+python conformance/request_body.py -- src/rattle/bazel-bin/handler_checks --request-body
 python conformance/request_body.py -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --request-body
 ```
 
-The in-process transport varies the maximum read size from one byte to the entire request pair. The [48 TCP exchanges](../../conformance#stream-a-request-into-a-handler) pause delivery until the application enters the handler and reads the first byte. The [negative control](../../spec/REQUEST-END.md) changes the close decision in a temporary build.
+The .NET in-process transport varies the maximum read size from one byte to the entire request pair. The [48 TCP exchanges](../../conformance#stream-a-request-into-a-handler) pause delivery until the application enters the handler and reads the first byte. The [negative control](../../spec/REQUEST-END.md) changes the close decision in a temporary build.
 
 ## Client and server pairs
 

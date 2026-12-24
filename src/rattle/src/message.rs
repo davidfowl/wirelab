@@ -351,6 +351,56 @@ fn forward<R: BufRead, W: std::io::Write>(
 
 pub type Trailers = Vec<(String, Vec<u8>)>;
 
+// Buffered forwarding and the public pull reader share the same metadata
+// budget and trailer checks. Call next only after consuming the whole chunk.
+pub(super) struct Chunks {
+    raw: Vec<u8>,
+    overhead: usize,
+    remaining: usize,
+    after_data: bool,
+    pub(super) too_large: bool,
+}
+
+impl Chunks {
+    pub(super) fn new(limit: usize) -> Self {
+        Self { raw: Vec::new(), overhead: CHUNK_OVERHEAD, remaining: limit,
+               after_data: false, too_large: false }
+    }
+
+    pub(super) fn next<R: BufRead>(&mut self, reader: &mut R) -> Option<usize> {
+        // CVE-2025-43859. Even if the data ends in CRLF, RFC 9112 §7.1
+        // requires a separate CRLF exactly here. Accept zero line bytes.
+        if self.after_data && !line(reader, &mut self.raw, 2)? { return None; }
+        if !line(reader, &mut self.raw, LINE_WIRE)? { return None; }
+        // RFC 9112 §7.1.1, CVE-2024-22019. Count the size line and both
+        // delimiters separately from the decoded byte budget.
+        self.overhead = self.overhead.checked_sub(self.raw.len() + 4)?;
+        let count = crate::extensions::size(&self.raw)?;
+        if count > self.remaining {
+            self.too_large = true;
+            return None;
+        }
+        self.remaining -= count;
+        self.after_data = true;
+        Some(count)
+    }
+}
+
+// A zero chunk starts the trailer section. Its blank line must precede
+// reuse even with no fields (RFC 9112 §7.1, CVE-2023-46589).
+pub(super) fn read_trailers<R: BufRead>(reader: &mut R) -> Option<Trailers> {
+    let trailers = fields(reader, SECTION)?;
+    for (name, _) in &trailers {
+        if matches!(name.as_str(),
+            "host" | "content-length" | "transfer-encoding" | "connection"
+            | "te" | "trailer" | "upgrade" | "expect" | "authorization"
+            | "range" | "if-range" | "if-modified-since" | "if-unmodified-since"
+            | "if-match" | "if-none-match" | "proxy-authorization" | "content-type" | "content-encoding"
+        ) { return None; }
+    }
+    Some(trailers)
+}
+
 pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {
     pump_bounded(r, h, out, MAX_BODY)
 }
@@ -370,42 +420,11 @@ pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mu
             }
         }
         Mode::Chunks => {
-            let mut raw = Vec::new();
-            let mut overhead = CHUNK_OVERHEAD;
-            let mut remaining = limit;
+            let mut chunks = Chunks::new(limit);
             loop {
-                if !line(r, &mut raw, LINE_WIRE)? {
-                    return None;
-                }
-                // RFC 9112 §7.1.1 recommends an aggregate extension limit. Many tiny
-                // chunks can fit the body budget. Charge each size line and both CRLFs
-                // separately, even for the last chunk (CVE-2024-22019, evidence/METADATA.md).
-                overhead = overhead.checked_sub(raw.len() + 4)?;
-                let count = crate::extensions::size(&raw)?;
-                if count == 0 {
-                    // The zero chunk starts the trailer section (RFC 9112 §7.1). Require
-                    // its final blank line before reuse, even with no fields. CVE-2023-46589,
-                    // spec/TRAILERS.md. A trailer error ends this exchange.
-                    let trailers = fields(r, SECTION)?;
-                    for (name, _) in &trailers {
-                        if matches!(
-                            name.as_str(),
-                            "host" | "content-length" | "transfer-encoding" | "connection"
-                            | "te" | "trailer" | "upgrade" | "expect" | "authorization"
-                            | "range" | "if-range" | "if-modified-since" | "if-unmodified-since" | "if-match" | "if-none-match" | "proxy-authorization" | "content-type" | "content-encoding"
-                        ) {
-                            return None;
-                        }
-                    }
-                    return Some(trailers);
-                }
-                remaining = remaining.checked_sub(count)?;
+                let count = chunks.next(r)?;
+                if count == 0 { return read_trailers(r); }
                 forward(r, out, count)?;
-                // CVE-2025-43859 (evidence/LINES.md). Even if the payload ends in CRLF,
-                // RFC 9112 §7.1 requires another CRLF exactly here. Accept zero line bytes.
-                if !line(r, &mut raw, 2)? {
-                    return None;
-                }
             }
         }
         Mode::Reject => return None,

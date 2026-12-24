@@ -16,7 +16,7 @@ import window
 import download
 import source
 
-from run import CASES, admission_step, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
+from run import CASES, admission_step, equal, finish_pipeline, observe_client_close, observe_request, quiet, reply, upload_bytes, wire
 
 
 class UpgradeFieldTests(unittest.TestCase):
@@ -341,6 +341,20 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(upload_bytes(io.BytesIO(payload[:-1]), len(payload)), len(payload) - 1)
         with self.assertRaisesRegex(ValueError, "65536"):
             upload_bytes(io.BytesIO(payload[:65536] + payload[:100]), len(payload))
+
+    def test_rejected_205_close(self):
+        class Reset:
+            def read(self, n):
+                raise ConnectionResetError
+
+        malformed = self.cases["client-api.nonempty-reset"]
+        self.assertTrue(malformed["holdOpen"])
+        observe_client_close(Reset(), malformed)
+        observe_client_close(io.BytesIO(), malformed)
+        with self.assertRaises(ConnectionResetError):
+            observe_client_close(Reset(), self.cases["client-api.close"])
+        with self.assertRaisesRegex(ValueError, "unexpected request"):
+            observe_client_close(io.BytesIO(b"G"), malformed)
 
     def test_post_observation(self):
         case = self.cases["client-api.sections"]

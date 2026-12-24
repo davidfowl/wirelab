@@ -47,18 +47,22 @@ def measure(command, case, body, expected):
                     proc.kill()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--trials", type=int, default=5)
-    args = parser.parse_args()
-    if args.trials < 1:
-        parser.error("positive trial count required")
+def record_adapters():
     paths = [Path(command[-1]) for command in STREAMING.values()]
     paths.append(paths[0].with_name("Http11.dll"))
     for path in paths:
         if path.name == "handler_checks" and path.read_bytes() != path.with_suffix(".verdict").read_bytes():
             raise ValueError("Rattle executable differs from verdict")
         print(sha256(path.read_bytes()).hexdigest(), path, file=sys.stderr)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--trials", type=int, default=5)
+    args = parser.parse_args()
+    if args.trials < 1:
+        parser.error("positive trial count required")
+    record_adapters()
     report = csv.writer(sys.stdout, lineterminator="\n")
     report.writerow(["size", "framing", "trial", "client", "cpu_ns", "before_kib", "after_kib", "hwm_kib"])
     clients = list(STREAMING.items())

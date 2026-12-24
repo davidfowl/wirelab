@@ -138,7 +138,7 @@ The [project manifest](project.json) is a worked example. Its programs come from
 ```sh
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
-    --require-request-body-for ".NET 11" \
+    --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
@@ -280,7 +280,7 @@ Set `"requestBody": ["./my-server", "--request-body"]` alongside `adapters`. Req
 3. For `read`, read and verify the remaining bytes `bc`. For `drain`, discard the remaining content while validating the framing. After success print `complete N` where N is the number of trailers. Return a 200 with Content-Length 0. Honor Connection close. An incomplete body instead requires a 400 with Content-Length 0 and closure, without a completion event.
 4. On GET /next, print `next` and return 204 with Connection close. Never dispatch this request before the entire preceding message has been consumed.
 
-The 48 schedules include both framing choices, Continue, explicit close, early return and every premature EOF after the initial byte while draining. These status codes and drain choices are this profile's policy. The [Lean contract](../lean/RequestEnd.lean) specifies when the next byte is available. The [TLA+ model](../tla/RequestEnd.tla) separates handler return from message completion. Only the .NET library currently declares this adapter.
+The 48 schedules include both framing choices, Continue, explicit close, early return and every premature EOF after the initial byte while draining. These status codes and drain choices are this profile's policy. The [Lean contract](../lean/RequestEnd.lean) specifies when the next byte is available. The [TLA+ model](../tla/RequestEnd.tla) separates handler return from message completion. All three public libraries declare this adapter. The direct fixtures have no handler interface.
 
 ### How far can a client read from an upload?
 
@@ -530,7 +530,7 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 | stream.chunked, stream.empty, stream.abort | [§7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) gives zero a special role. An aborted producer cannot signal success. | [Writes.streamRoundTrip and interruption](../lean/Writes.lean) model segmented output. TCP completion and application cancellation are assumptions. |
 | client.hints-head-chunks | [§9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) associates responses with requests. A 103 leaves HEAD outstanding. | [Outstanding.ordered](../lean/Outstanding.lean) assumes the caller classifies events correctly. |
 | eof.* | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) orders framing decisions. [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) distinguishes short content from a complete close-delimited reply. | [ClientBoundary](../lean/ClientBoundary.lean) separates delivery and reuse. [ClientEOF](../tla/ClientEOF.tla) distinguishes transport FIN from consumption and reported readiness from the next send. |
-| client.reset-reuse, client-api.nonempty-reset | [RFC 9110 §15.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-15.3.6) prohibits content on 205. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) still determines the end of the response. | These cases distinguish empty framing from forbidden content. The event model assumes this classification. |
+| client.reset-reuse, client-api.nonempty-reset | [RFC 9110 §15.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-15.3.6) prohibits content on 205. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) still determines the end of the response. | For the positive-length 205 the observer sends the entire response and withholds FIN. A client can reject at the head. An unread byte can lead to a TCP reset, accepted only on the final read for this case. Any successor byte, published response or wrong exit status fails. |
 | client-api.sections | [RFC 9110 §§5.3 and 6.5.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1) govern field order and trailer handling. | Separate sections are a local API choice. The observer checks the recorded order, including duplicates. |
 | client.close-delimited, client-api.close | [RFC 9112 §§9.3 and 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) govern persistence and closure. A delivered reply can still end the connection. | [ClientReuse.exactly](../lean/ClientReuse.lean) characterizes reuse after one outstanding request. |
 | duplex.stall, duplex.stop, duplex.short, duplex.hint, duplex.early-ok | [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) recommends monitoring for errors. Stopping on every concurrent 4xx and 5xx is a stricter local policy. | [UploadPolicy](../lean/UploadPolicy.lean) separates delivery from reuse. [Duplex](../tla/Duplex.tla) checks bounded interleavings. The early 200 case goes beyond this model. |

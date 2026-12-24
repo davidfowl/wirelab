@@ -1,12 +1,12 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP share one [specification](spec), [proof obligations](spec/PROOFS.md) and [conformance kit](conformance). The servers handle [independent connections concurrently](spec/CONNECTIONS.md), preserve request order on each connection and buffer incoming requests by default. The [.NET server](src/csharp/Http11#reading-a-request-as-it-arrives) also supports async request reads. The [public clients](examples/client) send one request at a time, [stream or buffer uploads](spec/UPLOAD-SOURCE.md), [stream or buffer replies](examples/client#download-into-a-destination) and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The fixtures exercise pipelining.
+Three HTTP/1.1 libraries built from scratch over TCP share one [specification](spec), [proof obligations](spec/PROOFS.md) and [conformance kit](conformance). The servers handle [independent connections concurrently](spec/CONNECTIONS.md), preserve request order on each connection and buffer incoming requests by default. All three can [stream a request into the handler](spec/REQUEST-END.md). The [public clients](examples/client) send one request at a time, [stream or buffer uploads](spec/UPLOAD-SOURCE.md), [stream or buffer replies](examples/client#download-into-a-destination) and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). The fixtures exercise pipelining.
 
-| Library | Stream a response | Accept CONNECT or Upgrade | Take over the stream as a client |
-|---|---|---|---|
-| [C# · .NET 11](src/csharp/Http11) | [Async writes](src/csharp/Http11#streaming-a-response) | [Server callback](src/csharp/Http11#accepting-a-protocol-switch) | [Stream and unread bytes](examples/client#taking-ownership-of-a-stream) |
-| [Blood](src/blood) | [Callbacks](src/blood#streaming-a-response) | [Server callback](src/blood#accepting-a-protocol-switch) | [Descriptor and unread bytes](examples/client#taking-ownership-in-blood) |
-| [Native Rattle](src/rattle) | [Producers](src/rattle#streaming-a-response) | [Server callback](src/rattle#accepting-a-protocol-switch) | [Stream and unread bytes](examples/client#taking-ownership-in-rattle) |
+| Library | Read a request | Stream a response | Accept CONNECT or Upgrade | Take over the stream as a client |
+|---|---|---|---|---|
+| [C# · .NET 11](src/csharp/Http11) | [Async reads](src/csharp/Http11#reading-a-request-as-it-arrives) | [Async writes](src/csharp/Http11#streaming-a-response) | [Server callback](src/csharp/Http11#accepting-a-protocol-switch) | [Stream and unread bytes](examples/client#taking-ownership-of-a-stream) |
+| [Blood](src/blood) | [Read callback](src/blood#reading-a-request-as-it-arrives) | [Callbacks](src/blood#streaming-a-response) | [Server callback](src/blood#accepting-a-protocol-switch) | [Descriptor and unread bytes](examples/client#taking-ownership-in-blood) |
+| [Native Rattle](src/rattle) | [Borrowed reader](src/rattle#reading-a-request-as-it-arrives) | [Producers](src/rattle#streaming-a-response) | [Server callback](src/rattle#accepting-a-protocol-switch) | [Stream and unread bytes](examples/client#taking-ownership-in-rattle) |
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [Http11Probe and HTTP Arena](comparison/VALIDATION.md) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
@@ -38,7 +38,7 @@ For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci)
 ```sh
 python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
-    --require-request-body-for ".NET 11" \
+    --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \

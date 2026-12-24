@@ -4,7 +4,7 @@ Start with [CPU, memory and latency across seven servers](LIBRARY.md). That comp
 
 The [.NET 11 allocation study](csharp) separates request reading, handler execution and response writing. It includes the before and after socket measurements.
 
-[Streaming server input](csharp#reading-a-request-body) compares buffered and incremental .NET request handling at 64 KiB and 1 MiB.
+[Streaming server input](REQUEST-READERS.md) measures CPU and RSS for all three libraries during a drain. The [.NET allocation experiment](csharp#reading-a-request-body) compares buffered and incremental request handling at 64 KiB and 1 MiB.
 
 [Streaming client uploads](SOURCES.md) measures CPU and RSS between a 100 Continue grant and receipt of the request body in 60 fresh processes.
 

@@ -41,7 +41,7 @@ rattle_binary(
     name = "handler_checks",
     proved = True,
     root = "checks/handler.rs",
-    srcs = ["checks/handler.rs", "checks/source.rs", "checks/shutdown.rs", "checks/eof.rs", "checks/window.rs", "checks/handoff.rs", "checks/server_handoff.rs"],
+    srcs = ["checks/handler.rs", "checks/request_body.rs", "checks/source.rs", "checks/shutdown.rs", "checks/eof.rs", "checks/window.rs", "checks/handoff.rs", "checks/server_handoff.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
 

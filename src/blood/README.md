@@ -10,7 +10,7 @@ To exercise the client without a socket, supply the `std.sys.Net` effect inside 
 
 The [handler API](application.blood) defines `Request`, `Response` and `Handler`. The [listener](listener.blood) exports `ServerOptions` and `listen`. Start with the [example application](../../examples/blood).
 
-Eight scoped workers share a loopback listener by default. Each owns one connection at a time. `max_body_bytes` limits each request to 16 MiB by default. `max_buffered_body_bytes` sets a [shared reservation limit](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) of 128 MiB by default. A chunked upload reserves the per-request limit. Header, body and write deadlines apply to I/O. Handler execution has no deadline. `drain_timeout_ms` bounds the wait for late bytes after shutdown and `accept_retry_ms` controls the delay after an accept error. See [limits.blood](limits.blood) for the profile ceilings.
+Eight scoped workers share a loopback listener by default. Each owns one connection at a time. `max_body_bytes` limits each request to 16 MiB by default. `max_buffered_body_bytes` sets a [shared reservation limit](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) of 128 MiB by default. A buffered chunked upload reserves the per-request limit. Header, body and write deadlines apply to I/O. Handler execution has no deadline. `drain_timeout_ms` bounds the wait for late bytes after shutdown and `accept_retry_ms` controls the delay after an accept error. See [limits.blood](limits.blood) for the profile ceilings.
 
 The parser uses a [request policy](request.blood) selected at compile time. Public handlers receive the validated target and ordered fields. The [loopback fixture](fixture.blood) supplies its own resource table, conditional headers and CONNECT destination policy. Its four workers use the same bind, accept, retry and drain code. The public listener uses scoped forks because Blood’s `run_workers` groups indices above 64 onto sequential runs. A worker waiting for a connection may never return to serve the next index. A request for `/health` has no special meaning to a library handler.
 
@@ -19,6 +19,31 @@ Implement `wire.Handler` on a shareable type and provide `std.tasks.PoolTasks` a
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 
 Buffered handlers build the full body in `Response.body`. For a fixed-length response, the writer appends the body to the encoded head if it fits in the spare buffer capacity. Otherwise it passes both buffers to `Net.send_vectored2`, avoiding a second body copy. A short write resumes at the first unsent byte under the original deadline. Buffered chunked responses still assemble the body and trailer block in the output buffer.
+
+## Reading a request as it arrives
+
+Choose streaming in `wire.Handler.stream_request` using the validated head, before admission and 100 Continue. Keep `handle` for ordinary buffered requests. In `handle_stream` the body and trailer vectors on `req` are empty. A known length may be zero. Chunked requests supply `.None`.
+
+```blood
+fn stream_request(_app: App, _req: wire.Request) -> bool { true }
+
+fn handle_stream(_app: App, _req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+    read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+    let prefix = std.bytes.Bytes.new()
+    match read(mut prefix, .Read(1)) {
+        .Failed => return,
+        .End(_) => { res.status = 204; return },
+        .Data(_) => {},
+    }
+    if read(mut prefix, .Drain) is .End(_) {
+        res.body = move prefix
+    }
+}
+```
+
+The [callback](request_body.blood) appends to the destination. Supply a positive limit and clear or consume the buffer between reads to bound application memory. Drain skips bytes and validates framing. The first `.End(fields)` transfers any trailers. A failed read remains failed. [See the executable handler](../../tests/library/blood/request_body.blood).
+
+The server checks the original body deadline during reads and after this callback returns. Application work must cooperate. The library reserves no buffered body capacity on this path. [Why returning early closes the connection](../../spec/REQUEST-END.md).
 
 ## Streaming a response
 

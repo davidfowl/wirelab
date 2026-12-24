@@ -1,6 +1,8 @@
-//! HTTP/1.1 API with buffered requests and buffered or streaming responses. The caller owns routing.
+//! HTTP/1.1 API with buffered and streaming requests and responses. The caller owns routing.
 mod capability;
 mod connection;
+mod request_body;
+pub use request_body::RequestBody;
 mod source;
 pub use source::ClientUpload;
 mod client_handoff;
@@ -45,6 +47,10 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn request_close(closing: bool, complete: bool) -> u8 {
+        if closing || !complete { 1 } else { 0 }
+    }
+
     pub fn source_window(chunked: bool, left: usize, cap: usize) -> usize {
         if chunked && left == 0 { 1 } else { left.min(cap) }
     }
@@ -471,11 +477,25 @@ impl Server {
         )
     }
 
-    pub fn serve_connection(&self, socket: TcpStream, handler: impl FnMut(Request) -> Response) -> Option<()> {
-        self.drive(socket, handler, None)
+    pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
+        self.drive(socket, true, |request, _| handler(request), None)
     }
 
-    fn drive(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response,
+    /// Dispatch after head validation. Read or drain the body for reuse.
+    pub fn serve_streaming(&self, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
+        -> io::Result<()> {
+        phase::serve(&self.listener, self.protocol.options.workers,
+            self.protocol.options.accept_retry_delay,
+            |socket| self.serve_connection_streaming(socket, &handler))
+    }
+
+    pub fn serve_connection_streaming(&self, socket: TcpStream,
+        handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response) -> Option<()> {
+        self.drive(socket, false, handler, None)
+    }
+
+    fn drive(&self, socket: TcpStream, buffer: bool,
+             mut handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response,
              worker: Option<&shutdown::Worker<'_>>) -> Option<()> {
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
@@ -483,7 +503,7 @@ impl Server {
         socket.set_write_timeout(Some(self.protocol.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
         // Both normal completion and early error replies own the same teardown.
-        let outcome = self.protocol.session(&mut reader, &mut handler, worker);
+        let outcome = self.protocol.session(&mut reader, buffer, &mut handler, worker);
         phase::finish_output(reader.get_mut(), self.protocol.options.drain_timeout);
         outcome
     }
@@ -501,7 +521,13 @@ impl ServerProtocol {
     pub fn serve_transport<T: ServerTransport>(&self, transport: T, mut handler: impl FnMut(Request) -> Response)
         -> Option<()> {
         transport.write_timeout(self.options.write_timeout).ok()?;
-        self.session(&mut BufReader::new(transport), &mut handler, None)
+        self.session(&mut BufReader::new(transport), true, &mut |request, _| handler(request), None)
+    }
+
+    pub fn serve_transport_streaming<T: ServerTransport>(&self, transport: T,
+        mut handler: impl FnMut(Request, &mut RequestBody<'_, T>) -> Response) -> Option<()> {
+        transport.write_timeout(self.options.write_timeout).ok()?;
+        self.session(&mut BufReader::new(transport), false, &mut handler, None)
     }
 
     fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
@@ -512,7 +538,8 @@ impl ServerProtocol {
         Some(Reservation { available: &self.available, bytes })
     }
 
-    fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, handler: &mut impl FnMut(Request) -> Response,
+    fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
+               handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>) -> Response,
                worker: Option<&shutdown::Worker<'_>>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
@@ -554,34 +581,42 @@ impl ServerProtocol {
             if let Some(slot) = worker { slot.phase(true)?; }
             // Local admission policy before RFC 9110 §10.1.1 Continue. Chunk
             // sizes are unknown until decoding. Hold capacity through output.
-            let bytes = if h.mode == policy::Mode::Chunks { limit } else { h.size };
+            let bytes = if !buffer { 0 } else if h.mode == policy::Mode::Chunks { limit } else { h.size };
             let Some(_reservation) = self.reserve(bytes) else {
                 return date::reject(reader.get_mut(), "503 Service Unavailable");
             };
             if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
                 reader.get_mut().write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
             }
-            let mut body = Vec::new();
-            // RFC 9112 §9.3 requires reading the whole request or closing. Even an
-            // application that ignores the body must never inherit a partial read
-            // as the next request (CVE-2022-22720, evidence/DRAIN.md).
-            let mut payload = Phase::new(reader, self.options.body_timeout);
-            let Some(trailers) = message::pump_bounded(&mut payload, &h, &mut body, limit) else {
-                if payload.timed_out { return None; }
-                return date::reject(reader.get_mut(), "400 Bad Request");
-            };
             if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             let head_only = h.method == "HEAD";
             let nominated = h.nominates(b"te");
-            // RFC 9112 §9.3.2. Finish the handler before the next dispatch.
-            // Ordering writes alone can hide a stale GET (spec/PIPELINING.md).
+            let payload = Phase::new(reader, self.options.body_timeout);
+            let mut input = RequestBody::new(payload, &h, limit);
+            let mut body = Vec::new();
+            let mut trailers = Vec::new();
+            if buffer {
+                if !input.collect_into(&mut body, &mut trailers) {
+                    if input.timed_out() { return None; }
+                    return date::reject(reader.get_mut(), "400 Bad Request");
+                }
+                if worker.is_some_and(|slot| slot.cancelled()) { return None; }
+            }
+            // RFC 9112 §9.3.2. Dispatch is sequential even when a successor
+            // is already buffered (spec/PIPELINING.md).
             let response = handler(Request {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
                 upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },
-            });
-            // RFC 9112 §9.6. Announce closure if the head is still ours.
-            let close = close || worker.is_some_and(|slot| slot.stopping());
+            }, &mut input);
+            // RFC 9112 §9.3, CVE-2022-22720. A failed drain overrides a
+            // handler response. Normal early return must announce closure.
+            if let Some(status) = input.failure() {
+                if input.timed_out() { return None; }
+                return date::reject(reader.get_mut(), status);
+            }
+            let close = outbound::request_close(close, input.is_complete()) != 0
+                || worker.is_some_and(|slot| slot.stopping());
             if response.switch.is_some() {
                 if close || !eligible { return date::reject(reader.get_mut(), "500 Internal Server Error"); }
                 let Some(head) = response.switching_head(tunnel, self.options.upgrade_protocol.as_deref()) else {

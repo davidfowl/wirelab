@@ -77,13 +77,7 @@ priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
             if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 0 }
             left = rx.len()
         } else if req.chunked {
-            if line(peer, mut rx, mut scratch, until)? != 0 { return 400 }
-            // RFC 9112 §7.1.1 recommends an aggregate extension limit. Many tiny
-            // chunks can fit the body budget. Charge each size line and both CRLFs
-            // separately, even for the last chunk (CVE-2024-22019, evidence/METADATA.md).
-            if scratch.len()+4 > overhead { return 400 }
-            overhead -= scratch.len()+4
-            let .Some(n) = chunk_size(scratch.view_of()) else { return 400 }
+            let .Some(n) = next_chunk(peer, mut rx, mut scratch, mut overhead, until)? else { return 400 }
             // The zero chunk starts the trailer section (RFC 9112 §7.1). Require
             // its final blank line before reuse, even with no fields. CVE-2023-46589,
             // spec/TRAILERS.md. A trailer error ends this exchange.

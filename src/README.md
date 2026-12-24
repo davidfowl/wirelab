@@ -4,7 +4,7 @@
 
 Start with a [consumer](../examples) and follow its callback into [C#](csharp/HttpServer.cs), [Blood](blood/application.blood) or [Rattle](rattle/src/lib.rs). See the [findings index](../docs) for the decisions behind the code comments.
 
-For [streaming server input](csharp/Http11#reading-a-request-as-it-arrives), use the three-argument .NET handler. Blood and Rattle still buffer incoming requests in their public APIs.
+To [stream server input](../spec/REQUEST-END.md), use the [async C# handler](csharp/Http11#reading-a-request-as-it-arrives), [Blood read callback](blood#reading-a-request-as-it-arrives) or [borrowed Rattle reader](rattle#reading-a-request-as-it-arrives). Complete the read or explicitly drain the remainder to keep the connection eligible for reuse.
 
 For streaming server output, start with [C#](csharp/Http11#streaming-a-response), [Blood](blood#streaming-a-response) or [Rattle](rattle#streaming-a-response). Each producer writes application bytes. The library owns framing and [the final decision to reuse or close](../spec/OUTBOUND.md#can-a-failed-writer-recover).
 

@@ -157,3 +157,7 @@ byte for byte. The two programs returned all 48 decisions expected by
 Lean. The script uses the same compiler, logic, external dependencies,
 host and checked standard library in each run. This leaves reproducibility
 of those dependencies and portability to other hosts open.
+
+## Server request completion
+
+The [handler](../src/rattle/src/lib.rs) calls the [outbound decision](../src/rattle/outbound/src/lib.rt) after checking for a read error. The native theorem requires closure on incomplete input and preserves eligibility on a completed request without another close reason. The [mutations](check-native-grant.py) include always closing under both the full and weakened contracts. [Lean checks the clauses](../lean/RequestEndNative.lean) independently. Neither check establishes that [the reader](../src/rattle/src/request_body.rs) computes completion correctly. [Replay the proof and socket checks](../spec/REQUEST-END.md#reproduce).

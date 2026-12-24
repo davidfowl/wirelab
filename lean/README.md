@@ -4,7 +4,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 
 | Topic | Start here | Connection to executable code |
 | --- | --- | --- |
-| [Server request completion](../spec/REQUEST-END.md) | [RequestEnd](RequestEnd.lean) | [Release decision](RequestEndIL.lean) · [mutated build](../evidence/check-request-end.py) |
+| [Server request completion](../spec/REQUEST-END.md) | [RequestEnd](RequestEnd.lean) | [Rattle and Blood](RequestEndNative.lean) · [extraction and controls](../evidence/check-request-end-native.py) · [Release decision](RequestEndIL.lean) · [mutated build](../evidence/check-request-end.py) |
 | [Source cursor](../spec/UPLOAD-SOURCE.md) | [SourceRead](SourceRead.lean) | [Rattle and Blood](SourceReadNative.lean) · [native controls](../evidence/check-source-native.py) · [SourceReadIL](SourceReadIL.lean) · [compiled .NET control](../evidence/check-source-read.py) |
 | [Streaming downloads](../spec/DOWNLOAD.md) | [Download](Download.lean) | [ResetContent](ResetContent.lean) · [Late guard control](../evidence/check-download.py) |
 | Line endings | [StrictLine](StrictLine.lean) | [LineBridge](LineBridge.lean) · [StrictLineIL](StrictLineIL.lean) |

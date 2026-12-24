@@ -1,7 +1,7 @@
 //! Graceful stop on Linux. See spec/SHUTDOWN.md for admission and expiry.
 #[cfg(not(feature = "contracts"))]
 use super::outbound;
-use super::{phase::Budget, Request, Response, Server};
+use super::{phase::Budget, Request, RequestBody, Response, Server};
 use std::io;
 use std::net::{Shutdown, TcpStream};
 use std::os::fd::OwnedFd;
@@ -125,7 +125,7 @@ impl Worker<'_> {
         Some(())
     }
 
-    fn run(&self, server: &Server, handler: &impl Fn(Request) -> Response) {
+    fn run(&self, server: &Server, buffer: bool, handler: &impl Fn(Request, &mut RequestBody<'_>) -> Response) {
         let shared = &self.control.shared;
         while !self.stopping() {
             let accepted = server.listener.accept().and_then(|(socket, _)| {
@@ -139,7 +139,7 @@ impl Worker<'_> {
                         if state.stopped.is_some() { break; }
                         state.slots[self.index] = Some(Peer { socket: duplicate, active: false });
                     }
-                    let _ = server.drive(socket, handler, Some(self));
+                    let _ = server.drive(socket, buffer, handler, Some(self));
                     shared.state.lock().unwrap().slots[self.index] = None;
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -167,12 +167,22 @@ impl GracefulServer {
     pub fn shutdown_handle(&self) -> ShutdownHandle { self.control.clone() }
 
     pub fn serve(self, handler: impl Fn(Request) -> Response + Sync) -> io::Result<ShutdownResult> {
+        self.run(true, |request, _| handler(request))
+    }
+
+    pub fn serve_streaming(self, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
+        -> io::Result<ShutdownResult> {
+        self.run(false, handler)
+    }
+
+    fn run(self, buffer: bool, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
+        -> io::Result<ShutdownResult> {
         let server = &self.server;
         let handler = &handler;
         std::thread::scope(|scope| {
             for index in 0..server.protocol.options.workers {
                 let worker = Worker { control: &self.control, index };
-                if let Err(e) = std::thread::Builder::new().spawn_scoped(scope, move || worker.run(server, handler)) {
+                if let Err(e) = std::thread::Builder::new().spawn_scoped(scope, move || worker.run(server, buffer, handler)) {
                     // The failed spawn drops its worker. Exclude the remaining
                     // unstarted slots and bound any operations already in flight.
                     self.control.shared.state.lock().unwrap().workers -= server.protocol.options.workers - index - 1;

@@ -374,6 +374,19 @@ def observe_request(reader, port, index, method, expected):
     equal(reader.read(len(body)), body, "request content")
 
 
+def observe_client_close(reader, case):
+    # RFC 9110 §15.3.6. The positive length alone lets the client reject
+    # this 205. Closing with its last byte unread can produce a TCP reset.
+    # Keep this exception after all writes and before checking exit/stdout.
+    try:
+        extra = reader.read(1)
+    except ConnectionResetError:
+        if case["id"] != "client-api.nonempty-reset":
+            raise
+        return
+    equal(extra, b"", "unexpected request after final input")
+
+
 def client(case, listener, command):
     port = listener.getsockname()[1]
     command = [str(port) if arg == "{port}" else arg for arg in command]
@@ -391,7 +404,7 @@ def client(case, listener, command):
                 # A framed closing response must be sufficient before transport EOF.
                 if not case.get("holdOpen"):
                     peer.shutdown(socket.SHUT_WR)
-                equal(reader.read(1), b"", "unexpected request after final input")
+                observe_client_close(reader, case)
             stdout, _ = proc.communicate(timeout=TIMEOUT)
             equal(proc.returncode, case["exit"], "client exit")
             equal(stdout, wire(case["stdout"]), "published messages")

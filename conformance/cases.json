@@ -495,6 +495,7 @@
     },
     {
       "id": "client-api.nonempty-reset",
+      "holdOpen": true,
       "rfc": ["9110#15.3.6", "9112#6.3"],
       "rule": "A 205 with decoded content cannot be published. Do not send the successor.",
       "methods": ["GET", "GET"],

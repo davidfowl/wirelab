@@ -123,7 +123,7 @@ sequenceDiagram
 
 [Admission.tla](../tla/Admission.tla) explores three competing decisions, including reads that fail and writes that finish. A decision using an old snapshot admits too much. Early return and failure to return a charge break accounting. With only the upper bound and eventual completion, the leaking server passes. See the [portable controls](../conformance#3-connect-an-implementation-to-a-proof) for assumptions and commands. The [socket checks](../tests/library/admission.py) exercise competing heads and paused producers in all three public libraries. Their interleavings are samples.
 
-These reservations apply to buffered handlers. The [.NET streaming handler](REQUEST-END.md) reads into application memory and takes no decoded-body reservation. Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A timed-out handler can retain its input. See the [four-upload measurements](../bench/UPLOADS.md).
+These reservations apply to buffered handlers. The [streaming handlers](REQUEST-END.md) in all three libraries read into application memory and take no decoded-body reservation. Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A timed-out handler can retain its input. See the [four-upload measurements](../bench/UPLOADS.md).
 
 ### Can another request release a paused response?
 

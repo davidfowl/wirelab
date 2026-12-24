@@ -1,0 +1,81 @@
+//! The application may stop at a prefix. Only the parser can certify the end.
+use crate::{message, phase::Phase, policy::Mode, Fields, TimedRead};
+use std::net::TcpStream;
+use std::io::{self, BufRead, Read};
+
+/// Decoded input borrowed for the handler call. In streaming handlers
+/// Request.body and Request.trailers stay empty. Use this reader for both.
+pub struct RequestBody<'a, T = TcpStream> {
+    source: Phase<'a, T>,
+    length: Option<usize>,
+    left: usize,
+    chunks: message::Chunks,
+    trailers: Option<Fields>,
+    failed: bool,
+}
+
+impl<'a, T: TimedRead> RequestBody<'a, T> {
+    pub(super) fn new(source: Phase<'a, T>, head: &message::Head, limit: usize) -> Self {
+        let length = if head.mode == Mode::Chunks { None } else { Some(head.size) };
+        Self { source, length, left: length.unwrap_or(0), chunks: message::Chunks::new(limit),
+            trailers: if length == Some(0) { Some(Vec::new()) } else { None }, failed: false }
+    }
+
+    pub fn content_length(&self) -> Option<usize> { self.length }
+    pub fn is_complete(&self) -> bool { self.trailers.is_some() }
+    pub fn trailers(&self) -> Option<&Fields> { self.trailers.as_ref() }
+
+    pub(super) fn timed_out(&self) -> bool { self.source.timed_out }
+
+    pub(super) fn failure(&self) -> Option<&'static str> {
+        if !self.failed { None }
+        else if self.chunks.too_large { Some("413 Content Too Large") }
+        else { Some("400 Bad Request") }
+    }
+
+    // Set the failure latch before reading. An error can consume a partial
+    // line. Retrying from that position cannot restore the original framing.
+    fn step(&mut self, limit: usize, accept: impl FnOnce(&[u8])) -> io::Result<usize> {
+        if self.failed { return Err(io::ErrorKind::InvalidData.into()); }
+        if self.is_complete() || limit == 0 { return Ok(0); }
+        self.failed = true;
+        if self.left == 0 {
+            self.left = self.chunks.next(&mut self.source).ok_or(io::ErrorKind::InvalidData)?;
+            if self.left == 0 {
+                let fields = message::read_trailers(&mut self.source).ok_or(io::ErrorKind::InvalidData)?;
+                self.trailers = Some(fields);
+                self.failed = false;
+                return Ok(0);
+            }
+        }
+        let bytes = self.source.fill_buf()?;
+        let n = bytes.len().min(self.left).min(limit);
+        if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+        accept(&bytes[..n]);
+        self.source.consume(n);
+        self.left -= n;
+        if self.left == 0 && self.length.is_some() { self.trailers = Some(Vec::new()); }
+        self.failed = false;
+        Ok(n)
+    }
+
+    /// Validate and discard unread bytes under the original body deadline.
+    pub fn drain(&mut self) -> io::Result<()> {
+        while !self.is_complete() { self.step(usize::MAX, |_| {})?; }
+        Ok(())
+    }
+
+    pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields) -> bool {
+        while !self.is_complete() {
+            if self.step(usize::MAX, |part| body.extend_from_slice(part)).is_err() { return false; }
+        }
+        if let Some(fields) = &mut self.trailers { std::mem::swap(fields, trailers); }
+        true
+    }
+}
+
+impl<T: TimedRead> Read for RequestBody<'_, T> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        self.step(dst.len(), |part| dst[..part.len()].copy_from_slice(part))
+    }
+}

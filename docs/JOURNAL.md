@@ -1746,3 +1746,17 @@ Kestrel and Go make [different choices about consuming unread data](../spec/REQU
 Our original safety question allowed a trivial implementation that closed every connection. [Lean](../lean/RequestEnd.lean) shows why, and TLC accepts exactly that change when we omit Useful. The new rule requires preserving eligibility after a complete persistent request too. Reversing the compiled .NET decision broke both the Lean check and the [TCP replay](../conformance#stream-a-request-into-a-handler). The decoder still has to supply the correct completion flag.
 
 For a 1 MiB fixed body the [allocation experiment](../bench/csharp#reading-a-request-body) measured 1,712 managed bytes per streaming request against 1,050,626 buffered. The reader reused an 8 KiB application destination. We still need to measure readers that suspend, and applications that retain data. Blood and Rattle still buffer incoming public requests.
+
+## 136 · Can a correct server close every connection?
+
+The first [request completion contract](../spec/REQUEST-END.md#what-does-a-passing-proof-miss) said to close on incomplete input or an existing close reason. We removed the remaining clause and replaced the decision with a constant. Native Rattle proved the changed program. Lean rejected the incomplete contract against an independent definition of eligibility. The missing clause encodes a useful service guarantee we chose. HTTP still permits the connection to close for other reasons.
+
+The [Blood handler](../src/blood/request_body.blood) receives a read callback. In [native Rattle](../src/rattle/src/request_body.rs) the checker could not justify lending the transport through a mutable trait object for the handler’s lifetime. Keeping the concrete transport type in the reader let the handler borrow it directly. Both readers retain a failure after a partial read and override a handler that ignores it. Our proof covers the last decision given correct flags. We still owe the proof connecting those flags to every consumed byte.
+
+All three servers passed the same [48 schedules](../conformance#stream-a-request-into-a-handler). The peer withholds the first byte until dispatch and the suffix until the first read. [Draining 1 MiB](../bench/REQUEST-READERS.md) increased final median RSS by less than 0.17 MiB compared with 64 KiB for every server and framing in this run. That observation gives us a reason to measure many concurrent uploads next.
+
+### The observer made a stronger assumption than HTTP
+
+The first full replay failed on the existing client case for a 205 with a positive length. Native Rattle can reject the response at the head. If the final content byte arrives separately, closing with unread data can reset the connection. In 500 repetitions with the peer withholding FIN, the old observer failed 73 times while reading for a successor. It required a clean FIN even for this rejection.
+
+The [revised observer](../conformance/run.py) still sends the entire response, checks for successor bytes and verifies the client exit and empty output. Only the final read for this invalid response also allows reset. All 500 repetitions passed with whole and bytewise writes. A [control](../conformance/test_runner.py) rejects a successor byte and a reset on a normal closing response. This was an observer defect. We changed no client code.

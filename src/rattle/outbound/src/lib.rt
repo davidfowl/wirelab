@@ -211,3 +211,14 @@ pub fn source_window(chunked: bool, left: usize, cap: usize) -> usize
     else if left < cap { left }
     else { cap }
 }
+
+// RFC 9112 §9.3. Handler completion cannot replace the request boundary.
+// A completed request must remain eligible absent independent close reasons.
+#[total]
+pub fn request_close(closing: bool, complete: bool) -> u8
+    ensures { closing ≡ true → result ≡ 1 }
+    ensures { complete ≡ false → result ≡ 1 }
+    ensures { closing ≡ false → complete ≡ true → result ≡ 0 }
+{
+    if closing || !complete { 1 } else { 0 }
+}
