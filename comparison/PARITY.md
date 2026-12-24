@@ -1,0 +1,58 @@
+# How close are the public libraries to other HTTP/1.1 stacks?
+
+**We have demonstrated interoperability for particular exchanges. We have not established feature parity or a security ranking.** Compare the role an application actually needs. Kestrel is a server, Go supplies both roles, and nginx also forwards messages. A reverse proxy has obligations that an origin never encounters. The comparison below concerns HTTP/1.1 only.
+
+## A feature that passes on the wire and is missing from the API
+
+A Go server sends two 103 Early Hints sections. The first has one Link, the second has two. The handler explicitly removes Link before returning a 200. A second GET receives another 200. The [Go test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7251-L7269) motivated [our loopback comparison](hints/main.go). We added a distinct final field and a second request.
+
+```mermaid
+sequenceDiagram
+    participant S as Go origin
+    participant C as Client
+    participant A as Application
+    C->>S: GET /1
+    S-->>C: 103 Link a
+    C-->>A: Go trace sees a
+    S-->>C: 103 Link a, Link b
+    C-->>A: Go trace sees a and b
+    S-->>C: 200 X-Result /1
+    C-->>A: All four clients return /1 without Link
+    C->>S: GET /2
+    S-->>C: 200 X-Result /2
+    C-->>A: All four clients return /2 without Link
+```
+
+Build the [three client examples](../examples/client) and run from the repository root with Go 1.27.5.
+
+```sh
+go run comparison/hints/main.go
+```
+
+On loopback the Go trace received both sections in order. Blood, native Rattle and .NET 11 each published the right final fields and bodies with no leaked Link. The public examples print the final and trailer sections. Inspection of the underlying [C#](../src/csharp/Response.cs), [Blood](../src/blood/connection.blood) and [Rattle](../src/rattle/src/connection.rs) APIs established the missing callback. The wire test alone cannot tell whether a callback exists.
+
+[RFC 9110 §15.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2) requires clients to handle informational responses. It permits ignoring unexpected ones. [RFC 9112 §9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) keeps the request outstanding. Exposing a hint to application code is an additional capability. A server can also implement the protocol without generating optional hints.
+
+## What would close the gaps?
+
+Each reference points to the source revision inspected. These are selected comparisons. They are independent of the [RFC acceptance matrix](../docs/COVERAGE.md). A package-level convenience or local deployment policy does not become an RFC requirement because another product offers it.
+
+| Role and reference | Current public boundary in all three | Acceptance test for the next capability |
+|---|---|---|
+| Server informational replies. [Node writeEarlyHints](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L406) and [Go WriteHeader](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L148-L162) | The server can grant 100 Continue and negotiate 101. A handler cannot send the two 103 sections above. | Run the Go trace client against each project origin. Observe both snapshots before the final response. Fail a hint write and check that a second status cannot follow a partial head. |
+| Client informational delivery. [Go trace](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/httptrace/trace.go#L108-L112) | Bounded interim processing. No application notification for each hint. | Add an observer to each public client. Check both snapshots, cancellation, quota and the method retained for the final. Repeat with HEAD and a queued GET. |
+| Client request trailers. [Go Request.Trailer](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request.go#L343-L365) | A handler can receive request trailers. The general upload APIs cannot supply them. | Stream chunks, send a declared trailer at EOF and verify separate delivery followed by GET. Reject forbidden fields and incomplete sources without emitting a successful end. |
+| Forward proxy request targets. [Go WriteProxy](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request.go#L667-L676) | [CONNECT](../spec/CONNECT.md) can name a different destination. Ordinary sends support origin form and OPTIONS *. They cannot serialize an absolute URI for a forwarding proxy. | Give the transport peer and target different authorities. Check the absolute target and Host at a local proxy against [RFC 9112 §3.2.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.2). Test an explicit port, omitted port and bracketed literal. |
+| Server concurrent request and response streams. [Go EnableFullDuplex](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L516) | The [request reader](../spec/REQUEST-END.md) belongs to the handler. Response production starts after it returns. Our [client duplex tests](../evidence/DUPLEX.md) cover the opposite role. | Withhold the last request bytes until the first response bytes arrive. Exercise cancellation in each direction. Verify the next request never consumes incomplete content. |
+| Client connection management. [Go Transport](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L64-L91) | Callers own connection selection. One reusable connection supports a bounded pipeline. The [retry experiments](../evidence/RETRY.md) do not deliver a pool. | Use distinct origins and limits. Check idle expiry, cancellation while waiting, stale connections, no cross-origin reuse and no replay of an unrepeatable upload. |
+| Server resource policies. [Kestrel request size](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L149-L160) and [data rate](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L354-L366) | Fixed body ceilings, phase deadlines and aggregate reservations for buffered requests. These policies can reject a large, steadily progressing transfer. | Document supported sizes and rates. Compare a healthy long stream with an idle stream under the same concurrency and memory budget. Measure progress of unrelated clients and recovery. |
+
+The request serializers are [C#](../src/csharp/ClientWire.cs), [Blood](../src/blood/connection.blood) and [native Rattle](../src/rattle/src/connection.rs). The handler contracts are [C#](../src/csharp/HttpServer.cs), [Blood](../src/blood/application.blood) and [native Rattle](../src/rattle/src/lib.rs). Separate direct fixtures exercise other behaviors. Counting those as public features would overstate coverage.
+
+## How would we know the approach helped?
+
+Start with a named role, a workload and a specific failure class. Freeze reference versions, options, supported inputs and acceptance criteria before measuring. Record unsupported behavior separately. Refusing every request would eliminate whole classes of failures and produce a useless library.
+
+* **Correctness and security.** The [ledger](../evidence/CVE-TESTS.md) samples 24 published cases. It has no denominator for all existing bugs. We read production source and tests, so describe this as an independent implementation informed by prior work. For each rule, check a valid neighbor, a failure, the next exchange and a deliberately wrong local build. Record proof assumptions, code paths outside the proof and independent review. A historical fix may already be in every current reference. Reproducing it earns no comparative win.
+* **Efficiency.** Match the successful work and validation rules. Compare CPU per completed request, allocated bytes, resident memory and tail latency under fixed offered load. Show the raw paired trials and run the correctness checks on the measured artifacts. Keep regressions visible even when another metric improves. [The small-response experiment](../bench/LIBRARY.md) has one outstanding request and cannot establish capacity.
+* **Decision.** If comparable builds show no improvement in the chosen metric, record that result. Revisit the design or narrow the claim. A proof can explain why a particular defect cannot occur under explicit assumptions. It cannot measure the rate of unknown defects, the effect of deployment choices or the speed of the shipped program.

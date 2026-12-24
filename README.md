@@ -10,7 +10,7 @@ Three HTTP/1.1 libraries built from scratch over TCP share one [specification](s
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [Http11Probe and HTTP Arena](comparison/VALIDATION.md) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
-**Research status** · [What counts as done and what blocks production](docs/READINESS.md)
+**Research status** · [Which features do other HTTP/1.1 stacks expose?](comparison/PARITY.md) · [What counts as done and what blocks production](docs/READINESS.md)
 
 ## Test a new HTTP implementation
 

@@ -2,6 +2,7 @@
 
 The standalone HTTP/1.1 servers and clients live in [src](../src). This directory contains the reference programs used in experiments.
 
+- [Feature parity](PARITY.md) compares the public APIs and runs two Early Hints through four clients.
 - [Http11Probe and HTTP Arena](VALIDATION.md) compares two published checks with our consumer tests and the protocol rules behind them.
 - [CONNECT through nginx](connect) checks distinct destinations and a closing 200 for all nine pairs.
 - [Upgrade through nginx and Go](upgrade) checks whether replies survive a client half-close after two pipelined requests.
