@@ -4,6 +4,8 @@
 
 **All seven servers answered an independent client with output still queued for the slow reader.** In each of 32 pressure trials we observed at least 3,792,896 bytes in the slow connection's server-side TCP send queue at both ends of the measurement. The queue size was unchanged between the two samples in every trial. All pipelines drained in order when reading resumed.
 
+The [six-reader follow-up](occupancy) adds two paced request streams, closes the paused connections without draining and checks eight live replacements.
+
 ## What did the other client pay?
 
 The table shows medians across four pairs per configuration. Read each arrow as **no slow client → one paused reader**. CPU includes all threads of the server process. Probe p99 is the median of the four run-level 99th percentiles. RSS is process resident memory sampled at the end of the probe interval, before the slow connection drains. The last column is the lowest observed TCP send queue size across the eight pressure samples per configuration. Those kernel buffers are outside process RSS.

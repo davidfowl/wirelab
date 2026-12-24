@@ -1,5 +1,7 @@
 # HTTP/1.1 performance experiments
 
+[Six paused readers](occupancy) measures CPU, RSS, scheduled latency and recovery for two concurrent streams on C#, Blood, native Rattle and Kestrel. Both runs include the driver's lateness.
+
 [Matched server comparison](paired) runs the same two GET handlers against C# and Kestrel on .NET 11. It records server CPU, managed allocations, peak RSS, throughput and latency. The [byte reader comparison](paired/reader) found lower C# CPU in all 24 pairs with Kestrel. C# still allocated about three times as much per small reply. The increase in large-response p99 against the previous revision [reversed on a repeat run](paired/reader#does-the-64-kib-latency-increase-repeat).
 
 [Native Rattle writes](rattle) compares three streaming modes before and after batching each chunk. A separate Linux trace counts the sends and timeout updates.

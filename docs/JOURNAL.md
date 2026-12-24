@@ -1940,3 +1940,9 @@ The [original check](../spec/CONNECTIONS.md#what-if-the-client-stops-reading) es
 We split disconnect, cleanup and release in [TLA+](../tla/Recovery.tla). Releasing early still satisfied the capacity and progress requirements once we removed the cleanup rule. [Lean](../lean/Pressure.lean) accounts for admissions and releases at every finite prefix. The [socket test](../spec/CONNECTIONS.md#when-can-a-listener-reuse-a-slot) checks eight combinations of order and outcome at the configured listener limits. All three servers passed. The test can see the responses and reuse. It cannot tell whether a worker finished cleanup before returning its slot.
 
 Rattle had a separate startup problem. A worker could block in accept before another launch failed, leaving a scoped join waiting. The ordinary listener now admits workers only after the last successful launch. The [fault injection](../evidence/check-rattle-startup.py) forces a failure after one real worker starts. Setting readiness true prematurely lets that worker enter the loop. This check uses rustc. The native server ran the ordinary success path with cached compiler dependencies.
+
+## 159 · Were the servers really faster with six paused readers?
+
+[Every scheduled p99](../bench/occupancy) fell when we paused six readers. That held for both request streams on all four servers, even after moving the driver to a separate CPU. Then we looked at when each GET started. That delay also fell in every comparison. Each stream can only issue its next request once the previous response finishes. Its lag includes both missed wakeups and waiting behind prior requests.
+
+We kept the original schedule and both recordings. Every paused peer had queued output at both samples. Every server handled eight live replacements after each interval and returned to its starting socket count. We still need longer trials, independent load generation and allocation measurements to explain the CPU and RSS changes.
