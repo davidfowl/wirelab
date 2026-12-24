@@ -240,6 +240,9 @@ impl Server {
     }
 
     pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
+        // The header and body can be separate small writes. Avoid waiting for
+        // a delayed ACK before completing a response on a reused connection.
+        socket.set_nodelay(true).ok()?;
         socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
         for index in 0..self.options.max_requests {

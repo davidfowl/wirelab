@@ -1,5 +1,9 @@
 # HTTP/1.1 performance experiments
 
+Start with [CPU, memory and latency across seven servers](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
+
+## Protocol fixtures
+
 From the project root, use the builds that passed the conformance suite.
 [setup.sh](setup.sh) installs the checksum-pinned Go driver toolchain locally.
 

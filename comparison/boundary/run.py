@@ -372,6 +372,24 @@ http {{
     return [str(binary.resolve()), "-p", str(prefix) + "/", "-c", str(config)]
 
 
+def programs(work, go_origin=None, nginx=None, libraries=True):
+    commands = {}
+    if go_origin and nginx:
+        commands.update({
+            "Kestrel": ["dotnet", str(HERE / "kestrel/bin/Release/net11.0/Origin.dll"), str(PORTS["Kestrel"])],
+            "Go": [str(go_origin.resolve()), str(PORTS["Go"])],
+            "Node": ["node", str(HERE / "origin.mjs"), str(PORTS["Node"])],
+            "nginx": nginx_command(nginx, work, PORTS["nginx"]),
+        })
+    if libraries:
+        commands.update({
+            "C#": ["dotnet", str(HERE / "csharp/bin/Release/net11.0/Store.dll"), str(PORTS["C#"])],
+            "Blood": [str(HERE / "blood/store"), str(PORTS["Blood"])],
+            "Rattle": [str(ROOT / "src/rattle/bazel-bin/store"), str(PORTS["Rattle"])],
+        })
+    return commands
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nginx", type=Path)
@@ -388,23 +406,12 @@ def main():
     if not args.libraries_only and not (args.nginx and args.go_origin):
         parser.error("supply --nginx and --go-origin for the production comparison")
     with tempfile.TemporaryDirectory() as work:
-        commands = {}
+        commands = programs(Path(work)) if args.libraries_only else programs(
+            Path(work), args.go_origin, args.nginx, args.include_libraries)
         subprocess.run(["dotnet", "--list-runtimes"], check=True)
         if not args.libraries_only:
-            commands.update({
-                "Kestrel": ["dotnet", str(HERE / "kestrel/bin/Release/net11.0/Origin.dll"), str(PORTS["Kestrel"])],
-                "Go": [str(args.go_origin.resolve()), str(PORTS["Go"])],
-                "Node": ["node", str(HERE / "origin.mjs"), str(PORTS["Node"])],
-                "nginx": nginx_command(args.nginx, Path(work), PORTS["nginx"]),
-            })
             for command in (["go", "version", str(args.go_origin)], ["node", "--version"], [str(args.nginx.resolve()), "-v"]):
                 subprocess.run(command, check=True)
-        if args.include_libraries or args.libraries_only:
-            commands.update({
-                "C#": ["dotnet", str(HERE / "csharp/bin/Release/net11.0/Store.dll"), str(PORTS["C#"])],
-                "Blood": [str(HERE / "blood/store"), str(PORTS["Blood"])],
-                "Rattle": [str(ROOT / "src/rattle/bazel-bin/store"), str(PORTS["Rattle"])],
-            })
         cases = list(examples())
         sequences = histories() if args.histories else []
         if args.offers:

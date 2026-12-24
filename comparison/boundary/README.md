@@ -6,6 +6,8 @@
 
 **595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
 
+The [CPU and memory comparison](../../bench/LIBRARY.md) measures the same applications serving the repeated Link fields.
+
 ## What we observed
 
 The table isolates the first 35 cases. They check whether an application can distinguish an actual trailer from a similarly named initial field or an announcement.

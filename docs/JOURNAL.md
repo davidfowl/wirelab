@@ -1384,3 +1384,11 @@ The previous semicolon experiment gave us a concrete test for a stronger contrac
 We isolated the corresponding operations in [C#](../src/csharp/Application.cs) and [Blood](../src/blood/application.blood). The [extractor](../verification/declaration.py) recognizes each compiled helper and resolves its literal. [Lean](../lean/DeclarationAppend.lean) relates those modeled operations and the native postcondition to one append rule, then relates repeated calls to the earlier name recovery theorem. This still assumes successful standard library operations and the correct list of calls. See [the experiment](../spec/DECLARATIONS.md#what-changed-in-the-writer).
 
 The native build replayed the Bazel actions for the changed component, library and three consumers with cached dependencies. The graph audit checks that the contract and typed proof reach the consumers. The separate mutation test reruns theorem checking on temporary sources.
+
+## 94 · A server waiting for an acknowledgment looks cheap
+
+Our library comparison started with a small GET and a puzzle. The Rattle application server spent just 0.3% of one CPU and managed 23 responses per second. Its median latency was 44 ms. The standalone fixture had already enabled TCP_NODELAY, but the library opened sockets with the default policy. With separate short writes for the head and body, that can leave a client waiting for content until an acknowledgment arrives.
+
+Changing only that socket option brought the paired median to 50 µs. The process now used 33% of a CPU. Dividing server CPU time by completed requests told a different story. Each response cost 32 µs of CPU, down from 131 µs. We kept the same framing checks and deadlines. [The four pairs](../bench/nodelay.csv) measure this particular workload on loopback.
+
+[All seven servers](../bench/LIBRARY.md) served 40,960 measured responses each. The order of Blood and Rattle by median CPU cost changed when we extended warmup. C# had the largest CPU cost and resident footprint of our three libraries, and its numbers were especially sensitive to warmup. The next useful distinction is how much time and allocation go to the runtime, parsing, application code and socket I/O. This experiment measures their combined cost.

@@ -31,8 +31,8 @@ def port_lock(port):
 
 @contextlib.contextmanager
 def server(cmd,port):
-    with port_lock(port), _running(cmd,port):
-        yield
+    with port_lock(port), _running(cmd,port) as proc:
+        yield proc
 
 @contextlib.contextmanager
 def _running(cmd,port):
@@ -48,7 +48,7 @@ def _running(cmd,port):
                 time.sleep(.1)
         else:
             raise TimeoutError(cmd)
-        yield
+        yield proc
     finally:
         proc.terminate()
         try:

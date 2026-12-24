@@ -1,0 +1,40 @@
+"""Controls for the workload's wire checks and recorded process counters."""
+import contextlib
+import csv
+import io
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+from bench.library import date, exchange, LINKS
+from bench.report import summarize
+
+
+class LibraryBench(unittest.TestCase):
+    @patch("bench.library.time.time", return_value=100)
+    def test_response(self, _clock):
+        head = (b"HTTP/1.1 200 OK\r\nDate: " + date(100) + b"\r\nContent-Length: 3\r\n"
+                b"X-Label:   red:blue  \r\nLink: " + LINKS[0] + b"\r\nLink: " + LINKS[1] + b"\r\n")
+        wire = head + b"Connection: close\r\n\r\nabc"
+        exchange(io.BytesIO(wire), "Blood", 100, True)
+        exchange(io.BytesIO(head + b"\r\nabc"), "C#", 100, False)
+        for broken in (wire[:-1], wire + b"x", wire.replace(b"abc", b"abd"),
+                       wire.replace(LINKS[0], LINKS[1]), wire.replace(date(100), date(98)),
+                       wire.replace(b"close", b"keep-alive"),
+                       wire.replace(b"Length: 3", b"Length: 4"),
+                       wire.replace(b"Length: 3", b"Length: 3\r\nTransfer-Encoding: chunked")):
+            with self.subTest(wire=broken), self.assertRaises(AssertionError):
+                exchange(io.BytesIO(broken), "Rattle", 100, True)
+
+    def test_counters(self):
+        with Path(__file__).with_name("library.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        with contextlib.redirect_stdout(io.StringIO()):
+            summarize(rows)
+        for bad in (rows[:-1], rows * 2, [dict(rows[0], cpu_ns="1")], [dict(rows[0], peak_kib="1")]):
+            with self.assertRaises(ValueError):
+                summarize(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()
