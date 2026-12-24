@@ -60,6 +60,8 @@ static class RequestDeadlineChecks
             _ => throw new ArgumentException(nameof(cut))
         };
         using var stop = new CancellationTokenSource();
+        const long origin = 127;
+        bool clock = budget != Budget.Signal;
         var calls = new List<string>();
         Task<HttpResponse>? application = null;
         byte[] destination = "????"u8.ToArray();
@@ -92,6 +94,8 @@ static class RequestDeadlineChecks
                 Require(await body.ReadAsync(destination) == 3, "Wrong byte count");
                 Require(destination.AsSpan().SequenceEqual("abc?"u8), "Wrong streamed body");
                 Require(!cancel || cut == "trailers", "Published late body bytes");
+                if (clock && cut == "trailers")
+                    AppContext.SetData(Clock, origin + TimeSpan.TicksPerSecond);
                 if (cut != "fixed") await body.DrainAsync();
                 Require(!cancel, "Published late trailer completion");
                 Require(body.IsComplete && await body.ReadAsync(destination) == 0, "Missing verified end");
@@ -118,17 +122,15 @@ static class RequestDeadlineChecks
             BodyTimeout = budget == Budget.Handler ? longer : shorter,
             HandlerTimeout = budget == Budget.Body ? longer : shorter
         };
-        bool clock = budget != Budget.Signal;
-        // Keep the origin nonzero. Both the first read and any pre-read
-        // budget sample occur before the last transport operation finishes.
-        const long origin = 127;
+        // A buffered handler's own timeout starts only after the upload.
+        long limit = !pull && budget == Budget.Handler ? longer.Ticks : shorter.Ticks;
         if (clock) AppContext.SetData(Clock, origin);
         var server = pull ? HttpServer.ServeConnectionAsync(peer, options, Pull, stop.Token)
                           : HttpServer.ServeConnectionAsync(peer, options, Buffered, stop.Token);
         await Task.WhenAny(peer.Pending.Task, server);
         Require(peer.Pending.Task.IsCompleted && !server.IsCompleted, "Missing pending read");
         var expected = (byte[])destination.Clone();
-        if (clock) AppContext.SetData(Clock, origin + shorter.Ticks + offset);
+        if (clock) AppContext.SetData(Clock, origin + limit + offset);
         else if (cancel) stop.Cancel();
         peer.Release.SetResult(server);
         try { await server; Require(!cancel, "Connection ignored cancellation"); }
@@ -158,7 +160,7 @@ static class RequestDeadlineChecks
             var cause = budget switch
             {
                 Budget.Signal => ExchangeOutcome.Cancelled,
-                Budget.Handler => ExchangeOutcome.HandlerTimeout,
+                Budget.Handler when pull => ExchangeOutcome.HandlerTimeout,
                 _ => ExchangeOutcome.BodyTimeout
             };
             int wanted = cancel ? (outcome == cause ? 1 : 0)
@@ -172,8 +174,8 @@ static class RequestDeadlineChecks
         var failures = new List<string>();
         int count = 0;
         foreach (var cut in new[] { "fixed", "chunk", "trailers" })
-        foreach (var (pull, budget) in new[] { (false, Budget.Body), (true, Budget.Body),
-            (true, Budget.Handler), (true, Budget.Tie) })
+        foreach (var (pull, budget) in new[] { (false, Budget.Body), (false, Budget.Handler),
+            (true, Budget.Body), (true, Budget.Handler), (true, Budget.Tie) })
         foreach (int offset in new[] { -1, 0, 1 })
         {
             try { await Run(cut, pull, offset >= 0, budget, offset).WaitAsync(TimeSpan.FromSeconds(10)); }

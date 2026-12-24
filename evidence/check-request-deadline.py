@@ -133,14 +133,15 @@ def clock_cases(work, original):
         result = subprocess.run(["dotnet", CHECKS, "request-deadline"], cwd=work, text=True,
                                 capture_output=True, timeout=45)
         if variant == "original":
-            if result.returncode or "36 request clock schedules passed" not in result.stdout:
+            if result.returncode or "45 request clock schedules passed" not in result.stdout:
                 raise RuntimeError(result.stdout + result.stderr)
             print(result.stdout.strip())
             continue
         offsets = [0] if variant == "strict" else [0, 1]
         expected = [f"{cut} pull={pull} budget={budget} offset={offset} Connection ignored cancellation"
                     for cut in ("fixed", "chunk", "trailers")
-                    for pull, budget in ((False, "Body"), (True, "Body"), (True, "Handler"), (True, "Tie"))
+                    for pull, budget in ((False, "Body"), (False, "Handler"), (True, "Body"),
+                                         (True, "Handler"), (True, "Tie"))
                     for offset in offsets]
         if result.returncode != 1 or result.stderr.splitlines() != expected:
             raise RuntimeError(result.stdout + result.stderr)
