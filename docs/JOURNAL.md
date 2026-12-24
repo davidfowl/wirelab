@@ -1894,3 +1894,9 @@ We made [the final return a decision point](../spec/TEARDOWN.md#what-if-the-last
 Blood had a related cost. Its buffered trailer path copied the body into a buffer kept for later requests. A large body can now travel as a borrowed slice between validated framing and a separate trailer suffix. The controlled transport checks the actual slice length, cuts on both sides of it and replay of the next response. We still need process memory measurements with many slow readers.
 
 The virtual clock also changed the compiled Blood test program. It generated two response encoders. The [IR check](../verification/outbound.py) used to assume exactly one. Each copy must now call the same checked helpers. Passing the same wire cases would not establish that link.
+
+## 153 · What did the comparison actually measure?
+
+The old three-byte GET asked Kestrel to route through Minimal APIs and allocate a fresh array. Our handler used a static writer. Even the GC settings differed. We could measure the applications, but we couldn't attribute a difference to the HTTP servers.
+
+We put both handlers into [one .NET 11 executable](../bench/paired) and gave them the same precomputed responses. Each trial checked all response bytes, field order and connection closure. C# spent less CPU in 14 of the 16 pairs. Kestrel allocated about 221 managed bytes per small GET. Our library allocated over 1,150. On 64 KiB responses C# allocated less in all eight pairs. The small reply now gives us a concrete regression target. The two higher p99 medians are a reason to keep measuring latency independently of throughput.

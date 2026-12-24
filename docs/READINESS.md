@@ -8,6 +8,8 @@ Follow the [GitHub release checklist](https://github.com/davidfowl/http11/issues
 
 [Two checks adapted from Http11Probe and HTTP Arena](../comparison/VALIDATION.md) run on the public examples. Independent validation of the release builds remains open. A local adaptation earns no upstream score.
 
+The [paired Kestrel run](../bench/paired) found lower C# process CPU in 14 of 16 comparisons. Small replies still allocated over five times as many managed bytes per request, and p99 latency was higher in two of four workloads. Blood and Rattle have separate [seven-server measurements](../bench/csharp/fields#how-do-the-seven-servers-compare-now).
+
 The [public API comparison](../comparison/PARITY.md) distinguishes mandatory behavior from optional features and deployment choices. The [paired allocation experiment and seven-server run](../bench/csharp/fields) keep the measured gains and regressions together. Neither establishes a security or speed ranking across applications.
 
 ## Three different decisions

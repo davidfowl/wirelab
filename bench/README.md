@@ -1,5 +1,7 @@
 # HTTP/1.1 performance experiments
 
+[Matched server comparison](paired) runs the same two GET handlers against C# and Kestrel on .NET 11. It records server CPU, managed allocations, peak RSS, throughput and latency. C# used less CPU in 14 of 16 pairs and allocated over five times as much for small replies.
+
 [Client proxy traffic](csharp/forward) compares .NET 11 allocations, CPU time, elapsed time and peak RSS against SocketsHttpHandler.
 
 Start with the [latest seven-server comparison](csharp/fields#how-do-the-seven-servers-compare-now) and [how we measure CPU, memory and latency](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
