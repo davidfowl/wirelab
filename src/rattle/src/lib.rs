@@ -1,5 +1,7 @@
 //! Buffered HTTP/1.1 request/response API. The caller owns routing.
 mod capability;
+mod connection;
+pub use connection::{ClientConnection, ClientOptions, ClientRequest};
 mod codings;
 mod date;
 mod expectations;

@@ -1,6 +1,6 @@
 # HTTP/1.1 in C#
 
-Use the [Http11 library](Http11) with your own [request handler](../../examples/csharp). The library and command-line fixture share the parser and body reader.
+Use the [Http11 library](Http11) with your own [request handler](../../examples/csharp) or [client](../../examples/client#c-on-net-11). The library and command-line fixture share the parser and body reader.
 
 See [how the buffered reader preserves line boundaries](../../evidence/LINES.md#can-the-c-reader-skip-the-byte-loop) and [what it costs](../../bench/csharp).
 
@@ -18,7 +18,7 @@ Run `dotnet run --project src/csharp -c Release -- serve` from the repository ro
 
 - [Server.cs](Server.cs) owns admission, request parsing and body delivery. Follow `Session` into the application’s `Prepare` and `RespondAsync` methods.
 - [Wire.cs](Wire.cs) buffers reads and recognizes CRLF. [Target.cs](Target.cs) handles request targets and authority.
-- [RequestOnce.cs](RequestOnce.cs) sends one request. [Response.cs](Response.cs) reads responses and manages pipelines. [Upload.cs](Upload.cs) coordinates the body writer with incoming responses.
+- [RequestOnce.cs](RequestOnce.cs) sends one request. [Response.cs](Response.cs) reads the response head. [FixtureExchange.cs](FixtureExchange.cs) manages pipelines. [Upload.cs](Upload.cs) coordinates the body writer with incoming responses.
 - [Handoff.cs](Handoff.cs) transfers the stream after CONNECT or Upgrade.
 
 The [generators](../../tools) produce the `.g.cs` decision tables. [Diagnostics.cs](Diagnostics.cs) exposes compiled instructions and table data to the [verification tools](../../verification).

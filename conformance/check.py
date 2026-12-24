@@ -12,7 +12,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 MODULES = ("Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
-           "InterruptedTrailers", "Outstanding", "StreamLength", "BodyBudget", "BodyStorage")
+           "InterruptedTrailers", "Outstanding", "ClientReuse", "StreamLength", "BodyBudget", "BodyStorage")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
@@ -20,14 +20,14 @@ def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
     files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission") for ext in ("tla", "cfg")]
     files += ["conformance/" + name for name in
-              ("README.md", "Adapter.lean", "cases.json", "run.py", "check.py", "test_runner.py")]
+              ("README.md", "Adapter.lean", "ClientAdapter.lean", "cases.json", "run.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
         for name in sorted(files):
             bundle.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def proofs(work, adapter):
+def proofs(work, adapter, client):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
                                 text=True, cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
@@ -35,7 +35,7 @@ def proofs(work, adapter):
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
         if name == "Check":
-            for claim in ("candidateExact", "candidateSegmentation", "candidateFits"):
+            for claim in ("candidateExact", "candidateSegmentation", "candidateFits", "clientReady", "clientSuffix"):
                 match = re.search(rf"'{claim}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
                 if not match or set(match[1].split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
                     raise RuntimeError("Unexpected assumptions for " + claim + "\n" + result.stdout)
@@ -46,8 +46,26 @@ def proofs(work, adapter):
         compile_module(name)
     shutil.copyfile(adapter, work / "Adapter.lean")
     compile_module("Adapter")
+    shutil.copyfile(client, work / "ClientAdapter.lean")
+    compile_module("ClientAdapter")
     (work / "Check.lean").write_text("""import Adapter
 import BodyBudget
+import ClientAdapter
+
+open ClientCandidate in
+theorem clientReady {α : Type} (method : α) (es : List Outstanding.Event) :
+    ready (es.foldl step begin) = true ↔ ClientReuse.CanSend method es :=
+  (refines es).trans (ClientReuse.exactly method es).symm
+
+open ClientCandidate in
+theorem clientSuffix {α : Type} (method : α) (es : List Outstanding.Event)
+    (extra : Outstanding.Event) (ok : ready (es.foldl step begin) = true) :
+    ¬ready ((es ++ [extra]).foldl step begin) = true := by
+  rw [clientReady method]
+  exact ClientReuse.suffix method es extra ((clientReady method es).mp ok)
+
+#print axioms clientReady
+#print axioms clientSuffix
 
 theorem candidateExact (writes : List Nat) (n : Nat) :
     StreamLength.run Candidate.step n writes = some 0 ↔ writes.sum = n :=
@@ -67,6 +85,23 @@ theorem candidateFits {capacity free live}
 #print axioms candidateSegmentation
 """)
     compile_module("Check")
+
+
+def client_control(work):
+    # Mutate only the bundled example. Reject a parse error or unrelated
+    # failure as evidence. Lean must refute the one-event witness.
+    source = (HERE / "ClientAdapter.lean").read_text()
+    branch = "| .awaiting, .final =>"
+    if source.count(branch) != 1:
+        raise RuntimeError("missing example transition")
+    changed = source.replace(branch, "| .awaiting, .peerClose " + branch)
+    (work / "Changed.lean").write_text(changed)
+    result = subprocess.run(["lean", "Changed.lean"], cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    if result.returncode != 1 or not re.search(
+            r"proved that the proposition\s+ready .*\[Event.peerClose\].* = false\s+is false", result.stdout):
+        raise RuntimeError("missing client counterexample\n" + result.stdout)
+    print("Changed client incorrectly reuses a closing response. Lean rejected [peerClose].")
 
 
 def model(work, jar):
@@ -105,14 +140,17 @@ if __name__ == "__main__":
     parser.add_argument("--export", type=Path, help="create a new self-contained source zip")
     parser.add_argument("--lean", action="store_true", help="check portable Lean modules and the sample adapter")
     parser.add_argument("--adapter", type=Path, help="check a local Lean implementation of the adapter contract")
+    parser.add_argument("--client-adapter", type=Path, help="check a local Lean model of client reuse")
     parser.add_argument("--tlc", type=Path, help="run both models and their controls with this tla2tools.jar")
     args = parser.parse_args()
     if not any(vars(args).values()):
         parser.error("select a check or --export")
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        if args.lean or args.adapter:
-            proofs(work, args.adapter or HERE / "Adapter.lean")
+        if args.lean or args.adapter or args.client_adapter:
+            proofs(work, args.adapter or HERE / "Adapter.lean", args.client_adapter or HERE / "ClientAdapter.lean")
+        if args.lean:
+            client_control(work)
         if args.tlc:
             model(work, args.tlc.resolve())
     if args.export:

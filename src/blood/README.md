@@ -1,5 +1,7 @@
 # HTTP/1.1 in Blood
 
+The [client API](connection.blood) accepts an owned descriptor and sends one `ClientRequest` at a time. See the [client application](../../examples/client#blood) for effects, cleanup and response ownership.
+
 The [handler API](application.blood) defines `Request`, `Response` and `Handler`. The [listener](listener.blood) exports `ServerOptions` and `listen`. Start with the [example application](../../examples/blood).
 
 Eight scoped workers share a loopback listener by default. Each owns one connection at a time. `max_body_bytes` limits each request to 16 MiB by default. `max_buffered_body_bytes` sets a [shared reservation limit](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) of 128 MiB by default. A chunked upload reserves the per-request limit. Header, body and write deadlines apply to I/O. Handler execution has no deadline. `drain_timeout_ms` bounds the wait for late bytes after shutdown and `accept_retry_ms` controls the delay after an accept error. See [limits.blood](limits.blood) for the profile ceilings.

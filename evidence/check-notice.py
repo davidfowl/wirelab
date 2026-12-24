@@ -14,7 +14,7 @@ def build(work):
     lean=work/'lean'
     lean.mkdir()
     for source in [ROOT/'global.json',CS/'Direct.csproj',*CS.glob('*.cs')]: shutil.copy(source,work)
-    path=work/'Response.cs'
+    path=work/'FixtureExchange.cs'
     source=path.read_text()
     assert source.count('if (status < 200) continue;')==1
     path.write_text(source.replace('if (status < 200) continue;','if (status < 199) continue;'))

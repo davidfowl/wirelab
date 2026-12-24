@@ -1,0 +1,111 @@
+namespace wire
+
+@derive(Copy)
+pub struct ClientOptions {
+    pub exchange_timeout_ms: u64 = 30000,
+    pub max_interim: u64 = 16,
+}
+
+pub struct ClientRequest {
+    pub method: str,
+    pub target: str,
+    pub headers: Vec<Field> = [],
+    pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+// The linear descriptor stays with one connection until close. A failed
+// exchange leaves ready false, including failure during a partial write.
+pub struct ClientConnection {
+    peer: std.os.Fd,
+    authority: std.bytes.Bytes,
+    options: ClientOptions,
+    ready: bool,
+}
+
+pub fn ClientConnection.new(move peer: std.os.Fd, authority: str, options: ClientOptions) -> ClientConnection {
+    let host = std.bytes.Bytes.new()
+    host.push_str(authority)
+    ClientConnection { peer: move peer, authority: move host, options: options, ready: true }
+}
+
+pub fn ClientConnection.close(move client: ClientConnection) needs { std.sys.Net } fails { std.sys.IoError } {
+    let ClientConnection { peer, .. } = move client
+    std.sys.Net.close(move peer)?
+}
+
+pub fn ClientConnection.can_send(client: ClientConnection) -> bool { client.ready }
+
+priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest) -> bool {
+    let method = req.method
+    let path = req.target
+    if authority.len + 6 > MAX_LINE_BYTES || !valid_host(authority, false) { return false }
+    let size = req.body.len()
+    if size > MAX_BODY_BYTES || method == "CONNECT" { return false }
+    if size != 0 && (method == "GET" || method == "HEAD" || method == "TRACE" || method == "DELETE" || method == "OPTIONS") { return false }
+    let sized = size > 0 || method == "POST" || method == "PUT" || method == "PATCH"
+    let generated: u64 = if sized { 2 } else { 1 }
+    if req.headers.len() > MAX_FIELDS - generated { return false }
+    tx.push_str(method)
+    if !send_token(tx.view_of()) { return false }
+    tx.push_byte(32)
+    let offset = tx.len()
+    tx.push_str(path)
+    let target = tx.view_range(offset, tx.len())
+    if path == "*" {
+        if method != "OPTIONS" { return false }
+    } else if target.len == 0 || target[0] != 47 || !component(target, true) { return false }
+    tx.push_str(" HTTP/1.1")
+    if tx.len() > MAX_LINE_BYTES { return false }
+    // RFC 9112 §§3.2 and 6.3. The connection owns Host and framing.
+    tx.push_str("\r\nHost: ")
+    tx.push_bytes(authority)
+    tx.push_str("\r\n")
+    for i in 0..req.headers.len() {
+        let name = req.headers[i].name.view_of()
+        let value = req.headers[i].value.view_of()
+        if !response_field_fits(name.len, value.len) || !custom_name(name) { return false }
+        for b in value { if b != 9 && (b < 32 || b > 126) { return false } }
+        tx.push_bytes(name)
+        tx.push_str(": ")
+        tx.push_bytes(value)
+        tx.push_str("\r\n")
+        if tx.len() > MAX_SECTION_BYTES { return false }
+    }
+    if sized { tx.push_str("Content-Length: $size\r\n") }
+    tx.push_str("\r\n")
+    tx.len() <= MAX_SECTION_BYTES
+}
+
+pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let ms = client.options.exchange_timeout_ms
+    let tx = std.bytes.Bytes.new()
+    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req) { return .None }
+    client.ready = false
+    let until = deadline(ms)
+    std.sys.Net.set_nonblocking(client.peer, true)?
+    transmit_pair(client.peer, tx.view_of(), req.body, until)?
+    let rx = std.bytes.Bytes.new()
+    let remaining = client.options.max_interim
+    loop {
+        let msg = Incoming { capture: true, collect_reply: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        let status = response_head(client.peer, mut rx, mut msg, req.method == "HEAD", until)?
+        if status == 0 { return .None }
+        // RFC 9112 §9.2. Discard interim fields but keep the same method.
+        if status < 200 {
+            if remaining == 0 { return .None }
+            remaining -= 1
+            continue
+        }
+        let body = std.bytes.Bytes.new()
+        if body_in(client.peer, mut rx, mut msg, mut body, until)? != 0 || !may_publish(status, body.len()) { return .None }
+        // RFC 9110 §6.5.1. Keep trailers separate. Read-ahead belongs to
+        // no outstanding request, so retire the connection if any remains.
+        client.ready = !msg.close && rx.len() == 0
+        return .Some(Response {
+            status: status.to_u16(),
+            headers: std.mem.replace<Vec<Field>>(mut msg.reply_headers, []),
+            trailers: std.mem.replace<Vec<Field>>(mut msg.request.trailers, []),
+            body: move body,
+        })
+    }
+}

@@ -195,21 +195,39 @@ def admission(case, address):
         yield case["id"]
 
 
+def observe_request(reader, port, index, method, expected):
+    equal(line(reader), wire(f"{method} /{index} HTTP/1.1"), "request")
+    head = fields(reader)
+    equal(head.get(b"host"), [wire(f"{HOST}:{port}")], "Host")
+    equal(head.get(b"transfer-encoding", []), [], "request coding")
+    if expected is None:
+        if head.get(b"content-length", []) not in ([], [b"0"]):
+            raise ValueError("unexpected request body")
+        return
+    body = wire(expected["body"])
+    equal(head.get(b"content-length"), [wire(str(len(body)))], "request length")
+    for name, values in expected["headers"].items():
+        equal(head.get(wire(name.lower())), [wire(value) for value in values], name)
+    equal(reader.read(len(body)), body, "request content")
+
+
 def client(case, listener, command):
     port = listener.getsockname()[1]
+    command = [str(port) if arg == "{port}" else arg for arg in command]
+    mode = case.get("mode", "exchange")
     for label, size in (("whole", None), ("bytewise", 1)):
-        with child(command + ["exchange", *case["methods"]], port, stdout=subprocess.PIPE) as proc:
+        with child(command + [mode, *case["methods"]], port, stdout=subprocess.PIPE) as proc:
             with listener.accept()[0] as peer, peer.makefile("rb") as reader:
                 peer.settimeout(TIMEOUT)
                 for i, text in enumerate(case["responses"]):
-                    method = case["methods"][i]
-                    equal(line(reader), wire(f"{method} /{i+1} HTTP/1.1"), "request")
-                    equal(fields(reader).get(b"host"), [wire(f"{HOST}:{port}")], "Host")
+                    observe_request(reader, port, i + 1, case["methods"][i], case.get("request"))
                     data = wire(text)
                     step = size or len(data)
                     for start in range(0, len(data), step):
                         peer.sendall(data[start:start+step])
-                peer.shutdown(socket.SHUT_WR)
+                # A framed closing response must be sufficient before transport EOF.
+                if not case.get("holdOpen"):
+                    peer.shutdown(socket.SHUT_WR)
                 equal(reader.read(1), b"", "unexpected request after final input")
             stdout, _ = proc.communicate(timeout=TIMEOUT)
             equal(proc.returncode, case["exit"], "client exit")
@@ -222,7 +240,7 @@ def main():
     parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
     parser.add_argument("--case", help="run one exact case ID")
     parser.add_argument("--vectors", type=Path, default=CASES)
-    parser.add_argument("profile", choices=("server", "storage", "stream", "admission", "client"))
+    parser.add_argument("profile", choices=("server", "storage", "stream", "admission", "client", "client-api"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     spec = json.loads(args.vectors.read_text())
@@ -231,7 +249,7 @@ def main():
              and (not args.case or c["id"] == args.case)]
     if not args.command or not cases or len({c["id"] for c in cases}) != len(cases):
         parser.error("provide an adapter command and select at least one unique case")
-    is_client = args.profile == "client"
+    is_client = args.profile in ("client", "client-api")
     port = args.port if args.port is not None else (18093 if is_client else 0)
     context = socket.create_server((HOST, port)) if is_client else endpoint(args.command, port)
     with context as target:

@@ -4,9 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 
 sealed partial class Wire {
-    string? rangeValue;
-    bool repeatedRange,multipartRange;
-
     static int Offset(string s) {
         if (s.Length==0) throw new InvalidDataException();
         int n=0;

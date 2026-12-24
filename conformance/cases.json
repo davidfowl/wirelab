@@ -99,6 +99,54 @@
       "stdout": ""
     },
     {
+      "id": "client.reset-reuse",
+      "rfc": ["9110#15.3.6", "9112#6.3"],
+      "rule": "Consume a framed, empty 205 through the trailer terminator before reuse.",
+      "methods": ["GET", "GET"],
+      "responses": ["HTTP/1.1 205 Reset Content\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"],
+      "exit": 0,
+      "stdout": "205 0\n204 0\n"
+    },
+    {
+      "id": "client.close-delimited",
+      "rfc": ["9112#6.3", "9112#9.3"],
+      "rule": "An ordinary response without length or coding completes only at EOF.",
+      "methods": ["GET"],
+      "responses": ["HTTP/1.1 200 OK\r\n\r\nx\u0000\u00ff"],
+      "exit": 0,
+      "stdout": "200 3\nx\u0000\u00ff"
+    },
+    {
+      "id": "client-api.sections",
+      "rfc": ["9110#5.3", "9110#6.5.1", "9112#9.2"],
+      "rule": "Preserve repeated fields, exclude interim metadata and publish trailers separately from final headers.",
+      "mode": "sections",
+      "methods": ["POST"],
+      "request": {"body": "a\u0000\u00ff\r\n", "headers": {"X-Test": ["one", "two"]}},
+      "responses": ["HTTP/1.1 103 Early Hints\r\nX-Note:hint\r\n\r\nHTTP/1.1 200 OK\r\nX-Note: one\r\nX-Note: two\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\na\u0000\u00ff\r\n0\r\nX-Note: tail\r\n\r\n"],
+      "exit": 0,
+      "stdout": "x-note:one\r\nx-note:two\r\ntransfer-encoding:chunked\r\nconnection:close\r\n\r\nx-note:tail\r\n\r\n200 3\na\u0000\u00ff"
+    },
+    {
+      "id": "client-api.close",
+      "holdOpen": true,
+      "rfc": ["9112#9.6"],
+      "rule": "A single connection cannot issue a successor after a final closing response. Preserve the first result.",
+      "methods": ["GET", "GET"],
+      "responses": ["HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx"],
+      "exit": 1,
+      "stdout": "200 1\nx"
+    },
+    {
+      "id": "client-api.nonempty-reset",
+      "rfc": ["9110#15.3.6", "9112#6.3"],
+      "rule": "A 205 with decoded content cannot be published. Do not send the successor.",
+      "methods": ["GET", "GET"],
+      "responses": ["HTTP/1.1 205 Reset Content\r\nContent-Length: 1\r\n\r\nx"],
+      "exit": 1,
+      "stdout": ""
+    },
+    {
       "id": "admission.overlap",
       "rfc": ["9110#10.1.1", "9110#15.6.4", "9112#9.3"],
       "rule": "With 3 bytes per request and 4 total, reserve before Continue, allow exact fits and reject competing requests without waiting.",

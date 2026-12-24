@@ -24,7 +24,7 @@ python -m tests.client.retry_checks
 
 ## Inspect the final fields
 
-The buffered client fixtures in [C#](../../src/csharp/Response.cs), [Blood](../../src/blood/exchange.blood) and [Rattle](../../src/rattle/src/client.rs) accept `pipeline-fields GET HEAD`. This selects the same request pipeline as `pipeline GET HEAD` and adds an ordered field block before each successful result. It is a test interface. The clients connect to the local test origin and request numbered paths.
+The buffered client fixtures in [C#](../../src/csharp/FixtureExchange.cs), [Blood](../../src/blood/exchange.blood) and [Rattle](../../src/rattle/src/client.rs) accept `pipeline-fields GET HEAD`. This selects the same request pipeline as `pipeline GET HEAD` and adds an ordered field block before each successful result. It is a test interface. The clients connect to the local test origin and request numbered paths.
 
 For example, a GET with three content bytes produces the following record. Escapes show the exact delimiters.
 

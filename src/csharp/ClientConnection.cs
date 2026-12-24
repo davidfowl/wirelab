@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Http11;
+
+public sealed record ClientOptions
+{
+    public TimeSpan ExchangeTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public int MaxInterim { get; init; } = 16;
+}
+
+public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<byte> Body = default)
+{
+    public List<HttpField> Headers { get; } = [];
+}
+
+public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Headers,
+    ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers);
+
+/// <summary>Owns an already connected duplex stream. Send one request at a time.</summary>
+public sealed class ClientConnection : IAsyncDisposable
+{
+    const int Ready = 0, Busy = 1, Closed = 2;
+    readonly Stream transport;
+    readonly string authority;
+    readonly ClientOptions options;
+    int state;
+
+    public ClientConnection(Stream transport, string authority, ClientOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(authority);
+        if (!transport.CanRead || !transport.CanWrite) throw new ArgumentException("Expected a duplex stream", nameof(transport));
+        if (!Wire.ClientAuthority(authority)) throw new ArgumentException("Invalid authority", nameof(authority));
+        this.options = options ?? new();
+        if (this.options.ExchangeTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0)
+            throw new ArgumentOutOfRangeException(nameof(options));
+        this.transport = transport;
+        this.authority = authority;
+    }
+
+    public bool CanSend => Volatile.Read(ref state) == Ready;
+
+    public async ValueTask<ClientResponse> SendAsync(ClientRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (Interlocked.CompareExchange(ref state, Busy, Ready) != Ready)
+            throw new InvalidOperationException("Connection is busy or closed");
+        bool reusable = true;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(options.ExchangeTimeout);
+            using var wire = new Wire(transport, timeout.Token);
+            wire.PrepareRequest(authority, request);
+            timeout.Token.ThrowIfCancellationRequested();
+            // From the first attempted write through complete framing, every
+            // failure is terminal. Never replay a request on an uncertain stream.
+            reusable = false;
+            var (response, keep) = await wire.ExchangeAsync(request, options.MaxInterim);
+            reusable = keep;
+            return response;
+        }
+        catch (Wire.Rejection ex)
+        {
+            throw new InvalidDataException("Response exceeds the configured limits", ex);
+        }
+        finally
+        {
+            if (reusable) Interlocked.CompareExchange(ref state, Ready, Busy);
+            else await DisposeAsync();
+        }
+    }
+
+    public ValueTask DisposeAsync() =>
+        Interlocked.Exchange(ref state, Closed) == Closed ? default : transport.DisposeAsync();
+}

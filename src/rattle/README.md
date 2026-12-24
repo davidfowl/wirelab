@@ -1,5 +1,7 @@
 # HTTP/1.1 in Rattle
 
+The [client API](src/connection.rs) takes a connected TCP stream and sends one `ClientRequest` at a time. See the [native client](../../examples/client#native-rattle) and [executable](examples/client_example.rs).
+
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
 ## Writing a response

@@ -56,7 +56,8 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example)
+  cmp src/rattle/bazel-bin/client_example.verdict src/rattle/bazel-bin/client_example
   cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
   cmp src/rattle/bazel-bin/store.verdict src/rattle/bazel-bin/store
   cmp src/rattle/bazel-bin/hello.verdict src/rattle/bazel-bin/hello
@@ -96,6 +97,11 @@ python -u -m tests.server.phase_checks
 if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
+  dotnet build examples/client/csharp -c Release
+  (cd examples/client/blood && blood check && blood lint && blood build -o client)
+  dotnet build tests/library/csharp -c Release
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
+  python -u -m tests.library.clients
   dotnet build comparison/boundary/csharp -c Release
   (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
   python -u comparison/boundary/run.py --libraries-only --histories --offers --replay-clients
@@ -125,6 +131,11 @@ if [[ ${1:-native} == native ]]; then
   python conformance/run.py client -- dotnet src/csharp/bin/Release/net11.0/Direct.dll
   python conformance/run.py client -- src/blood/wire
   python conformance/run.py client -- "$RATTLE_EXE"
+  for profile in client client-api; do
+    python conformance/run.py --port 0 "$profile" -- dotnet examples/client/csharp/bin/Release/net11.0/ClientExample.dll '{port}'
+    python conformance/run.py --port 0 "$profile" -- examples/client/blood/client '{port}'
+    python conformance/run.py --port 0 "$profile" -- src/rattle/bazel-bin/client_example '{port}'
+  done
   python -u -m tests.library.admission
   python -u -m tests.library.handlers
   python -u -m tests.library.response_limits --replay-clients

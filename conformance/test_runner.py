@@ -3,13 +3,23 @@ import io
 import json
 import unittest
 
-from run import CASES, equal, reply, wire
+from run import CASES, equal, observe_request, reply, wire
 
 
 class ObserverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
+
+    def test_post_observation(self):
+        case = self.cases["client-api.sections"]
+        head = b"POST /1 HTTP/1.1\r\nHost: 127.0.0.1:1234\r\nContent-Length: 5\r\n"
+        raw = head + b"X-Test: one\r\nX-Test: two\r\n\r\na\x00\xff\r\n"
+        observe_request(io.BytesIO(raw), 1234, 1, "POST", case["request"])
+        for bad in (raw[:-1], raw.replace(b"one", b"two"), raw.replace(b"5", b"6"),
+                    raw.replace(b"X-Test: one", b"Transfer-Encoding: chunked\r\nX-Test: one")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                observe_request(io.BytesIO(bad), 1234, 1, "POST", case["request"])
 
     def test_admission(self):
         grant, deny = [s["expect"] for s in self.cases["admission.overlap"]["steps"][:2]]

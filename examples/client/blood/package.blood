@@ -1,0 +1,5 @@
+Package {
+    name: "client_example"
+    entry: "client_example.main"
+    deps: [Dep { name: "wire", source: .Path { path: "../../../src/blood" }, caps: [.Clock, .Net, .Stdio, .Scheduler] }]
+}

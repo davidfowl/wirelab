@@ -1,0 +1,51 @@
+namespace client_example
+
+priv fn section(fields: Vec<wire.Field>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 0..fields.len() {
+        std.sys.Stdio.write_out(fields[i].name.view_of())?
+        std.sys.Stdio.write_out(":")?
+        std.sys.Stdio.write_out(fields[i].value.view_of())?
+        std.sys.Stdio.write_out("\r\n")?
+    }
+    std.sys.Stdio.write_out("\r\n")?
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() < 3 { return 2 }
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions {})
+        defer { wire.ClientConnection.close(move client) ?? () }
+        let i: u64 = 2
+        while i < args.len() {
+            let method = args[i].clone()
+            let target = "/${i-1}"
+            i += 1
+            if args[1] == "paths" {
+                if i == args.len() { return 2 }
+                target = args[i].clone()
+                i += 1
+            }
+            let req = wire.ClientRequest { method: move method, target: move target }
+            if req.method == "POST" { req.body.push_bytes(b"a\x00\xff\r\n") }
+            if args[1] == "sections" {
+                for value in ["one", "two"] {
+                    let f = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                    f.name.push_str("X-Test")
+                    f.value.push_str(value)
+                    req.headers.push(move f)
+                }
+            }
+            let .Some(res) = wire.ClientConnection.send(mut client, req)? else { return 1 }
+            if args[1] == "sections" {
+                section(res.headers)?
+                section(res.trailers)?
+            }
+            std.sys.Stdio.write_out("${res.status} ${res.body.len()}\n")?
+            std.sys.Stdio.write_out(res.body.view_of())?
+        }
+        0
+    }
+}

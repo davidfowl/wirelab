@@ -99,7 +99,8 @@ def build(work,mode):
         project=work/label
         project.mkdir()
         for source in [ROOT/'global.json',CS/'Direct.csproj',*CS.glob('*.cs')]: shutil.copy(source,project)
-        change(project/'Response.cs',before,after)
+        file = 'FixtureExchange.cs' if label in ('oldest', 'method') else 'Response.cs'
+        change(project/file,before,after)
         subprocess.run(['dotnet','build','-c','Release'],cwd=project,check=True)
     certify(work)
     blood=work/'blood'

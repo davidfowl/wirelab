@@ -1,5 +1,11 @@
 using Http11;
 
+if (args is ["client"])
+{
+    await ClientChecks.Check();
+    return;
+}
+
 if (args is ["write-lifetime"])
 {
     await WriteLifetime.Check();

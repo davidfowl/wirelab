@@ -44,3 +44,11 @@ rattle_binary(
     srcs = ["checks/handler.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
+
+rattle_binary(
+    name = "client_example",
+    proved = True,
+    root = "examples/client_example.rs",
+    srcs = ["examples/client_example.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)

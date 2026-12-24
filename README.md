@@ -1,6 +1,6 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. C# handlers can also [stream responses asynchronously](src/csharp/Http11#streaming-a-response). Separate protocol fixtures exercise clients and handoff.
+Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. C# handlers can also [stream responses asynchronously](src/csharp/Http11#streaming-a-response). All three expose [client connections](examples/client) for sequential buffered exchanges. Separate protocol fixtures exercise pipelining and handoff.
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
@@ -25,6 +25,18 @@ python conformance/check.py --export http11-kit.zip
 Run one example, then try `curl --http1.1 http://127.0.0.1:8080/`. Each handler receives a buffered request and returns or fills a response. The library owns framing and connection reuse.
 
 [Example guide](examples) · [Stateful PUT and GET handlers](comparison/boundary#what-we-observed) · [Rust compatibility build](src/rattle/examples) · [Consumer tests](tests/library)
+
+## Send a request
+
+Connect to any example above. The [client guide](examples/client) shows the request and response objects, ownership and limits in each language.
+
+| Public connection | Run a GET followed by a HEAD |
+| --- | --- |
+| [C#](src/csharp/ClientConnection.cs) | `dotnet run --project examples/client/csharp -c Release -- 8080 paths GET / HEAD /` |
+| [Blood](src/blood/connection.blood) | `(cd examples/client/blood && blood build -o client && ./client 8080 paths GET / HEAD /)` |
+| [Rattle](src/rattle/src/connection.rs) | `(cd src/rattle && bazel build :client_example && bazel-bin/client_example 8080 paths GET / HEAD /)` |
+
+[All nine pairings](tests/library#client-and-server-pairs) · [When can the client send again?](spec/CONNECTIONS.md#when-can-a-client-send-again) · [Check another client](conformance#client-library-adapter)
 
 ## Explore the protocol fixtures
 

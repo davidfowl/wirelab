@@ -75,7 +75,7 @@ For a sequential exchange, buffered surplus after the last outstanding
 message makes the connection ineligible for reuse. A socket that has bytes
 queued outside the application buffer still requires idle monitoring.
 The test suite samples TCP write schedules. Delivery to the parser can
-be coalesced. [C#](../src/csharp/Response.cs) ·
+be coalesced. [C#](../src/csharp/FixtureExchange.cs) ·
 [Blood](../src/blood/exchange.blood) · [Dialect](../src/rattle/src/client.rs).
 
 ## Body length and field validity

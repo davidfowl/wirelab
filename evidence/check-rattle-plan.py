@@ -13,7 +13,7 @@ PROJECT=ROOT/'src/rattle'
 def query(project):
     return json.loads(subprocess.check_output([
         'bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch',
-        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset + //clock:clock'],cwd=project))
+        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :client_example + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset + //clock:clock'],cwd=project))
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -101,10 +101,10 @@ def audit(graph,project):
         require(not {'--axiom', '--unproved', '--trial'}.intersection(step['arguments']),
                 'Unexpected proof option for declaration')
     library = stage('//:http11', 'Theorem')
-    require({'src/lib.rs', 'src/phase.rs'} <= inputs(library), 'Missing shared library reader')
+    require({'src/lib.rs', 'src/phase.rs', 'src/connection.rs'} <= inputs(library), 'Missing shared library reader')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
-                         ('handler_checks', 'checks/handler.rs')):
+                         ('client_example', 'examples/client_example.rs'), ('handler_checks', 'checks/handler.rs')):
         example = stage('//:' + name, 'Theorem')
         linked = stage('//:' + name, 'Verdict')
         published = stage('//:' + name, 'Publish')

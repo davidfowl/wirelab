@@ -109,7 +109,7 @@ zero. A downstream consumer that needs atomicity must stage changes until
 that signal. The CLI never pools this connection. Each implementation caps
 decoded bodies at 16 MiB. Output to a blocked pipe can still stall progress.
 
-* [Direct C#](../src/csharp/Response.cs) streams to stdout through the same bounded pump as the server.
+* [Direct C#](../src/csharp/FixtureExchange.cs) streams to stdout through the same bounded pump as the server.
 * [Direct Blood](../src/blood/exchange.blood) uses one owned socket per connection and the shared incremental body decoder.
 * [Dialect](../src/rattle/src/client.rs) pumps through a flushing writer.
 * [C# HttpClient](../comparison/kestrel/Exchange.cs) and [Blood HttpStream](../comparison/blood-http/exchange.blood) run as separate comparison targets.

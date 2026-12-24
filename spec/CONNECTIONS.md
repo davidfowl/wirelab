@@ -146,3 +146,31 @@ The [native replay](../bench/RECOVERY.md) checks all four clients and then
 sends a fifth request to observe that the last worker is available. This
 finite schedule cannot establish fairness under a continuous stream of new
 arrivals or a deployment latency bound.
+
+## When can a client send again?
+
+Suppose the application calls GET twice. The first response is exactly
+
+```text
+HTTP/1.1 200 OK\r\n
+Content-Length: 1\r\n
+Connection: close\r\n
+\r\n
+x
+```
+
+The first call returns 200 and one byte. The outstanding queue is empty. Should the next GET go on this connection? [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) forbids it. A test that closes the server socket immediately can miss a client that waits for EOF to make the decision. The [portable origin](../conformance#client-library-adapter) keeps the socket open and observes whether the client sends anything else.
+
+For the [buffered client API](../examples/client), take one request and suspend further sends until its reply is complete. Apply the following rule to events observed before the next send.
+
+| What the reader observed | Return to the caller | Permit a successor |
+| --- | --- | --- |
+| Permitted 1xx other than 101 | Keep waiting with the original method | No |
+| Complete self-delimited final response, persistent connection | Final response | Yes, if no suffix was read ahead |
+| Complete response with close, or body delimited by EOF | Final response | No |
+| Incomplete message, invalid framing, unsupported switch or failure during I/O | Failure | No |
+| Unsolicited bytes already buffered after a complete final response | Preserve the completed response | No |
+
+[ClientReuse.exactly](../lean/ClientReuse.lean) derives the first reusable point from the [general queue machine](../lean/Outstanding.lean). Any number of accepted informational replies followed by one persistent final reply is necessary and sufficient in this model. [ClientReuse.suffix](../lean/ClientReuse.lean) excludes every extra event before a new send. A configured limit turns the first excess informational response into a fault.
+
+The event boundary is an assumption. With GET and an empty chunked 205, the reader must consume the last chunk and trailers before reporting completion. With HEAD and a length, it must stop after the head. The [wire cases](../conformance/cases.json) exercise both decisions. The [deterministic C# stream](../tests/library/csharp/ClientChecks.cs) also supplies two replies in one read for one request. Bytes that have yet to reach the reader and races with a peer closing an idle connection remain outside the proof.

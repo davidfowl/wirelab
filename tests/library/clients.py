@@ -1,0 +1,51 @@
+"""Use only the public API examples in the nine buffered client/server pairs."""
+from pathlib import Path
+import socket
+import subprocess
+
+from tests.interop import server
+from tests.library.consumers import EXAMPLES
+
+CLIENTS = {
+    "csharp": ["dotnet", "examples/client/csharp/bin/Release/net11.0/ClientExample.dll"],
+    "blood": ["examples/client/blood/client"],
+    "rattle": ["src/rattle/bazel-bin/client_example"],
+}
+REQUESTS = ["GET", "/", "HEAD", "/", "POST", "/echo", "GET", "/", "GET", "/missing"]
+EXPECTED = (b"200 12\nHello World!200 0\n200 5\na\x00\xff\r\n"
+            b"200 12\nHello World!404 9\nNot found")
+
+
+def run_client(command, port, args):
+    return subprocess.run([*command, str(port), "paths", *args], capture_output=True, timeout=15)
+
+
+def invalid(command):
+    # A local request error cannot leave a partial request line on the wire.
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(5)
+        for method, target in (("GET", "/bad path"), ("GET", "/bad%"), ("CONNECT", "/"),
+                               ("GET", "*"), ("G ET", "/"), ("GET", "/" + "a" * 8192)):
+            proc = run_client(command, listener.getsockname()[1], [method, target])
+            with listener.accept()[0] as peer:
+                peer.settimeout(5)
+                assert peer.recv(1) == b"", (method, target[:20])
+            assert proc.returncode == 1 and not proc.stdout, proc.stderr[:200]
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run without -O for socket assertions")
+    for entry in (CLIENTS["rattle"][0], EXAMPLES["rattle"][0][0]):
+        binary = Path(entry)
+        assert binary.read_bytes() == binary.with_suffix(".verdict").read_bytes()
+    for name, command in CLIENTS.items():
+        invalid(command)
+        print(name, "six invalid requests rejected before any output")
+    for origin, (program, port) in EXAMPLES.items():
+        with server([*program, str(port)], port):
+            for name, command in CLIENTS.items():
+                result = run_client(command, port, REQUESTS)
+                assert result.returncode == 0 and result.stdout == EXPECTED, (
+                    name, origin, result.returncode, result.stdout[:120], result.stderr[:120])
+                print(name, "to", origin, "five exchanges on one connection")

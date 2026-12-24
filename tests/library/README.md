@@ -13,6 +13,20 @@ Pass csharp, blood or rattle to select a subset. BLOOD_EXAMPLE and RATTLE_EXAMPL
 
 [consumers.py](consumers.py) checks HEAD with a successor, 100 Continue, binary echo, trailers, routing, closure and premature EOF. It splits a fixed-length request at every byte offset into two writes. TCP can combine the writes. The check observes responses and their boundaries, without assuming the server made two reads.
 
+## Client and server pairs
+
+With the servers above built, run the [public client applications](../../examples/client) against them.
+
+```sh
+dotnet build examples/client/csharp -c Release
+(cd examples/client/blood && blood build -o client)
+(cd src/rattle && bazel build :client_example)
+python -m tests.library.clients
+dotnet run --project tests/library/csharp -c Release -- client
+```
+
+[clients.py](clients.py) verifies both Rattle binaries against their verdicts. Each client must reject six invalid requests without sending a byte. Each of nine pairs then runs GET, HEAD, binary POST, GET and a missing resource on one connection. The exact response record checks for lost bytes, a HEAD body and accidental route sharing. The [C# stream checks](csharp/ClientChecks.cs) force read-ahead, a pending operation, concurrent access, preflight failure and cancellation. For an independently scripted origin, run the [portable client profiles](../../conformance#client-adapter).
+
 ## Fixture isolation
 
 Build the [standalone programs](../../README.md#explore-the-protocol-fixtures) and the examples above. Run `python -m tests.library.separation` with the native Rattle example. This checks for known route, address and client markers in the consumer artifacts and requires positive matches in each standalone build. It also verifies that the handler still receives all eight paths, including `/handoff` with a complete Upgrade offer. A binary string scan cannot establish the absence of arbitrary code.

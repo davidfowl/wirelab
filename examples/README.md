@@ -1,5 +1,7 @@
 # Write a handler
 
+To make requests, see the [client examples](client). Each can use any of the three servers below.
+
 Choose one example and run its command from the repository root. All three listen on loopback port 8080 by default. Pass another port as the first argument to the program.
 
 | Language | Application | Library |

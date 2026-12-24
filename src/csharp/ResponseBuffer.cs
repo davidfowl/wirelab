@@ -40,6 +40,13 @@ sealed partial class Wire
             Count += value.Length;
         }
 
+        public void AsciiText(string value)
+        {
+            if (Ascii.FromUtf16(value, Reserve(value.Length), out int written) != OperationStatus.Done)
+                throw new InvalidDataException("Expected ASCII");
+            Count += written;
+        }
+
         public void Generate(HttpResponse response)
         {
             int size = response.ContentLength!.Value;
