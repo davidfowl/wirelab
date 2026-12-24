@@ -80,9 +80,10 @@ def status():
     issues = [i for i in pages("issues?state=open") if "pull_request" not in i]
     opened = {i["number"] for i in issues}
     now = datetime.now(timezone.utc)
-    for issue in sorted(issues, key=lambda i: i["number"]):
-        if LABEL not in [label["name"] for label in issue["labels"]]:
-            continue
+    listed = [i for i in issues if LABEL in [label["name"] for label in i["labels"]]]
+    if not listed:
+        print("No claimable issues listed. GitHub can take a few seconds to show new ones.")
+    for issue in sorted(listed, key=lambda i: i["number"]):
         holder, until, _ = state(issue["number"])
         waiting = [f"#{n}" for n in blockers(issue["body"]) if n in opened]
         if holder and now < until:
@@ -107,8 +108,15 @@ def take(number, agent, note):
     if holder and datetime.now(timezone.utc) < until:
         sys.exit(f"#{number} is held by {holder} until {until:%Y-%m-%d %H:%M} UTC.")
     mine = say(number, "take", agent, note)
-    # Another take can land between the read above and ours. Wait for both
-    # to be visible, then let GitHub's order decide.
+    # Another take can land between the read above and ours. GitHub can list
+    # a new comment seconds late, so wait until ours shows, then a little
+    # longer for an earlier one. Its order decides.
+    for _ in range(10):
+        time.sleep(3)
+        if any(c["id"] == mine for c in pages(f"issues/{number}/comments")):
+            break
+    else:
+        sys.exit(f"GitHub does not list our claim on #{number} yet. Check status before starting.")
     time.sleep(3)
     holder, until, won = state(number)
     if won != mine:

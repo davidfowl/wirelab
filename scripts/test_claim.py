@@ -65,7 +65,7 @@ class ClaimTest(unittest.TestCase):
 
     def test_claim_landing_before_ours_wins(self):
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        comments = []
+        comments, hidden = [], []
 
         def post(text):
             comments.append(dict(id=len(comments) + 1, body=text, created_at=now, updated_at=now,
@@ -77,7 +77,12 @@ class ClaimTest(unittest.TestCase):
                 # The issue was free when we read it. Another agent gets in first.
                 if rival:
                     post("claim: take rival")
+                    # The listing omits both new comments twice.
+                    hidden.extend([1, 1])
                 return post(fields["body"])
+            if "comments" in path and hidden:
+                hidden.pop()
+                return comments[:-2]
             return list(comments) if "comments" in path else dict(state="open", body="")
 
         with mock.patch("scripts.claim.api", api), mock.patch("time.sleep"), mock.patch("builtins.print"):
