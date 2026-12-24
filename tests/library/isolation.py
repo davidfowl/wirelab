@@ -1,13 +1,13 @@
 """Check listener progress, capacity and state sharing over real HTTP/1.1 sockets."""
+import argparse
 from contextlib import ExitStack
-from http.client import parse_headers
 from pathlib import Path
 import select
 import socket
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from comparison.boundary.run import PORTS, programs
+from comparison.boundary.run import PORTS, programs, receive
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
 
@@ -60,23 +60,38 @@ def shared(address):
     with ExitStack() as stack:
         a, first = connect(stack, address)
         key = b"/connections"
-        a.sendall(request(b"PUT", key, b"Content-Length: 3\r\n") + b"one")
-        response(first, 201, b"")
+        partial = b"/upload"
+        length = b"Content-Length: 3\r\n"
+        a.sendall(request(b"PUT", key, length) + b"one")
+        receive(first, 201, b"")
         b, second = connect(stack, address)
         b.settimeout(WINDOW)
         b.sendall(request(b"GET", key))
-        response(second, 200, b"one")
-        b.sendall(request(b"PUT", key, b"Content-Length: 3\r\n") + b"two")
-        assert second.readline().startswith(b"HTTP/1.1 204 ")
-        headers = parse_headers(second)
-        assert "Content-Length" not in headers and "Transfer-Encoding" not in headers
+        receive(second, 200, b"one")
+
+        # A is in a known body read phase until we supply the last byte.
+        a.sendall(request(b"PUT", partial, length + b"Expect: 100-continue\r\n"))
+        receive(first, 100, b"")
+        a.sendall(b"ab")
+        b.sendall(request(b"PUT", key, length) + b"two")
+        receive(second, 204, b"")
+        a.sendall(b"c")
+        receive(first, 201, b"")
         a.sendall(request(b"GET", key, CLOSE))
-        finish(first, b"two")
-        b.sendall(request(b"GET", key, CLOSE))
-        finish(second, b"two")
+        receive(first, 200, b"two")
+        assert first.read(1) == b""
+        b.sendall(request(b"GET", partial, CLOSE))
+        receive(second, 200, b"abc")
+        assert second.read(1) == b""
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--go-origin", type=Path)
+    parser.add_argument("--nginx", type=Path)
+    args = parser.parse_args()
+    if bool(args.go_origin) != bool(args.nginx):
+        parser.error("provide both --go-origin and --nginx to include production engines")
     if not __debug__:
         raise RuntimeError("run without -O")
     for name, (cmd, port) in EXAMPLES.items():
@@ -90,10 +105,10 @@ def main():
             probe(address, limit, full=True)
             print(name, "recovered after releasing one of", limit, "connections")
     with TemporaryDirectory() as work:
-        for name, cmd in programs(Path(work)).items():
+        for name, cmd in programs(Path(work), args.go_origin, args.nginx).items():
             with server(cmd, PORTS[name]):
                 shared(("127.0.0.1", PORTS[name]))
-                print(name, "shared updates across live connections")
+                print(name, "shared updates during idle keep-alive and paused PUT")
 
 
 if __name__ == "__main__":

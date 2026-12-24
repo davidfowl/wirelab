@@ -4,6 +4,8 @@
 
 [Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Field order and whitespace](#what-happens-to-spaces-and-repeated-fields) · [Response trailers](#can-the-server-send-response-trailers) · [Offer changes](#can-an-offer-carry-over-to-the-next-get) · [Declared names](#what-does-the-comma-separate) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
 
+[Can a second connection finish during a paused upload?](../../spec/CONNECTIONS.md) All seven servers also passed a separate two-client schedule. It is excluded from the counts below.
+
 **595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
 
 The [CPU and memory comparison](../../bench/LIBRARY.md) measures the same applications serving the repeated Link fields.

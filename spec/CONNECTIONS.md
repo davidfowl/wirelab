@@ -56,6 +56,11 @@ The original results at `ba7f490` count readable replies within one second befor
 | [Blood](../src/blood/application.blood) | 0/3 | — | 8 scoped tasks | 3/3 · 3/3 · 3/3 |
 | [Rattle](../src/rattle/src/lib.rs) | 0/3 | — | 8 blocking threads | 3/3 · 3/3 · 3/3 |
 
-All three recovered when a single slot opened at capacity. Two live connections then took turns writing and reading the same key in each store. See [how to reproduce the tests](../tests/library#independent-connections).
+All three recovered when a single slot opened at capacity. A separate [comparison](../comparison/boundary) ran the following schedule on Kestrel, Go, Node, nginx and the three library stores. All seven passed.
+
+1. A creates a key and stays connected. B reads the stored value.
+2. A starts a PUT to a different key. It receives 100 Continue and sends only two of three bytes.
+3. B replaces the first key and receives 204 **before** A sends the last byte.
+4. A finishes the upload and reads B’s replacement. B reads the complete upload. See [how to reproduce the tests](../tests/library#independent-connections).
 
 The model checks an abstract scheduler. It does not prove OS scheduling, enforce deadlines, verify resource ownership in compiled code or bound tail latency. The socket test samples real executions. We still need sustained load, competing waiters, slow readers, cancellation, shutdown and aggregate memory measurements. For example, 128 simultaneous 16 MiB request bodies alone could account for 2 GiB before accounting for copies, headers or responses. Size the body and connection limits together.

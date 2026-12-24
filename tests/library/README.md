@@ -24,7 +24,11 @@ dotnet build comparison/boundary/csharp -c Release
 python -m tests.library.isolation
 ```
 
-[What does the test distinguish?](../../spec/CONNECTIONS.md) It checks progress with idle clients, recovery after freeing one slot and read-after-write visibility in both directions across two live connections.
+[What does the test distinguish?](../../spec/CONNECTIONS.md) It checks progress with idle clients, recovery after freeing one slot and read-after-write visibility in both directions across two live connections. It holds one upload after 100 Continue until the other connection completes a PUT. To include production engines, build the [comparison programs](../../comparison/boundary) and run
+
+```sh
+python -m tests.library.isolation --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
+```
 
 ## Handler errors and configured limits
 
