@@ -164,7 +164,23 @@ sealed class HandoffProbe(byte[] bytes, int width) : TestConnection(bytes, width
         }
     }
 
-    public static async Task Echo(string kind, int port)
+    static async Task CopyEcho(Stream source, Stream destination, int remaining)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(8192);
+        try
+        {
+            while (remaining > 0)
+            {
+                int n = await source.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining)));
+                if (n == 0) throw new EndOfStreamException("Incomplete echo");
+                await destination.WriteAsync(buffer.AsMemory(0, n));
+                remaining -= n;
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    public static async Task Echo(string kind, int port, int? expected = null)
     {
         using var socket = new TcpClient();
         await socket.ConnectAsync("127.0.0.1", port);
@@ -177,6 +193,20 @@ sealed class HandoffProbe(byte[] bytes, int width) : TestConnection(bytes, width
         await using var owner = kind == "connect" ? await client.OpenTunnelAsync()
             : await client.UpgradeAsync("/handoff", "fixture/1");
         await client.DisposeAsync();
+        // The echo protocol knows how many bytes to expect. A proxy may
+        // terminate both directions on FIN (spec/UPGRADE-RELAY.md).
+        if (expected is int count)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            await Task.WhenAll(Console.OpenStandardInput().CopyToAsync(owner.Stream),
+                CopyEcho(owner.Stream, Console.OpenStandardOutput(), count));
+            socket.Client.Shutdown(SocketShutdown.Send);
+            if (await owner.Stream.ReadAsync(new byte[1]) != 0)
+                throw new InvalidDataException("Echo exceeded declared length");
+            return;
+        }
+
+        // Exercise protocols that need EOF before sending their final bytes.
         async Task Send()
         {
             await Console.OpenStandardInput().CopyToAsync(owner.Stream);

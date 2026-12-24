@@ -109,26 +109,36 @@ priv fn handoff_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll
     }
 }
 
-priv fn send_channel(owner: view wire.ClientHandoff) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+priv fn send_channel(owner: view wire.ClientHandoff, finish: bool) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let data = std.bytes.Bytes.new()
     loop {
         data.clear()
         if std.sys.Stdio.read_in_max(mut data, 8192)? == 0 { break }
         wire.ClientHandoff.write(owner, data.view_of())?
     }
-    wire.ClientHandoff.shutdown_write(owner)?
+    if finish { wire.ClientHandoff.shutdown_write(owner)? }
 }
 
-priv fn read_channel(owner: view wire.ClientHandoff) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+priv fn read_channel(owner: view wire.ClientHandoff, expected: Option<u64>) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let data = std.bytes.Bytes.new()
+    let received: u64 = 0
     loop {
+        let limit: u64 = if expected is .Some(total) {
+            if received == total { return }
+            total - received
+        } else { 8192 }
         data.clear()
-        if wire.ClientHandoff.read(owner, mut data, 8192)? == 0 { return }
+        let n = wire.ClientHandoff.read(owner, mut data, limit)?
+        if n == 0 {
+            if expected is .Some(_) { fail std.sys.io_of(std.os.EIO, "UnexpectedEof") }
+            return
+        }
+        received += n
         std.sys.Stdio.write_out(data.view_of())?
     }
 }
 
-priv fn handoff_echo(op: str, port: u16) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn handoff_echo(op: str, port: u16, expected: Option<u64>) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     let client = wire.ClientConnection.new(move peer, "localhost:$port", wire.ClientOptions {})
     if after_batch(op) {
@@ -146,10 +156,18 @@ priv fn handoff_echo(op: str, port: u16) needs { std.sys.Stdio, std.sys.Net, std
         .Switched(owner) => {
             defer { wire.ClientHandoff.close(move owner) ?? () }
             scope {
-                let sender = fork { try send_channel(owner) }
-                let read = try read_channel(owner)
+                // Some proxies close both directions on FIN. For a counted
+                // echo, wait for the last byte first (spec/UPGRADE-RELAY.md).
+                let finish = expected is .None
+                let sender = fork { try send_channel(owner, finish) }
+                let read = try read_channel(owner, expected)
                 if std.tasks.Task.join_ok(move sender) is .Err(e) { fail e }
                 if read is .Err(e) { fail e }
+            }
+            if expected is .Some(_) {
+                wire.ClientHandoff.shutdown_write(owner)?
+                let tail = std.bytes.Bytes.new()
+                if wire.ClientHandoff.read(owner, mut tail, 1)? != 0 { fail unused() }
             }
         },
     }

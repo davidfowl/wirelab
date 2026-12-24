@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 
+from conformance import echo_relay
 from tests.direct_checks import DIRECT
 from tests.interop import server
 from tests.streaming.handoff_checks import DATA
@@ -17,6 +18,9 @@ CLIENTS = {
 if __name__ == "__main__":
     if RATTLE.read_bytes() != RATTLE.with_suffix(".verdict").read_bytes():
         raise RuntimeError("Rattle handoff adapter differs from the verdict")
+    for name, client in CLIENTS.items():
+        echo_relay.check([*client, "--handoff"], counted=name != "Native Rattle")
+        print(name, "passed delayed echo and three trace replays")
     public = [
         ([*CLIENTS[name], "--server-handoff", str(port)], port)
         for name, port in ((".NET 11", 18093), ("Native Rattle", 18096), ("Blood", 18097))
@@ -28,7 +32,8 @@ if __name__ == "__main__":
                 if (command, port) in public:
                     kinds.extend(["batch-connect", "batch-upgrade"])
                 for kind in kinds:
-                    result = subprocess.run([*client, "--handoff", kind, str(port)],
+                    count = [str(len(DATA))] if name != "Native Rattle" and kind == "batch-upgrade" else []
+                    result = subprocess.run([*client, "--handoff", kind, str(port), *count],
                                             input=DATA, capture_output=True, timeout=12)
                     if result.returncode or result.stdout != DATA:
                         raise RuntimeError((name, command, kind, len(result.stdout), result.stderr[:400]))

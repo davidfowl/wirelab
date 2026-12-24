@@ -4,6 +4,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 
 | Topic | Start here | Connection to executable code |
 | --- | --- | --- |
+| [When can a client send FIN after Upgrade?](../spec/UPGRADE-RELAY.md) | [EchoRelay](EchoRelay.lean) · [Relay](Relay.lean) | [Two proxies and three clients](../comparison/upgrade) |
 | [Can the last read finish too late?](../spec/SWITCH-FAILURE.md) | [SwitchDeadline](SwitchDeadline.lean) · [BloodSwitchClock](BloodSwitchClock.lean) | [Blood comparison and test clock](../evidence/check-switch-deadline.py) |
 | [Which claimant owns the transport?](../spec/RETIREMENT.md) | [Retirement](Retirement.lean) | [Extracted .NET 11 operands](../evidence/check-retirement.py) |
 | [Delivery after retirement](../spec/DELAYED-DELIVERY.md) | [DelayedDelivery](DelayedDelivery.lean) · [PipelineWrite](PipelineWrite.lean) | [Two store orders](../comparison/boundary/pressure.py) |

@@ -526,3 +526,18 @@ The [configuration](Retirement.cfg) reached 144 distinct states, 272 generated, 
 The [portable runner](../conformance/check.py) checks violation names and final state fields. Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. [Public regressions and the Release code check](../spec/RETIREMENT.md) exercise the corresponding client decisions. There is no deterministic application hook between the sample and atomic claim. The Absolute counterexample is model evidence.
 
 Removing Primary admits both `reset` and `hide`. The runner maps their terminal states to [controlled client inputs](../conformance/switch_failure.py). The [before and after results](../spec/SWITCH-FAILURE.md) explain what a transport release count missed.
+
+## When can the client send FIN?
+
+[EchoRelay](EchoRelay.tla) begins after both 101 responses. A client sends two distinct bytes. The relay forwards one or two at a time. An incremental origin can echo each forwarded byte and the client can receive it while still sending. At client FIN the relay either finishes both directions after forwarding the last input or preserves the reverse path until the echo is delivered. These are two idealized policies. There is no clock, packet loss or error recovery.
+
+The [configuration](EchoRelay.cfg) checks ordered progress of the counters, exact output on closure, deadlock and eventual closure. Weak fairness of Work excludes infinite stuttering while any action is enabled. Every action increases a bounded counter or sets a flag once. A terminal self-loop is allowed only after close. With one TLC worker and seed 1 the baseline generated 55 states, 34 distinct.
+
+| Change | Counterexample |
+|---|---|
+| Send FIN as soon as all input has been sent | Closed with an empty echo |
+| Accept one byte less than expected | Closed with just 00 |
+| Copy the first byte twice | Count correct, output 00 00 |
+| Origin waits for FIN before echoing | Both bytes forwarded, no echo and no FIN. Deadlock. |
+
+Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. Removing Exact admits the first three mutations. The runner matches their final states to the [portable socket replays](../conformance#check-a-counted-echo). These reproduce the bytes at the client, leaving proxy scheduling to the [separate live experiment](../comparison/upgrade). The deadlock is model evidence. [Lean](../lean/EchoRelay.lean) removes the two-byte bound for the prefix argument under an ordered echo assumption.

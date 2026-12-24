@@ -72,6 +72,17 @@ if (args is ["--handoff"])
     return;
 }
 
+if (args is ["--handoff", var countedKind, var countedPort, var length])
+{
+    try { await HandoffProbe.Echo(countedKind, int.Parse(countedPort), int.Parse(length)); }
+    catch (EndOfStreamException)
+    {
+        Console.Error.WriteLine("UnexpectedEof");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args is ["--handoff", var kind, var address])
 {
     await HandoffProbe.Echo(kind, int.Parse(address));

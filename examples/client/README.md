@@ -237,6 +237,10 @@ An invalid local offer leaves HTTP available. Once writing starts the HTTP conne
 
 For deterministic tests each library can accept a scripted stream. Use a [duplex Stream](../../tests/library/csharp/WindowProbe.cs), a [Blood network layer](../../tests/library/blood/window.blood) or a [Rattle ClientTransport](../../src/rattle#client-transports). Run the [same read schedules](../../tests/library#eof-and-client-reuse) across all three. The transport only supplies bytes and read results. The connection still runs the library's HTTP parser.
 
+## When to close a switched connection
+
+The new protocol owns completion. If you expect a fixed echo, read while writing and wait for the full echo before shutting down the write side. Some proxies can close both directions on FIN. If your peer needs EOF to frame a reply, waiting first can deadlock. Check [the two-byte experiment](../../spec/UPGRADE-RELAY.md) against the intermediary you deploy.
+
 ## When can the caller send again?
 
 Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes local state. The peer can still close between requests. Invalid local requests fail before writing. Once writing begins, failure is terminal. A closing response can succeed while disallowing another send. No automatic retry occurs.

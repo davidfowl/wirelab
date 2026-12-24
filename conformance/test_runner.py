@@ -12,6 +12,7 @@ import pipeline_handoff
 import pipeline_write
 import pipeline_pressure
 import switch_failure
+import echo_relay
 import server_handoff
 import shutdown
 import suite
@@ -21,6 +22,15 @@ import download
 import source
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_client_close, observe_request, quiet, reply, upload_bytes, wire
+
+
+class EchoRelayTests(unittest.TestCase):
+    def test_exact_bytes_after_switch(self):
+        data = echo_relay.DATA
+        echo_relay.verify(data, data)
+        for wrong in (*echo_relay.TRACES.values(), data + b"x"):
+            with self.assertRaisesRegex(ValueError, "echo differs"):
+                echo_relay.verify(data, wrong)
 
 
 class UpgradeFieldTests(unittest.TestCase):

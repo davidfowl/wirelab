@@ -466,3 +466,5 @@ The [TLA+ model and relay experiment](../tla/README.md#who-owns-bytes-after-a-sw
 cover ordinary, CONNECT and Upgrade intents. The
 [Lean theorem](../lean/Relay.lean) composes two field-block boundaries
 under explicit authorization and segmentation assumptions.
+
+[Does the return path stay open after FIN?](UPGRADE-RELAY.md) A 101 can transfer the reader correctly while the application still loses the last bytes of an echo. We measured this with nginx and Go after two pipelined requests.

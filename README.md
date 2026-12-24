@@ -30,6 +30,7 @@ Start with one decision. Write down the expected outcome before running the libr
 | Can moving Connection change the outcome? | Record whether the new protocol takes ownership in each field order. | [The state a different field can erase](spec/HANDOFF.md#does-the-order-of-connection-and-upgrade-matter) |
 | Can joining two field lines change the outcome? | Count empty list members across the whole head. | [How a seven-byte change passed 3,363 handoff tests](spec/HANDOFF.md#can-a-line-break-change-the-decision) |
 | Can the server switch protocols? | Count the callbacks and record how many bytes were flushed before the first callback. | [Two GET requests that differ by one field](spec/HANDOFF.md#can-a-server-select-an-unoffered-protocol) |
+| Can a valid 101 and a clean exit hide lost bytes? | Let a proxy see FIN while the origin is still replying. | [Go and nginx after Upgrade](spec/UPGRADE-RELAY.md) |
 | What if the last byte arrives exactly at the deadline? | Change one comparison. All 874 ordinary cases still pass. | [The clock test that caught it](spec/SWITCH-FAILURE.md) |
 | Can a failed close erase a response? | Make the transport throw while retiring a completed 204. | [Which error should the caller see?](spec/RETIREMENT.md) |
 | Can a timed-out request still arrive? | Sample the old socket after a fresh GET arrives, then drain it. | [One complete request became two](spec/DELAYED-DELIVERY.md) |

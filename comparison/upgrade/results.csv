@@ -1,0 +1,91 @@
+trial,proxy,origin,client,finish,expected,received
+1,Go,.NET 11,.NET 11,count,262171,262171
+1,Go,.NET 11,.NET 11,stdin,262171,262171
+1,Go,.NET 11,Blood,count,262171,262171
+1,Go,.NET 11,Blood,stdin,262171,262171
+1,Go,.NET 11,Native Rattle,count,262171,262171
+1,nginx,.NET 11,.NET 11,count,262171,262171
+1,nginx,.NET 11,.NET 11,stdin,262171,262171
+1,nginx,.NET 11,Blood,count,262171,262171
+1,nginx,.NET 11,Blood,stdin,262171,0
+1,nginx,.NET 11,Native Rattle,count,262171,262171
+2,Go,.NET 11,.NET 11,stdin,262171,262171
+2,Go,.NET 11,.NET 11,count,262171,262171
+2,Go,.NET 11,Blood,stdin,262171,262171
+2,Go,.NET 11,Blood,count,262171,262171
+2,Go,.NET 11,Native Rattle,count,262171,262171
+2,nginx,.NET 11,.NET 11,stdin,262171,262171
+2,nginx,.NET 11,.NET 11,count,262171,262171
+2,nginx,.NET 11,Blood,stdin,262171,118784
+2,nginx,.NET 11,Blood,count,262171,262171
+2,nginx,.NET 11,Native Rattle,count,262171,262171
+3,Go,.NET 11,.NET 11,count,262171,262171
+3,Go,.NET 11,.NET 11,stdin,262171,262171
+3,Go,.NET 11,Blood,count,262171,262171
+3,Go,.NET 11,Blood,stdin,262171,262171
+3,Go,.NET 11,Native Rattle,count,262171,262171
+3,nginx,.NET 11,.NET 11,count,262171,262171
+3,nginx,.NET 11,.NET 11,stdin,262171,262171
+3,nginx,.NET 11,Blood,count,262171,262171
+3,nginx,.NET 11,Blood,stdin,262171,0
+3,nginx,.NET 11,Native Rattle,count,262171,262171
+1,Go,Blood,.NET 11,count,262171,262171
+1,Go,Blood,.NET 11,stdin,262171,262171
+1,Go,Blood,Blood,count,262171,262171
+1,Go,Blood,Blood,stdin,262171,262171
+1,Go,Blood,Native Rattle,count,262171,262171
+1,nginx,Blood,.NET 11,count,262171,262171
+1,nginx,Blood,.NET 11,stdin,262171,262171
+1,nginx,Blood,Blood,count,262171,262171
+1,nginx,Blood,Blood,stdin,262171,151552
+1,nginx,Blood,Native Rattle,count,262171,262171
+2,Go,Blood,.NET 11,stdin,262171,262171
+2,Go,Blood,.NET 11,count,262171,262171
+2,Go,Blood,Blood,stdin,262171,262171
+2,Go,Blood,Blood,count,262171,262171
+2,Go,Blood,Native Rattle,count,262171,262171
+2,nginx,Blood,.NET 11,stdin,262171,0
+2,nginx,Blood,.NET 11,count,262171,262171
+2,nginx,Blood,Blood,stdin,262171,258048
+2,nginx,Blood,Blood,count,262171,262171
+2,nginx,Blood,Native Rattle,count,262171,262171
+3,Go,Blood,.NET 11,count,262171,262171
+3,Go,Blood,.NET 11,stdin,262171,262171
+3,Go,Blood,Blood,count,262171,262171
+3,Go,Blood,Blood,stdin,262171,262171
+3,Go,Blood,Native Rattle,count,262171,262171
+3,nginx,Blood,.NET 11,count,262171,262171
+3,nginx,Blood,.NET 11,stdin,262171,225280
+3,nginx,Blood,Blood,count,262171,262171
+3,nginx,Blood,Blood,stdin,262171,217088
+3,nginx,Blood,Native Rattle,count,262171,262171
+1,Go,Native Rattle,.NET 11,count,262171,262171
+1,Go,Native Rattle,.NET 11,stdin,262171,262171
+1,Go,Native Rattle,Blood,count,262171,262171
+1,Go,Native Rattle,Blood,stdin,262171,262171
+1,Go,Native Rattle,Native Rattle,count,262171,262171
+1,nginx,Native Rattle,.NET 11,count,262171,262171
+1,nginx,Native Rattle,.NET 11,stdin,262171,0
+1,nginx,Native Rattle,Blood,count,262171,262171
+1,nginx,Native Rattle,Blood,stdin,262171,196608
+1,nginx,Native Rattle,Native Rattle,count,262171,262171
+2,Go,Native Rattle,.NET 11,stdin,262171,262171
+2,Go,Native Rattle,.NET 11,count,262171,262171
+2,Go,Native Rattle,Blood,stdin,262171,262171
+2,Go,Native Rattle,Blood,count,262171,262171
+2,Go,Native Rattle,Native Rattle,count,262171,262171
+2,nginx,Native Rattle,.NET 11,stdin,262171,121856
+2,nginx,Native Rattle,.NET 11,count,262171,262171
+2,nginx,Native Rattle,Blood,stdin,262171,262144
+2,nginx,Native Rattle,Blood,count,262171,262171
+2,nginx,Native Rattle,Native Rattle,count,262171,262171
+3,Go,Native Rattle,.NET 11,count,262171,262171
+3,Go,Native Rattle,.NET 11,stdin,262171,262171
+3,Go,Native Rattle,Blood,count,262171,262171
+3,Go,Native Rattle,Blood,stdin,262171,262171
+3,Go,Native Rattle,Native Rattle,count,262171,262171
+3,nginx,Native Rattle,.NET 11,count,262171,262171
+3,nginx,Native Rattle,.NET 11,stdin,262171,262171
+3,nginx,Native Rattle,Blood,count,262171,262171
+3,nginx,Native Rattle,Blood,stdin,262171,65536
+3,nginx,Native Rattle,Native Rattle,count,262171,262171

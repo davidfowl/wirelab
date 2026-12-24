@@ -1822,3 +1822,11 @@ After a CONNECT request our scripted peer sent four bytes, `HTTP`, then reset th
 We added [two model changes](../tla#retirement-and-handoff) and replayed each failure against the old and new libraries. The three clients now pass [874 shared schedules each](../conformance#fail-a-client-switch). Reporting the close failure alongside the refusal required changing Blood's public pattern to `.Refused(cleanup)`.
 
 Then we tried a 19-byte success with a 19 ms budget and charged a millisecond per byte. Blood used to hand out the stream. The last read started in time and finished at expiry. We added a check before transfer and changed its comparison from `>=` to `>` in a temporary build. **All 874 cases still passed.** A [virtual clock and a check of the compiled comparison](../spec/SWITCH-FAILURE.md) caught the change. Lean assumes the clock inputs are accurate. We still need to establish when the actual loops sample them.
+
+## 143 · A successful Upgrade with an empty echo
+
+[Go's half-close test and nginx's completion condition](../spec/UPGRADE-RELAY.md) suggested a question our direct tests never asked. Does an upgraded connection still carry bytes back after the client stops sending? We made an origin wait for EOF and then send `OK`. Through Go the two bytes arrived. Through nginx the client saw EOF.
+
+The C# and Blood probes used to shut down the send side at the end of stdin. In [13 of 18 nginx trials](../comparison/upgrade/results.csv) a clean exit hid a short echo. Native Rattle already waited for the expected count. We added that option to the other two probes. All nine pairs through both proxies returned the full 262,171 bytes in each of three runs.
+
+We almost turned that result into a general rule. [TLC](../tla#when-can-the-client-send-fin) showed a deadlock if the origin itself waits for EOF. [Lean](../lean/EchoRelay.lean) requires an ordered prefix. The observer catches a repeated byte even when the length matches. The actionable requirement is to specify how the next protocol signals completion and whether each intermediary supports it. The HTTP parser cannot decide that.

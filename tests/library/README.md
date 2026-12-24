@@ -115,6 +115,8 @@ RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.library.handoff
 
 [HandoffProbe](csharp/HandoffProbe.cs) checks preflight, cancellation, ownership when disposal races a read, empty and short reads, and refusal of further HTTP operations. The [native probe](../../src/rattle/checks/handoff.rs) checks local validation, connection retirement, transport lifetime, empty reads and restoration of the read timeout. The [Blood probe](blood/handoff.blood) records descriptor closure, outbound data and short reads through its network layer. The [portable observer](../../conformance#transfer-a-client-connection) runs 841 boundary and refusal cases, 1,000 status decisions and 1,964 [Upgrade field schedules](../../conformance#check-the-same-upgrade-fields-in-both-roles) for each client. Run `python evidence/check-blood-handoff.py` to reproduce the [299 omission](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) and the compiler rejection of a moved handle. [Loopback](handoff.py) sends an HTTP-looking prefix and 256 KiB of binary data through CONNECT and Upgrade to each fixture. The three public servers add 18 direct exchanges and 18 switches after a HEAD/GET batch to the 18 fixture exchanges.
 
+[Four additional exchanges per client](../../conformance#check-a-counted-echo) cover the protocol after a successful Upgrade. The live `batch-upgrade` probe waits for the expected echo before sending FIN. Run the [proxy comparison](../../comparison/upgrade) separately to see what happens if it finishes sending early.
+
 Use the same binaries for the [post-batch observer](../../conformance#switch-after-a-pipeline). It attempts a switch even when the batch failed. The captured bytes must show that retirement prevented any additional writes.
 
 ```sh

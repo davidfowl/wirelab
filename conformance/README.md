@@ -436,6 +436,16 @@ Print `OUTCOME FETCHED BEFORE AFTER SENT_HEX`. Use `write` or `read` for the cor
 
 The widths are 1 and 8,192. Response prefixes shared by different finals are tested once per operation and width. [SwitchDeadline](../lean/SwitchDeadline.lean) adds time to the ownership rule. Local clock tests are counted separately.
 
+### Check a counted echo
+
+Run `python conformance/echo_relay.py -- ./client --handoff`. The [standalone observer](echo_relay.py) appends `batch-upgrade PORT 2`. Use `--infer-count` before the separator if the adapter reads the size from stdin itself. The observer supplies two bytes, `00 ff`, then closes stdin.
+
+1. Connect to 127.0.0.1 on PORT. Send HEAD /1 and GET /2 in one pipeline, with just Host set to `localhost:PORT` on each request. Read both 204 replies.
+2. Send GET /handoff with the same Host, Connection set to Upgrade and Upgrade set to `fixture/1` in that order. After the 101, send the two input bytes. Copy the echo to stdout. Wait for both bytes before shutting down the write side. Require EOF next.
+3. On a short echo exit with code 1 and write `UnexpectedEof` on stderr. Stdout may contain the received prefix. On a complete echo exit with code 0. The observer compares the contents independently.
+
+The first exchange holds the final echo byte for 200 ms and checks that the socket stays open during that sample. The next three replay [EchoRelay](../tla/EchoRelay.tla) terminal outputs. Empty and one-byte echoes must fail. The same-length substitution `00 00` must reach stdout so the observer can reject it. These four checks exercise a specific post-Upgrade protocol and sit outside the suite totals. Waiting for a known length is only appropriate if the peer can reply without first observing EOF.
+
 ### Check retirement and cancellation
 
 [Retirement.lean](../lean/Retirement.lean) models a busy connection that can be released or transferred. Supply the constants from your close and claim decisions, prove `Valid` and apply `firstOwner`. Implementations using different state representations can target `winners` directly. [Retirement.tla](../tla/Retirement.tla) separates the cancellation sample from the ownership change. Run both with the proof commands below.
