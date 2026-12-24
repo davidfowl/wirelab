@@ -503,8 +503,9 @@ sealed partial class Wire
                 {
                     bodyTimer = timeout;
                     bodyStart = Stopwatch.GetTimestamp();
-                    timeout.CancelAfter(BodyLimit);
                 }
+                // Retire the head timer even when the request body is empty.
+                timeout.CancelAfter(BodyLimit);
                 if (expect)
                 {
                     await Write("HTTP/1.1 100 Continue\r\n\r\n");
