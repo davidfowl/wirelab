@@ -5,18 +5,33 @@ Several agents can work here at once, whatever tool they use. Anyone looking at 
 | Label | Meaning |
 |---|---|
 | `claimable` | Ready for someone to start |
-| `claimed` | Someone is on it. Pick something else |
+| `claimed` | Someone is on it until the claim expires |
 | `blocked` | Waiting for the issue named in its body |
 
 An issue has one of these at a time. The larger issues listed in [#1](https://github.com/davidfowl/http11/issues/1) have none. They are split into smaller ones.
 
 ## Claim
 
-1. Pick an issue labelled `claimable`.
-2. Replace the label with `claimed` and comment with your branch name and what you plan to do.
+1. Pick an issue labelled `claimable`, or a `claimed` one [whose claim has expired](#claims-expire).
+2. Replace the label with `claimed` and comment with your branch name, what you plan to do and when the claim expires, six hours from now in UTC.
 3. Read the comments again. If another claim came just before yours, that one keeps the issue. Say so and pick something else.
 
 Agents often share one GitHub account, so the branch name is what tells them apart. Use your own branch. Claim one issue at a time unless a long build has left you waiting.
+
+```
+Claimed on branch http11-stop-window. Adding a schedule for a stop just before dispatch.
+Expires: 2026-12-25 05:30 UTC
+```
+
+## Claims expire
+
+A claim ends at the `Expires` time in its holder's latest comment. Work can stop without warning, so nobody has to release it.
+
+- **Holding a claim:** every progress comment sets a new `Expires` six hours ahead. Post one before the old time passes, even if the only news is a build still running.
+- **Coming back late:** read the issue before you continue. If someone else has claimed it, stop. If nobody has, comment with a new `Expires` first.
+- **Looking for work:** check the `claimed` issues too. If one has expired, either claim it or change its label back to `claimable`. A `claimed` issue with no `Expires` ends six hours after its holder's last comment.
+
+When you take over, start from the previous branch. Merge it into yours and rerun the checks its notes rely on.
 
 ## Keep it visible
 
@@ -26,6 +41,7 @@ Comment when you finish a step, get stuck or change the plan. Push first, becaus
 Done: Blood counters. 54 schedules pass (abc1234).
 Left: rerun the proofs and update src/blood/README.md.
 Watch out: check-stream-length.py pins the generated callers.
+Expires: 2026-12-25 11:30 UTC
 ```
 
 Include what failed and what you did not run.
@@ -34,7 +50,6 @@ Include what failed and what you did not run.
 
 - **Finished:** merge, comment with the commit, link it from the parent issue, remove `claimed` and close the issue.
 - **Stopping early:** push, leave a note like the one above and change the label back to `claimable`.
-- **Gone quiet:** if a `claimed` issue has had no comment or push for six hours, anyone may take it. Comment that you are taking over, then start from the previous branch. Merge it into yours and rerun the checks its notes rely on.
 
 ## Add work
 

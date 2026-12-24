@@ -1,1 +1,1 @@
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing anything. Skip issues labelled `claimed`. Label yours `claimed` before you start and comment with your branch name.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing anything. Skip issues labelled `claimed` unless the `Expires` time in the holder's latest comment has passed. Label yours `claimed` before you start and comment with your branch name and a new `Expires`.
