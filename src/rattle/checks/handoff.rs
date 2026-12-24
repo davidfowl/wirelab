@@ -19,6 +19,16 @@ fn preflight() -> io::Result<()> {
     Ok(())
 }
 
+fn batch<T: http11::ClientTransport>(client: &mut ClientConnection<T>) -> (usize, bool) {
+    let requests = [ClientRequest::new("HEAD", "/1"), ClientRequest::new("GET", "/2")];
+    let mut delivered = 0;
+    let result = client.pipeline(&requests, |_| {
+        delivered += 1;
+        Ok(())
+    });
+    (delivered, result.is_ok())
+}
+
 pub fn run() -> io::Result<()> {
     preflight()?;
     let mut out = io::stdout();
@@ -34,6 +44,14 @@ pub fn run() -> io::Result<()> {
         let options = ClientOptions { max_interim: 1, ..ClientOptions::default() };
         let peer = trace.peer(width, hex, false)?;
         let mut client = ClientConnection::new(peer, "origin.test:443", options)?;
+        let op = if let Some(kind) = op.strip_prefix("batch-") {
+            let (count, ok) = batch(&mut client);
+            write!(out, "{} {} {} ", count, ok as u8, client.can_send() as u8)?;
+            kind
+        } else { op };
+        let retired = !client.can_send();
+        // Attempt the switch even after retirement. The transport log must
+        // contain only the original batch in that case.
         let result = match op {
             "connect" => client.open_tunnel(),
             "upgrade" => client.upgrade("/chat", "chat/Ab"),
@@ -65,6 +83,7 @@ pub fn run() -> io::Result<()> {
                 }
                 if empty { write!(out, "-")?; }
             }
+            Err(e) if retired && e.kind() == io::ErrorKind::NotConnected => write!(out, "blocked {fetched} -")?,
             Err(e) if e.kind() == io::ErrorKind::InvalidData => write!(out, "failed {fetched} -")?,
             Err(e) => return Err(e),
         }
@@ -79,6 +98,11 @@ pub fn run() -> io::Result<()> {
 pub fn echo(kind: &str, port: &str) -> io::Result<()> {
     let socket = TcpStream::connect(format!("127.0.0.1:{port}").as_str())?;
     let mut client = ClientConnection::new(socket, &format!("localhost:{port}"), ClientOptions::default())?;
+    let kind = if let Some(next) = kind.strip_prefix("batch-") {
+        assert_eq!(batch(&mut client), (2, true));
+        assert!(client.can_send());
+        next
+    } else { kind };
     let mut owner = match kind {
         "connect" => client.open_tunnel()?,
         "upgrade" => client.upgrade("/handoff", "fixture/1")?,

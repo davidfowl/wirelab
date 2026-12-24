@@ -24,7 +24,10 @@ if __name__ == "__main__":
     for command, port in [*DIRECT, *public]:
         with server(command, port):
             for name, client in CLIENTS.items():
-                for kind in ("connect", "upgrade"):
+                kinds = ["connect", "upgrade"]
+                if (command, port) in public:
+                    kinds.extend(["batch-connect", "batch-upgrade"])
+                for kind in kinds:
                     result = subprocess.run([*client, "--handoff", kind, str(port)],
                                             input=DATA, capture_output=True, timeout=12)
                     if result.returncode or result.stdout != DATA:

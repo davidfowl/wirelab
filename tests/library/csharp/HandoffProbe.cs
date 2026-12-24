@@ -51,18 +51,44 @@ sealed class HandoffProbe(byte[] bytes, int width) : TestConnection(bytes, width
         }
     }
 
+    static async Task<(int Count, bool Complete)> Batch(ClientConnection client)
+    {
+        int count = 0;
+        try
+        {
+            await client.PipelineAsync([new("HEAD", "/1"), new("GET", "/2")], async (_, _) =>
+            {
+                // A callback still owns the connection, including the last
+                // callback. A switch can start only once the batch returns.
+                await Expect<InvalidOperationException, ClientHandoff>(client.OpenTunnelAsync());
+                await Expect<InvalidOperationException, ClientHandoff>(client.UpgradeAsync("/chat", "chat/Ab"));
+                count++;
+            });
+            return (count, true);
+        }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { return (count, false); }
+    }
+
     async Task Observe(string operation)
     {
         await using var client = new ClientConnection(this, "origin.test:443", new() { MaxInterim = 1 });
+        if (operation.StartsWith("batch-", StringComparison.Ordinal))
+        {
+            var (count, complete) = await Batch(client);
+            Console.Write($"{count} {(complete ? 1 : 0)} {(client.CanSend ? 1 : 0)} ");
+            operation = operation[6..];
+        }
+        bool retired = !client.CanSend;
         ClientHandoff reply = null;
         try { reply = await Start(client, operation); }
+        catch (InvalidOperationException) when (retired) { }
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { }
         int boundary = fetched;
         if (client.CanSend) throw new Exception("HTTP resumed");
         await Expect<InvalidOperationException, ClientResponse>(client.SendAsync(new("GET", "/again")));
         await Expect<InvalidOperationException, ClientHandoff>(client.OpenTunnelAsync());
         await client.DisposeAsync();
-        string status = "failed", payload = "-";
+        string status = retired ? "blocked" : "failed", payload = "-";
         if (reply != null)
         {
             if (disposals != 0) throw new Exception("HTTP disposed the new owner's stream");
@@ -143,6 +169,11 @@ sealed class HandoffProbe(byte[] bytes, int width) : TestConnection(bytes, width
         using var socket = new TcpClient();
         await socket.ConnectAsync("127.0.0.1", port);
         await using var client = new ClientConnection(socket.GetStream(), $"localhost:{port}");
+        if (kind.StartsWith("batch-", StringComparison.Ordinal))
+        {
+            if (await Batch(client) != (2, true) || !client.CanSend) throw new Exception("Pipeline incomplete");
+            kind = kind[6..];
+        }
         await using var owner = kind == "connect" ? await client.OpenTunnelAsync()
             : await client.UpgradeAsync("/handoff", "fixture/1");
         await client.DisposeAsync();

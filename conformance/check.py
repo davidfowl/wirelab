@@ -21,10 +21,10 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "ClientPipeline", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "ClientPipeline", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -40,7 +40,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
+        if name in ("Check", "ClientPipeline", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
             claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
@@ -59,7 +59,8 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                 claims = ("HandoffReads.partition", "HandoffReads.ownership", "HandoffReads.refused")
             if name == "ClientPipeline":
                 claims = ("ClientPipeline.owner", "ClientPipeline.idle", "ClientPipeline.closingPrefix",
-                          "ClientPipeline.interim")
+                          "ClientPipeline.interim", "ClientPipeline.queue", "ClientPipeline.indexBound",
+                          "ClientPipeline.readyAfter")
             if name == "RequestEnd":
                 claims = ("RequestEnd.exact", "RequestEnd.split", "RequestEnd.suffix",
                           "RequestEnd.unfinished", "RequestEnd.incomplete")
@@ -418,6 +419,8 @@ def model(work, jar):
     check_model(work, jar, "Switch", {"cr": "HeadComplete", "token": "Consent", "advert": "Consent",
                                      "unsolicited": "Consent", "discard": "Exact"})
     check_model(work, jar, "Switch", {"discard": None}, omit="Exact")
+    check_model(work, jar, "PipelineSwitch", {"extra": "Permission", "early": "Accepted", "retire": "Useful"})
+    check_model(work, jar, "PipelineSwitch", {"extra": None}, omit="Permission")
     check_model(work, jar, "ClientPipeline", {"hint": "Owner", "suffix": "Drained",
                  "short": "Reported", "serial": "deadlock"})
     check_model(work, jar, "ClientPipeline", {"short": None}, omit="Reported")
@@ -472,6 +475,16 @@ def check_model(work, jar, name, faults, omit=None):
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
         if prop in ("Deadline", "Announce"):
             expected = f"Action property {prop} is violated"
+        if name == "PipelineSwitch" and prop:
+            from pipeline_handoff import schedules
+            last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
+            case = {"extra": "surplus", "early": "switch-eof", "retire": "aligned"}[fault]
+            examples = [row for row in schedules() if row.name == case]
+            if (last.get("ending") != f'"{case}"' or last.get("delivered") != "2"
+                    or {row.method for row in examples} != {"connect", "upgrade"}
+                    or any(row.ready != (case != "surplus") for row in examples)):
+                raise RuntimeError("Missing switch trace " + str(last))
+            print(name, fault, "maps to", case, len(examples), "schedules")
         if name == "ClientPipeline" and prop:
             from pipeline import schedules
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))

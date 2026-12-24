@@ -150,6 +150,7 @@ if [[ ${1:-native} == native ]]; then
   python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
+    --require-pipeline-handoff-for ".NET 11" --require-pipeline-handoff-for Blood --require-pipeline-handoff-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \

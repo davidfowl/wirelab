@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import framing
 import handoff
+import pipeline_handoff
 import server_handoff
 import shutdown
 import suite
@@ -578,6 +579,25 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("timed out", first["error"])
         self.assertEqual(second["status"], "passed")
         self.assertEqual(result["passedReadSchedules"], 1572)
+
+    def test_pipeline_switch_requires_its_own_adapter(self):
+        with self.assertRaisesRegex(ValueError, "missing required pipeline handoff"):
+            suite.plans(self.config, [], [], pipeline_switches=["demo"])
+        self.config["candidates"][0].update(adapters=[], pipelineHandoff=["probe"])
+        with patch("pipeline_handoff.check", side_effect=ValueError("extra write")):
+            result = self.report()
+        self.assertEqual(result["failedPipelineHandoffs"], 1)
+        self.assertEqual(result["pipelineHandoffs"]["demo"]["error"], "extra write")
+        self.assertEqual(result["untestedPipelines"], 1)
+
+    def test_pipeline_switch_observes_retirement(self):
+        case = next(c for c in pipeline_handoff.schedules() if c.name == "surplus")
+        line = f"2 1 0 blocked {case.width} - {pipeline_handoff.REQUESTS.hex()}"
+        pipeline_handoff.observe(case, line)
+        with self.assertRaisesRegex(ValueError, "unexpected write"):
+            pipeline_handoff.observe(case, line + "43")
+        with self.assertRaisesRegex(ValueError, "expected"):
+            pipeline_handoff.observe(case, "1" + line[1:])
 
     def test_pipeline_requires_its_own_adapter(self):
         with self.assertRaisesRegex(ValueError, "missing required pipeline"):

@@ -1,0 +1,14 @@
+  %r_134 = select i1 true, i8 0, i8 0
+  %gep_f_92 = getelementptr inbounds i8, ptr @STATE@, i64 50
+  %r_145.b8 = load i8, ptr %gep_f_92, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_145 = trunc i8 %r_145.b8 to i1
+  %r_136 = load i64, ptr @INDEX@, align 8
+  %r_137 = add nuw i64 %r_136, 1
+  %areg_138 = getelementptr inbounds i8, ptr %arg_1, i64 0
+  %r_139.lp = getelementptr inbounds { ptr, i64, i64 }, ptr %arg_1, i64 0, i32 1
+  %r_139 = load i64, ptr %r_139.lp, align 8, !range !{i64 0, i64 281474976710656}
+  %r_140 = icmp ult i64 %r_137, %r_139
+  %areg_141 = getelementptr inbounds i8, ptr @STATE@, i64 0
+  %r_142 = call fastcc i64 @blood$std.bytes.Bytes.len$cf55d97c978d0d7cd2bb41646dca0266(ptr @STATE@)
+  %r_144 = icmp ne i64 %r_142, 0
+  %r_146 = call fastcc i8 @blood$wire_wire.pipeline_action$@ACTION@(i1 %r_145, i1 %r_140, i1 %r_144)

@@ -229,7 +229,7 @@ bool switching=args is ["switch",_];
 bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
-bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "SwitchAsync",_];
+bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync",_];
 var asm=Assembly.LoadFile(Path.GetFullPath(upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;

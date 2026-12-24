@@ -462,3 +462,17 @@ The [configuration](ClientPipeline.cfg) checks four safety invariants, deadlock 
 | Wait for one reply before sending the second request | Deadlock | close-first, before any reply |
 
 With `Reported` removed, the short-batch change passes the remaining properties. [The runner](../conformance/check.py) checks the final trace state and looks up the corresponding schedule. It uses one worker and seed 1. Replay with `python conformance/check.py --tlc ../scratch/tla2tools.jar`. [Decision proofs and the changed caller](../spec/CLIENT-PIPELINE.md).
+
+## Switch after a pipeline
+
+[PipelineSwitch](PipelineSwitch.tla) starts with HEAD and GET outstanding. An ordered relay may deliver a second final before the client finishes the first. The client may then write one switch request. The relay forwards it and the origin either answers or disconnects. The five endings cover a clean boundary, surplus, an early close, a closing last reply and EOF during the switch. CONNECT and Upgrade share these abstract events.
+
+The [configuration](PipelineSwitch.cfg) checks three invariants, deadlock and eventual termination. Weak fairness of Work excludes infinite stuttering while a transition is possible. The finite counters and one-way changes permit no other nonterminal cycle. The seeded baseline generated 51 states, 42 distinct. The model assumes a terminating transport and callbacks. It does not model byte framing, cancellation, concurrent requests from another caller or elapsed time.
+
+| Fault | Failing property | [Concrete schedules](../conformance/pipeline_handoff.py) per client |
+|---|---|---:|
+| Write after reading surplus | Permission | 250 |
+| Transfer despite incomplete switch | Accepted | 190 |
+| Retire despite clean completion | Useful | 250 |
+
+Remove Permission and the first change passes every remaining check. Each counterexample maps to an ending after two delivered finals. The runner checks that the corresponding example class exists for both CONNECT and Upgrade. It checks the abstract trace separately from the observer's byte-level replay. Reproduce with the same TLC command above.

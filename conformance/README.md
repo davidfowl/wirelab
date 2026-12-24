@@ -139,6 +139,7 @@ The [project manifest](project.json) is a worked example. Its programs come from
 python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
     --require-pipeline-for ".NET 11" --require-pipeline-for Blood --require-pipeline-for "Native Rattle" \
+    --require-pipeline-handoff-for ".NET 11" --require-pipeline-handoff-for Blood --require-pipeline-handoff-for "Native Rattle" \
     --require-request-body-for ".NET 11" --require-request-body-for Blood --require-request-body-for "Native Rattle" \
     --require-source-for ".NET 11" --require-source-for Blood --require-source-for "Native Rattle" \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
@@ -147,7 +148,7 @@ python conformance/suite.py conformance/project.json --require client \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline handoff, upload, download, request reader, handoff and deterministic input checks. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -279,6 +280,18 @@ Declare `"pipeline": ["./my-client", "--pipeline"]` beside `adapters` and requir
 3. Print `end SUCCESS READY` using 1 or 0 for each flag. Success requires all three finals and successful delivery. Ready means another request is permitted. When ready, send `GET /next`, check for a closing 204 and close. Exit zero even for an expected HTTP error.
 
 The 160 schedules include 142 premature EOF positions and nine exchanges under two write patterns. TCP can combine writes. For a 101 the bytewise pattern sends the status line’s final LF together with the blank line, since a client can reject at the status line. [Lean](../lean/ClientPipeline.lean) proves that a closing final discharges exactly its own request. The [model](../tla/ClientPipeline.tla) varies the order in which an intermediary relays messages, preserving FIFO within each direction.
+
+### Switch after a pipeline
+
+Declare `"pipelineHandoff": ["./my-client", "--handoff"]` and require it with `--require-pipeline-handoff-for my-client`. Run the [observer](pipeline_handoff.py) separately with `python conformance/pipeline_handoff.py -- ./my-client --handoff`. This capability is independent of the pipeline and single-switch adapters.
+
+Use a fresh scripted transport per row. Read `OP WIDTH INPUT_HEX`. Each read returns the smaller of WIDTH and the remaining bytes, followed by EOF. A dash means empty input. Allow one interim per request. Use exactly `Host: origin.test:443` as the only field on each ordinary request.
+
+1. Send `HEAD /1` and `GET /2` as one HTTP/1.1 pipeline. Count delivered finals. Record batch success and permission for another request separately.
+2. Attempt the indicated switch on the same connection even after batch failure. Use `batch-connect` for CONNECT and `batch-upgrade` for the single chat/Ab offer described in the [handoff observer](handoff.py). A retired connection must refuse locally without writing a byte.
+3. Print `COUNT SUCCESS READY STATUS FETCHED PAYLOAD_HEX WRITES_HEX`. Use 0 or 1 for each flag, `blocked` for local refusal and `failed` for an incomplete switch response. FETCHED counts bytes read since the start through the switch decision. Include both requests and any subsequent bytes in WRITES_HEX. Only a successful switch writes `00 ff` and reads the opaque stream to EOF. Use a dash for empty payload.
+
+Each client runs 1,094 schedules. For 250 aligned reads the next response starts in a fresh read. For 250 surplus reads at least one byte beyond the second final is already buffered. Both cases deliver two finals. Only the aligned case permits the switch. The other schedules cut the batch or switching head short, close explicitly or finish the body by EOF. Scripted input controls what the reader has fetched. It cannot establish when bytes reached a socket. The [bounded model](../tla/PipelineSwitch.tla) relates three incorrect ownership decisions to these schedules.
 
 ### Stream a request into a handler
 

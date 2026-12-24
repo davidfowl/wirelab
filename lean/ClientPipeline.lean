@@ -46,6 +46,28 @@ theorem interim (head : α) (rest : List α) (events : List Outstanding.Event) :
     Outstanding.run (head :: rest) (.info :: events) =
       Outstanding.run (head :: rest) events := by rfl
 
+-- Relate the caller's index arithmetic to a list specification. The
+-- caller must establish that i denotes the final just delivered.
+theorem queue (requests : List α) (i : Nat) :
+    decide (i + 1 < requests.length) = (!(requests.drop (i + 1)).isEmpty) := by
+  apply Bool.eq_iff_iff.mpr
+  simp [List.isEmpty_iff, List.drop_eq_nil_iff]
+
+theorem indexBound (requests : List α) (i limit : Nat)
+    (current : i < requests.length) (fits : requests.length ≤ limit) :
+    i + 1 ≤ limit := by omega
+
+theorem readyAfter (requests : List α) (i : Nat) (current : i < requests.length)
+    (closing : Bool) (pos endPos : Nat) :
+    action closing (decide (i + 1 < requests.length)) (decide (pos ≠ endPos)) = .idle ↔
+      closing = false ∧ i + 1 = requests.length ∧ pos = endPos := by
+  rw [queue, idle]
+  simp [List.drop_eq_nil_iff]
+  omega
+
+#print axioms queue
+#print axioms indexBound
+#print axioms readyAfter
 #print axioms owner
 #print axioms idle
 #print axioms closingPrefix

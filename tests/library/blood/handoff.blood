@@ -1,7 +1,7 @@
 namespace checks
 
 priv fn open_channel(move client: wire.ClientConnection, op: str, target: str, versioned: str) -> wire.HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
-    if op == "connect" { return wire.ClientConnection.open_tunnel(move client)? }
+    if op == "connect" || op == "batch-connect" { return wire.ClientConnection.open_tunnel(move client)? }
     wire.ClientConnection.upgrade(move client, target, if op == "bare" { "chat" } else { versioned })?
 }
 
@@ -35,6 +35,21 @@ priv fn position(state: std.sync.Shared<std.sync.Mutex<Script>>) -> u64 {
     std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 { s.fetched })
 }
 
+priv fn after_batch(op: str) -> bool {
+    op == "batch-connect" || op == "batch-upgrade"
+}
+
+priv fn handoff_batch(mut client: wire.ClientConnection, mut count: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    let requests: Vec<wire.ClientRequest> = [
+        wire.ClientRequest { method: "HEAD", target: "/1" },
+        wire.ClientRequest { method: "GET", target: "/2" },
+    ]
+    wire.ClientConnection.pipeline(mut client, requests, |_response: wire.Response| -> bool {
+        count += 1
+        true
+    }) ?? false
+}
+
 priv fn handoff_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let fields = row.split(" ")
     if fields.len() != 3 { fail unused() }
@@ -46,11 +61,23 @@ priv fn handoff_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll
     provide { WindowNet(false, state) } {
         let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
         let client = wire.ClientConnection.new(move peer, "origin.test:443", wire.ClientOptions { max_interim: 1 })
+        let report = std.bytes.Bytes.new()
+        if after_batch(fields[0]) {
+            let count: u64 = 0
+            let ok: u64 = if handoff_batch(mut client, mut count) { 1 } else { 0 }
+            let ready: u64 = if wire.ClientConnection.can_send(client) { 1 } else { 0 }
+            report.push_str("$count $ok $ready ")
+        }
+        let retired = !wire.ClientConnection.can_send(client)
         let attempt = open_channel(move client, fields[0], "/chat", "chat/Ab")?
         let fetched = position(state)
         let received = std.bytes.Bytes.new()
         let status = match move attempt {
-            .Invalid(original) => { wire.ClientConnection.close(move original)?; fail unused() },
+            .Invalid(original) => {
+                wire.ClientConnection.close(move original)?
+                if !retired { fail unused() }
+                "blocked"
+            },
             .Refused => "failed",
             .Switched(owner) => {
                 defer { wire.ClientHandoff.close(move owner) ?? () }
@@ -74,7 +101,8 @@ priv fn handoff_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll
             std.enc.hex_str(s.writes.view_of())
         })
         let body = if received.len() == 0 { "-" } else { std.enc.hex_str(received.view_of()) }
-        std.sys.Stdio.write_out("$status $fetched $body $writes\n")?
+        report.push_str("$status $fetched $body $writes\n")
+        std.sys.Stdio.write_out(report.view_of())?
     }
 }
 
@@ -100,6 +128,14 @@ priv fn read_channel(owner: view wire.ClientHandoff) needs { std.sys.Stdio, std.
 priv fn handoff_echo(op: str, port: u16) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     let client = wire.ClientConnection.new(move peer, "localhost:$port", wire.ClientOptions {})
+    if after_batch(op) {
+        let count: u64 = 0
+        let ok = handoff_batch(mut client, mut count)
+        if !ok || count != 2 || !wire.ClientConnection.can_send(client) {
+            wire.ClientConnection.close(move client)?
+            fail unused()
+        }
+    }
     let attempt = open_channel(move client, op, "/handoff", "fixture/1")?
     match move attempt {
         .Invalid(original) => { wire.ClientConnection.close(move original)?; fail unused() },

@@ -1774,3 +1774,15 @@ All three public clients now accept bounded batches of bodyless GET, HEAD and OP
 ### How many requests actually ran?
 
 In [27 local relay exchanges](../spec/CLIENT-PIPELINE.md#did-the-server-process-the-unanswered-requests), each origin answered every request. The relay withheld the last two answers, the last answer or none. All nine client/server pairs correctly distinguished a short batch from a completed one. From the client’s perspective, a server that stops after one reply and a relay that delivers only one reply can produce the same observation. A retry decision needs more information than the number of outstanding requests.
+
+## 138 · When does an extra byte change owners?
+
+The pipeline test asked whether another GET could run. Our switch test began with a fresh client. Neither tested the transition from a batch into a tunnel. We joined them with [one scripted transport](../spec/CLIENT-PIPELINE.md#can-we-switch-after-a-batch) and made the client attempt a switch even after retirement.
+
+Two successful callbacks can leave the client unable to send. An extra byte already read past the batch has no outstanding request. A byte read past a successful switch belongs to the new owner. We now record the actual writes and the opaque stream, alongside the callback count and the result of the batch. All three clients passed 1,094 schedules each and all nine public pairs echoed the test payload after both switches.
+
+We then [changed just one argument](../spec/CLIENT-PIPELINE.md#what-did-160-passing-tests-miss) in a temporary .NET build. Always reporting an empty buffer passed all 160 ordinary pipeline schedules. The changed client wrote both kinds of switch request when it should have refused locally. Checking only for a failed switch would still miss the defect.
+
+The [model](../tla#switch-after-a-pipeline) exposed a missing obligation. We could prove that the new owner had an accepted response and still allow a request on a retired connection. Removing the permission invariant let that faulty model pass. The new adapter also rejects a single unexpected outbound byte.
+
+We revisited the [caller experiment](../spec/CLIENT-PIPELINE.md#a-correct-helper-can-receive-the-wrong-question). Lean relates the queue suffix to the index test given a valid current index. We added regression checks on how the .NET and Blood callers construct those arguments and enabled the missing axiom-report check for the pipeline module. A wrong loop index or stale close flag can still reach a correct helper. Proving that neither happens in the full readers remains open.

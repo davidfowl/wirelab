@@ -2,6 +2,8 @@
 
 The [public clients](../examples/client) can give the application a stream after CONNECT or a successful single-layer Upgrade. The [status 299 experiment](#what-did-841-handoff-tests-miss) shows how to test that decision in a new implementation. All three [public servers](#when-may-a-server-publish-the-channel) expose scoped callbacks. The [portable checks](../conformance#transfer-a-server-connection) let another server test the same boundary.
 
+A switch can follow an ordinary [client pipeline](CLIENT-PIPELINE.md#can-we-switch-after-a-batch). One byte of surplus after the final reply rules out reuse. One byte after the accepted switch head must reach the new owner.
+
 The direct client and server support a local echo protocol named
 `fixture/1` and a CONNECT endpoint that terminates at the listener itself.
 The allowed CONNECT authority is exactly localhost with the port of the

@@ -56,12 +56,47 @@ We connected each public client to each example server through a [test relay](..
 
 All nine pairs passed each row. In the first row two requests have no answer **at the client**, yet the relay observed both answers. This is a controlled loss of delivery on the downstream connection. The bounded TLC origin can itself stop early. These two histories explain why counting replies alone cannot reconstruct upstream execution. This experiment uses a local test relay, with no claim about deployed proxy behavior.
 
+## Can we switch after a batch?
+
+Consider just HEAD and GET. Both replies start with 103. The HEAD final advertises 900 bytes and ends at the blank line. The GET final contains a two-byte chunk and a trailer. Here are two views of the **same final trailer**. The vertical bar marks the end of the last transport read.
+
+```text
+X-End: yes\r\n\r\n|      two callbacks, batch complete, ready
+X-End: yes\r\n\r\nH|     two callbacks, batch complete, retired
+```
+
+The extra `H` could begin a perfectly formed HTTP response. Which request could it answer? The method queue is empty. [RFC 9112 §9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) forbids treating data received without an outstanding request as a valid response and recommends closing in this case. Our client retires the connection. Issuing CONNECT now cannot retroactively assign the byte to that request.
+
+```mermaid
+flowchart LR
+    A[Last callback returns] --> B{Persistent and no surplus?}
+    B -->|No| C[Retire without writing]
+    B -->|Yes| D[Send CONNECT or Upgrade]
+    D --> E{Complete accepted head?}
+    E -->|Yes| F[Transfer buffered suffix to new owner]
+    E -->|EOF| G[Retire without an owner]
+```
+
+Now suppose a valid CONNECT request **has** been sent. After a complete successful head, the byte following the blank line belongs to the tunnel, even if it arrived in the same read. Discarding it also fails the check. [The observer](../conformance#switch-after-a-pipeline) records the count of delivered responses, whether the batch succeeded, permission to send, the switch outcome, read position, opaque payload and every outbound byte.
+
+| Per public client | Schedules | Expected behavior |
+|---|---:|---|
+| Last read ends exactly at batch boundary | 250 | Switch and preserve the opaque prefix |
+| Surplus already buffered | 250 | Complete the batch, refuse to write |
+| EOF within the two replies | 398 | Report the completed prefix, refuse to write |
+| EOF within the switch response | 190 | Send the switch request, publish no owner |
+| Short batch, explicit close or EOF-delimited last body | 6 | Retire, distinguishing batch success from reuse |
+
+The scripted transport measures fetched bytes. Bytes queued in the operating system are invisible to this check. Separately, [loopback](../tests/library/handoff.py) exercised both operations after a batch across all nine public pairs. Each new owner echoed 262,171 bytes, including an HTTP-looking prefix.
+
 ## What did we verify?
 
 | Evidence | Claim | Assumption or gap |
 |---|---|---|
 | [Outstanding](../lean/Outstanding.lean) and [ClientPipeline](../lean/ClientPipeline.lean) | For arbitrary queues and event lists, a hint preserves the queue. A closing final consumes exactly the oldest pending method and preserves the unanswered suffix. | A final event means the *whole* framed response was decoded. |
 | [Three decision checks](../evidence/check-pipeline.py) | Lean compares all eight Boolean combinations against [Rattle postconditions](../src/rattle/outbound/src/lib.rt), the [Blood IR template](../verification/ir/pipeline_action.template) and the inspected .NET Release CIL. | The extractor and the small instruction translations are trusted. The calling loops and compiler back ends remain outside the proof. |
+| [Caller arguments](../verification/pipeline_caller.py) | Lean relates `i + 1 < length` to the nonempty suffix and bounds the increment for any representable queue with a valid current index. Release CIL and two Blood IR callers match the checked argument patterns. | Assumes the index, close flag, buffer and layouts are correct. No loop induction over emitted instructions. The native Rattle caller is exercised by the observer. |
+| [Switch permission](../tla#switch-after-a-pipeline) | A model with two pending requests checks permission, completed acceptance and useful reuse. Removing `Permission` lets a write after surplus pass. | Outcome classes abstract over the actual decoder. |
 | [Native Rattle](../evidence/check-native-grant.py) | Removing the advance clause admits dropping a buffered successor. Restoring it rejects this change. The contract also rejects treating a short batch as complete. | This checks the helper given its three arguments. |
 | [Client, proxy and server model](../tla#client-pipeline) | The bounded run checks ownership, draining, short-batch reporting and idle eligibility. Four altered behaviors are linked to portable examples. | Ordered channels abstract away bytes, application failures and transport backpressure. |
 | [Portable socket adapter](../conformance#pipeline-requests-on-one-connection) | The peer waits for all three requests. It checks the published prefix after every possible early EOF in the sample and tests a subsequent GET on reusable streams. | TCP can combine separate writes. The controlled .NET tests vary actual read widths. |
@@ -77,6 +112,22 @@ The [changed build](../evidence/check-pipeline.py) passes `false` for “more ou
 
 A test checking only the delivered status and socket closure would pass both builds. Adding a batch result makes the difference observable. The same gap appears when TLC omits the `Reported` property. This is why we keep the application result in the portable adapter.
 
+The [caller check](../verification/pipeline_caller.py) now rejects the changed Release assembly before any TCP exchange. A separate in-memory mutation changes Blood's unsigned comparison from `<` to `≤`, inventing another request after the last one. The [IR pattern](../verification/ir/pipeline_caller.template) rejects that change. These are narrow regression checks tied to compiler output. A new instruction sequence requires review even when behavior is unchanged.
+
+### What did 160 passing tests miss?
+
+In a second temporary .NET build we kept the same decision function and changed only its last argument. The caller always reported an empty buffer. **All 160 ordinary pipeline schedules passed.** They tested input through the last final and waited for the next request before sending its reply. They never placed an extra byte in the last read.
+
+The new observer delivered 199 bytes for the batch plus the first byte of the next head. The client should have stopped at 200 fetched bytes without writing anything else.
+
+| .NET build | Bytes fetched by decision | Extra request written | Switch result |
+|---|---:|---|---|
+| Original, either operation | 200 | None | Blocked locally |
+| Changed, CONNECT | 290 | CONNECT | Failed after sending |
+| Changed, Upgrade | 358 | GET /chat | Failed after sending |
+
+A test that checked only for the absence of a tunnel would have missed both writes. The regression checks capture the request bytes, so the failure remains visible even if both APIs report an error. The CIL argument check also rejected this build. The experiment uses a scripted peer and a deliberate change in a temporary directory.
+
 ## Reproduce
 
 After [building the adapters](../tests/library#streaming-server-input), run the [three observers](../tests/library#client-pipelines). From the repository root run the following checks.
@@ -85,6 +136,7 @@ After [building the adapters](../tests/library#streaming-server-input), run the 
 source env.sh
 dotnet build verification/inspect -c Release
 python -m tests.library.pipelines
+python -m tests.library.handoff
 python evidence/check-pipeline.py
 python evidence/check-native-grant.py --outbound
 python conformance/check.py --lean --tlc ../scratch/tla2tools.jar

@@ -11,6 +11,7 @@ import download
 import source
 import request_body
 import pipeline
+import pipeline_handoff
 import handoff
 import server_handoff
 import run
@@ -35,15 +36,15 @@ def strings(items):
     return isinstance(items, list) and items and all(isinstance(x, str) and x.strip() for x in items)
 
 
-def plans(config, required, full, reads=(), switches=(), server_switches=(), downloads=(), sources=(), request_bodies=(), pipelines=()):
+def plans(config, required, full, reads=(), switches=(), server_switches=(), downloads=(), sources=(), request_bodies=(), pipelines=(), pipeline_switches=()):
     require(isinstance(config, dict) and set(config) == {"version", "candidates"}
             and config["version"] == 1 and isinstance(config["candidates"], list)
             and config["candidates"], "expected a version 1 manifest with candidates")
     groups_by_name = {}
     for item in config["candidates"]:
-        probes = {"pipeline", "requestBody", "source", "download", "controlledReads", "handoff", "serverHandoff"}
+        probes = {"pipelineHandoff", "pipeline", "requestBody", "source", "download", "controlledReads", "handoff", "serverHandoff"}
         require(isinstance(item, dict) and {"name", "adapters"} <= set(item) <= {"name", "adapters"} | probes,
-                "expected name, adapters and optional pipeline, requestBody, source, download, controlledReads, handoff or serverHandoff")
+                "expected name, adapters and optional pipelineHandoff, pipeline, requestBody, source, download, controlledReads, handoff or serverHandoff")
         name = item["name"]
         require(isinstance(name, str) and name.strip() and name not in groups_by_name, "missing or duplicate candidate")
         for probe in probes.intersection(item):
@@ -78,6 +79,8 @@ def plans(config, required, full, reads=(), switches=(), server_switches=(), dow
     require(not missing_downloads, f"missing required download for {sorted(missing_downloads)}")
     missing_sources = set(sources) - {item["name"] for item in config["candidates"] if "source" in item}
     require(not missing_sources, f"missing required source for {sorted(missing_sources)}")
+    missing_pipeline_switches = set(pipeline_switches) - {item["name"] for item in config["candidates"] if "pipelineHandoff" in item}
+    require(not missing_pipeline_switches, f"missing required pipeline handoff for {sorted(missing_pipeline_switches)}")
     missing_pipelines = set(pipelines) - {item["name"] for item in config["candidates"] if "pipeline" in item}
     require(not missing_pipelines, f"missing required pipeline for {sorted(missing_pipelines)}")
     missing_bodies = set(request_bodies) - {item["name"] for item in config["candidates"] if "requestBody" in item}
@@ -135,9 +138,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def report(manifest, vectors, required, full=(), reads=(), switches=(), server_switches=(), downloads=(), sources=(), request_bodies=(), pipelines=()):
+def report(manifest, vectors, required, full=(), reads=(), switches=(), server_switches=(), downloads=(), sources=(), request_bodies=(), pipelines=(), pipeline_switches=()):
     config = json.loads(manifest, object_pairs_hook=unique)
-    candidates = plans(config, required, full, reads, switches, server_switches, downloads, sources, request_bodies, pipelines)
+    candidates = plans(config, required, full, reads, switches, server_switches, downloads, sources, request_bodies, pipelines, pipeline_switches)
     spec = json.loads(vectors, object_pairs_hook=unique)
     require(spec["version"] == 1, "unsupported vector version")
     ids = [c["id"] for c in spec["cases"]]
@@ -147,12 +150,13 @@ def report(manifest, vectors, required, full=(), reads=(), switches=(), server_s
     results = {name: replay(plan, spec["cases"]) for name, plan in candidates.items()}
     rows = [row for candidate in results.values() for row in candidate]
     controlled, handoffs, servers, streams, uploads = {}, {}, {}, {}, {}
-    batches = {}
+    batches, transitions = {}, {}
     bodies = {}
     for item in config["candidates"]:
         controlled[item["name"]] = [
             scripted(mode, item.get("controlledReads"), window.check, terminal=mode == "endings", source=spec["cases"])
             for mode in ("widths", "endings")]
+        transitions[item["name"]] = scripted("pipelineHandoff", item.get("pipelineHandoff"), pipeline_handoff.check)
         batches[item["name"]] = scripted("pipeline", item.get("pipeline"), pipeline.check)
         bodies[item["name"]] = scripted("requestBody", item.get("requestBody"), request_body.check)
         uploads[item["name"]] = scripted("source", item.get("source"), source.check)
@@ -163,6 +167,11 @@ def report(manifest, vectors, required, full=(), reads=(), switches=(), server_s
     return dict(version=1, manifestSha256=digest(manifest), vectorsSha256=digest(vectors),
                 shutdownSha256=digest(Path(run.__file__).with_name("shutdown.py").read_bytes()),
                 observerSha256=digest(Path(run.__file__).read_bytes()), suiteSha256=digest(Path(__file__).read_bytes()),
+                pipelineHandoffSha256=digest(Path(pipeline_handoff.__file__).read_bytes()),
+                requirePipelineHandoffFor=sorted(set(pipeline_switches)), pipelineHandoffs=transitions,
+                passedPipelineHandoffSchedules=sum(row["passedSchedules"] for row in transitions.values()),
+                failedPipelineHandoffs=sum(row["status"] == "failed" for row in transitions.values()),
+                untestedPipelineHandoffs=sum(row["status"] == "untested" for row in transitions.values()),
                 pipelineSha256=digest(Path(pipeline.__file__).read_bytes()),
                 requirePipelineFor=sorted(set(pipelines)), pipelines=batches,
                 passedPipelineSchedules=sum(row["passedSchedules"] for row in batches.values()),
@@ -215,6 +224,8 @@ def main():
                         help="require this named candidate and both controlled read modes")
     parser.add_argument("--require-server-handoff-for", metavar="NAME", action="append", default=[],
                         help="require this named candidate and its server handoff adapter")
+    parser.add_argument("--require-pipeline-handoff-for", metavar="NAME", action="append", default=[],
+                        help="require this client's pipeline handoff adapter")
     parser.add_argument("--require-pipeline-for", metavar="NAME", action="append", default=[],
                         help="require this client's pipeline adapter")
     parser.add_argument("--require-request-body-for", metavar="NAME", action="append", default=[],
@@ -229,7 +240,8 @@ def main():
     try:
         result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require,
                         args.require_all_for, args.require_reads_for, args.require_handoff_for,
-                        args.require_server_handoff_for, args.require_download_for, args.require_source_for, args.require_request_body_for, args.require_pipeline_for)
+                        args.require_server_handoff_for, args.require_download_for, args.require_source_for, args.require_request_body_for, args.require_pipeline_for,
+                        args.require_pipeline_handoff_for)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
@@ -239,13 +251,15 @@ def main():
             if row["status"] == "failed":
                 print(name, row["profile"], row.get("error") or row["results"][-1], file=sys.stderr)
         modes = [*result["controlledReads"][name], result["handoffs"][name], result["serverHandoffs"][name],
-                 result["downloads"][name], result["sources"][name], result["requestBodies"][name], result["pipelines"][name]]
+                 result["downloads"][name], result["sources"][name], result["requestBodies"][name], result["pipelines"][name],
+                 result["pipelineHandoffs"][name]]
         print(name, *(f"{r['mode']}={r['status']}({r['passedSchedules']})" for r in modes), file=sys.stderr)
         for mode in modes:
             if mode["status"] == "failed":
                 print(name, mode["mode"], mode["error"], file=sys.stderr)
     return int(any(result[key] for key in ("failedProfiles", "failedReadModes", "failedHandoffs",
-                                           "failedServerHandoffs", "failedDownloads", "failedSources", "failedRequestBodies", "failedPipelines")))
+                                           "failedServerHandoffs", "failedDownloads", "failedSources", "failedRequestBodies", "failedPipelines",
+                                           "failedPipelineHandoffs")))
 
 
 if __name__ == "__main__":
