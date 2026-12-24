@@ -421,11 +421,11 @@ sealed partial class Wire
                 if (connect && app.TunnelAuthority == null) throw new Rejection(501);
                 if (length > options.MaxBodyBytes) throw new Rejection(413);
                 if (connect && target != app.TunnelAuthority) throw new Rejection(403);
-                // Retire the wakeup before sampling the admission gate. A stop
-                // after this point must honor even an outstanding 100 Continue.
+                // Retire the wakeup before sampling the admission gate. Once
+                // the sample admits a request, even 100 Continue must proceed
+                // under the ordinary budgets. Reading twice can lose that
+                // request and record a rejection instead (#15).
                 pendingHead.Dispose();
-                // Count and act on the same sample. A second read can drop
-                // an admitted request and record a rejection instead (#15).
                 if (draining.IsCancellationRequested)
                 {
                     Settle(ExchangeOutcome.Cancelled);

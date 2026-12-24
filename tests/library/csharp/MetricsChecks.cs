@@ -263,18 +263,13 @@ static class MetricsChecks
         if (calls != (before ? 0 : 1))
             throw new InvalidDataException($"Handler calls: {calls}, expected {(before ? 0 : 1)}");
         Equal("admission", metrics, before ? ExchangeOutcome.Cancelled : ExchangeOutcome.Completed);
-        byte[] response = new byte[12];
-        if (before)
-        {
-            if (await stream.ReadAsync(response) != 0)
-                throw new InvalidDataException("Unexpected response before admission");
-        }
-        else
-        {
-            await stream.ReadExactlyAsync(response);
-            if (!response.AsSpan().SequenceEqual("HTTP/1.1 200"u8))
-                throw new InvalidDataException("Expected a successful response after admission");
-        }
+        // Leave room beyond the expected reply so success requires EOF.
+        byte[] response = new byte[256];
+        int count = await stream.ReadAtLeastAsync(response, response.Length, throwOnEndOfStream: false);
+        const string expected = "Connection: close\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 2\r\n\r\nok";
+        ReadOnlySpan<byte> bytes = response.AsSpan(0, count);
+        if (!before) bytes = ResponseWriterChecks.Reply(bytes, false, expected);
+        if (!bytes.IsEmpty) throw new InvalidDataException("Unexpected bytes at shutdown");
     }
 
     static int FreePort()

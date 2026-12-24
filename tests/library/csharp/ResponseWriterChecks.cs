@@ -5,7 +5,7 @@ using Http11;
 sealed class ResponseWriterChecks(byte[] input) : TestConnection(input)
 {
     // Compare the entire wire image, allowing only the current Date to vary.
-    static ReadOnlySpan<byte> Reply(ReadOnlySpan<byte> bytes, bool failed, string expected)
+    internal static ReadOnlySpan<byte> Reply(ReadOnlySpan<byte> bytes, bool failed, string expected)
     {
         var prefix = failed ? "HTTP/1.1 500 \r\nDate: "u8 : "HTTP/1.1 200 OK\r\nDate: "u8;
         if (!bytes.StartsWith(prefix) ||
