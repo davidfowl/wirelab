@@ -107,6 +107,9 @@ sealed partial class Wire
             if (mode == Mode.Chunks)
             {
                 string line = await Line();
+                // RFC 9112 §7.1.1 recommends an aggregate extension limit. Many tiny
+                // chunks can fit the body budget. Charge each size line and both CRLFs
+                // separately, even for the last chunk (CVE-2024-22019, evidence/METADATA.md).
                 overhead -= line.Length + 4;
                 if (overhead < 0) throw new InvalidDataException();
                 size = Chunk(line);
@@ -171,6 +174,9 @@ sealed partial class Wire
             bool committed = false;
             try
             {
+                // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
+                // whole head so each byte cannot restart the clock (CVE-2018-12122,
+                // lean/PhaseClock.lean).
                 timeout.CancelAfter(options.HeaderTimeout);
                 string line = await RequestLine(true);
                 string[] parts = line.Split(' ');

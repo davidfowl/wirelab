@@ -1260,3 +1260,7 @@ A changed reader grouped 205 with 204. It skipped the body and passed zero to th
 ## 76 · Moving the handler outside the server
 
 The fixture routes chose responses inside the protocol loop. A library lets application code supply headers and content, which adds another place for conflicting lengths to arise. The three libraries now validate the head before writing it and compute framing themselves. The [consumer tests](../tests/library) send another request on the same connection to check the actual boundary. These handlers buffer bodies. The streaming fixture tests exercise a different path.
+
+## 77 · The proof ran but the mutation stopped running
+
+After the Blood package grew, the compiler emitted the 205 publication function with internal linkage. The extractor accepted its instruction sequence. The [negative control](../evidence/check-reset.py) searched for a hidden function and stopped before changing the comparison. Both now use the [same symbol checks](../verification/blood_grant.py) for the primary definition and any additional copies. The control still has to change the comparison and make Lean reject the altered decision.

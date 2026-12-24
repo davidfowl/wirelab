@@ -81,6 +81,9 @@ priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: fn(Re
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
         let req = Incoming { capture: true, max_body: options.max_body_bytes, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), close: i+1 == options.max_requests }
+        // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
+        // whole head so each byte cannot restart the clock (CVE-2018-12122,
+        // lean/PhaseClock.lean).
         let status = fields(peer, mut rx, mut req, false, deadline(options.header_timeout_ms))?
         if status == 1 { return }
         if status == 0 && req.route == .Connect { status = 501 }

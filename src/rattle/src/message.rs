@@ -361,6 +361,9 @@ pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mu
                 if !line(r, &mut raw, LINE_WIRE)? {
                     return None;
                 }
+                // RFC 9112 §7.1.1 recommends an aggregate extension limit. Many tiny
+                // chunks can fit the body budget. Charge each size line and both CRLFs
+                // separately, even for the last chunk (CVE-2024-22019, evidence/METADATA.md).
                 overhead = overhead.checked_sub(raw.len() + 4)?;
                 let count = crate::extensions::size(&raw)?;
                 if count == 0 {

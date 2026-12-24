@@ -137,6 +137,10 @@ impl Server {
     }
 
     pub fn serve_connection(&self, socket: TcpStream, handler: fn(Request) -> Response) -> Option<()> {
+        // RFC 9112 §9.5 leaves the duration to us. This bounds each read only.
+        // Progress can extend the whole head beyond the configured timeout.
+        // The absolute deadline in lean/PhaseClock.lean remains open here
+        // (CVE-2018-12122, evidence/CASES.md).
         socket.set_read_timeout(Some(self.options.read_timeout)).ok()?;
         socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);

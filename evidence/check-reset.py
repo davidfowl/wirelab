@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib,os,shutil,subprocess,sys,tempfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
+from verification.blood_grant import definitions
 from verification.reset_extract import extract,translate,cil,DLL
 
 def change(p,old,new):
@@ -50,10 +51,13 @@ theorem gap : resetSpec 205 0 0 ∧ resetSpec 205 0 1 := by simp [resetSpec]
     lean('Gap')
     print('Dropping the positive clause permitted two answers for a zero-length 205')
     # Change one comparison in the emitted LLVM, then re-run the restricted decoder.
-    [file]=[p for p in ir.glob('*.ll') if 'define hidden fastcc noundef i1 @blood$wire_wire.may_publish$' in p.read_text()]
-    text=file.read_text()
-    start=text.index('define hidden fastcc noundef i1 @blood$wire_wire.may_publish$')
-    file.write_text(text[:start]+text[start:].replace('icmp eq i64 %r_4, 0','icmp eq i64 %r_4, 1',1))
+    # Shard placement can change linkage. Use the same symbol and copy
+    # checks as the extractor, then mutate only the validated function bodies.
+    modules = {path: path.read_text() for path in ir.glob('*.ll')}
+    _, copies = definitions(modules, 'may_publish')
+    for match in copies:
+        [path] = [p for p, text in modules.items() if text is match.string]
+        change(path, match[0], match[0].replace('icmp eq i64 %r_4, 0', 'icmp eq i64 %r_4, 1'))
     extract(ir,inputs)
     lean('ResetBytes')
     lean('ResetContent',True)
