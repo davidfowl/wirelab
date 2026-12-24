@@ -1,5 +1,7 @@
 # Which part of the contract would have mattered?
 
+[Regression tests and proofs by CVE](CVE-TESTS.md) · [GitHub tracking issue](https://github.com/davidfowl/http11/issues/7)
+
 Twelve identifiers came from the earlier discussion before screening. Two additional cases came from the byte-range study and exposed a gap in the original vocabulary. The [handoff screen](SWITCHES.md) contributed two more. Three Node.js timeout records and one more line-ending record brought the total to twenty. The [interim response study](INTERIM.md) adds four. The RFC references use today's HTTP/1.1 rules as a design baseline. They do not assert what an older version of a product was required to implement when it shipped.
 
 **Proof boundary across all 24 cases.** No case has an end-to-end prevention proof. Eleven rows have narrower [native component proofs](NATIVE.md) and corresponding Lean results. The [index](case-index.json) checks their source hashes and records their scope under component_proof. The native_rattle_verified flag requires the complete case invariant. The Lean column describes related, narrower properties. Each row names the missing link. The suite does not reproduce attacks against third-party servers.

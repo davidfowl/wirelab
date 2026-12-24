@@ -285,6 +285,13 @@ if __name__=='__main__':
     args=parser.parse_args()
     index=collect()
     update_summary(index, args.check)
+    from case_tests import render
+    table = ROOT / 'CVE-TESTS.md'
+    markdown = render(index)
+    if args.check:
+        require(table.read_text() == markdown, 'case test map is stale. Run python evidence/case_index.py')
+    else:
+        table.write_text(markdown)
     dest=ROOT/'case-index.json'
     encoded=json.dumps(index,indent=2,sort_keys=True)+'\n'
     if args.check: require(dest.read_text()==encoded,'case index is stale')

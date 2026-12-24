@@ -98,6 +98,8 @@ The missing rule was simple. **An interim response must leave the same request a
 The [index](evidence/case-index.json) tracks **24 CVEs**. 22 link to a Lean property, a regression and a negative control. 11 link to a native Rattle component proof and 7 to a TLA+ model. These groups overlap. **0 have an end-to-end prevention proof.**
 <!-- /cve-summary -->
 
+[Find a test or proof by CVE](evidence/CVE-TESTS.md) · [Track missing evidence on GitHub](https://github.com/davidfowl/http11/issues/7)
+
 The [case ledger](evidence/CASES.md) links advisories to RFC requirements, our decisions and unresolved questions. The [screening protocol](evidence#screening-protocol) explains how we select candidates. A match in the archive alone says nothing about whether our servers are affected.
 
 ## Status

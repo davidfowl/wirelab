@@ -50,7 +50,7 @@ mobile widths. Slide six illustrates the two builds reproduced by
 proof, which models stopping on the last permitted response. The
 [compatibility log](compat.log) includes the independent socket checks.
 
-[Case index](case-index.json) · [Delimiter evidence](LINES.md) · [Unused-body tests](DRAIN.md)
+[Tests by CVE](CVE-TESTS.md) · [Case index](case-index.json) · [Delimiter evidence](LINES.md) · [Unused-body tests](DRAIN.md)
 
 ### An authority check that preserved the wrong result
 
