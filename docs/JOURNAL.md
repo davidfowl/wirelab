@@ -1982,3 +1982,11 @@ The status code cannot supply this. A handler may return its own 503, and a fail
 Our first version recorded refusals inside the exception handler. [Lean's proof of that handler](../lean/EOFIL.lean) and the [first-read check](../evidence/check-head-eof.py) both rejected the new instructions. We moved the counting outside and left the proofs alone. The inline probe allocated the same bytes per request as before and eight more per connection.
 
 Two other checks failed on the unmodified sources. [One](../evidence/check-shutdown.py) looked for a write that an earlier commit had renamed. [The other](../evidence/check-stream-length.py) compared inline copies of a Blood function that carry fewer attributes in a fresh build. It now makes the exception already made for `upload_limit`, and still compares every copy's body and the full primary definition. It also expected one compiled caller. There are four, one per handler type, and each must now make exactly one checked call.
+
+## 164 · Whose timeout was it?
+
+Blood now [reports how each exchange ends](../src/blood/README.md#counting-how-exchanges-end) through a handler callback. A C# failure carries a cancellation token that identifies its deadline. Blood reports our deadline, a cancelled task and a kernel timeout with the same error kind. Only the clock separates them, so we compare it with the deadline when the error arrives.
+
+A callback can also hide the cause. It may ignore a failed write and return success, or report failure only because the write failed. The reader and writer now record a transport error where it happens. [54 socket schedules and 26 virtual-clock schedules](../tests/library#how-did-each-exchange-end) caught all 20 altered builds.
+
+The first run of the socket driver waited 15 seconds for a server and failed. It has not happened again. The likely cause is another process taking the chosen port, and the driver now retries when a server cannot bind.

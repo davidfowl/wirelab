@@ -143,6 +143,23 @@ scope {
 
 Supply the host's `wait_for_stop_signal` and handle the returned result, including bind failure. `stop()` signals the request. Use `wait_draining()` to observe listener closure. At grace expiry, the listener cancels its worker scope. Application waits must cooperate with cancellation. See the [runnable adapter](../../tests/library/blood/shutdown.blood) and [shutdown rules](../../spec/SHUTDOWN.md).
 
+## Counting how exchanges end
+
+Implement `Handler.ended` to learn why each exchange ended. [ServerMetrics](outcomes.blood) counts the outcomes. Keep one in the application, which already outlives the listener.
+
+```blood
+struct App { metrics: wire.ServerMetrics }
+
+impl wire.Handler for App {
+    fn ended(app: App, outcome: wire.ExchangeOutcome) { app.metrics.record(outcome) }
+    // ...
+}
+```
+
+Read a total with `app.metrics.count(.Overloaded)`. The callback runs on the worker that served the exchange, so return promptly.
+
+The outcomes match [the C# list](../csharp/Http11/README.md#counting-how-exchanges-end) except `HandlerTimeout`, because Blood handlers have no deadline. Each exchange counts once, for its first cause, and idle connections never count. A transport error comes before a callback's own failure, even if the callback claims success. A timeout reported by the host before our deadline is a `TransportFailed`. [Checks and altered builds](../../tests/library#how-did-each-exchange-end)
+
 ## Protocol fixture
 
 [main.blood](main.blood) starts the listener on `127.0.0.1:18095` or dispatches a client command. Build with `blood build -o wire` in this directory and run `./wire serve`.

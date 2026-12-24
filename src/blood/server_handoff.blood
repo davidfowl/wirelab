@@ -86,25 +86,38 @@ priv fn switch_read(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut into: std.byte
     count
 }
 
-priv fn run_switch<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.Bytes, tx: std.bytes.Bytes, app: H, req: Request, until: u64, flush: () -> bool) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn run_switch<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.Bytes, tx: std.bytes.Bytes, app: H, req: Request, mut exchange: Exchange, flush: () -> bool) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let until = exchange.until
     transmit(peer, tx, until)?
     if !flush() { fail std.sys.io_of(std.os.EIO, "") }
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
     let read_failed = false
     let write_failed = false
+    // The two callbacks cannot borrow the same exchange.
+    let read_broken = false
+    let write_broken = false
     let ok = Handler.handoff(app, req, |mut into: std.bytes.Bytes, limit: u64| -> Option<u64> {
         if read_failed { return .None }
-        let result: Option<u64> = try switch_read(peer, mut rx, mut into, limit, until)
-        if result is .None { read_failed = true }
-        result
+        match (try switch_read(peer, mut rx, mut into, limit, until)) {
+            .Ok(count) => .Some(count),
+            .Err(error) => { read_failed = true; read_broken = transport_error(error, until); .None },
+        }
     }, |data: [u8]| -> bool {
         if write_failed || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { return false }
         write_failed = true
-        let sent: Option<u64> = try transmit_prefix(peer, data, b"", until)
-        if sent is .None || !flush() || std.sys.Clock.now() >= until { return false }
+        match (try transmit_prefix(peer, data, b"", until)) {
+            .Ok(_) => {},
+            .Err(error) => { write_broken = transport_error(error, until); return false },
+        }
+        if !flush() { write_broken = true; return false }
+        if std.sys.Clock.now() >= until { return false }
         write_failed = false
         true
     })
-    if !ok || read_failed || write_failed { fail std.sys.io_of(std.os.EIO, "") }
+    if !ok || read_failed || write_failed {
+        exchange.broken = read_broken || write_broken
+        settle(app, mut exchange, failure(exchange))
+        fail std.sys.io_of(std.os.EIO, "")
+    }
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
 }

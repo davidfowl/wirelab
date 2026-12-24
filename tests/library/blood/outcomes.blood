@@ -1,0 +1,140 @@
+namespace checks
+
+// Report every outcome as a line. The driver in tests/library/outcomes.py
+// compares the exact sequence for each connection it opens.
+@derive(Copy)
+priv enum Report { Entered, Ended(wire.ExchangeOutcome) }
+
+priv fn outcomes() -> Vec<wire.ExchangeOutcome> {
+    [.Completed, .Rejected, .Overloaded, .ApplicationFailed, .TransportFailed, .Cancelled,
+        .HeaderTimeout, .BodyTimeout, .ResponseTimeout, .HandoffTimeout]
+}
+
+priv fn outcome_name(outcome: wire.ExchangeOutcome) -> str {
+    match outcome {
+        .Completed => "Completed",
+        .Rejected => "Rejected",
+        .Overloaded => "Overloaded",
+        .ApplicationFailed => "ApplicationFailed",
+        .TransportFailed => "TransportFailed",
+        .Cancelled => "Cancelled",
+        .HeaderTimeout => "HeaderTimeout",
+        .BodyTimeout => "BodyTimeout",
+        .ResponseTimeout => "ResponseTimeout",
+        .HandoffTimeout => "HandoffTimeout",
+    }
+}
+
+priv struct Endings {
+    metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+    reports: std.sync.Channel<Report>,
+    release: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    // Longer than any short deadline the driver selects.
+    late_ns: u64,
+}
+
+priv fn on(req: wire.Request, path: str) -> bool { std.bytes.eq(req.path.view_of(), std.bytes.of_str(path).view_of()) }
+
+impl wire.Handler for Endings {
+    fn ended(app: Endings, outcome: wire.ExchangeOutcome) {
+        app.metrics.record(outcome)
+        let _ = app.reports.try_send(.Ended(outcome))
+    }
+
+    fn stream_request(_app: Endings, req: wire.Request) -> bool { on(req, "/pull") || on(req, "/pull/zero") }
+
+    fn handle_stream(app: Endings, req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        let _ = app.reports.try_send(.Entered)
+        let data = std.bytes.Bytes.new()
+        // Claim success either way. The library must still count the failure.
+        let _ = read(mut data, if on(req, "/pull/zero") { .Read(0) } else { .Drain })
+        res.body.push_str("ok")
+    }
+
+    fn handle(app: Endings, req: wire.Request, mut res: wire.Response) {
+        if on(req, "/503") { res.status = 503; return }
+        if on(req, "/invalid") { res.status = 99; return }
+        if on(req, "/hold") {
+            let _ = app.reports.try_send(.Entered)
+            let _ = app.release.wait_cancel(.None)
+        }
+        let path = req.path.view_of()
+        if path.len > 8 && std.bytes.eq(path[0..8], b"/stream/") {
+            res.stream = .Some(wire.Stream { length: if on(req, "/stream/short") || on(req, "/stream/over") { .Some(4) } else { .None } })
+            return
+        }
+        if path.len > 4 && std.bytes.eq(path[0..4], b"/up/") {
+            res.status = 101
+            res.handoff = .Some(.Upgrade)
+            return
+        }
+        res.body.push_str("ok")
+    }
+
+    fn produce(app: Endings, req: wire.Request, write: [u8] -> bool) -> bool {
+        if on(req, "/stream/fail") { return write(b"a") && false }
+        if on(req, "/stream/short") { return write(b"a") }
+        if on(req, "/stream/over") { let _ = write(b"abcde"); return true }
+        if on(req, "/stream/late") || on(req, "/stream/late-fail") {
+            let _ = app.release.wait_cancel(.Some(app.late_ns))
+            return on(req, "/stream/late")
+        }
+        let block = std.bytes.Bytes.new()
+        block.resize(65536, 120)
+        loop { if !write(block.view_of()) { return on(req, "/stream/ignore") } }
+    }
+
+    fn handoff(app: Endings, req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>, write: [u8] -> bool) -> bool {
+        if on(req, "/up/ok") { return write(b"x") }
+        if on(req, "/up/fail") { return false }
+        if on(req, "/up/late") || on(req, "/up/late-fail") {
+            let _ = app.release.wait_cancel(.Some(app.late_ns))
+            return on(req, "/up/late")
+        }
+        if on(req, "/up/write") {
+            let block = std.bytes.Bytes.new()
+            block.resize(65536, 120)
+            loop { if !write(block.view_of()) { return false } }
+        }
+        let data = std.bytes.Bytes.new()
+        loop {
+            let .Some(n) = read(mut data, 1) else { return on(req, "/up/ignore") }
+            if n == 0 { return true }
+        }
+    }
+}
+
+priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let app = Endings { reports: std.sync.Channel.new<Report>(0), late_ns: late_ms * 1000000 }
+    defer { app.reports.release() }
+    let control = wire.Shutdown.new()
+    scope {
+        let server = fork { try wire.listen_gracefully(options, app, control, grace) }
+        let announce = fork {
+            loop {
+                let report = app.reports.recv() catch { std.sync.ChannelClosed {} => break }
+                let line = match report { .Entered => "entered", .Ended(outcome) => outcome_name(outcome) }
+                std.sys.Stdio.write_out("$line\n") ?? ()
+            }
+        }
+        let ok = control.wait_bound()
+        std.sys.Stdio.write_out(if ok { "ready\n" } else { "unbound\n" }) ?? ()
+        // The driver sends release to free held handlers, then stop.
+        let action = command()
+        if action == "release\n" { app.release.notify_all(); action = command() }
+        control.stop()
+        let result = std.tasks.Task.join_ok(move server)
+        app.reports.close()
+        std.tasks.Task.join_ok(move announce)
+        let .Ok(status) = result else { return 1 }
+        let name = if status is .Drained { "Drained" } else { "TimedOut" }
+        std.sys.Stdio.write_out("stopped $name\n") ?? ()
+        for outcome in outcomes() {
+            let label = outcome_name(outcome)
+            let count = app.metrics.count(outcome)
+            std.sys.Stdio.write_out("total $label $count\n") ?? ()
+        }
+        if ok && action == "stop\n" { 0 } else { 1 }
+    }
+}

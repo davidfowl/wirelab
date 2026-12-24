@@ -45,13 +45,25 @@ priv fn write_segment(peer: std.os.Fd, mut output: Output, data: [u8]) -> bool n
     true
 }
 
-priv fn produce_response<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request, stream: Stream, tx: std.bytes.Bytes, tail: std.bytes.Bytes, until: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn produce_response<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request, stream: Stream, tx: std.bytes.Bytes, tail: std.bytes.Bytes, mut exchange: Exchange) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let until = exchange.until
     transmit(peer, tx, until)?
-    if std.sys.Clock.now() >= until || std.tasks.scope_cancelled() { return false }
+    if std.sys.Clock.now() >= until || std.tasks.scope_cancelled() {
+        settle(app, mut exchange, failure(exchange))
+        return false
+    }
     let output = Output { remaining: stream.length, chunked: tail.len() != 0, until }
-    let ok = Handler.produce(app, req) { data => write_segment(peer, mut output, data) ?? false }
-    if !ok || output.failed || std.sys.Clock.now() >= until || std.tasks.scope_cancelled() { return false }
-    if output.remaining is .Some(left) && left != 0 { return false }
+    let ok = Handler.produce(app, req) { data =>
+        match (try write_segment(peer, mut output, data)) {
+            .Ok(sent) => sent,
+            .Err(error) => { if transport_error(error, until) { exchange.broken = true }; false },
+        }
+    }
+    let short = if output.remaining is .Some(left) { left != 0 } else { false }
+    if !ok || output.failed || short || std.sys.Clock.now() >= until || std.tasks.scope_cancelled() {
+        settle(app, mut exchange, failure(exchange))
+        return false
+    }
     // Only successful completion may commit a zero chunk and trailers.
     transmit(peer, tail, until)?
     true

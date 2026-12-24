@@ -120,6 +120,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   python -u evidence/check-response-deadline.py
   tests/library/blood/checks --response-writes
+  python -u -m tests.library.outcomes
   src/rattle/bazel-bin/handler_checks --server-write-budget
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer

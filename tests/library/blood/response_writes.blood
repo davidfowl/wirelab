@@ -16,6 +16,10 @@ priv struct WriteApp {
 }
 
 impl wire.Handler for WriteApp {
+    fn ended(app: WriteApp, outcome: wire.ExchangeOutcome) {
+        std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { s.events.outcomes.push(outcome) })
+    }
+
     fn handle(app: WriteApp, req: wire.Request, mut res: wire.Response) {
         std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { s.events.calls += 1 })
         if std.bytes.eq(req.path.view_of(), b"/next") { res.status = 204; return }
@@ -37,7 +41,23 @@ impl wire.Handler for WriteApp {
 }
 
 @derive(Copy)
-priv enum WriteEnd { Success, LateWrite, LateFlush, Cut(u64) }
+priv enum WriteEnd { Success, LateWrite, LateFlush, Cut(u64), HostTimeout(u64) }
+
+priv fn write_limit(end: WriteEnd) -> Option<u64> {
+    match end { .Cut(n) => .Some(n), .HostTimeout(n) => .Some(n), _ => .None }
+}
+
+// The clock reaches the deadline only on the late schedules. A timeout
+// reported by the host before then is a broken connection.
+priv fn write_outcomes(end: WriteEnd) -> Vec<wire.ExchangeOutcome> {
+    match end {
+        .Success => [.Completed, .Completed],
+        .LateWrite => [.ResponseTimeout],
+        .LateFlush => [.ResponseTimeout],
+        .Cut(_) => [.TransportFailed],
+        .HostTimeout(_) => [.TransportFailed],
+    }
+}
 
 priv fn record_flush(state: std.sync.Shared<std.sync.Mutex<Script>>, end: WriteEnd) -> bool {
     std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool {
@@ -48,8 +68,11 @@ priv fn record_flush(state: std.sync.Shared<std.sync.Mutex<Script>>, end: WriteE
 }
 
 priv fn check_writes(s: Script, path: str, end: WriteEnd, first: std.bytes.Bytes) {
-    let cut: Option<u64> = if end is .Cut(n) { .Some(n) } else { .None }
+    let cut = write_limit(end)
     assert s.closed && s.events.shutdown
+    let wanted = write_outcomes(end)
+    assert s.events.outcomes.len() == wanted.len()
+    for i in 0..wanted.len() { assert s.events.outcomes[i] == wanted[i] }
     if path == "buffered" { assert s.largest_vector_body == 4096 }
     let n = cut ?? first.len()
     assert s.sent >= n && std.bytes.eq(s.writes.view_range(0, n), first.view_range(0, n))
@@ -65,8 +88,9 @@ priv fn check_writes(s: Script, path: str, end: WriteEnd, first: std.bytes.Bytes
 priv fn write_case(path: str, width: u64, end: WriteEnd, first: std.bytes.Bytes)
     needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let data = std.bytes.of_str("GET /$path HTTP/1.1\r\nHost: test\r\nConnection: TE\r\nTE: trailers\r\n\r\nGET /next HTTP/1.1\r\nHost: test\r\n\r\n")
-    let cut: Option<u64> = if end is .Cut(n) { .Some(n) } else { .None }
-    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: 1024, write_width: width, write_cut: cut })
+    let cut = write_limit(end)
+    let host_timeout = end is .HostTimeout(_)
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: 1024, write_width: width, write_cut: cut, host_timeout })
     defer std.sync.Shared.release_mutex<Script>(state)
     let ms = if end is .LateWrite { first.len() } else { first.len() + 1 }
     let options = wire.ServerOptions { max_requests: 2, write_timeout_ms: ms }
@@ -111,6 +135,7 @@ priv fn response_writes() needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.
         for width in [0u64, 1, 111] { write_case(path, width, .Success, first)? }
         write_case(path, 0, .LateWrite, first)?
         write_case(path, 0, .LateFlush, first)?
+        write_case(path, 0, .HostTimeout(40), first)?
     }
-    std.sys.Stdio.write_out("23 response write schedules passed\n")?
+    std.sys.Stdio.write_out("26 response write schedules passed\n")?
 }

@@ -387,4 +387,14 @@ dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
 ```
 
-The 39 schedules use loopback sockets. They include an application that throws an `IOException` without touching the connection, a producer that fails after its deadline has already passed, and a stop with an idle peer, a partial head and a stuck handler. We made 15 separate changes to the implementation, such as counting the 503 as a rejection or keeping the previous phase after a deadline moves on. The checks caught 14. The survivor counts a stop that lands between a complete head and dispatch as a rejection. No schedule can hit that window yet. Blood and Rattle have no counters yet.
+The 39 schedules use loopback sockets. They include an application that throws an `IOException` without touching the connection, a producer that fails after its deadline has already passed, and a stop with an idle peer, a partial head and a stuck handler. We made 15 separate changes to the implementation, such as counting the 503 as a rejection or keeping the previous phase after a deadline moves on. The checks caught 14. The survivor counts a stop that lands between a complete head and dispatch as a rejection. No schedule can hit that window yet.
+
+[outcomes.py](outcomes.py) checks Blood from outside the process. The [adapter](blood/outcomes.blood) prints each outcome as the server reports it, and a request after every case exposes an extra or missing one.
+
+```sh
+(cd tests/library/blood && blood build -o checks)
+python -m tests.library.outcomes
+tests/library/blood/checks --response-writes
+```
+
+It runs 54 schedules, including resets in every phase, callbacks that ignore a failed read or write and callbacks that finish after their deadline. The 26 response-write schedules check outcomes on a virtual clock, including a timeout the host reports before our deadline. We altered the implementation in 20 ways and the two commands caught them all. Rattle has no counters yet.

@@ -1,0 +1,124 @@
+namespace wire
+
+/// Why one exchange ended. An idle connection has no exchange.
+@derive(Copy, std.Eq)
+pub enum ExchangeOutcome {
+    /// The response or protocol callback finished, whatever status the handler chose.
+    Completed,
+    /// The server refused the request, including one truncated by the peer.
+    Rejected,
+    /// No capacity for the request body. The server sent 503.
+    Overloaded,
+    /// A handler, producer or protocol callback failed or broke its contract.
+    ApplicationFailed,
+    /// The connection failed for a reason other than a deadline.
+    TransportFailed,
+    /// The host stopped the exchange.
+    Cancelled,
+    HeaderTimeout,
+    BodyTimeout,
+    ResponseTimeout,
+    HandoffTimeout,
+}
+
+/// Counts of finished exchanges, without request content. Keep one in the
+/// application and call record from Handler.ended.
+pub struct ServerMetrics {
+    priv completed: std.sync.Atomic<u64>,
+    priv rejected: std.sync.Atomic<u64>,
+    priv overloaded: std.sync.Atomic<u64>,
+    priv application: std.sync.Atomic<u64>,
+    priv transport: std.sync.Atomic<u64>,
+    priv cancelled: std.sync.Atomic<u64>,
+    priv header: std.sync.Atomic<u64>,
+    priv body: std.sync.Atomic<u64>,
+    priv response: std.sync.Atomic<u64>,
+    priv handoff: std.sync.Atomic<u64>,
+}
+
+pub fn ServerMetrics.new() -> ServerMetrics {
+    ServerMetrics {
+        completed: std.sync.Atomic.new<u64>(0),
+        rejected: std.sync.Atomic.new<u64>(0),
+        overloaded: std.sync.Atomic.new<u64>(0),
+        application: std.sync.Atomic.new<u64>(0),
+        transport: std.sync.Atomic.new<u64>(0),
+        cancelled: std.sync.Atomic.new<u64>(0),
+        header: std.sync.Atomic.new<u64>(0),
+        body: std.sync.Atomic.new<u64>(0),
+        response: std.sync.Atomic.new<u64>(0),
+        handoff: std.sync.Atomic.new<u64>(0),
+    }
+}
+
+pub fn ServerMetrics.record(metrics: ServerMetrics, outcome: ExchangeOutcome) {
+    let _ = match outcome {
+        .Completed => metrics.completed.fetch_add(1, std.sync.Ordering.Relaxed),
+        .Rejected => metrics.rejected.fetch_add(1, std.sync.Ordering.Relaxed),
+        .Overloaded => metrics.overloaded.fetch_add(1, std.sync.Ordering.Relaxed),
+        .ApplicationFailed => metrics.application.fetch_add(1, std.sync.Ordering.Relaxed),
+        .TransportFailed => metrics.transport.fetch_add(1, std.sync.Ordering.Relaxed),
+        .Cancelled => metrics.cancelled.fetch_add(1, std.sync.Ordering.Relaxed),
+        .HeaderTimeout => metrics.header.fetch_add(1, std.sync.Ordering.Relaxed),
+        .BodyTimeout => metrics.body.fetch_add(1, std.sync.Ordering.Relaxed),
+        .ResponseTimeout => metrics.response.fetch_add(1, std.sync.Ordering.Relaxed),
+        .HandoffTimeout => metrics.handoff.fetch_add(1, std.sync.Ordering.Relaxed),
+    }
+}
+
+pub fn ServerMetrics.count(metrics: ServerMetrics, outcome: ExchangeOutcome) -> u64 {
+    match outcome {
+        .Completed => metrics.completed.load(std.sync.Ordering.Relaxed),
+        .Rejected => metrics.rejected.load(std.sync.Ordering.Relaxed),
+        .Overloaded => metrics.overloaded.load(std.sync.Ordering.Relaxed),
+        .ApplicationFailed => metrics.application.load(std.sync.Ordering.Relaxed),
+        .TransportFailed => metrics.transport.load(std.sync.Ordering.Relaxed),
+        .Cancelled => metrics.cancelled.load(std.sync.Ordering.Relaxed),
+        .HeaderTimeout => metrics.header.load(std.sync.Ordering.Relaxed),
+        .BodyTimeout => metrics.body.load(std.sync.Ordering.Relaxed),
+        .ResponseTimeout => metrics.response.load(std.sync.Ordering.Relaxed),
+        .HandoffTimeout => metrics.handoff.load(std.sync.Ordering.Relaxed),
+    }
+}
+
+// The first cause clears active, so a failure while sending an error
+// response cannot count twice. Phase names the deadline in until.
+@derive(Copy)
+priv struct Exchange {
+    active: bool = false,
+    broken: bool = false,
+    phase: ExchangeOutcome = .HeaderTimeout,
+    until: u64 = 0,
+}
+
+priv fn begin_phase(mut exchange: Exchange, phase: ExchangeOutcome, until: u64) {
+    exchange.phase = phase
+    exchange.until = until
+}
+
+priv fn settle<H: ?Discard + Handler>(app: H, mut exchange: Exchange, outcome: ExchangeOutcome) {
+    if !exchange.active { return }
+    exchange.active = false
+    Handler.ended(app, outcome)
+}
+
+// Our deadline and task cancellation share an error kind with a transport
+// timeout reported by the host. Only the clock can tell them apart.
+priv fn transport_error(error: std.sys.IoError, until: u64) -> bool needs { std.sys.Clock } {
+    !(error.kind is .TimedOut) || (!std.tasks.scope_cancelled() && std.sys.Clock.now() < until)
+}
+
+// A transport failure comes first. The application often reports its own
+// failure only because a read or write already failed.
+priv fn failure(exchange: Exchange) -> ExchangeOutcome needs { std.sys.Clock } {
+    if exchange.broken { return .TransportFailed }
+    if std.tasks.scope_cancelled() { return .Cancelled }
+    if std.sys.Clock.now() >= exchange.until { return exchange.phase }
+    .ApplicationFailed
+}
+
+priv fn refusal(exchange: Exchange, status: u16) -> ExchangeOutcome {
+    if exchange.broken { return .TransportFailed }
+    if status == 503 { return .Overloaded }
+    if status == 500 { .ApplicationFailed } else { .Rejected }
+}

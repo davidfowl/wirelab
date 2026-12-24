@@ -10,6 +10,8 @@ priv struct Script {
     sent: u64 = 0,
     write_width: u64 = 0,
     write_cut: Option<u64> = .None,
+    // Report the cut as a kernel timeout, before any deadline of ours.
+    host_timeout: bool = false,
     largest_vector_body: u64 = 0,
     flush_ms: u64 = 0,
     writes: std.bytes.Bytes = std.bytes.Bytes.new(),
@@ -20,6 +22,10 @@ priv struct Script {
 
 priv fn sent_bytes(state: std.sync.Shared<std.sync.Mutex<Script>>) -> u64 {
     std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 { s.sent })
+}
+
+priv fn timed_out(state: std.sync.Shared<std.sync.Mutex<Script>>) -> bool {
+    std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool { s.host_timeout })
 }
 
 priv fn write_room(s: Script, length: u64) -> u64 {
@@ -47,8 +53,8 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
         n
     }
 
-    fn send_vectored2(_fd: std.os.Fd, head: [u8], body: [u8]) -> u64 {
-        std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
+    fn send_vectored2(_fd: std.os.Fd, head: [u8], body: [u8]) -> u64 fails { std.sys.IoError } {
+        let count = std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
             assert !s.closed
             if body.len > s.largest_vector_body { s.largest_vector_body = body.len }
             let n = write_room(s, head.len + body.len)
@@ -58,6 +64,8 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
             s.writes.push_bytes(body[0..n-prefix])
             n
         })
+        if count == 0 && timed_out(state) { fail std.sys.io_of(std.os.ETIMEDOUT, "scripted write") }
+        count
     }
 
     // A virtual descriptor stays in this layer. Never pass it to host IO.
@@ -96,7 +104,7 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
             s.writes.push_bytes(tx.view_range(from, from + count))
             count
         })
-        if n == 0 { fail std.sys.io_of(std.os.EIO, "partial head") }
+        if n == 0 { fail std.sys.io_of(if timed_out(state) { std.os.ETIMEDOUT } else { std.os.EIO }, "partial head") }
         n
     }
     fn readable(_fd: std.os.Fd) -> u64 fails { std.sys.IoError } { fail unused() }

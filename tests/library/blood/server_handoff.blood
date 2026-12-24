@@ -11,6 +11,7 @@ priv struct SwitchEvents {
     committed: u64 = 0,
     payload: std.bytes.Bytes = std.bytes.Bytes.new(),
     shutdown: bool = false,
+    outcomes: Vec<wire.ExchangeOutcome> = [],
 }
 
 @derive(Copy)
