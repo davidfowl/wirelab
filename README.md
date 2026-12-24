@@ -14,7 +14,7 @@ Three HTTP/1.1 servers and clients built from scratch over TCP. Each implementat
 
 Run one example, then try `curl --http1.1 http://127.0.0.1:8080/`. Each handler receives a buffered request and returns or fills a response. The library owns framing and connection reuse.
 
-[Example guide](examples) · [Rust compatibility build](src/rattle/examples) · [Consumer tests](tests/library)
+[Example guide](examples) · [Stateful PUT and GET handlers](comparison/boundary#what-we-observed) · [Rust compatibility build](src/rattle/examples) · [Consumer tests](tests/library)
 
 ## Explore the protocol fixtures
 

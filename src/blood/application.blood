@@ -76,7 +76,7 @@ priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, clos
     true
 }
 
-priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: fn(Request, mut Response)) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: (Request, mut Response) -> ()) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
@@ -104,6 +104,8 @@ priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: fn(Re
             req.request.authority.push_bytes(req.host.view_of())
             req.request.body = move data
             let res = Response {}
+            // RFC 9112 §9.3.2. Complete application effects before the next
+            // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             handle(req.request, mut res)
             if !encode_response(mut tx, res, req.head_only, req.close) { status = 500 }
         }
@@ -116,7 +118,7 @@ priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: fn(Re
     }
 }
 
-pub fn listen(options: ServerOptions, handle: fn(Request, mut Response)) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn listen(options: ServerOptions, handle: (Request, mut Response) -> ()) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     if options.port == 0 || options.backlog <= 0 || options.max_requests == 0 || options.max_requests > MAX_REQUESTS || options.max_body_bytes > MAX_BODY_BYTES {
         fail std.sys.io_of(std.os.EINVAL, "")
     }

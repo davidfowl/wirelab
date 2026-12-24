@@ -52,7 +52,8 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store)
+  cmp src/rattle/bazel-bin/store.verdict src/rattle/bazel-bin/store
   cmp src/rattle/bazel-bin/hello.verdict src/rattle/bazel-bin/hello
   export RATTLE_EXAMPLE=src/rattle/bazel-bin/hello
   cmp src/rattle/bazel-bin/wire.verdict src/rattle/bazel-bin/wire
@@ -88,6 +89,9 @@ python -u -m tests.server.phase_checks
 if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
+  dotnet build comparison/boundary/csharp -c Release
+  (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
+  python -u comparison/boundary/run.py --libraries-only --histories
   python -u -m tests.library.consumers
   python -u -m tests.library.boundaries
   python -u -m tests.library.deadlines

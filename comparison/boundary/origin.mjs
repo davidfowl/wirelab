@@ -3,11 +3,12 @@ import { createServer } from "node:http";
 const items = new Map();
 
 async function store(request, response) {
+    const created = !items.has(request.url);
     const parts = [];
     for await (const part of request) parts.push(part);
     if (request.trailers["x-note"] === "end") response.setHeader("X-Observed-Note", "yes");
     const data = Buffer.concat(parts);
-    response.writeHead(201);
+    response.writeHead(created ? 201 : 204);
     response.end();
     return data;
 }

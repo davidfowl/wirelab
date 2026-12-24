@@ -4,4 +4,6 @@ Reference [Http11.csproj](Http11.csproj) as in the [example](../../../examples/c
 
 [Messages.cs](../Messages.cs) defines the handler input and output. Keep the returned memory stable until writing completes. Use [ServerOptions](../ServerOptions.cs) to configure workers, backlog, per-phase deadlines and request limits. Cancellation is cooperative. A timeout cannot interrupt synchronous handler code.
 
+The [stateful example](../../../comparison/boundary/csharp/Program.cs) keeps request data in a concurrent dictionary. Requests on one connection dispatch serially, while separate workers may access the dictionary concurrently. The handler copies the body before retaining it.
+
 [Application.cs](../Application.cs) validates the complete response head before sending it. A handler exception before commitment produces a 500 and closes the connection if the connection is still active. A failed write ends the exchange.

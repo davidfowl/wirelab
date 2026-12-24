@@ -10,12 +10,15 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+from comparison.boundary.histories import histories
 from tests.interop import server
 from tests.library.boundaries import BODY, MARKER, note_cases
-from tests.library.consumers import EXAMPLES, HELLO, request
+from tests.library.consumers import request
 
-PORTS = {"Kestrel": 18121, "Go": 18122, "Node": 18123, "nginx": 18124}
+PORTS = {"Kestrel": 18121, "Go": 18122, "Node": 18123, "nginx": 18124,
+         "C#": 18125, "Blood": 18126, "Rattle": 18127}
 PAYLOAD = b"a\r\n"
+REPLACEMENT = b"\xff\x00b"
 CHUNKED = b"Transfer-Encoding: chunked\r\n"
 TIMEOUT = 6
 
@@ -54,27 +57,13 @@ def check_origin(engine, port, index, fields, first, last, expect_note):
         assert result == (200, PAYLOAD), result
 
 
-def check_library(port, fields, first, last, expect_note):
-    # The example handlers echo instead of storing resources. Keep the body
-    # encoding and the wait for the first response identical to the PUT run.
-    with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
-        peer.sendall(request(b"POST", b"/echo", fields) + first)
-        if last:
-            peer.sendall(last)
-        echoed = read(peer)
-        assert echoed == (200, PAYLOAD, "yes" if expect_note else None), echoed
-        peer.sendall(request(b"GET", b"/", b"Connection: close\r\n"))
-        result = read(peer)
-        assert result == (200, HELLO, None), result
-
-
 def receive(reader, status, expected):
     # Keep one buffered stream across all responses. HTTPResponse.begin()
     # would silently skip 100, which is one of the observations here.
     line = reader.readline()
     assert line.startswith(b"HTTP/1.1 %d " % status) and line.endswith(b"\r\n"), line
     fields = http.client.parse_headers(reader)
-    if status == 100:
+    if status in (100, 204):
         assert "Transfer-Encoding" not in fields and "Content-Length" not in fields
     elif fields.get_all("Transfer-Encoding") == ["chunked"]:
         assert "Content-Length" not in fields
@@ -92,19 +81,20 @@ def receive(reader, status, expected):
     else:
         assert "Transfer-Encoding" not in fields
         assert fields.get_all("Content-Length") == [str(len(expected))], fields
-        assert reader.read(len(expected)) == expected
+        data = reader.read(len(expected))
+        assert data == expected, (data, expected)
     return fields.get_all(MARKER, [])
 
 
-def check_pipeline(engine, port, library=False):
+def check_pipeline(engine, port):
     for wait in (False, True):
         for trailer in (False, True):
             target = f"/pipeline-{int(wait)}-{int(trailer)}".encode("ascii")
             fields = CHUNKED + b"Trailer: X-Note\r\n" if trailer else b"Content-Length: 3\r\n"
             if wait:
                 fields += b"Expect: 100-continue\r\n"
-            head = request(b"POST", b"/echo", fields) if library else request(b"PUT", target, fields)
-            get = request(b"GET", b"/" if library else target, b"Connection: close\r\n")
+            head = request(b"PUT", target, fields)
+            get = request(b"GET", target, b"Connection: close\r\n")
             batch = (BODY if trailer else PAYLOAD) + get
             try:
                 with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
@@ -114,14 +104,57 @@ def check_pipeline(engine, port, library=False):
                         peer.sendall(batch)
                     else:
                         peer.sendall(head + batch)
-                    marker = receive(reader, 200 if library else 201, PAYLOAD if library else b"")
+                    marker = receive(reader, 201, b"")
                     if engine != "nginx":
                         assert marker == (["yes"] if trailer else []), marker
-                    assert receive(reader, 200, HELLO if library else PAYLOAD) == []
+                    assert receive(reader, 200, PAYLOAD) == []
                     assert reader.read(1) == b"", "expected EOF after the second final response"
             except Exception as error:
                 raise RuntimeError(f"{engine} pipeline {wait=} {trailer=}") from error
     print(engine, "4 pipelines passed, including 2 with 100 Continue", flush=True)
+
+
+def check_replacement(engine, port):
+    # Both reads have status 200 and length 3. Only the bytes distinguish
+    # a stale read. Swap the encodings to catch a leaked trailer as well.
+    for chunked_first in (False, True):
+        target = f"/replace-{int(chunked_first)}".encode("ascii")
+
+        def put(data, chunked):
+            if chunked:
+                return (request(b"PUT", target, CHUNKED + b"Trailer: X-Note\r\n") +
+                        b"3\r\n" + data + b"\r\n0\r\nX-Note:end\r\n\r\n")
+            return request(b"PUT", target, b"Content-Length: 3\r\n") + data
+
+        batch = (put(PAYLOAD, chunked_first) + request(b"GET", target) +
+                 put(REPLACEMENT, not chunked_first) + request(b"GET", target, b"Connection: close\r\n"))
+        try:
+            with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+                peer.sendall(batch)
+                for status, value, chunked in ((201, PAYLOAD, chunked_first), (204, REPLACEMENT, not chunked_first)):
+                    marker = receive(reader, status, b"")
+                    if engine != "nginx":
+                        assert marker == (["yes"] if chunked else []), marker
+                    assert receive(reader, 200, value) == []
+                assert reader.read(1) == b""
+        except Exception as error:
+            raise RuntimeError(f"{engine} replacement {chunked_first=}") from error
+    print(engine, "2 pipelines returned the original and replacement bytes in order", flush=True)
+
+
+def check_history(port, rows):
+    batch = bytearray()
+    for i, (method, target, data, _, _) in enumerate(rows):
+        fields = b"Content-Length: %d\r\n" % len(data) if method == b"PUT" else b""
+        if i + 1 == len(rows):
+            fields += b"Connection: close\r\n"
+        batch.extend(request(method, target, fields) + data)
+
+    with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+        peer.sendall(batch)
+        for _, _, _, status, expected in rows:
+            assert receive(reader, status, expected) == []
+        assert reader.read(1) == b""
 
 
 def nginx_command(binary, prefix, port):
@@ -146,23 +179,37 @@ http {{
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--nginx", type=Path, required=True)
-    parser.add_argument("--go-origin", type=Path, required=True)
-    parser.add_argument("--include-libraries", action="store_true", help="also exercise all three built hello examples")
+    parser.add_argument("--nginx", type=Path)
+    parser.add_argument("--go-origin", type=Path)
+    parser.add_argument("--histories", action="store_true", help="check and replay the Lean two-key pipelines")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--include-libraries", action="store_true", help="also exercise the three project stores")
+    group.add_argument("--libraries-only", action="store_true", help="exercise only the three project stores")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O to enable checks")
+    if not args.libraries_only and not (args.nginx and args.go_origin):
+        parser.error("supply --nginx and --go-origin for the production comparison")
     with tempfile.TemporaryDirectory() as work:
-        commands = {
-            "Kestrel": ["dotnet", str(HERE / "kestrel/bin/Release/net11.0/Origin.dll"), str(PORTS["Kestrel"])],
-            "Go": [str(args.go_origin.resolve()), str(PORTS["Go"])],
-            "Node": ["node", str(HERE / "origin.mjs"), str(PORTS["Node"])],
-            "nginx": nginx_command(args.nginx, Path(work), PORTS["nginx"]),
-        }
-        for command in (["dotnet", "--list-runtimes"], ["go", "version", str(args.go_origin)],
-                        ["node", "--version"], [str(args.nginx.resolve()), "-v"]):
-            subprocess.run(command, check=True)
+        commands = {}
+        subprocess.run(["dotnet", "--list-runtimes"], check=True)
+        if not args.libraries_only:
+            commands.update({
+                "Kestrel": ["dotnet", str(HERE / "kestrel/bin/Release/net11.0/Origin.dll"), str(PORTS["Kestrel"])],
+                "Go": [str(args.go_origin.resolve()), str(PORTS["Go"])],
+                "Node": ["node", str(HERE / "origin.mjs"), str(PORTS["Node"])],
+                "nginx": nginx_command(args.nginx, Path(work), PORTS["nginx"]),
+            })
+            for command in (["go", "version", str(args.go_origin)], ["node", "--version"], [str(args.nginx.resolve()), "-v"]):
+                subprocess.run(command, check=True)
+        if args.include_libraries or args.libraries_only:
+            commands.update({
+                "C#": ["dotnet", str(HERE / "csharp/bin/Release/net11.0/Store.dll"), str(PORTS["C#"])],
+                "Blood": [str(HERE / "blood/store"), str(PORTS["Blood"])],
+                "Rattle": [str(ROOT / "src/rattle/bazel-bin/store"), str(PORTS["Rattle"])],
+            })
         cases = list(examples())
+        sequences = histories() if args.histories else []
         for engine, command in commands.items():
             port = PORTS[engine]
             with server(command, port):
@@ -172,19 +219,16 @@ def main():
                     except Exception as error:
                         raise RuntimeError(f"{engine} failed {case}") from error
                 check_pipeline(engine, port)
+                check_replacement(engine, port)
+                for index, rows in enumerate(sequences):
+                    try:
+                        check_history(port, rows)
+                    except Exception as error:
+                        raise RuntimeError(f"{engine} failed history {index}") from error
+                if sequences:
+                    print(engine, len(sequences), "eight-request Lean histories passed", flush=True)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
             print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
-
-        if args.include_libraries:
-            for language, (command, port) in EXAMPLES.items():
-                with server(command + [str(port)], port):
-                    for case, *parts in cases:
-                        try:
-                            check_library(port, *parts)
-                        except Exception as error:
-                            raise RuntimeError(f"{language} failed {case}") from error
-                    check_pipeline(language, port, library=True)
-                print(language, len(cases), "POST 200 with exact three bytes then GET 200, trailer signal checked", flush=True)
 
 
 if __name__ == "__main__":

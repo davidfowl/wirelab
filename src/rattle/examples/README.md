@@ -7,7 +7,7 @@ With the [native toolchain](../../../docs/guide.md#toolchains), build the consum
 src/rattle/bazel-bin/hello 8080
 ```
 
-[hello.rs](hello.rs) takes ownership of the request and can move the body directly into the response. The [library](../src/lib.rs) uses a synchronous function pointer. The listener serves one connection at a time.
+[hello.rs](hello.rs) takes ownership of the request and can move the body directly into the response. The [library](../src/lib.rs) accepts a synchronous `FnMut(Request) -> Response`. The listener serves one connection at a time. [store.rs](store.rs) captures a mutable map in the handler so repeated requests can observe previous writes. Build it with `bazel build :store` and pass a port as its first argument. See the [pipeline comparison](../../../comparison/boundary).
 
 For the Rust compatibility build, use an edition 2024 compiler. This path skips Rattle contract checking.
 

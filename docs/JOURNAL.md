@@ -1290,3 +1290,9 @@ The [earlier theorem](../lean/SegmentedTrailers.lean) recovered exactly the wire
 The seven engines agreed when the client waited for the first reply. Sending GET with the PUT body changed the second status from 200 to 404 in our Node comparison app. The GET callback looked in the map while the PUT callback was still reading. Node sent both replies in order.
 
 We added [a separate model of the lookup](../spec/PIPELINING.md). Removing the read-after-write rule lets the stale result pass every remaining check. Restoring the rule produces the same schedule we observed. The replay holds the PUT until GET enters, then demonstrates the effect of recording the pending write before yielding. If we later allow handlers to run in parallel, preserving the response queue alone will be insufficient.
+
+## 82 · A stale GET can look successful
+
+[Entry 81](#81--correct-response-order-hid-a-stale-result) started with an empty map. A lookup that ran too early returned 404. We repeated the same schedule after storing three bytes, then replaced them with three different bytes. Both versions of the application returned 204 then 200. Only the response content exposed the stale lookup.
+
+We added `ExactValue` to [the TLA+ model](../tla/PipelineEffects.tla) and proved [the serial rule](../lean/PipelineEffects.lean) for arbitrary request histories. Blood and native Rattle now accept closures that can retain state across requests. We replaced the comparison's POST echoes with actual PUT and GET handlers. [All seven engines](../comparison/boundary) passed 57 cases each, including the 16 eight-request histories emitted by Lean. These observations check a serial application contract on a single connection. They leave concurrent writers and background work open.

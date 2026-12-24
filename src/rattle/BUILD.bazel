@@ -28,3 +28,11 @@ rattle_binary(
     srcs = ["examples/hello.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
+
+rattle_binary(
+    name = "store",
+    proved = True,
+    root = "examples/store.rs",
+    srcs = ["examples/store.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)

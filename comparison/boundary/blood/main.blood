@@ -1,0 +1,39 @@
+namespace store
+
+// Loopback comparison application. Keys are the ASCII targets from run.py.
+priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res: wire.Response) {
+    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
+    let method = req.method.view_of()
+    if std.bytes.eq(method, b"PUT") {
+        res.status = if items.contains(key) { 204 } else { 201 }
+        let data = std.bytes.Bytes.new()
+        data.push_bytes(req.body.view_of())
+        items.insert(move key, move data)
+        for i in 0..req.trailers.len() {
+            let t = req.trailers[i]
+            if std.bytes.eq(t.name.view_of(), b"x-note") && std.bytes.eq(t.value.view_of(), b"end") {
+                let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                field.name.push_str("X-Observed-Note")
+                field.value.push_str("yes")
+                res.headers.push(move field)
+                break
+            }
+        }
+    } else if std.bytes.eq(method, b"GET") {
+        let .Some(data) = items.get_view(key) else { res.status = 404; return }
+        res.body.push_bytes(data.view_of())
+    } else {
+        res.status = 501
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 { return 2 }
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        let items: Map<str, std.bytes.Bytes> = Map.new()
+        wire.listen(wire.ServerOptions { port: port }) { req, res => handle(mut items, req, mut res) }?
+        0
+    }
+}

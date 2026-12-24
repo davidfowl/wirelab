@@ -137,14 +137,15 @@ impl Server {
         Ok(Self { listener: TcpListener::bind(address)?, options })
     }
 
-    pub fn serve(&self, handler: fn(Request) -> Response) -> io::Result<()> {
+    /// Retain application state across connections. The handler runs serially.
+    pub fn serve(&self, mut handler: impl FnMut(Request) -> Response) -> io::Result<()> {
         loop {
             let (socket, _) = self.listener.accept()?;
-            self.serve_connection(socket, handler);
+            self.serve_connection(socket, &mut handler);
         }
     }
 
-    pub fn serve_connection(&self, socket: TcpStream, handler: fn(Request) -> Response) -> Option<()> {
+    pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
         socket.set_write_timeout(Some(self.options.write_timeout)).ok()?;
         let mut reader = BufReader::new(socket);
         for index in 0..self.options.max_requests {
@@ -192,6 +193,8 @@ impl Server {
             };
             let close = h.close || index + 1 == self.options.max_requests;
             let head_only = h.method == "HEAD";
+            // RFC 9112 §9.3.2. Finish the handler before the next dispatch.
+            // Ordering writes alone can hide a stale GET (spec/PIPELINING.md).
             let response = handler(Request {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,

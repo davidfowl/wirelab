@@ -13,7 +13,7 @@ PROJECT=ROOT/'src/rattle'
 def query(project):
     return json.loads(subprocess.check_output([
         'bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch',
-        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset + //clock:clock'],cwd=project))
+        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //reset:reset + //clock:clock'],cwd=project))
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -89,25 +89,28 @@ def audit(graph,project):
         return action('Rattle' + name, owner)
 
     library = stage('//:http11', 'Theorem')
-    hello = stage('//:hello', 'Theorem')
-    linked = stage('//:hello', 'Verdict')
-    published = stage('//:hello', 'Publish')
     require({'src/lib.rs', 'src/phase.rs'} <= inputs(library), 'Missing shared library reader')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
-    require('examples/hello.rs' in inputs(hello), 'Missing application')
-    for producer, suffix, consumer in [
-        (stage('//clock:clock', 'Contracts'), 'clock/clock.contracts', library),
-        (stage('//clock:clock', 'Typing'), 'clock/clock.typing', linked),
-        (library, 'http11.theorem', stage('//:http11', 'Typing')),
-        (stage('//:http11', 'Contracts'), 'http11.contracts', hello),
-        (stage('//:http11', 'Typing'), 'http11.typing', linked),
-        (hello, 'hello.theorem', linked),
-        (linked, 'hello.verdict', published),
-    ]:
-        artifact = output(producer, suffix)
-        require(artifact in inputs(consumer) and artifact in consumer['arguments'], 'Detached ' + artifact)
-    require(published['arguments'][-1] == output(published, 'hello'), 'Wrong example executable')
-    print('clock contracts reach http11 and typed clock and library reach hello.verdict')
+    for name in ('hello', 'store'):
+        example = stage('//:' + name, 'Theorem')
+        linked = stage('//:' + name, 'Verdict')
+        published = stage('//:' + name, 'Publish')
+        require(f'examples/{name}.rs' in inputs(example), 'Missing application ' + name)
+        for step in (library, example, linked):
+            require(not {'--axiom','--unproved','--trial'}.intersection(step['arguments']), 'Unexpected option ' + name)
+        for producer, suffix, consumer in [
+            (stage('//clock:clock', 'Contracts'), 'clock/clock.contracts', library),
+            (stage('//clock:clock', 'Typing'), 'clock/clock.typing', linked),
+            (library, 'http11.theorem', stage('//:http11', 'Typing')),
+            (stage('//:http11', 'Contracts'), 'http11.contracts', example),
+            (stage('//:http11', 'Typing'), 'http11.typing', linked),
+            (example, name + '.theorem', linked),
+            (linked, name + '.verdict', published),
+        ]:
+            artifact = output(producer, suffix)
+            require(artifact in inputs(consumer) and artifact in consumer['arguments'], 'Detached ' + artifact)
+        require(published['arguments'][-1] == output(published, name), 'Wrong example executable')
+        print(f'clock contracts reach http11 and typed clock and library reach {name}.verdict')
     print(len(sources),'source files declared for wire.theorem, consumed by wire.verdict, published as wire')
     print('Bazel graph only. No compiler execution or proof result.')
 

@@ -2,6 +2,8 @@
 
 [application.blood](application.blood) exports Request, Response, ServerOptions and listen. The [example](../../examples/blood) uses the package directly. The listener handles one connection at a time. Header, body and write deadlines apply to I/O. Handler execution has no deadline. [limits.blood](limits.blood) defines the profile ceilings.
 
+The listener accepts a named handler or a closure. In the [stateful example](../../comparison/boundary/blood/main.blood), the closure captures a map and passes it by mutable borrow to the handler. The map outlives each request, so PUT copies the bytes it needs to keep. [Run the comparison](../../comparison/boundary) to check that the next GET sees those bytes.
+
 ## Protocol fixture
 
 [main.blood](main.blood) starts the listener on `127.0.0.1:18095` or dispatches a client command. Build with `blood build -o wire` in this directory and run `./wire serve`.

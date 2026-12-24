@@ -21,7 +21,10 @@ func main() {
 		if r.Trailer.Get("X-Note") == "end" {
 			w.Header().Set("X-Observed-Note", "yes")
 		}
-		items.Store(r.PathValue("key"), data)
+		if _, replaced := items.Swap(r.PathValue("key"), data); replaced {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 	})
 	mux.HandleFunc("GET /{key}", func(w http.ResponseWriter, r *http.Request) {

@@ -58,8 +58,40 @@ The [model](../tla/PipelineEffects.tla) separates submitting the pipeline, stori
 
 The [replay](../tla/check-effects.py) checks the TLC action sequence and extracts the two status codes. In temporary copies of the application it holds PUT completion until GET enters. One copy publishes the item too late and reproduces 201 then 404. The other publishes the pending promise and returns 201 then 200 with the original bytes. No sleep chooses the order.
 
+## When both GETs return 200
+
+The first fix gave us a useful test for creating a resource. It also exposed a hole in the test itself. Suppose the resource already holds `61 0d 0a`. Replace it with `ff 00 62` and immediately ask for it again. Which of these traces is wrong?
+
+| Observed after replacement | Late publication | Pending promise |
+| --- | --- | --- |
+| PUT status | 204 | 204 |
+| GET status | 200 | 200 |
+| GET length | 3 | 3 |
+| GET bytes | **61 0d 0a** | **ff 00 62** |
+
+The left column came from a deliberately modified copy of our Node application. We forced GET to enter before PUT completed. The right column used the same schedule with the fix. Both executions satisfy `WireOrder` and the original `ReadAfterWrite`, which checks for 200. The original model only distinguished a resource that existed from one that was missing.
+
+We added an initial value and made the lookup record which version it saw. The new rule `ExactValue` requires a completed successful GET to have read the new version. With `Existing = TRUE`, the fixed model passes in 11 states. Allowing an early lookup and omitting `ExactValue` passes in 18 states, including a completed read of the old version. Restoring that one rule rejects the same schedule. The [checker](../tla/check-effects.py) runs both initial conditions and verifies the bad state is reachable in each weakened model.
+
+### What can Lean say about longer histories?
+
+Imagine eight requests arriving together. We assign each write a distinct value and use two keys. The question at each GET is which earlier PUT supplied its bytes.
+
+```mermaid
+flowchart LR
+    A["1 · PUT A = 0"] --> B["2 · PUT B = 1"] --> C["3 · PUT A = 2"] --> D["4 · GET B"] --> E["5 · PUT B = 3"] --> F["6 · GET A"] --> G["7 · GET A"] --> H["8 · GET B"]
+    B -. "1" .-> D
+    C -. "2" .-> F
+    C -. "2" .-> G
+    E -. "3" .-> H
+```
+
+[PipelineEffects.getAt](../lean/PipelineEffects.lean) compares a serial store that updates as requests arrive with an independent rule that searches backward from the GET. For any initial store, key and finite sequences before and after the GET, the reply at its position must return the most recent preceding PUT for that key. If there is none, use the initial value or return 404. Later requests cannot change this reply. The proof uses induction on the preceding history. It assumes serial execution, the very condition the TLA+ experiment challenges.
+
+[The control](../comparison/boundary/histories.py) changes the forward update to keep an existing value. Lean rejects `getAt`. The companion theorem `sameShape` explains the escape in the old test for any two different values of equal length. The [live comparison](../comparison/boundary#does-the-second-get-see-the-replacement) exercises all 16 choices of key for positions 3 through 6, including the diagram above.
+
 ## What remains outside the check?
 
-The model represents one connection, one key, two successful request parses and two final replies. It abstracts data to presence or absence. Weak fairness of the combined work action excludes waiting forever when a step remains enabled. Timeouts, retries, multiple connections, storage failures and interim responses require separate checks. The [live comparison](../comparison/boundary#four-pipelined-cases) checks the bytes and also exercises 100 Continue. The [Lean queue proof](../lean/Outstanding.lean) concerns response ownership given parsed events. It says nothing about the state read by a handler.
+TLC checks one connection, one key, two successful request parses and two final replies. It tracks versions symbolically. Weak fairness of the combined work action excludes waiting forever when a step remains enabled. Timeouts, retries, multiple connections, storage failures and interim responses require separate checks. The [live comparison](../comparison/boundary#four-pipelined-cases) also exercises 100 Continue. The [Lean queue proof](../lean/Outstanding.lean) concerns response ownership given parsed events.
 
-Our [C#](../src/csharp/Application.cs), [Blood](../src/blood/application.blood) and [native Rattle](../src/rattle/src/lib.rs) libraries currently finish one buffered handler before dispatching the next on that connection. The comparison uses stateless echo applications for these three. Their results cover response boundaries and ordering. A handler that starts a background write and returns before it commits would need its own application contract.
+Our [C#](../src/csharp/Application.cs), [Blood](../src/blood/application.blood) and [native Rattle](../src/rattle/src/lib.rs) libraries finish one buffered handler before dispatching the next on that connection. Each now runs a stateful PUT/GET application in the comparison. No theorem connects their map operations, dispatch loops or socket writes to the serial Lean interpreter. A handler that starts a background write and returns before it commits would need its own application contract.

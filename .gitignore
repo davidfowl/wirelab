@@ -20,3 +20,4 @@ src/blood/wire
 
 # Standalone consumer builds
 /examples/blood/hello
+/comparison/boundary/blood/store

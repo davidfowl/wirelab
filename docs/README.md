@@ -13,6 +13,7 @@ Start with a question, then follow the evidence to the implementation. CVE refer
 | Can 103 retire a request? | Keep the current request at the front. Counting outstanding and retired requests missed a wrong assignment. | [Counterexample](../evidence/OUTSTANDING.md) · [Lean](../lean/Outstanding.lean). The queue model assumes parsed events. |
 | Does 205 mean the same thing as 204? | For GET, check both the selected framing and the eventual empty content. | [Reader mutation](../evidence/RESET.md) · [Lean](../lean/ReaderIL.lean) · [Rattle](../src/rattle/reset/src/lib.rt). The Rattle publication check alone cannot establish the read position. |
 | Does a 201 followed by a 404 prove the replies arrived out of order? | Track when the GET handler looked up the item. | [Node application trace and fix](../spec/PIPELINING.md) · [TLC replay](../tla/check-effects.py). The model assumes one fresh key. |
+| Can a successful GET return the wrong bytes? | Require the latest preceding write to the same key, including after a replacement. | [Equal-length counterexample](../spec/PIPELINING.md#when-both-gets-return-200) · [Lean](../lean/PipelineEffects.lean) · [Seven engines](../comparison/boundary). The serial model assumes completed writes. |
 | Who owns framing when a handler returns? | The library validates the response head and computes the wire length. | [Example programs](../examples) · [Consumer tests](../tests/library). The buffered callback path has no end-to-end proof. |
 
 ## Keeping the record current

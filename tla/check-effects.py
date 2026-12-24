@@ -15,13 +15,17 @@ ROOT = HERE.parent
 JAR = Path(os.getenv("TLC_JAR", ROOT.parent / "scratch/tla2tools.jar")).resolve()
 
 
-def run(fault, expected=None, weak=False):
+def run(fault, expected=None, weak=False, existing=False):
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         shutil.copy(HERE / "PipelineEffects.tla", work)
         cfg = (HERE / "PipelineEffects.cfg").read_text().replace('"none"', f'"{fault}"')
+        if existing:
+            cfg = cfg.replace("Existing = FALSE", "Existing = TRUE")
         if weak:
-            cfg = cfg.replace(" ReadAfterWrite", "")
+            cfg = cfg.replace(" ExactValue", "")
+            if not existing:
+                cfg = cfg.replace(" ReadAfterWrite", "")
         (work / "PipelineEffects.cfg").write_text(cfg)
         result = subprocess.run(
             ["java", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
@@ -31,26 +35,31 @@ def run(fault, expected=None, weak=False):
         if (expected or "No error has been found") not in out or (result.returncode == 0) != (expected is None):
             raise RuntimeError(out)
         states = re.search(r"(\d+) distinct states found", out)
-        print(f"{fault} {weak=} {states[1]} states", expected or "passed")
+        print(f"{fault} {existing=} {weak=} {states[1]} states", expected or "passed")
         if fault != "race":
             return
+        wrong = "old" if existing else "absent"
         if weak:
-            out = (work / "paths.dump").read_text()
+            rows = (work / "paths.dump").read_text().split("\n\n")
+            out = next(row for row in rows if f'lookup = "{wrong}"' in row and "seen = 2" in row)
         else:
             actions = re.findall(r"State \d+: <(\w+)", out)
             if actions[1:] != ["Submit", "Lookup", "Store", "SendPut", "SendGet", "Receive", "Receive"]:
                 raise RuntimeError(out)
             print("Counterexample", " -> ".join(actions[1:]))
             out = out.split("State ")[-1]
-        stale = re.search(r"wire = <<(\d+), (404)>>", out)
-        if not stale or stale[1] != "201":
+        wire = re.search(r"wire = <<(\d+), (\d+)>>", out)
+        if not wire or f'lookup = "{wrong}"' not in out:
             raise RuntimeError(out)
-        return tuple(map(int, stale.groups()))
+        statuses = tuple(map(int, wire.groups()))
+        if statuses != ((204, 200) if existing else (201, 404)):
+            raise RuntimeError(out)
+        return statuses, wrong
 
 
-def replay(trace):
+def replay(trace, existing=False):
     sys.path.insert(0, str(ROOT))
-    from comparison.boundary.run import PORTS, TIMEOUT, PAYLOAD, receive, request, server
+    from comparison.boundary.run import PORTS, TIMEOUT, PAYLOAD, REPLACEMENT, receive, request, server
 
     if not __debug__:
         raise RuntimeError("Run without -O for response checks")
@@ -63,19 +72,27 @@ def replay(trace):
         return text.replace(old, new)
 
     scheduled = "let release;\nconst gate = new Promise(resolve => { release = resolve; });\n" + source
-    scheduled = edit(scheduled, "response.writeHead(201);", "await gate; response.writeHead(201);")
+    gate = "if (!created) await gate;" if existing else "await gate;"
+    scheduled = edit(scheduled, "response.writeHead(created", gate + " response.writeHead(created")
     scheduled = edit(scheduled, "    try {", '    if (request.method === "GET") release();\n    try {')
     late = edit(scheduled, "items.set(request.url, pending);", "items.set(request.url, await pending);")
     target = b"/single"
-    batch = (request(b"PUT", target, b"Content-Length: 3\r\n") + PAYLOAD +
+    statuses, wrong = trace
+    previous = {"old": PAYLOAD, "absent": b""}[wrong]
+    value = REPLACEMENT if existing else PAYLOAD
+    head = request(b"PUT", target, b"Content-Length: 3\r\n")
+    batch = (head + value +
              request(b"GET", target, b"Connection: close\r\n"))
     port = PORTS["Node"]
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "scheduled.mjs"
-        for handler, statuses, expected in ((late, trace, b""), (scheduled, (201, 200), PAYLOAD)):
+        for handler, statuses, expected in ((late, statuses, previous), (scheduled, (204 if existing else 201, 200), value)):
             path.write_text(handler)
             with server(["node", str(path), str(port)], port):
                 with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+                    if existing:
+                        peer.sendall(head + PAYLOAD)
+                        receive(reader, 201, b"")
                     peer.sendall(batch)
                     receive(reader, statuses[0], b"")
                     receive(reader, statuses[1], expected)
@@ -94,8 +111,12 @@ def main():
     trace = run("race", "Invariant ReadAfterWrite is violated")
     run("reverse", "Invariant WireOrder is violated")
     run("cycle", "Deadlock reached")
+    run("none", existing=True)
+    run("race", weak=True, existing=True)
+    stale = run("race", "Invariant ExactValue is violated", existing=True)
     if args.replay:
         replay(trace)
+        replay(stale, existing=True)
 
 
 if __name__ == "__main__":

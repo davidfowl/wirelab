@@ -14,8 +14,11 @@ app.MapPut("/{key}", async (string key, HttpRequest request) =>
     await request.Body.CopyToAsync(data, request.HttpContext.RequestAborted);
     if (request.SupportsTrailers() && request.GetTrailer("X-Note") == "end")
         request.HttpContext.Response.Headers["X-Observed-Note"] = "yes";
-    items[key] = data.ToArray();
-    return Results.StatusCode(201);
+    var bytes = data.ToArray();
+    if (items.TryAdd(key, bytes))
+        return Results.StatusCode(201);
+    items[key] = bytes;
+    return Results.NoContent();
 });
 app.MapGet("/{key}", (string key) => Results.Bytes(items[key]));
 await app.RunAsync();
