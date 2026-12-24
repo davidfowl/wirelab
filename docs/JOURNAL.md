@@ -1990,6 +1990,7 @@ Blood now [reports how each exchange ends](../src/blood/README.md#counting-how-e
 A callback can also hide the cause. It may ignore a failed write and return success, or report failure only because the write failed. The reader and writer now record a transport error where it happens. [54 socket schedules and 26 virtual-clock schedules](../tests/library#how-did-each-exchange-end) caught all 20 altered builds.
 
 The first run of the socket driver waited 15 seconds for a server and failed. It has not happened again. The likely cause is another process taking the chosen port, and the driver now retries when a server cannot bind.
+
 ## 165 · Can a stop be both too late and early enough?
 
 [Issue #15](https://github.com/davidfowl/http11/issues/15) began with a missing test. Removing the line that counts a cancellation after a complete request head still passed all 39 C# schedules. To reach that instant, we let a temporary build stop its own listener on either side of the [admission decision](../spec/SHUTDOWN.md#where-the-rfc-ends).
@@ -2005,3 +2006,13 @@ A C# stream can finish a pending request read normally after the host has cancel
 We [specified when the result becomes visible](../spec/TEARDOWN.md#what-if-a-cancelled-read-returns-bytes). The server samples cancellation after the await and before handing the result to the application. [Lean](../lean/ReadCompletion.lean) checks the two extracted instruction sequences against a prefix rule. Removing either check broke its theorem and exactly three [cancelled schedules](../tests/library/README.md#request-cancellation-at-completion). A reviewer reproduced both results and spotted that our first test sampled connection retirement too early. We moved that observation into the transport, just before it returns. A single observation still cannot prove the entire buffer lifetime.
 
 Two questions remain. A clock can reach its deadline before a timer delivers cancellation. [Blood's related finding](https://github.com/davidfowl/http11/issues/20) makes this distinction concrete. And the new C# build used more CPU for a fixed 64 KiB streaming request in six of six [process pairs](../bench/csharp/README.md#cost-of-checking-for-cancellation-after-a-read). [#21](https://github.com/davidfowl/http11/issues/21) tracks whether that result survives identical-binary controls.
+
+## 167 · Was the read still in time?
+
+[The C# finding](#166--did-the-handler-see-the-last-byte) made us ask the same of Blood. Its server checks the clock and cancellation before it reads a body, but it trusted any read that then succeeded. We moved a virtual clock past the deadline inside the read that returns the last bytes. A streaming handler received them, and a buffered handler ran on a request whose time was up. Draining already refused.
+
+The server now [checks both again](../src/blood/request_body.blood) after a successful read. Blood compares the clock itself, so this covers an elapsed deadline as well as a cancelled task. Bytes published by an earlier read stay published.
+
+[36 schedules](../tests/library/README.md#late-body-reads-in-blood) end that read in time, late or cancelled. Five altered builds each fail them. Our cancelled schedules hung at first. The scripted socket waited for a cancellation that Blood hides from cleanup code, and the server reads once more during cleanup. The library was right and the script was wrong.
+
+The schedules run on a scripted socket with one connection. They do not show how often a real kernel read finishes in this window.
