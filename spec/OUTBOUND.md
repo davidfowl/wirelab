@@ -138,3 +138,11 @@ python -m tests.library.handlers
 The Lean checks reject changing the HEAD result in CIL and omitting the 205 length in Blood IR. The [socket test](../tests/library/handlers.py) covers 501 status values from 100 through 600, two methods and two buffer sizes. Per library, **1,594** accepted cases preserve a second reply and **410** rejected cases produce a single 500 and close. The handler adds a marker so that an intentional 500 cannot be confused with a rejection. The sweep checks framing only. It makes no claim that every status is semantically appropriate for every request.
 
 For the [cross-server client replay](../comparison/boundary#reproduce-the-run), build all three protocol fixtures. Run `python tla/check-reset.py --replay` for the [TLC checks and EOF controls](../tla#when-may-a-client-publish-an-empty-response).
+
+## Does combining writes change the message?
+
+The [.NET writer](../src/csharp/Application.cs) stages the validated header block in a [pooled buffer](../src/csharp/ResponseBuffer.cs). A nonempty fixed body can share its write when it fits. A larger one stays in handler memory. For chunked delivery the writer stages the terminal chunk and trailer block before the head in memory, then sends the head, body and terminal block in wire order.
+
+[BodyWrite.lean](../lean/BodyWrite.lean) recognizes the compiled selection helper under restricted CIL semantics. It checks suppression, the capacity comparison and separation of nonempty chunked content. For completed fixed responses the modeled reader preserves any following bytes. A strict inequality still delivers the right bytes, but fails the exact-fit performance requirement. The checker changes that branch and requires Lean to reject it.
+
+The proof assumes successful writes and does not verify pool ownership. [WriteLifetime.cs](../tests/library/csharp/WriteLifetime.cs) holds individual writes pending and injects failure or cancellation. It checks that the slice remains stable until completion and no further writes follow a failure. Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime` after building the test program. See the [measured allocation and CPU costs](../bench/csharp/response).

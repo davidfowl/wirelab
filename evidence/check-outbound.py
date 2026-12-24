@@ -36,7 +36,7 @@ def verify(work, code, budget_code, field_code, trailer_code, modules, assembly)
             raise RuntimeError(proc.stdout[:1800])
         print(proc.stdout, end="")
 
-    for name in ("Policy", "Outbound", "OutboundIL", "DecimalBytes", "Decimal", "Positional",
+    for name in ("Policy", "Outbound", "BodyWrite", "OutboundIL", "DecimalBytes", "Decimal", "Positional",
                  "ResponseLength", "Sections", "ResponseBudget", "Trailers", "TrailerPairs",
                  "ResponseField", "FieldValue", "ResponseHead", "Chunks", "ChunkSafety", "Writes",
                  "TrailerBody", "InterruptedTrailers", "ResponseSections", "TrailerGate", "TrailerEnvelope",
@@ -47,6 +47,18 @@ def verify(work, code, budget_code, field_code, trailer_code, modules, assembly)
     lean("Policy")
     lean("OutboundSpec")
     lean("Outbound", "unique", "suffix")
+
+    def check_write(values, reject=None):
+        (work / "BodyWriteBytes.lean").write_text(f"def BodyWriteBytes.cil : List Nat := {list(values)}\n")
+        lean("BodyWriteBytes")
+        lean("BodyWrite", "exactFit", "selection", "boundary", namespace="BodyWrite", reject=reject)
+
+    placement = csharp(assembly, "body-write")
+    if placement[14] != 0x31:
+        raise ValueError("Expected ble.s in response placement")
+    check_write(placement[:14] + bytes([0x32]) + placement[15:], "exactFit")
+    print("Lean rejected a separate write when a fixed body fits exactly.")
+    check_write(placement)
 
     for dependency in ("DecimalBytes", "Decimal", "Positional"):
         lean(dependency)

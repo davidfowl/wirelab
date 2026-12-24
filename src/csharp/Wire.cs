@@ -7,17 +7,31 @@ using System.Threading.Tasks;
 
 // One instance owns the unread bytes on a connection. Stop at the first
 // complete line so the next parser can consume any buffered suffix.
-sealed partial class Wire(Stream transport, CancellationToken token)
+sealed partial class Wire(Stream transport, CancellationToken token) : IDisposable
 {
     const int Limit = Http11.Limits.BodyBytes;
-    readonly byte[] input = new byte[Http11.Limits.LineBytes];
+    // Only the connection owns these buffers. Handler-visible bodies must
+    // survive independently, even if an asynchronous handler is cancelled.
+    byte[] input = ArrayPool<byte>.Shared.Rent(Http11.Limits.LineBytes);
+    byte[]? splitLine;
+    Memory<byte> ReadWindow => input.AsMemory(0, Http11.Limits.LineBytes);
+
+    public void Dispose()
+    {
+        if (input.Length == 0) return;
+        ArrayPool<byte>.Shared.Return(input, clearArray: true);
+        input = [];
+        if (splitLine != null) ArrayPool<byte>.Shared.Return(splitLine, clearArray: true);
+        output.Dispose();
+    }
+
     int pos, end;
 
     async ValueTask Fill()
     {
         if (pos < end) return;
         pos = 0;
-        end = await transport.ReadAsync(input, token);
+        end = await transport.ReadAsync(ReadWindow, token);
         if (end == 0) throw new EndOfStreamException();
     }
 
@@ -62,7 +76,7 @@ sealed partial class Wire(Stream transport, CancellationToken token)
             return value;
         }
 
-        var line = new StringBuilder();
+        int count = 0;
         int afterCR = 0;
         while (true)
         {
@@ -70,13 +84,27 @@ sealed partial class Wire(Stream transport, CancellationToken token)
             byte b = input[pos++];
             switch (LineTable.Step(b, afterCR))
             {
-                case 1 when line.Length < cap: line.Append((char)b); break;
+                case 1 when count < cap:
+                    splitLine ??= ArrayPool<byte>.Shared.Rent(Http11.Limits.LineBytes);
+                    splitLine[count++] = b;
+                    break;
                 case 2: afterCR = 1; break;
-                case 3: return line.ToString();
+                case 3: return count == 0 ? "" : Encoding.Latin1.GetString(splitLine!, 0, count);
                 default: throw new InvalidDataException("Invalid HTTP line");
             }
         }
     }
 
-    ValueTask Write(string s) => transport.WriteAsync(Encoding.ASCII.GetBytes(s), token);
+    async ValueTask Write(string s)
+    {
+        // A duplex upload can outlive the response reader. The write owns
+        // this lease until the stream completes, even on cancellation.
+        byte[] bytes = ArrayPool<byte>.Shared.Rent(s.Length);
+        try
+        {
+            int count = Encoding.ASCII.GetBytes(s, bytes);
+            await transport.WriteAsync(bytes.AsMemory(0, count), token);
+        }
+        finally { ArrayPool<byte>.Shared.Return(bytes, clearArray: true); }
+    }
 }

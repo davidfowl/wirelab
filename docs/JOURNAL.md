@@ -1412,3 +1412,9 @@ We could explain what happens to the next request on a socket in considerable de
 We tried two deliberately wrong [schedulers](../tla/Isolation.tla). One waited before accept. The other accepted immediately and then waited for a lock. Both passed recovery after release. Leaving release optional and requiring progress with one free slot exposed both mistakes.
 
 The fix also changed the API. Blood rejected sharing the old callback with a mutable capture. A shareable handler and a mutex around the store now make the ownership explicit. Rattle requires a shared callback, while the C# application already used a concurrent dictionary. We [tested the real listeners](../spec/CONNECTIONS.md) by keeping sockets open and reading each other's completed writes. The proof still stops at the scheduler model.
+
+## 98 · A correct response can still waste a write
+
+Replacing an inclusive capacity check with a strict one preserved every byte of the fixed response. The [new theorem](../lean/BodyWrite.lean) distinguishes whether an exact fit uses the existing buffer. The runtime checks separately suspend the transport before reporting an error or observing cancellation.
+
+The [short GET experiment](../bench/csharp/response) dropped from 2,907 to 1,053 allocated bytes per request and from two writes to one. Socket CPU varied widely and the median increased. The allocation counters support a narrower claim than a speedup.

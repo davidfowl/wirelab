@@ -44,7 +44,7 @@ try
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var socket = new TcpClient { NoDelay = true };
     await socket.ConnectAsync(IPAddress.Loopback, int.Parse(portText), timeout.Token);
-    var wire = new Wire(socket.GetStream(), timeout.Token);
+    using var wire = new Wire(socket.GetStream(), timeout.Token);
     if (range) await wire.GetRange(portText, args[2], args[3], Console.OpenStandardOutput());
     else await wire.Upload(portText, args[0] == "trailers", Console.OpenStandardInput(), Console.OpenStandardOutput());
     return 0;

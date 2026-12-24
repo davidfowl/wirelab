@@ -36,7 +36,7 @@ if (args is ["capacity", var responseLibrary]) {
     return;
 }
 
-if (args is ["outbound" or "trailers", var libraryPath]) {
+if (args is ["outbound" or "trailers" or "body-write", var libraryPath]) {
     var type = Assembly.LoadFile(Path.GetFullPath(libraryPath)).GetType("Wire", true)!;
     var plan = type.GetMethod("PlanResponse", BindingFlags.Static | BindingFlags.NonPublic)!;
     var planBody = plan.GetMethodBody()!;
@@ -47,6 +47,21 @@ if (args is ["outbound" or "trailers", var libraryPath]) {
         !Enum.GetNames(plan.ReturnType).SequenceEqual(new[] {"Reject", "NoLength", "LengthOnly", "Content"}) ||
         !Enum.GetValues(plan.ReturnType).Cast<object>().Select(Convert.ToInt32).SequenceEqual(new[] {0, 1, 2, 3}))
         throw new InvalidDataException("Unexpected response plan signature or enum");
+    if (args[0] == "body-write")
+    {
+        var select = type.GetMethod("SelectWrite", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var selectBody = select.GetMethodBody()!;
+        if (select.IsGenericMethod || selectBody.ExceptionHandlingClauses.Count != 0 || selectBody.LocalVariables.Count != 0 ||
+            !select.GetParameters().Select(p => p.ParameterType).SequenceEqual(
+                new[] {plan.ReturnType, typeof(bool), typeof(int), typeof(int)}) ||
+            select.ReturnType != type.GetNestedType("BodyWrite", BindingFlags.NonPublic) ||
+            Enum.GetUnderlyingType(select.ReturnType) != typeof(byte) ||
+            !Enum.GetNames(select.ReturnType).SequenceEqual(new[] {"Omit", "Combined", "Separate"}) ||
+            !Enum.GetValues(select.ReturnType).Cast<object>().Select(Convert.ToInt32).SequenceEqual(new[] {0, 1, 2}))
+            throw new InvalidDataException("Unexpected write selection signature or enum");
+        Console.WriteLine(Convert.ToHexString(selectBody.GetILAsByteArray()!));
+        return;
+    }
     if (args[0] == "trailers")
     {
         var gate = type.GetMethod("UseTrailers", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -127,7 +142,12 @@ if (buffered) {
         !append.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(System.Text.StringBuilder), typeof(string) }) ||
         append.GetMethodBody()!.ExceptionHandlingClauses.Count != 0 || append.GetMethodBody()!.LocalVariables.Count != 0)
         throw new InvalidDataException("Unexpected declaration helper signature");
-    method = args[0] == "declaration" ? append : wire.GetMethod("SerializeTrailers", flags)!;
+    var caller = wire.GetMethod("SerializeTrailers", BindingFlags.Instance | BindingFlags.NonPublic);
+    var fields = typeof(List<>).MakeGenericType(asm.GetType("Http11.HttpField", true)!);
+    if (caller is null || caller.IsGenericMethod || caller.ReturnType != typeof(string) ||
+        !caller.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { fields }))
+        throw new InvalidDataException("Unexpected trailer serializer signature");
+    method = args[0] == "declaration" ? append : caller;
 } else if (chunk) {
     method=wire.GetMethod("Chunk",BindingFlags.NonPublic|BindingFlags.Static)!;
     if (method.ReturnType!=typeof(int) || method.GetMethodBody()!.ExceptionHandlingClauses.Count!=0 ||

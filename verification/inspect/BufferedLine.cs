@@ -26,7 +26,7 @@ static class BufferedLine
     static void Check(Type wire, byte[] line, int cut, int cap, bool accepted)
     {
         using var stream = new Cut([..line, 13, 10, 90, 13, 10], cut);
-        var reader = Activator.CreateInstance(wire, stream, CancellationToken.None)!;
+        using var reader = (IDisposable)Activator.CreateInstance(wire, stream, CancellationToken.None)!;
         var read = wire.GetMethod("ReadLine", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Func<int, ValueTask<string>>>(reader);
         string value;

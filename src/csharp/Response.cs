@@ -134,7 +134,7 @@ sealed partial class Wire
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             using var socket = new TcpClient { NoDelay = true };
             await socket.ConnectAsync(IPAddress.Loopback, 18093, timeout.Token);
-            var wire = new Wire(socket.GetStream(), timeout.Token);
+            using var wire = new Wire(socket.GetStream(), timeout.Token);
             if (fields != FieldOutput.None) wire.responseFields = [];
             wire.includeTrailers = fields == FieldOutput.Both;
             int issued = index;

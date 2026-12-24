@@ -10,7 +10,7 @@ var options = new ServerOptions { MaxRequests = batch };
 int rounds = args.Length == 0 ? 128 : int.Parse(args.Single());
 ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rounds);
 using var process = Process.GetCurrentProcess();
-Console.WriteLine("workload,requests,read_bytes,write_bytes,receive_alloc,handler_alloc,send_alloc,other_alloc,total_alloc,cpu_ticks,wall_ticks");
+Console.WriteLine("workload,requests,read_bytes,write_bytes,receive_alloc,handler_alloc,send_alloc,other_alloc,total_alloc,cpu_ticks,wall_ticks,writes");
 foreach (var (name, fields, width, fragment) in new[] {
     ("links", 0, 0, 8192), ("wide", 1, 4096, 8192), ("many", 50, 8, 8192), ("split", 0, 0, 1) })
 {
@@ -39,7 +39,7 @@ foreach (var (name, fields, width, fragment) in new[] {
     cpu = process.TotalProcessorTime - cpu;
     long other = total - stream.Receive - stream.Handler - stream.Send;
     if (other < 0) throw new InvalidOperationException("Overlapping measurement windows");
-    Console.WriteLine($"{name},{batch * rounds},{stream.ReadBytes},{stream.WrittenBytes},{stream.Receive},{stream.Handler},{stream.Send},{other},{total},{cpu.Ticks},{elapsed.Ticks}");
+    Console.WriteLine($"{name},{batch * rounds},{stream.ReadBytes},{stream.WrittenBytes},{stream.Receive},{stream.Handler},{stream.Send},{other},{total},{cpu.Ticks},{elapsed.Ticks},{stream.Writes}");
 }
 
 sealed class Exchange(int fields, int width, int fragment, int batch) : MemoryStream
@@ -50,11 +50,11 @@ sealed class Exchange(int fields, int width, int fragment, int batch) : MemorySt
     int completed, offset;
     bool body;
     long mark;
-    public long ReadBytes, WrittenBytes, Receive, Handler, Send;
+    public long ReadBytes, WrittenBytes, Writes, Receive, Handler, Send;
 
     static long Allocated => GC.GetAllocatedBytesForCurrentThread();
     public void Begin() => completed = 0;
-    public void ResetCounters() => ReadBytes = WrittenBytes = Receive = Handler = Send = 0;
+    public void ResetCounters() => ReadBytes = WrittenBytes = Writes = Receive = Handler = Send = 0;
     public void Check()
     {
         if (offset != 0 || body || completed != batch) throw new InvalidDataException("Incomplete exchange");
@@ -93,16 +93,10 @@ sealed class Exchange(int fields, int width, int fragment, int batch) : MemorySt
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
+        Writes++;
         WrittenBytes += buffer.Length;
         var bytes = buffer.Span;
-        if (body)
-        {
-            if (!bytes.SequenceEqual("abc"u8)) throw new InvalidDataException("Body");
-            Send += Allocated - mark;
-            offset = 0;
-            completed++;
-        }
-        else
+        if (!body)
         {
             var prefix = "HTTP/1.1 200 OK\r\nDate: "u8;
             if (!bytes.StartsWith(prefix) ||
@@ -115,10 +109,21 @@ sealed class Exchange(int fields, int width, int fragment, int batch) : MemorySt
                 if (!bytes.StartsWith(close)) throw new InvalidDataException("Missing close");
                 bytes = bytes[close.Length..];
             }
-            if (!bytes.SequenceEqual("\r\nX-Label:   red:blue  \r\nLink: </a>; rel=first; title=\"a,b\"\r\nLink: </b>; rel=last; title=\"c:d\"\r\nContent-Length: 3\r\n\r\n"u8))
+            var fieldsOnWire = "\r\nX-Label:   red:blue  \r\nLink: </a>; rel=first; title=\"a,b\"\r\nLink: </b>; rel=last; title=\"c:d\"\r\nContent-Length: 3\r\n\r\n"u8;
+            if (!bytes.StartsWith(fieldsOnWire))
                 throw new InvalidDataException("Response fields");
+            bytes = bytes[fieldsOnWire.Length..];
+            if (bytes.IsEmpty)
+            {
+                body = true;
+                return ValueTask.CompletedTask;
+            }
         }
-        body = !body;
+        if (!bytes.SequenceEqual("abc"u8)) throw new InvalidDataException("Body");
+        Send += Allocated - mark;
+        offset = 0;
+        completed++;
+        body = false;
         return ValueTask.CompletedTask;
     }
 }

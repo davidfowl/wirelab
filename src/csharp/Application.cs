@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,7 +22,7 @@ sealed partial class Wire
         CancellationToken cancellation)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        var connection = new Wire(stream, lifetime.Token, settings, handler);
+        using var connection = new Wire(stream, lifetime.Token, settings, handler);
         try { await connection.Session(lifetime); }
         catch (EndOfStreamException) { }
     }
@@ -31,19 +30,22 @@ sealed partial class Wire
     async Task<bool> DispatchAsync(HttpRequest request, bool close, bool nominated, bool willing,
         CancellationTokenSource lifetime)
     {
-        string head, end;
-        BodyPlan plan;
+        int headStart;
+        BodyWrite placement;
         ReadOnlyMemory<byte> data;
         try
         {
             lifetime.CancelAfter(options.HandlerTimeout);
-            var response = await application!(request, token).AsTask().WaitAsync(token);
+            var operation = application!(request, token);
+            var response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
             data = response.Body;
-            plan = PlanResponse(response.StatusCode, data.Length, request.Method == "HEAD");
+            var plan = PlanResponse(response.StatusCode, data.Length, request.Method == "HEAD");
             if (plan == BodyPlan.Reject)
                 throw new InvalidDataException();
             bool chunked = UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);
-            (head, end) = SerializeEnvelope(response, close, plan, chunked);
+            headStart = SerializeEnvelope(response, close, plan, chunked);
+            placement = SelectWrite(plan, chunked, data.Length, output.Free);
+            if (placement == BodyWrite.Combined) output.Append(data.Span);
         }
         catch (Exception)
         {
@@ -55,11 +57,19 @@ sealed partial class Wire
         }
 
         lifetime.CancelAfter(options.WriteTimeout);
-        await Write(head);
-        if (plan == BodyPlan.Content && !data.IsEmpty)
-            await transport.WriteAsync(data, token);
-        if (end.Length != 0) await Write(end);
+        await transport.WriteAsync(output.Written[headStart..], token);
+        if (placement == BodyWrite.Separate) await transport.WriteAsync(data, token);
+        if (headStart != 0) await transport.WriteAsync(output.Written[..headStart], token);
+        output.Reset();
         return !close;
+    }
+
+    enum BodyWrite : byte { Omit, Combined, Separate }
+
+    static BodyWrite SelectWrite(BodyPlan plan, bool chunked, int size, int free)
+    {
+        if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
+        return !chunked && size <= free ? BodyWrite.Combined : BodyWrite.Separate;
     }
 
     enum BodyPlan : byte { Reject, NoLength, LengthOnly, Content }
@@ -92,13 +102,20 @@ sealed partial class Wire
     static bool UseTrailers(BodyPlan plan, bool nominated, bool willing, bool supplied) =>
         plan == BodyPlan.Content && nominated && willing && supplied;
 
-    static void AppendField(StringBuilder section, string name, string value)
+    static readonly HashSet<string> ReservedHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
-        if (name is null || value is null || !FieldFits(name.Length, value.Length) ||
-            !name.All(Token) || value.Any(c => c != '\t' && (c < ' ' || c > '~')))
+        "host", "expect", "content-length", "transfer-encoding", "connection", "trailer",
+        "upgrade", "date", "keep-alive", "te", "proxy-connection"
+    };
+
+    static void ValidateField(string name, string value)
+    {
+        if (name is null || value is null || !FieldFits(name.Length, value.Length))
             throw new InvalidDataException();
-        section.Append(name).Append(": ").Append(value).Append("\r\n");
-        if (section.Length > Limits.SectionBytes) throw new InvalidDataException();
+        foreach (char c in name)
+            if (!Token(c)) throw new InvalidDataException();
+        foreach (char c in value)
+            if (c != '\t' && (c < ' ' || c > '~')) throw new InvalidDataException();
     }
 
     // RFC 9110 §§5.3, 6.6.2. The byte-level declaration proof depends
@@ -111,59 +128,67 @@ sealed partial class Wire
 
     // RFC 9110 §§6.5.1, 6.6.2. Preserve every occurrence but declare
     // each name only once. Stage even omitted metadata for validation.
-    static (string Declaration, string Block) SerializeTrailers(List<HttpField> trailers)
+    string SerializeTrailers(List<HttpField> trailers)
     {
         if (trailers.Count > Limits.Fields) throw new InvalidDataException();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var declaration = new StringBuilder();
-        var block = new StringBuilder();
+        int start = output.Count;
         foreach (var (name, value) in trailers)
         {
-            AppendField(block, name, value);
+            output.Field(name, value, start);
             if (!(name.Length > 2 && name.StartsWith("x-", StringComparison.OrdinalIgnoreCase)) &&
                 name.ToLowerInvariant() is not ("content-digest" or "repr-digest" or "server-timing"))
                 throw new InvalidDataException();
             if (names.Add(name)) AppendDeclaredName(declaration, name);
         }
-        block.Append("\r\n");
-        if (!FieldFits("Trailer".Length, declaration.Length) || block.Length > Limits.SectionBytes)
+        output.Append("\r\n"u8);
+        if (!FieldFits("Trailer".Length, declaration.Length) || output.Count - start > Limits.SectionBytes)
             throw new InvalidDataException();
-        return (declaration.ToString(), block.ToString());
+        return declaration.ToString();
     }
 
-    static (string Head, string End) SerializeEnvelope(HttpResponse response, bool close,
-        BodyPlan plan, bool chunked)
+    // Stage the suffix first so both sections share one buffer even when
+    // the body is sent directly from handler memory. Validate before writing.
+    int SerializeEnvelope(HttpResponse response, bool close, BodyPlan plan, bool chunked)
     {
         int size = response.Body.Length;
-        var head = new StringBuilder(Start(response.StatusCode, close));
         bool length = plan is BodyPlan.LengthOnly or BodyPlan.Content;
-        // Transfer-Encoding takes the length slot. Trailer costs one more.
         int slots = ResponseCapacity(close, length) - (chunked ? 1 : 0);
         if (response.Headers.Count > slots) throw new InvalidDataException();
-        foreach (var (name, value) in response.Headers)
-        {
-            AppendField(head, name, value);
-            if (name.ToLowerInvariant() is "host" or "expect" or "content-length" or "transfer-encoding" or "connection"
-                or "trailer" or "upgrade" or "date" or "keep-alive" or "te" or "proxy-connection")
-                throw new InvalidDataException();
-        }
-        string end = "";
+        string declaration = "";
         if (response.Trailers.Count != 0)
         {
-            var (declaration, block) = SerializeTrailers(response.Trailers);
-            if (chunked)
-            {
-                head.Append("Transfer-Encoding: chunked\r\n");
-                AppendField(head, "Trailer", declaration);
-                end = (size == 0 ? "0\r\n" : "\r\n0\r\n") + block;
-            }
+            if (chunked) output.Append(size == 0 ? "0\r\n"u8 : "\r\n0\r\n"u8);
+            declaration = SerializeTrailers(response.Trailers);
+            if (!chunked) output.Reset();
         }
-        if (!chunked && length) head.Append("Content-Length: ").Append(size).Append("\r\n");
-        head.Append("\r\n");
-        if (head.Length > Limits.SectionBytes) throw new InvalidDataException();
-        // RFC 9112 §7.1. The size line is body framing. Empty content
-        // begins at the terminal zero already in the staged suffix.
-        if (chunked && size > 0) head.Append($"{size:x}\r\n");
-        return (head.ToString(), end);
+        int start = output.Count;
+        output.Start(response.StatusCode, close);
+        foreach (var (name, value) in response.Headers)
+        {
+            output.Field(name, value, start);
+            if (ReservedHeaders.Contains(name)) throw new InvalidDataException();
+        }
+        if (chunked)
+        {
+            output.Append("Transfer-Encoding: chunked\r\n"u8);
+            output.Field("Trailer", declaration, start);
+        }
+        else if (length)
+        {
+            output.Append("Content-Length: "u8);
+            output.Number(size);
+            output.Append("\r\n"u8);
+        }
+        output.Append("\r\n"u8);
+        if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
+        // RFC 9112 §7.1. Empty content begins at the staged terminal zero.
+        if (chunked && size > 0)
+        {
+            output.Number(size, 'x');
+            output.Append("\r\n"u8);
+        }
+        return start;
     }
 }

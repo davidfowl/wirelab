@@ -2,6 +2,8 @@
 
 # How much does reading a line cost?
 
+[Follow-up on the response writer](response) covers pooled buffers, single writes and the difference between allocation and socket performance.
+
 The [first comparison](../LIBRARY.md) showed a large gap between C# and the other libraries on a short GET. To find out where the C# library allocates memory, we used its public connection API with a stream that completes every read and write synchronously. Then we repeated the comparison with real sockets.
 
 **A 4 KiB field was the clearest result.** Managed allocation fell from 45,347 to 19,419 bytes per request. On loopback, median CPU time per request fell by 30% and median peak resident memory fell by 15.87 MiB. The smaller GET also allocated less, but its socket trials showed no consistent speed improvement.

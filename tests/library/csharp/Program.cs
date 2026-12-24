@@ -1,5 +1,11 @@
 using Http11;
 
+if (args is ["write-lifetime"])
+{
+    await WriteLifetime.Check();
+    return;
+}
+
 var options = new ServerOptions { Port = int.Parse(args[0]), MaxRequests = 2, MaxBodyBytes = 3 };
 await HttpServer.ListenAsync(options, (request, _) =>
 {

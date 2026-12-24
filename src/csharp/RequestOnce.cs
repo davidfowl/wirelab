@@ -52,7 +52,7 @@ sealed partial class Wire
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var socket = new TcpClient { NoDelay = true };
         await socket.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
-        var wire = new Wire(socket.GetStream(), timeout.Token);
+        using var wire = new Wire(socket.GetStream(), timeout.Token);
         await wire.Write(head.ToString());
         body.Position = 0;
         return await wire.Duplex(socket.Client, method, body, Console.OpenStandardOutput());

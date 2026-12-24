@@ -11,7 +11,7 @@ sealed partial class Wire {
         while (true) {
             if (pos==end) {
                 pos=0;
-                end=await transport.ReadAsync(input,token);
+                end=await transport.ReadAsync(ReadWindow,token);
                 if (end==0) return;
             }
             await output.WriteAsync(input.AsMemory(pos,end-pos),token);
@@ -54,7 +54,7 @@ sealed partial class Wire {
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var socket=new TcpClient { NoDelay=true };
         await socket.ConnectAsync(IPAddress.Loopback,int.Parse(port),timeout.Token);
-        var wire=new Wire(socket.GetStream(),timeout.Token);
+        using var wire=new Wire(socket.GetStream(),timeout.Token);
         await wire.Write(connect ?
             $"CONNECT localhost:{port} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n" :
             $"GET /handoff HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n");

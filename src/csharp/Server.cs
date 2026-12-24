@@ -114,7 +114,7 @@ sealed partial class Wire
                 if (pos == end)
                 {
                     pos = 0;
-                    end = await transport.ReadAsync(input, token);
+                    end = await transport.ReadAsync(ReadWindow, token);
                     if (end == 0) return [];
                 }
                 size = end - pos;
