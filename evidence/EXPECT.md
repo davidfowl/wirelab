@@ -2,7 +2,7 @@
 
 This is a source review and a local experiment. Restore the nine sparse
 clones with `bash evidence/clone-sources.sh`. The [revision lock](sources.lock)
-pins reviewed source and test revisions. The local [comparison trees](../../comparisons)
+pins reviewed source and test revisions. The local [comparison trees](clone-sources.sh)
 are source material. We did not build every server in those trees. The
 Kestrel comparison runs the .NET 11 runtime recorded in [compat.log](compat.log).
 
