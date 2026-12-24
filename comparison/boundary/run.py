@@ -338,6 +338,14 @@ http {{
     server {{
         listen 127.0.0.1:{port};
         root items;
+        location = /control/tails/names {{
+            add_header Trailer X-Zone;
+            add_header Trailer X-Note;
+            add_trailer X-Zone west;
+            add_trailer X-Note "red, blue";
+            add_trailer x-zone east;
+            return 200 "abc";
+        }}
         location = /control/tails/body {{
             add_header Trailer X-Note;
             add_header X-Note start;

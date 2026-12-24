@@ -8,6 +8,12 @@ await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handl
 
 HttpResponse Handle(HttpRequest request)
 {
+    if (request is { Method: "GET", Target: "/control/tails/names" })
+        return new HttpResponse(200, "abc"u8.ToArray())
+        {
+            Trailers = { new("X-Zone", "west"), new("X-Note", "red, blue"), new("x-zone", "east") }
+        };
+
     if (request is { Method: "GET", Target: "/control/tails/body" or "/control/tails/empty" })
     {
         var response = new HttpResponse(200, request.Target.EndsWith("/body", StringComparison.Ordinal)

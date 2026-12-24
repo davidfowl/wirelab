@@ -6,6 +6,7 @@ Start with a decision and inspect what its theorem takes as input. A proof about
 | --- | --- | --- |
 | Line endings | [StrictLine](StrictLine.lean) | [LineBridge](LineBridge.lean) · [StrictLineIL](StrictLineIL.lean) |
 | Ordered transfer codings | [Codings](Codings.lean) | [ChainBridge](ChainBridge.lean) · [CodingIL](CodingIL.lean) |
+| Recovering the declared names | [TrailerNames](TrailerNames.lean) · [FieldWire](FieldWire.lean) | [Token alphabet, order and separator controls](../spec/DECLARATIONS.md) |
 | Sending optional trailers | [TrailerGate](TrailerGate.lean) · [TrailerEnvelope](TrailerEnvelope.lean) | [Native clauses, Release CIL, Blood IR and model mutations](../evidence/check-outbound.py) |
 | Initial fields, chunked content and response trailers | [ResponseSections](ResponseSections.lean) · [FieldValue](FieldValue.lean) | [Merge ambiguity, cuts and segmentation](../spec/RESPONSE-TRAILERS.md) |
 | Trailer delivery | [SegmentedTrailers](SegmentedTrailers.lean) · [TrailerObservation](TrailerObservation.lean) | [Blood name conversion and controls](../evidence/check-trailer-observation.py) |

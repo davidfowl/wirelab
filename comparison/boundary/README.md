@@ -2,9 +2,9 @@
 
 # Where does the next HTTP/1.1 message begin?
 
-[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Field order and whitespace](#what-happens-to-spaces-and-repeated-fields) · [Response trailers](#can-the-server-send-response-trailers) · [Offer changes](#can-an-offer-carry-over-to-the-next-get) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
+[Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Field order and whitespace](#what-happens-to-spaces-and-repeated-fields) · [Response trailers](#can-the-server-send-response-trailers) · [Offer changes](#can-an-offer-carry-over-to-the-next-get) · [Declared names](#what-does-the-comma-separate) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
 
-**588 live cases** across seven servers. Each passed 84 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
+**595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
 
 ## What we observed
 
@@ -142,7 +142,7 @@ The [driver](run.py) splits a line at its first colon. For production engines it
 
 With `--replay-clients`, we captured both pipelines from each engine and replayed each byte stream unchanged to the three project clients. The [harness](replay.py) requires every field occurrence in order, including generated fields. Its reference calculation lowercases the name, splits at the first colon and removes only outer spaces and tabs from the value. It also checks the status and content for each method.
 
-**42 of 42 field replays passed** across 21 pairings. Each reader returned the same label value from both wire spellings and preserved the two links. With the 270 length replays above and 168 response trailer replays below, that gives **480 complete client replays**. They measure response parsing on loopback. The client fixtures use numbered targets, so this does not exercise routing on the original servers.
+**42 of 42 field replays passed** across 21 pairings. Each reader returned the same label value from both wire spellings and preserved the two links. With the 270 length replays above and 189 response trailer replays below, that gives **501 complete client replays**. They measure response parsing on loopback. The client fixtures use numbered targets, so this does not exercise routing on the original servers.
 
 [Follow a field into the client](../../spec/RESPONSE-FIELDS.md#what-did-the-clients-publish) for the 103, trailer and incomplete-response controls.
 
@@ -176,6 +176,31 @@ A single GET cannot tell us if the server remembers the last offer. We sent two 
 The cells report **trailing** notes. Every response still carried the initial note. These policies describe the applications above. The [TLA+ experiment](../../tla#can-the-second-get-inherit-the-first-offer) produced the pairs by modeling two requests through a relay. We replayed its origin-facing requests directly against each server. A real proxy could choose different offers on its outgoing connections.
 
 All **28 pipelines** preserved the content and field sections. Each captured stream was then replayed to three clients for **84 additional complete replays**. In 18 pipelines the first response was chunked, which gave **54 additional early EOF checks**. The two trailer experiments together account for 168 complete replays and 108 early EOF checks.
+
+## What does the comma separate?
+
+On `GET /control/tails/names` the handler supplies three trailer occurrences, in this order.
+
+```text
+X-Zone: west
+X-Note: red, blue
+x-zone: east
+```
+
+The peer offers trailers and pipelines a second GET. We define X-Zone and X-Note as optional lists of labels permitted in trailers. The application interprets those labels. The HTTP library preserves each received value, including the comma in `red, blue`.
+
+| Sender | Trailer declaration on the wire | Trailing field names in wire order |
+| --- | --- | --- |
+| [Kestrel handler](kestrel/Program.cs) | None, fixed length | None |
+| [Go](origin.go) | Two lines, X-Zone then X-Note | X-Note, X-Zone, X-Zone |
+| [Node](origin.mjs), [nginx](run.py) | Two lines, X-Zone then X-Note | X-Zone, X-Note, x-zone |
+| [C#](csharp/Program.cs), [Blood](blood/main.blood), [Rattle](../../src/rattle/examples/store.rs) | One line, `X-Zone, X-Note` | X-Zone, X-Note, x-zone |
+
+The production fixtures explicitly requested two declaration lines when the API allowed them. The project writers generated one line from the trailer collection. All six senders declared the same two names and delivered `west` before `east`. Their choices of interleaving differed.
+
+Go [collects values by key](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L538-L556) and [writes sorted keys, preserving the value list for each](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/header.go#L189-L212). [Node walks the supplied array](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L1273-L1318) and [nginx traverses the configured trailer list](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_chunked_filter_module.c#L297-L324). [RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) makes order within a name significant. Our library additionally preserves cross-name order.
+
+The [driver](sections.py) checks the declaration and actual occurrences independently. It checks each server's observed order separately from the common rule. The three project readers reproduced all seven streams, including the next response, giving **21 complete replays**. Cutting the final LF on each of the six chunked responses gave **18 early EOF checks**. Combined with the two experiments above, that makes 189 complete trailer replays and 126 early EOF checks. The [proof walkthrough](../../spec/DECLARATIONS.md) explains why earlier checks could miss an incorrect separator.
 
 ## Can an empty PUT carry a trailer?
 
@@ -217,7 +242,7 @@ bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
-The command above runs 64 cases per production engine. For all 588 cases, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains). The [TLA+ model](../../tla#can-the-second-get-inherit-the-first-offer) requires Java and the pinned TLC jar. The first Python command below provisions the jar and checks the base models.
+The command above runs 65 cases per production engine. For all 595 cases, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains). The [TLA+ model](../../tla#can-the-second-get-inherit-the-first-offer) requires Java and the pinned TLC jar. The first Python command below provisions the jar and checks the base models.
 
 ```sh
 source env.sh

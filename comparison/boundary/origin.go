@@ -15,6 +15,16 @@ func main() {
 	var items sync.Map
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /control/tails/{kind}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("kind") == "names" {
+			w.Header().Add("Trailer", "X-Zone")
+			w.Header().Add("Trailer", "X-Note")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, "abc")
+			w.Header().Add("X-Zone", "west")
+			w.Header().Add("X-Note", "red, blue")
+			w.Header().Add("x-zone", "east")
+			return
+		}
 		// net/http snapshots the initial fields at WriteHeader. The current
 		// value of each declared name supplies its occurrence at completion.
 		w.Header().Set("Trailer", "X-Note")

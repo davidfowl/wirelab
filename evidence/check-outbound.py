@@ -9,6 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tests.library.response_trailers import TCHAR
 from verification.outbound import (
     blood, capacity, csharp, emit, field, trailers, translate, translate_capacity, translate_field,
     translate_trailers,
@@ -37,7 +38,8 @@ def verify(work, code, budget_code, field_code, trailer_code, modules):
     for name in ("Policy", "Outbound", "OutboundIL", "DecimalBytes", "Decimal", "Positional",
                  "ResponseLength", "Sections", "ResponseBudget", "Trailers", "TrailerPairs",
                  "ResponseField", "FieldValue", "ResponseHead", "Chunks", "ChunkSafety", "Writes",
-                 "TrailerBody", "InterruptedTrailers", "ResponseSections", "TrailerGate", "TrailerEnvelope"):
+                 "TrailerBody", "InterruptedTrailers", "ResponseSections", "TrailerGate", "TrailerEnvelope",
+                 "StrictLine", "SectionWire", "FieldWire", "TrailerNames"):
         shutil.copy(ROOT / "lean" / (name + ".lean"), work)
 
     translate(NATIVE, work / "OutboundSpec.lean")
@@ -132,6 +134,36 @@ end Outbound
     lean("TrailerEnvelope", "membership", "once", "declarationFits", "budget", "trailerBudget",
          "roundTrip", namespace="TrailerEnvelope")
     envelope = (work / "TrailerEnvelope.lean").read_text()
+    for dependency in ("StrictLine", "SectionWire", "FieldWire"):
+        lean(dependency)
+    lean("TrailerNames", "ambiguous", "recover", "earliest", "order", "bytes", "coverage",
+         "splitLines", namespace="TrailerNames")
+
+    # Check the exact alphabet used by the socket tests, independently of
+    # the three implementations' language-specific predicates.
+    (work / "Alphabet.lean").write_text(f"""import FieldWire
+namespace TrailerNames
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+theorem alphabet : ∀ b : Fin 256, FieldWire.tchar b ↔ b.val ∈ {list(TCHAR)} := by decide
+#print axioms alphabet
+end TrailerNames
+""")
+    lean("Alphabet", "alphabet", namespace="TrailerNames")
+
+    # The same width and the same selected names still pass all previous
+    # envelope checks. Only the independent comma reader sees the difference.
+    separator = "[44,32]"
+    if envelope.count(separator) != 1:
+        raise ValueError("Missing declaration separator")
+    (work / "BadSeparator.lean").write_text(envelope.replace(separator, "[59,32]"))
+    lean("BadSeparator", "membership", "once", "declarationFits", "budget", "trailerBudget",
+         "roundTrip", namespace="TrailerEnvelope")
+    reader = (work / "TrailerNames.lean").read_text()
+    (work / "ReadBadSeparator.lean").write_text(reader.replace("import TrailerEnvelope", "import BadSeparator"))
+    lean("ReadBadSeparator", reject="recover", namespace="TrailerNames")
+    print("Lean rejected a semicolon between declared names after the envelope proofs passed.")
+
     charge = "app.length + 1 ≤ cap"
     if envelope.count(charge) != 1:
         raise ValueError("Missing trailer declaration charge")

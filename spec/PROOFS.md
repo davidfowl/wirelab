@@ -83,6 +83,7 @@ A formal proof checks a precise proposition under assumptions. It can check a ba
 | Forget Date or Content-Length when counting fields | [Compiled capacity checks and full-section tests](SECTIONS.md#how-many-fields-can-a-handler-return) | A correct body plan with spare header capacity |
 | Reverse two Link entries | [Ordered field round trip](RESPONSE-FIELDS.md#try-to-break-the-claim) | Field count, byte budget and the next response boundary |
 | Format the right plan with one extra byte of length | [Parse the emitted field in Lean](OUTBOUND.md#from-decimal-digits-to-the-next-response) | Supplying the length directly to the body reader |
+| Replace the comma between declared names with a semicolon | [Lean name recovery and all three writer controls](DECLARATIONS.md#change-one-byte) | Selected names, byte limits, delivered fields, content and suffix |
 | Reuse the first GET’s trailer offer | [TLC per-request origin selection](RESPONSE-TRAILERS.md#which-request-made-the-offer) | Ordered replies, promise preservation and eventual completion |
 | Forget the generated Trailer field when counting slots | [Lean head budget](RESPONSE-TRAILERS.md#what-did-we-prove-about-sending) | Trailer negotiation, individual line widths and the trailer section budget |
 | Merge trailers into initial headers | [Section identity in Lean and TLC](RESPONSE-TRAILERS.md) | All values in order, exact content, segmentation and EOF checks |

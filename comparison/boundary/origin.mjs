@@ -15,6 +15,12 @@ async function store(request, response) {
 
 createServer(async (request, response) => {
     try {
+        if (request.method === "GET" && request.url === "/control/tails/names") {
+            response.writeHead(200, { Trailer: ["X-Zone", "X-Note"] });
+            response.addTrailers([["X-Zone", "west"], ["X-Note", "red, blue"], ["x-zone", "east"]]);
+            response.end("abc");
+            return;
+        }
         if (request.method === "GET" && ["/control/tails/body", "/control/tails/empty"].includes(request.url)) {
             response.writeHead(200, { Trailer: "X-Note", "X-Note": "start" });
             if (request.url.endsWith("/body")) response.write("abc");

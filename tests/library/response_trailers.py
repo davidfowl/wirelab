@@ -9,11 +9,17 @@ from tests.library.consumers import request, response
 from tests.library.handlers import APPS, TIMEOUT
 from tests.library.response_limits import check_head, start
 
+# RFC 9110 §5.6.2. This expectation is also checked against FieldWire.tchar.
+TCHAR = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&'*+-.^_`|~"
 OFFER = b"Connection: TE\r\nTE: trailers\r\n"
 ONE = b"X-Field: X-Note\r\n"
 NOTE = [(b"X-Note", b"end")]
 PADDING = (b"X-Pad", b"x")
 NEXT = request(b"GET", b"/200")
+
+
+class DeclarationMismatch(AssertionError):
+    """A complete response and successor passed, but the announcement differed."""
 
 
 def cases():
@@ -55,6 +61,16 @@ def cases():
         for widths in ([full + delta], [full] * 7 + [last + delta]):
             yield dict(metadata=b"".join(b"X-Width: %d\r\n" % n for n in widths),
                        fields=[(b"X-Pad", b"x" * n) for n in widths], reject=delta > 0)
+    # Name and list punctuation must be distinguished before serialization.
+    # The fixture constructs the candidate from a number so the request
+    # parser never sees that character as part of an incoming field name.
+    for offer in (OFFER, b""):
+        yield dict(offer=offer, chunked=bool(offer), metadata=b"X-Field: X-A\r\nX-Field: X-B\r\n",
+                   fields=[(b"X-A", b"end"), (b"X-B", b"end")])
+        yield dict(offer=offer, metadata=b"X-Field: X-A, X-B\r\n", reject=True)
+        for n in range(256):
+            yield dict(offer=offer, chunked=bool(offer), metadata=b"X-Char: %d\r\n" % n,
+                       fields=[(b"X-A%cB" % n, b"end")], reject=n not in TCHAR)
     for invalid in (b"X-Invalid: yes\r\n", b"X-Field: Content-Length\r\n", b"X-Field: Host\r\n",
                     b"X-Field: Connection\r\n", b"X-Field: x-bad name\r\n", b"X-Field: Authorization\r\n",
                     b"X-Field: Transfer-Encoding\r\n", b"X-Field: Trailer\r\n"):
@@ -87,7 +103,9 @@ def check(address, *, metadata=ONE, fields=NOTE, method=b"GET", status=200, size
         names = {}
         for name, _ in fields:
             names.setdefault(name.lower(), name)
-        assert lines[-2:] == [b"Transfer-Encoding: chunked", b"Trailer: " + b", ".join(names.values())]
+        assert lines[-2] == b"Transfer-Encoding: chunked"
+        declared = lines[-1]
+        wanted = b"Trailer: " + b", ".join(names.values())
         expected = [b"X-Pad: x"] * headers + [b"Connection: close"] * close
         assert Counter(lines[:-2]) == Counter(expected)
         assert len(lines) + 1 <= 100 and len(head) + 4 <= 65536
@@ -102,6 +120,8 @@ def check(address, *, metadata=ONE, fields=NOTE, method=b"GET", status=200, size
         successor = io.BytesIO(rest)
         assert response(successor, 200, b"abc").get_all("X-Test") == ["planned"]
         assert not successor.read()
+    if chunked and declared != wanted:
+        raise DeclarationMismatch(wanted, declared)
     return "chunked" if chunked else "fixed or bodyless"
 
 

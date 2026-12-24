@@ -7,16 +7,27 @@ priv fn header(mut res: wire.Response, name: str, value: str) {
     res.headers.push(move field)
 }
 
+priv fn trailer(mut res: wire.Response, name: str, value: str) {
+    let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    field.name.push_str(name)
+    field.value.push_str(value)
+    res.trailers.push(move field)
+}
+
 // Loopback comparison application. Keys are the ASCII targets from run.py.
 priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res: wire.Response) {
     let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
     let method = req.method.view_of()
+    if std.bytes.eq(method, b"GET") && key == "/control/tails/names" {
+        trailer(mut res, "X-Zone", "west")
+        trailer(mut res, "X-Note", "red, blue")
+        trailer(mut res, "x-zone", "east")
+        res.body.push_str("abc")
+        return
+    }
     if std.bytes.eq(method, b"GET") && (key == "/control/tails/body" || key == "/control/tails/empty") {
         header(mut res, "X-Note", "start")
-        let note = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
-        note.name.push_str("X-Note")
-        note.value.push_str("end")
-        res.trailers.push(move note)
+        trailer(mut res, "X-Note", "end")
         if key == "/control/tails/body" { res.body.push_str("abc") }
         return
     }

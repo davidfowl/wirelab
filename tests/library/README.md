@@ -65,7 +65,32 @@ Use the handler test programs above. The [trailer checks](response_trailers.py) 
 python -m tests.library.response_trailers
 ```
 
-Expect 424 chunked responses, 14 fixed-length or bodyless responses and 22 refusals per library. Each accepted pipeline must leave the next response intact. Each refusal must yield one empty 500 and close, including when the peer omitted the TE offer.
+Expect 502 chunked responses, 92 fixed-length or bodyless responses and 382 refusals per library. Each accepted pipeline must leave the next response intact. Each refusal must yield one empty 500 and close, including when the peer omitted the TE offer.
+
+For the [declaration check](../../spec/DECLARATIONS.md), the handler uses an integer from 0 to 255 to construct one character inside a trailer name. This keeps the request valid even when the proposed name is invalid. The first command below verifies the expected alphabet against Lean. The second rebuilds isolated C# and Blood writers with a semicolon between names and requires the exact declaration mismatch after validating the rest of the stream.
+
+```sh
+python evidence/check-outbound.py
+python evidence/check-trailer-separator.py
+```
+
+### Native Rattle separator control
+
+To repeat the same experiment with the [Rattle writer](../../src/rattle/src/lib.rs), build an isolated copy of the committed module. This command uses the provisioned workspace layout. It leaves the original module and positive test executables unchanged. The native build can require substantial space for its own Bazel cache.
+
+```sh
+source env.sh
+tmp=$(mktemp -d)
+mkdir "$tmp/repo"
+ln -s "$(realpath ../.tools)" "$tmp/.tools"
+git archive HEAD src/rattle | tar -x -C "$tmp/repo"
+module="$tmp/repo/src/rattle"
+sed -i 's/declaration.extend_from_slice(b", ")/declaration.extend_from_slice(b"; ")/' "$module/src/lib.rs"
+(cd "$module" && bazel --output_user_root="$tmp/bazel" --batch build :handler_checks)
+python evidence/check-trailer-separator.py --rattle "$module/bazel-bin/handler_checks"
+```
+
+The checker compares the supplied executable with its adjacent verdict before running the one-name and two-name cases. A failed build, timeout or unrelated wire mismatch fails the experiment. The expected observation is the single wrong separator in the declaration with all other checks passing.
 
 ## Follow the examples in the specification
 

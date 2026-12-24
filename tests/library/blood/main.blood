@@ -33,6 +33,11 @@ priv fn tails(req: wire.Request, mut res: wire.Response) {
             } else if std.bytes.eq(key, b"x-long") && n <= 8193 {
                 field.name.push_str("X-")
                 for j in 0..n { field.name.push_byte(110) }
+            } else if std.bytes.eq(key, b"x-char") && n <= 255 {
+                field.name.push_str("X-A")
+                field.name.push_byte(n.to_u8())
+                field.name.push_str("B")
+                field.value.push_str("end")
             } else if std.bytes.eq(key, b"x-invalid") {
                 field.name.push_str("X-Note")
                 field.value.push_str("a\r\nb")

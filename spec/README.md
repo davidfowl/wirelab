@@ -85,6 +85,8 @@ Go wrote four fewer bytes for the same label. All seven servers preserved two Li
 
 We removed `TE: trailers` and its Connection option from a GET. Go, Node and nginx still sent the note. Kestrel's handler omitted it in both cases. Our three writers changed framing. [Which answer does HTTP require?](RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers)
 
+Go sent the declared trailer names in one order and the trailing fields in another. [Which order matters?](DECLARATIONS.md) Follow a comma from the RFC grammar through a Lean proof and a deliberate writer change.
+
 Go, Node and nginx sent the same field name before and after the body. A reader could deliver both values in order and still be wrong. [See what the merged list lost](RESPONSE-TRAILERS.md).
 
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)

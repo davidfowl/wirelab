@@ -41,6 +41,8 @@ through the contracts feature. A verdict alone cannot tell whether
 the caller supplies the right state, preserves every occurrence, or
 acts on the result. Socket I/O remains unconfined.
 
+A [one-byte change in the caller](../spec/DECLARATIONS.md#change-one-byte) illustrates the limit. Native Rattle produced a verdict even though the writer put a semicolon between declared names. The trailer decision still satisfied every clause. A separate byte-level check caught the change. [Rebuild the isolated control](../tests/library#native-rattle-separator-control) to repeat it.
+
 ## How to read the historical cases
 
 * CVE-2022-35256 and CVE-2025-22871 motivate the exact line rule. The

@@ -15,6 +15,23 @@ app.MapGet("/control/tails/{kind}", async (string kind, HttpResponse response) =
     // separate features. Report what the public response API can write.
     bool supported = response.SupportsTrailers();
     response.Headers["X-Trailer-API"] = supported ? "available" : "unavailable";
+    if (kind == "names")
+    {
+        if (supported)
+        {
+            response.DeclareTrailer("X-Zone");
+            response.DeclareTrailer("X-Note");
+        }
+        else response.ContentLength = 3;
+        await response.WriteAsync("abc");
+        if (supported)
+        {
+            response.AppendTrailer("X-Zone", "west");
+            response.AppendTrailer("X-Note", "red, blue");
+            response.AppendTrailer("x-zone", "east");
+        }
+        return;
+    }
     response.Headers["X-Note"] = "start";
     if (supported) response.DeclareTrailer("X-Note");
     else response.ContentLength = kind == "body" ? 3 : 0;

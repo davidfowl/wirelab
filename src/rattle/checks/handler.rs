@@ -18,6 +18,10 @@ fn handle(request: Request) -> Response {
                     }
                     "x-width" if n <= 8193 => response.trailers.push(("X-Pad".to_owned(), vec![b'x'; n])),
                     "x-long" if n <= 8193 => response.trailers.push((format!("X-{}", "n".repeat(n)), Vec::new())),
+                    "x-char" if n <= 255 => {
+                        let key = format!("X-A{}B", char::from(n as u8));
+                        response.trailers.push((key, b"end".to_vec()));
+                    }
                     "x-invalid" => response.trailers.push(("X-Note".to_owned(), b"a\r\nb".to_vec())),
                     "x-field" => response.trailers.push((v.to_owned(), b"end".to_vec())),
                     _ => {}

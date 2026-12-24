@@ -119,7 +119,7 @@ The [TLA+ model](../tla#can-the-second-get-inherit-the-first-offer) needs an inv
 
 ### Two limits on the same name
 
-Suppose a handler supplies `X-Note: red`, `X-Tag: one` and `x-note: blue`. We define both example fields to allow repeated occurrences in trailers and give neither a merge rule. The first spelling wins in the declaration. Every occurrence survives in the trailer section.
+Suppose a handler supplies `X-Note: red`, `X-Tag: one` and `x-note: blue`. Both example fields allow a list of labels, with repeated occurrences in trailers. Neither permits merging trailers into headers. The first spelling wins in the declaration. Every occurrence survives in the trailer section.
 
 ```text
 Trailer: X-Note, X-Tag\r\n
@@ -142,19 +142,22 @@ These [limits](SECTIONS.md) are local. We validate supplied trailers and their d
 
 [RFC 9110 §6.5.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1) requires the sender to know the field definition permits trailers. Our API accepts token names starting with `X-` and at least one more character, plus `Content-Digest`, `Repr-Digest` and `Server-Timing`. Values may contain horizontal tabs and printable ASCII. This is a syntax and name filter. The application must know its extension's definition, supply meaningful values and tolerate their loss. A prefix alone cannot establish any of those properties.
 
+A comma in a field name would make two different sets of names produce the same declaration. [See the Lean witness and the one-byte mutation](DECLARATIONS.md) that passed all the earlier envelope checks.
+
 ### What did we prove about sending?
 
 | Link in the argument | Evidence | Remaining assumption |
 | --- | --- | --- |
 | Choose chunked delivery | Six [native Rattle clauses](../src/rattle/outbound/src/lib.rt) constrain every input to the trailer decision. [Lean](../lean/TrailerGate.lean) derives eligibility independently from method, status and three flags, proves uniqueness and checks agreement with the complete C# helper's Release CIL and the matched Blood IR. | The caller supplies the correct body plan and [parsed negotiation flags](TRAILERS.md#negotiating-trailer-delivery). The compiled checks model a restricted instruction set and trust extraction. |
-| Construct both sections | [TrailerEnvelope](../lean/TrailerEnvelope.lean) proves that the selected names cover the supplied names exactly once ignoring ASCII case, derives the 8,183-byte bound and relates both section budgets to the receiver. | The theorem concerns the modeled serializer and name list. It does not parse the declaration back from comma-separated text or verify the live loops. |
+| Construct both sections | [TrailerEnvelope](../lean/TrailerEnvelope.lean) proves that the selected names cover the supplied names exactly once ignoring ASCII case, derives the 8,183-byte bound and relates both section budgets to the receiver. | The budget calculation assumes the displayed wire format. |
+| Read the declared names | [TrailerNames](DECLARATIONS.md) recovers the first spelling and position of each name from the serialized head and preserves the suffix. It also relates separate Trailer lines to a single list. | Names must be valid tokens. The compiled loops that create the declaration still need verification. |
 | Find the next response | Given the selected chunked plan and the canonical encoding after the status line, `roundTrip` recovers the two normalized lists, content and exact unread suffix for every partition, including empty content. | The status, request correlation and framing classification are supplied. The model assumes structurally safe fields. It does not prove the transport or runtime. |
 
 [C#](../src/csharp/Application.cs) and [Rattle](../src/rattle/src/lib.rs) stage the head and final bytes around the handler's original body. [Blood](../src/blood/application.blood) constructs one output buffer. A correct decision alone cannot establish that a writer validates before committing the first byte.
 
 The [native controls](../evidence/check-native-grant.py) ignore the Connection option or accept the length-only plan. Rattle rejects both. The [Lean checks](../evidence/check-outbound.py) change the CIL and Blood plan comparisons independently. They also remove the extra slot from the modeled head budget. The decision still passes that last mutation. The count theorem fails.
 
-The [live checks](../tests/library/response_trailers.py) make 460 calls per library. Each produced 424 chunked responses, 14 fixed-length or bodyless responses and 22 refusals. They cover every final status from 200 through 599, hexadecimal size transitions, duplicate names, independent limits and the bytes following the response. For a refused response the only permitted result is one empty 500 and EOF.
+The [live checks](../tests/library/response_trailers.py) make 976 calls per library. Each produced 502 chunked responses, 92 fixed-length or bodyless responses and 382 refusals. They cover every final status from 200 through 599, hexadecimal size transitions, duplicate names, independent limits and the bytes following the response. For a refused response the only permitted result is one empty 500 and EOF.
 
 ## How the reader checks evolved
 

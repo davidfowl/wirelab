@@ -70,6 +70,9 @@ static HttpResponse Tails(HttpRequest request)
             case "x-long" when n is >= 0 and <= 8193:
                 response.Trailers.Add(new("X-" + new string('n', n), ""));
                 break;
+            case "x-char" when n is >= 0 and <= 255:
+                response.Trailers.Add(new($"X-A{(char)n}B", "end"));
+                break;
             case "x-invalid": response.Trailers.Add(new("X-Note", "a\r\nb")); break;
             case "x-field": response.Trailers.Add(new(value, "end")); break;
         }

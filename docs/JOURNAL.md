@@ -1366,3 +1366,13 @@ The [writer proof](../lean/TrailerGate.lean) takes two flags from the current re
 We added `PerRequest` and checked that the second reply breaks it. The two changing pairs distinguish the faulty conditional writer from the intended one. The two unchanged pairs give controls. We projected 48 terminal choices to twelve origin cases, four for each of the three policies we observed.
 
 All [28 extra pipelines](../comparison/boundary#can-an-offer-carry-over-to-the-next-get) passed. These bring the totals to 588 live cases, 480 complete client replays and 108 early EOF checks. The relay remains a model. The live test sends the projected GETs directly to each origin.
+
+## 92 · A semicolon passed the envelope proof
+
+We asked seven handlers to declare X-Zone and X-Note and send `west`, `red, blue` and `east` in three trailer occurrences. [Go grouped the zones](../comparison/boundary#what-does-the-comma-separate) after X-Note. Five other writers kept X-Note in the middle. The Kestrel handler used its fixed-length fallback. We separated order within a name, which HTTP makes significant, from our stronger promise to preserve the whole sequence. The comparison now covers 595 live cases, 501 complete client replays and 126 early EOF checks.
+
+The earlier model let a single field named `X-A, X-B` produce the same declaration as two fields. This was a missing premise. The live writers already checked the token grammar. [Lean now proves](../lean/TrailerNames.lean) that the serialized head recovers the exact sequence of distinct token names in first-seen spelling, preserving the suffix. We checked the live tests' expected alphabet against the same grammar on all 256 inputs and ran 976 cases per writer.
+
+Then we deliberately changed the separator from a comma to a semicolon. The old envelope proofs passed. Native Rattle produced a verdict for the changed caller. The checker needs to read the names back to catch the mistake. [All three changed implementations](../spec/DECLARATIONS.md#change-one-byte) preserved content, trailer occurrences and the successor, and all failed the two-name declaration check.
+
+For this run we replayed the Bazel actions for the native library and test program with previously built dependencies. We compared the published executable with its verdict. The isolated native rebuild is a separate reproduction step. The normal verification script runs the Lean, C# and Blood negative controls and the positive native cases. Verifying the complete field-writing loops remains open.
