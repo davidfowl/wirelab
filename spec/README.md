@@ -73,6 +73,8 @@ We ran the same 25 body bytes through Kestrel, Go, Node and nginx. Each stored t
 
 That exposed a bug the original comparison missed. Blood returned the right body but preserved the spelling `x-NoTe` where our handler expected `x-note`. [Follow the six controls, the fix and the Lean proof](TRAILERS.md#what-the-handler-sees).
 
+Then we sent the next request before reading the first reply. Our Node application returned `201 Created` followed by `404 Not Found` for the very item it had created. [See why correct response order missed the race](PIPELINING.md) and how we replayed it from a TLA+ counterexample.
+
 [Compare all seven implementations, versions and test conditions](../comparison/boundary)
 
 ## How we build the specification

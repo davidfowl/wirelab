@@ -15,6 +15,8 @@ successful experiment only when the named property fails.
 | [Pipeline](#which-request-owns-this-response) | 187 | Retiring on 103 leaves a final response waiting |
 | [Continue](#whose-decision-allows-the-upload) | 30 and 58 | A refusal and a body can cross in flight |
 
+The separate [PipelineEffects model](PipelineEffects.tla) checks whether a pipelined GET sees a preceding PUT. Run `python tla/check-effects.py --replay` with Node installed. [Trace, assumptions, fairness and controls](../spec/PIPELINING.md) explain why a check of response order alone passes with stale data.
+
 These are separate bounded models. A property of one need not survive
 composition with the others. The loopback fixtures exercise selected
 projections of their behaviors. None of these checks proves refinement

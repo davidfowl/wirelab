@@ -22,6 +22,7 @@ bash evidence/check-outstanding.sh
 python -u tla/check.py
 python -u tla/check-duplex.py
 python -u tla/check-pool.py
+python -u tla/check-effects.py
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
 bash evidence/check-metadata.sh

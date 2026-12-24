@@ -68,6 +68,62 @@ def check_library(port, fields, first, last, expect_note):
         assert result == (200, HELLO, None), result
 
 
+def receive(reader, status, expected):
+    # Keep one buffered stream across all responses. HTTPResponse.begin()
+    # would silently skip 100, which is one of the observations here.
+    line = reader.readline()
+    assert line.startswith(b"HTTP/1.1 %d " % status) and line.endswith(b"\r\n"), line
+    fields = http.client.parse_headers(reader)
+    if status == 100:
+        assert "Transfer-Encoding" not in fields and "Content-Length" not in fields
+    elif fields.get_all("Transfer-Encoding") == ["chunked"]:
+        assert "Content-Length" not in fields
+        body = bytearray()
+        while True:
+            size_line = reader.readline()
+            assert size_line.endswith(b"\r\n"), size_line
+            size = int(size_line, 16)
+            assert 0 <= size <= len(expected) - len(body), size
+            body.extend(reader.read(size))
+            assert reader.read(2) == b"\r\n"
+            if not size:
+                break
+        assert body == expected, body
+    else:
+        assert "Transfer-Encoding" not in fields
+        assert fields.get_all("Content-Length") == [str(len(expected))], fields
+        assert reader.read(len(expected)) == expected
+    return fields.get_all(MARKER, [])
+
+
+def check_pipeline(engine, port, library=False):
+    for wait in (False, True):
+        for trailer in (False, True):
+            target = f"/pipeline-{int(wait)}-{int(trailer)}".encode("ascii")
+            fields = CHUNKED + b"Trailer: X-Note\r\n" if trailer else b"Content-Length: 3\r\n"
+            if wait:
+                fields += b"Expect: 100-continue\r\n"
+            head = request(b"POST", b"/echo", fields) if library else request(b"PUT", target, fields)
+            get = request(b"GET", b"/" if library else target, b"Connection: close\r\n")
+            batch = (BODY if trailer else PAYLOAD) + get
+            try:
+                with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+                    if wait:
+                        peer.sendall(head)
+                        assert receive(reader, 100, b"") == []
+                        peer.sendall(batch)
+                    else:
+                        peer.sendall(head + batch)
+                    marker = receive(reader, 200 if library else 201, PAYLOAD if library else b"")
+                    if engine != "nginx":
+                        assert marker == (["yes"] if trailer else []), marker
+                    assert receive(reader, 200, HELLO if library else PAYLOAD) == []
+                    assert reader.read(1) == b"", "expected EOF after the second final response"
+            except Exception as error:
+                raise RuntimeError(f"{engine} pipeline {wait=} {trailer=}") from error
+    print(engine, "4 pipelines passed, including 2 with 100 Continue", flush=True)
+
+
 def nginx_command(binary, prefix, port):
     (prefix / "items").mkdir()
     (prefix / "logs").mkdir()
@@ -115,6 +171,7 @@ def main():
                         check_origin(engine, port, index, *parts)
                     except Exception as error:
                         raise RuntimeError(f"{engine} failed {case}") from error
+                check_pipeline(engine, port)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
             print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 
@@ -126,6 +183,7 @@ def main():
                             check_library(port, *parts)
                         except Exception as error:
                             raise RuntimeError(f"{language} failed {case}") from error
+                    check_pipeline(language, port, library=True)
                 print(language, len(cases), "POST 200 with exact three bytes then GET 200, trailer signal checked", flush=True)
 
 

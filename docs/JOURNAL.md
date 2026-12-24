@@ -1284,3 +1284,9 @@ We gave the three examples the same job as the Kestrel, Go and Node handlers in 
 The old Blood reader passed the body check and failed the [mixed-case control](../spec/TRAILERS.md#what-the-handler-sees). Its fixture normalized names while its public request kept the original bytes. We fixed the capture path and reran 35 cases on each of seven engines. The six applications with access to trailers agreed in all 35.
 
 The [earlier theorem](../lean/SegmentedTrailers.lean) recovered exactly the wire pairs. Preserving capitalization satisfied it. The [new theorem](../lean/TrailerObservation.lean) goes one step further and specifies the application view. Lean catches a missing `Z` in the Blood helper even though our example name contains no Z. The live check still matters because the correct helper can exist while the caller copies the wrong buffer.
+
+## 81 · Correct response order hid a stale result
+
+The seven engines agreed when the client waited for the first reply. Sending GET with the PUT body changed the second status from 200 to 404 in our Node comparison app. The GET callback looked in the map while the PUT callback was still reading. Node sent both replies in order.
+
+We added [a separate model of the lookup](../spec/PIPELINING.md). Removing the read-after-write rule lets the stale result pass every remaining check. Restoring the rule produces the same schedule we observed. The replay holds the PUT until GET enters, then demonstrates the effect of recording the pending write before yielding. If we later allow handlers to run in parallel, preserving the response queue alone will be insufficient.

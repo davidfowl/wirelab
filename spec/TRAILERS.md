@@ -28,7 +28,8 @@ values in order. We keep all accepted trailer occurrences separate.
   advisory and never creates a value.
 * Local policy rejects Host, Content-Length, Transfer-Encoding, Connection,
   TE, Trailer, Upgrade, Expect, Authorization, Proxy-Authorization,
-  Content-Type and Content-Encoding in trailers. This is a conservative
+  Content-Type, Content-Encoding, Range, If-Range, If-Match, If-None-Match,
+  If-Modified-Since and If-Unmodified-Since in trailers. This is a conservative
   subset of sensitive field names. Keeping an extension value for inspection
   confers no authority to interpret or forward it.
 

@@ -36,6 +36,21 @@ For the production servers we PUT a new resource, require 201, then GET it and r
 
 These observations concern valid requests in a local configuration. They say nothing about the relative speed, security, handling of malformed input or production capacity of these servers. Two writes can become one TCP read.
 
+## Four pipelined cases
+
+The 35 cases above wait for the first response. We ran four additional cases per engine. The client sends the GET immediately after the upload bytes in the same write. In the last two it withholds the upload until it reads 100 Continue.
+
+| Upload | Wait for 100? | Production PUT then GET | Project POST then GET |
+| --- | --- | --- | --- |
+| Fixed length | No | 201, 200 | 200, 200 |
+| Chunked with trailer | No | 201, 200 | 200, 200 |
+| Fixed length | Yes | 100, 201, 200 | 100, 200, 200 |
+| Chunked with trailer | Yes | 100, 201, 200 | 100, 200, 200 |
+
+All seven passed after we fixed a race in our Node application. The [driver](run.py) keeps one buffered reader for the entire conversation so it can observe the interim response, both final bodies and EOF. The echo operation in this fixture has no side effects. General clients should heed [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2) before pipelining after a non-idempotent method.
+
+[Why did GET return 404 after 201 Created?](../../spec/PIPELINING.md) Follow the handler trace, the TLA+ counterexample and the deterministic replay.
+
 ## How upstream tests shaped the experiment
 
 * [Go's trailer tests](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer_test.go#L19-L43) distinguish reading data from completing the body. This motivated our [incomplete-prefix checks](../../tests/library/boundaries.py).
