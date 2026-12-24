@@ -553,3 +553,9 @@ The [configuration](EchoRelay.cfg) checks ordered progress of the counters, exac
 | Origin waits for FIN before echoing | Both bytes forwarded, no echo and no FIN. Deadlock. |
 
 Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. Removing Exact admits the first three mutations. The runner matches their final states to the [portable socket replays](../conformance#check-a-counted-echo). These reproduce the bytes at the client, leaving proxy scheduling to the [separate live experiment](../comparison/upgrade). The deadlock is model evidence. [Lean](../lean/EchoRelay.lean) removes the two-byte bound for the prefix argument under an ordered echo assumption.
+
+## Which hop owns the authority?
+
+[Forward](Forward.tla) models two pipelined requests, first a HEAD to `first.test` and then server-wide OPTIONS to `origin.test`. Client, last proxy and recipient can advance independently over two reliable ordered links. Messages are atomic. The recipient records deliveries to either authority. The model assumes valid syntax, eventual work under weak fairness, and a last proxy that regenerates Host. The work steps are finite and strictly advance a cursor. The terminal self-loop represents quiescence.
+
+Run `python conformance/check.py --tlc /path/to/tla2tools.jar`. The baseline has 10 distinct states with no deadlock and reaches both deliveries. The `peer` fault violates Agreement immediately, `stale` violates Destination, and `slash` violates Resource. With Agreement removed the `peer` fault passes because the intermediary corrects the field. The checker [reconstructs each changed prefix](../conformance/forward.py) and compares it with the same socket oracle used by all three clients. The model omits responses, connection loss, credentials and byte segmentation. See the [wire example](../spec/TARGETS.md#why-does-a-trailing-slash-matter).

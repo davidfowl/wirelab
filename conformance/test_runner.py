@@ -15,6 +15,7 @@ import pipeline_pressure
 import switch_failure
 import echo_relay
 import tunnel
+import forward
 import server_handoff
 import shutdown
 import suite
@@ -24,6 +25,28 @@ import download
 import source
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_client_close, observe_request, quiet, reply, upload_bytes, wire
+
+
+class ForwardTests(unittest.TestCase):
+    def test_destinations(self):
+        cases = list(forward.cases())
+        self.assertEqual(len(set(cases)), 33)
+        accepted = [c for c in cases if c.target]
+        self.assertEqual(len(accepted), 9)
+        self.assertEqual(sum(len(f"{c.method} {c.target} HTTP/1.1") == 8192 for c in accepted), 2)
+        self.assertEqual({c.target for c in accepted if c.method == "OPTIONS" and c.authority == "origin.test"},
+                         {"http://origin.test", "http://origin.test/"})
+
+    def test_wrong_host_and_partial_batch(self):
+        valid, invalid = list(forward.cases())[0], list(forward.cases())[-1]
+        wrong_host = forward.batch(valid).replace(b"Host: Origin.test:080", b"Host: proxy.test:8080")
+        for case, sent in [(valid, wrong_host), (invalid, forward.FIRST)]:
+            client, peer = socket.socketpair()
+            with client, peer:
+                client.sendall(sent)
+                client.shutdown(socket.SHUT_WR)
+                with self.assertRaisesRegex(ValueError, "request differs"):
+                    forward.dialog(peer, case)
 
 
 class TunnelTests(unittest.TestCase):

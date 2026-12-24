@@ -26,6 +26,8 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
 {
     /// <summary>Supply either Upload or a nonempty Body. Keep the source exclusive until completion.</summary>
     public ClientUpload? Upload { get; init; }
+    /// <summary>For cleartext HTTP through a forward proxy, set the origin host[:port] for this request.</summary>
+    public string? ForwardAuthority { get; init; }
     public bool ExpectContinue { get; init; }
     public List<HttpField> Headers { get; } = [];
 }

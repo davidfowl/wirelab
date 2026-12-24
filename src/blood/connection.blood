@@ -14,6 +14,8 @@ pub struct ClientOptions {
 pub struct ClientRequest {
     pub method: str,
     pub target: str,
+    // Cleartext HTTP through a forward proxy. Supply the origin host[:port] for this request.
+    pub forward_authority: Option<str> = .None,
     pub expect_continue: bool = false,
     pub headers: Vec<Field> = [],
     pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
@@ -59,20 +61,26 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
     let generated: u64 = if sized { 2 } else { 1 }
     if req.expect_continue { generated += 1 }
     if req.headers.len() > MAX_FIELDS - generated { return false }
-    tx.push_str(method)
-    if !send_token(tx.view_of()) { return false }
-    tx.push_byte(32)
-    let offset = tx.len()
-    tx.push_str(path)
-    let target = tx.view_range(offset, tx.len())
+    if method.len() > MAX_LINE_BYTES || path.len() > MAX_LINE_BYTES || !send_token(method) { return false }
     if path == "*" {
         if method != "OPTIONS" { return false }
-    } else if target.len == 0 || target[0] != 47 || !component(target, true) { return false }
+    } else if !path.starts_with("/") || !component(path, true) { return false }
+    tx.push_str(method)
+    tx.push_byte(32)
+    // RFC 9112 §§3.2.2, 3.2.4. Use the origin for both absolute-form and Host.
+    // Leave the path empty for server-wide OPTIONS through a proxy.
+    if req.forward_authority is .Some(host) {
+        if host.len() > MAX_LINE_BYTES || !valid_host(host, false) { return false }
+        tx.push_str("http://")
+        tx.push_str(host)
+        if path != "*" { tx.push_str(path) }
+    } else { tx.push_str(path) }
     tx.push_str(" HTTP/1.1")
     if tx.len() > MAX_LINE_BYTES { return false }
     // RFC 9112 §§3.2 and 6.3. The connection owns Host and framing.
     tx.push_str("\r\nHost: ")
-    tx.push_bytes(authority)
+    if req.forward_authority is .Some(host) { tx.push_str(host) }
+    else { tx.push_bytes(authority) }
     tx.push_str("\r\n")
     for i in 0..req.headers.len() {
         let name = req.headers[i].name.view_of()

@@ -99,6 +99,7 @@ Logging__LogLevel__Default=Warning python -u -m tests.streaming.stream_checks
 python -u -m tests.server.deadline_checks
 python -u -m tests.server.phase_checks
 dotnet build tests/library/csharp -c Release
+python -u evidence/check-forward.py
 if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
@@ -168,6 +169,7 @@ if [[ ${1:-native} == native ]]; then
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
+    --require-forward-for ".NET 11" --require-forward-for Blood --require-forward-for "Native Rattle" \
     --require-tunnel-for ".NET 11" --require-tunnel-for Blood --require-tunnel-for "Native Rattle" \
     --require-close-policy-for ".NET 11" --require-close-policy-for Blood --require-close-policy-for "Native Rattle" \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > ../scratch/http11-coverage.json

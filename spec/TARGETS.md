@@ -13,6 +13,50 @@ and ignore the supplied Host for selection. These are separate duties.
 | Authority | CONNECT localhost:18094 | Explicit target and port, subject to the [local tunnel policy](HANDOFF.md) |
 | Asterisk | OPTIONS * | Host, with server-wide Allow response |
 
+## Why does a trailing slash matter?
+
+Suppose an application is connected to `proxy.test:8080` and wants the options for the entire server `origin.test`. The following two requests have different meanings.
+
+| Application target | Client to proxy | Last proxy to origin |
+| --- | --- | --- |
+| Entire server | `OPTIONS http://origin.test HTTP/1.1` | `OPTIONS * HTTP/1.1` |
+| Root resource | `OPTIONS http://origin.test/ HTTP/1.1` | `OPTIONS / HTTP/1.1` |
+
+Both requests send `Host: origin.test`. Both omit the optional port. In the first row the URI has **an empty path and no query**. [RFC 9112 §3.2.4](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.4) requires the last proxy to restore the asterisk. The library only accepts the asterisk with OPTIONS. An ordinary request uses a slash-prefixed path with an optional query. Passing an entire URL as the path would create a second place to set the destination.
+
+### Where should we check Host?
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant P as Forward proxy
+    participant O as Origin
+    C->>P: GET http://origin.test/a HTTP/1.1
+    C->>P: Host: proxy.test:8080
+    Note over C,P: Client error visible here
+    P->>O: GET /a HTTP/1.1
+    P->>O: Host: origin.test
+    Note over P,O: The proxy has replaced Host
+    O-->>P: 204 No Content
+    P-->>C: 204 No Content
+```
+
+The green light from the origin would be misleading. [RFC 9112 §§3.2 and 3.2.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.2) assign duties on **both** links. The client generates Host from the URI authority. The forwarding proxy ignores the incoming Host for routing and replaces it with the authority from the request target. [RFC 9110 §7.2](https://www.rfc-editor.org/rfc/rfc9110#section-7.2) describes why a matching host and port matter for routing.
+
+The [shared observer](../conformance#choose-a-forward-proxy-destination) reads the first link. It varies origins within a pipeline, then checks a POST and a direct successor on the same connection. A malformed second authority must leave the first request unsent. Atomic preflight and the 8,192-octet line cap are local policies. The cap includes the scheme, port and HTTP version and excludes CRLF.
+
+### Which changes escape which checks?
+
+| Deliberate change | Evidence |
+| --- | --- |
+| Retain `*` after the authority, generating `http://origin.test*` | The [native Rattle rule](../src/rattle/outbound/src/lib.rt) rejects that decision. Delete its fifth clause and Rattle proves it. [Lean reads all remaining clauses](../evidence/check-forward.py) and shows that both retaining and omitting the star satisfy the weaker contract. |
+| Use the connection authority as Host | The .NET selector still returns the correct result for its inputs. A rebuilt caller passing null instead of the origin fails the [compiled operand check](../verification/forward.py) and the socket test. |
+| Check only the destination and resource seen at the origin | [TLC](../tla/Forward.tla) accepts the wrong client Host when Agreement is removed. Restoring it exposes the error on the first message. |
+| Reuse the previous authority in both places | Host still matches the URI. The independent destination check fails on the second message. |
+| Insert a slash for server-wide OPTIONS | The authorities agree. Resource selection fails. [Go's writer and reader illustrate the distinction](../comparison/forward). |
+
+[Lean](../lean/Forward.lean) proves recovery of a delimiter-free authority and a slash-prefixed path or absent resource for arbitrary byte lists. It assumes the authority validator and method classification have already done their jobs. The [native contract](../evidence/check-native-grant.py) covers the plan code. The .NET check reads the library's actual selector CIL and recognizes its immediate arguments. It trusts reflection, the property getter and the field writer. Blood has exact wire tests here. None of these results proves all paths through an entire serializer or the behavior of a deployed proxy.
+
 ## What the comparison sources taught us
 
 Paths use the revisions in [sources.lock](../evidence/sources.lock).

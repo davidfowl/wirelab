@@ -18,9 +18,18 @@ sealed partial class Wire
     {
         var method = request.Method;
         var path = request.Target;
+        var destination = request.ForwardAuthority;
         if (string.IsNullOrEmpty(method) || method is "CONNECT" || string.IsNullOrEmpty(path) ||
-            (long)method.Length + path.Length + "  HTTP/1.1".Length > Limits.LineBytes ||
-            !(path.StartsWith('/') && Component(path, true) || path == "*" && method == "OPTIONS"))
+            destination != null && !ClientAuthority(destination))
+            throw new InvalidDataException("Invalid method, target or origin authority");
+
+        // RFC 9112 §§3.2.2, 3.2.4. Server-wide OPTIONS uses an empty path
+        // through a proxy. A slash would select the root resource instead.
+        bool star = path == "*";
+        long targetLength = destination == null ? path.Length :
+            "http://"u8.Length + (long)destination.Length + (star ? 0 : path.Length);
+        if (method.Length + targetLength + "  HTTP/1.1"u8.Length > Limits.LineBytes ||
+            !(star ? method == "OPTIONS" : path.StartsWith('/') && Component(path, true)))
             throw new InvalidDataException("Invalid or unsupported request line");
         foreach (char c in method) if (!Token(c)) throw new InvalidDataException("Invalid method");
         if (request.Upload is { } upload &&
@@ -42,9 +51,14 @@ sealed partial class Wire
         // section before sending even the first byte of the request line.
         output.AsciiText(method);
         output.Append(" "u8);
-        output.AsciiText(path);
+        if (destination != null)
+        {
+            output.Append("http://"u8);
+            output.AsciiText(destination);
+        }
+        if (!star || destination == null) output.AsciiText(path);
         output.Append(" HTTP/1.1\r\n"u8);
-        output.Field("Host", authority, 0);
+        output.Field("Host", SelectAuthority(destination, authority), 0);
         foreach (var (name, value) in request.Headers)
         {
             if (ReservedHeaders.Contains(name) && !string.Equals(name, "date", StringComparison.OrdinalIgnoreCase))

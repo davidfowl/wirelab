@@ -118,6 +118,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | Which representation should the server send? | [Dates](DATE.md) · [Validators](VALIDATORS.md) · [Preconditions](CONDITIONS.md) · [Ranges](RANGES.md) |
 | Can B finish while A stays idle? | [Independent connections, capacity and recovery](CONNECTIONS.md) |
 | Did a queued handler run after shutdown? | [A clean EOF can hide a second dispatch](SHUTDOWN.md) |
+| Can the origin tell if a proxy repaired an incorrect Host? | [Absolute-form, OPTIONS and the proxy boundary](TARGETS.md#why-does-a-trailing-slash-matter) |
 | Does a proxy keep the return path open after FIN? | [Two bytes through nginx and Go](UPGRADE-RELAY.md) |
 | Did the peer refuse the switch or did the read fail? | [A reset after four bytes, a failed close and a deadline](SWITCH-FAILURE.md) |
 | Can a cancelled CONNECT still return a tunnel? | [The ownership race and what the caller sees](RETIREMENT.md) |

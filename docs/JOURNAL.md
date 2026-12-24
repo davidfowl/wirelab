@@ -1870,3 +1870,11 @@ We removed the intermediate mixed-case field name in .NET 11. Host gets its exis
 The network suite passed. The separate Blood upload check stopped before it could tell Lean which argument the compiled caller passed. The compiler had shifted the register numbers in both loops by one at the gate calls. We checked the loads and branches on each side of the 100 Continue grant. The caller still carried its count forward.
 
 The [revised check](../evidence/BLOOD-GRANT.md) includes the status and deadline loads alongside the saved count. The reader rejects swapping these same-typed operands in the extracted instructions. Passing zero instead has a defined meaning in the model. We rebuilt that change and Lean rejected restarting the count. A broken connection between the executable and the model should stay visible even when every wire test passes.
+
+## 150 · A correct destination can hide the wrong Host
+
+We made the transport peer, the previous request and the destination all different. The [proxy observer](../conformance/forward.py) caught a .NET caller that passed the proxy authority through the correct selector. The origin would see a perfectly good Host after the proxy replaced it. Removing just the first-hop agreement property from [TLA+](../tla/Forward.tla) makes that error invisible.
+
+A second question came from [Go's writer](../comparison/forward). Does appending a slash always preserve meaning? For server-wide OPTIONS the last proxy uses an empty path to recognize the asterisk form. Deleting that obligation let native Rattle prove a decision that kept the asterisk in the URI. [Lean](../evidence/check-forward.py) exhibited both allowed results. The repaired contract fixes the decision. The [socket test](../spec/TARGETS.md#why-does-a-trailing-slash-matter) still has to check what gets written.
+
+The [first .NET comparison](../bench/csharp/forward) found an allocation deficit on all six pairs. Identical bytes on the wire gave us a way to investigate the client without changing the workload.

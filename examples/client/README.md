@@ -60,6 +60,38 @@ All three validate the complete batch before the first write. The defaults allow
 
 The callback sees one buffered final at a time, including 4xx and 5xx responses. Keep a count of successful deliveries. After an interrupt the server may have processed requests you have no reply for. The libraries never replay them automatically. Check `CanSend` or `can_send` before the next operation. [Why a complete batch can still retire the connection](../../spec/CLIENT-PIPELINE.md).
 
+## Sending a request through a forward proxy
+
+Connect to the proxy and give the client its default authority, such as `proxy.test:8080`. For an ordinary cleartext HTTP request, pass the origin host and optional port separately from the path. Set this property only on requests that should use absolute-form.
+
+**.NET 11**
+
+```csharp
+var request = new ClientRequest("GET", "/items?id=7") { ForwardAuthority = "origin.test:8081" };
+var response = await client.SendAsync(request);
+```
+
+**Blood**
+
+```blood
+let request = wire.ClientRequest {
+    method: "GET", target: "/items?id=7", forward_authority: .Some("origin.test:8081"),
+}
+let response = wire.ClientConnection.send(mut client, request)?
+```
+
+**Native Rattle**
+
+```rust
+let mut request = ClientRequest::new("GET", "/items?id=7");
+request.forward_authority = Some("origin.test:8081");
+let response = client.send(&request)?;
+```
+
+All three write `GET http://origin.test:8081/items?id=7 HTTP/1.1` followed by `Host: origin.test:8081`. A subsequent request with the property unset uses the connection default. Rattle struct literals now require `forward_authority: None` for direct requests. The constructor supplies that default.
+
+Use `OPTIONS` with target `*` for a [server-wide request](../../spec/TARGETS.md#why-does-a-trailing-slash-matter). Keep percent escapes in the path. Supply neither a URL nor user information in the authority. A bad destination rejects the whole pipeline before the first write. The client never connects to the named origin on your behalf. Choose a trusted transport and decide which application headers are appropriate for each destination. For a tunnel, use CONNECT separately.
+
 ## Choosing a tunnel destination
 
 If a connection already has a default authority, supply a destination just for CONNECT. Start after all previous responses have completed and the connection is reusable. For example, a client connected to `proxy.test:8080` can request a tunnel to `origin.test:443`.

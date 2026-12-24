@@ -253,3 +253,16 @@ pub fn pipeline_action(closing: bool, more: bool, buffered: bool) -> u8
         if closing { 3 } else { 2 }
     } else if closing || buffered { 0 } else { 1 }
 }
+
+// RFC 9112 §§3.2.2 and 3.2.4. Given an origin path or "*", select
+// reject (0), unchanged (1), absolute with path (2) or absolute without path (3).
+#[total]
+pub fn target_form(proxy: bool, star: bool, options: bool) -> u8
+    ensures { star ≡ true → options ≡ false → result ≡ 0 }
+    ensures { proxy ≡ false → star ≡ false → result ≡ 1 }
+    ensures { proxy ≡ false → star ≡ true → options ≡ true → result ≡ 1 }
+    ensures { proxy ≡ true → star ≡ false → result ≡ 2 }
+    ensures { proxy ≡ true → star ≡ true → options ≡ true → result ≡ 3 }
+{
+    if star && !options { 0 } else if !proxy { 1 } else if star { 3 } else { 2 }
+}

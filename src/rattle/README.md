@@ -1,5 +1,7 @@
 # HTTP/1.1 in Rattle
 
+Set [`ClientRequest.forward_authority`](../../examples/client#sending-a-request-through-a-forward-proxy) to the origin authority for one cleartext HTTP request through a forward proxy.
+
 Use [`open_tunnel_to`](../../examples/client#choosing-a-tunnel-destination) to choose a CONNECT destination separately from the connection's default authority. A closing success response is refused by default.
 
 The [client API](src/connection.rs) takes a connected TCP stream and accepts a single `ClientRequest` or a [bounded pipeline](../../examples/client#pipeline-a-batch). Use [upload](../../examples/client#stream-a-request-in-rattle) to [stream the request](src/source.rs) from a borrowed reader. A short body write starts a scoped writer so the reader can observe refusals. See the [native client](../../examples/client#native-rattle) and [executable](examples/client_example.rs).

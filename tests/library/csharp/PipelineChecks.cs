@@ -56,6 +56,34 @@ static class PipelineChecks
         Console.WriteLine($"Pipeline passed {image.Length} read widths, {invalid.Length} preflight failures, surplus and cancellation");
     }
 
+    public static async Task Forward(int port, string method, string host, string path, string mode)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), "proxy.test:8080");
+        ClientRequest request = new(method, path) { ForwardAuthority = host };
+        if (mode == "header") request.Headers.Add(new("hOsT", "other.test"));
+        ClientRequest[] batch = [new("HEAD", "/first") { ForwardAuthority = "first.test" },
+            request, new("OPTIONS", "*")];
+        int count = 0;
+        try
+        {
+            await client.PipelineAsync(batch, (response, _) =>
+            {
+                if (response.StatusCode != 204) throw new Exception("Wrong response");
+                count++;
+                return default;
+            });
+            if (count != 3) throw new Exception("Incomplete batch");
+        }
+        catch (InvalidDataException) when (count == 0 && client.CanSend) { }
+        var post = new ClientRequest("POST", "/last", "ok"u8.ToArray()) { ForwardAuthority = "last.test" };
+        if ((await client.SendAsync(post)).StatusCode != 204 ||
+            (await client.SendAsync(new("GET", "/next"))).StatusCode != 204 || client.CanSend)
+            throw new Exception("Lost successor");
+        Console.WriteLine(count);
+    }
+
     public static async Task Observe(int port, string mode)
     {
         using var socket = new TcpClient();

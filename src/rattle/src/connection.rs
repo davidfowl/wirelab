@@ -68,6 +68,8 @@ impl Write for Delivery<'_> {
 pub struct ClientRequest<'a> {
     pub method: &'a str,
     pub target: &'a str,
+    /// Cleartext HTTP through a forward proxy. Supply the origin host[:port] for this request.
+    pub forward_authority: Option<&'a str>,
     pub headers: Fields,
     pub body: &'a [u8],
     pub expect_continue: bool,
@@ -75,7 +77,7 @@ pub struct ClientRequest<'a> {
 
 impl<'a> ClientRequest<'a> {
     pub fn new(method: &'a str, target: &'a str) -> Self {
-        Self { method, target, headers: Vec::new(), body: &[], expect_continue: false }
+        Self { method, target, forward_authority: None, headers: Vec::new(), body: &[], expect_continue: false }
     }
 
     fn encode(&self, authority: &str, upload: Option<&ClientUpload<'_>>, limit: usize) -> Option<Vec<u8>> {
@@ -88,18 +90,35 @@ impl<'a> ClientRequest<'a> {
         let method = self.method;
         let path = self.target;
         if method.is_empty() || !method.bytes().all(message::token) || method == "CONNECT"
-            || !(path.starts_with('/') || path == "*")
             || method.len() > message::LINE_WIRE || path.len() > message::LINE_WIRE
             || length.unwrap_or(0) > limit
             || (content && matches!(method, "HEAD" | "GET" | "TRACE" | "DELETE" | "OPTIONS"))
         { return None; }
-        target::resolve(method, path, authority)?;
+        if path != "*" && !target::origin(path) { return None; }
         if self.expect_continue && !content { return None; }
         let sized = upload.is_some() || content || matches!(method, "POST" | "PUT" | "PATCH");
         if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize - self.expect_continue as usize { return None; }
-        // RFC 9112 §§3.2, 6.3. The connection generates Host and framing.
-        let mut head = format!("{method} {path} HTTP/1.1\r\n").into_bytes();
-        if head.len() > message::LINE_WIRE { return None; }
+        // RFC 9112 §§3.2.2, 3.2.4. Bind Host and absolute-form to one origin.
+        // An empty path lets the last proxy restore server-wide OPTIONS *.
+        let form = outbound::target_form(self.forward_authority.is_some(), path == "*", method == "OPTIONS");
+        let (prefix, origin, path, authority) = match (form, self.forward_authority) {
+            (1, None) => ("", "", path, authority),
+            (2 | 3, Some(host)) => {
+                if host.len() > message::LINE_WIRE { return None; }
+                target::authority(host, false)?;
+                ("http://", host, if form == 3 { "" } else { path }, host)
+            }
+            _ => return None,
+        };
+        let line = method.len() + prefix.len() + origin.len() + path.len() + b"  HTTP/1.1\r\n".len();
+        if line > message::LINE_WIRE { return None; }
+        let mut head = Vec::with_capacity(line + authority.len() + b"Host: \r\n\r\n".len());
+        head.extend_from_slice(method.as_bytes());
+        head.push(b' ');
+        head.extend_from_slice(prefix.as_bytes());
+        head.extend_from_slice(origin.as_bytes());
+        head.extend_from_slice(path.as_bytes());
+        head.extend_from_slice(b" HTTP/1.1\r\n");
         Response::append_field(&mut head, "Host", authority.as_bytes(), 0)?;
         for (name, value) in &self.headers {
             if ["host", "content-length", "transfer-encoding", "connection", "te", "trailer",
@@ -203,7 +222,7 @@ pub struct ClientConnection<T = TcpStream> {
 
 impl<T: ClientTransport> ClientConnection<T> {
     pub fn new(socket: T, authority: &str, options: ClientOptions) -> io::Result<Self> {
-        if authority.len() > message::LINE_WIRE - 8 || target::resolve("GET", "/", authority).is_none()
+        if authority.len() > message::LINE_WIRE - 8 || target::authority(authority, false).is_none()
             || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
             || options.max_request_body_bytes > message::MAX_BODY
             || options.write_timeout.is_zero() || options.write_timeout.as_nanos() > u64::MAX as u128

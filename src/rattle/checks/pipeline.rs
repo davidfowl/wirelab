@@ -4,6 +4,35 @@ use std::io::{self, BufRead, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
+pub fn forward(port: &str, method: &str, host: &str, path: &str, mode: &str) -> io::Result<()> {
+    let peer = format!("127.0.0.1:{port}");
+    let mut client = ClientConnection::new(TcpStream::connect(&peer)?, "proxy.test:8080", ClientOptions::default())?;
+    let mut first = ClientRequest::new("HEAD", "/first");
+    first.forward_authority = Some("first.test");
+    let mut request = ClientRequest::new(method, path);
+    request.forward_authority = Some(host);
+    if mode == "header" { request.headers.push(("hOsT".into(), b"other.test".to_vec())); }
+    let mut count = 0;
+    let result = client.pipeline(&[first, request, ClientRequest::new("OPTIONS", "*")], |res| {
+        assert_eq!(res.status, 204);
+        count += 1;
+        Ok(())
+    });
+    if let Err(e) = result {
+        if e.kind() != io::ErrorKind::InvalidInput { return Err(e); }
+        assert_eq!(count, 0);
+    } else { assert_eq!(count, 3); }
+    assert!(client.can_send());
+    let mut post = ClientRequest::new("POST", "/last");
+    post.forward_authority = Some("last.test");
+    post.body = b"ok";
+    assert_eq!(client.send(&post)?.status, 204);
+    assert_eq!(client.send(&ClientRequest::new("GET", "/next"))?.status, 204);
+    assert!(!client.can_send());
+    println!("{count}");
+    Ok(())
+}
+
 pub fn observe(port: &str, mode: &str) -> io::Result<()> {
     let authority = format!("127.0.0.1:{port}");
     let options = ClientOptions { max_interim: 1, max_pipeline_requests: 3, ..ClientOptions::default() };

@@ -220,6 +220,7 @@ if (args is ["allow",var path]) {
     return;
 }
 
+bool forward = args is ["forward", _];
 bool upgradeFields = args is ["upgrade-fields" or "upgrade-token" or "upgrade-connection", _];
 bool fixtureHeader=args is ["fixture-header",_];
 bool buffered=args is ["buffered-body",_];
@@ -230,10 +231,16 @@ bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
-var asm=Assembly.LoadFile(Path.GetFullPath(upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
+var asm=Assembly.LoadFile(Path.GetFullPath(forward || upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
-if (upgradeFields) {
+if (forward) {
+    method = wire.GetMethod("PrepareRequest", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var request = asm.GetType("Http11.ClientRequest", true)!;
+    if (method.IsGenericMethod || method.ReturnType != typeof(void) || !request.IsSealed ||
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(string), request, typeof(int) }))
+        throw new InvalidDataException("Unexpected client request writer");
+} else if (upgradeFields) {
     var negotiation = asm.GetType("Wire+Negotiation", true)!;
     method = negotiation.GetMethod("Upgrade", BindingFlags.Instance | BindingFlags.Public)!;
     if (!negotiation.IsValueType || method.IsGenericMethod || method.ReturnType != typeof(void) ||
@@ -374,6 +381,19 @@ var roots=new List<int> {0};
 foreach(var clause in body.ExceptionHandlingClauses) {
     roots.Add(clause.HandlerOffset);
     if(clause.Flags==ExceptionHandlingClauseOptions.Filter) roots.Add(clause.FilterOffset);
+}
+if (forward) {
+    var select = wire.GetMethod("SelectAuthority", BindingFlags.Public | BindingFlags.Static)!;
+    var code = select.GetMethodBody()!;
+    if (select.IsGenericMethod || select.ReturnType != typeof(string) || code.LocalVariables.Count != 0 ||
+        !select.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(string), typeof(string) }) ||
+        code.ExceptionHandlingClauses.Count != 0 || !BitConverter.IsLittleEndian)
+        throw new InvalidDataException("Unexpected authority selector");
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        bytes = Convert.ToHexString(bytes), rows, roots, selector = Convert.ToHexString(code.GetILAsByteArray()!),
+        token = select.MetadataToken
+    }));
+    return;
 }
 if (buffered || declaration || args is ["PrepareSwitch" or "OpenTunnelToAsync",_]) {
     Console.WriteLine(JsonSerializer.Serialize(new { bytes=Convert.ToHexString(bytes), rows }));

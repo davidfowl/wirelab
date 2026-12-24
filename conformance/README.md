@@ -152,12 +152,13 @@ python conformance/suite.py conformance/project.json --require client \
     --require-download-for ".NET 11" --require-download-for Blood --require-download-for "Native Rattle" \
     --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" \
     --require-handoff-for ".NET 11" --require-handoff-for Blood --require-handoff-for "Native Rattle" \
+    --require-forward-for ".NET 11" --require-forward-for Blood --require-forward-for "Native Rattle" \
     --require-tunnel-for ".NET 11" --require-tunnel-for Blood --require-tunnel-for "Native Rattle" \
     --require-close-policy-for ".NET 11" --require-close-policy-for Blood --require-close-policy-for "Native Rattle" \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, [switch failures](#fail-a-client-switch), upload, download, request reader, handoff, [close policy](#scope-the-close-exception), [tunnel](#choose-a-connect-destination) and deterministic input checks. Of the 951 network schedules, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 951 schedules across the eleven named network profiles. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, [switch failures](#fail-a-client-switch), upload, download, request reader, handoff, [close policy](#scope-the-close-exception), [tunnel](#choose-a-connect-destination), [forward proxy](#choose-a-forward-proxy-destination) and deterministic input checks. Of the 951 network schedules, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -457,6 +458,16 @@ The first exchange holds the final echo byte for 200 ms and checks that the sock
 [Retirement.lean](../lean/Retirement.lean) models a busy connection that can be released or transferred. Supply the constants from your close and claim decisions, prove `Valid` and apply `firstOwner`. Implementations using different state representations can target `winners` directly. [Retirement.tla](../tla/Retirement.tla) separates the cancellation sample from the ownership change. Run both with the proof commands below.
 
 For a local adapter, let write, flush and read each report success after cancellation. Count the next operation, including calls that would immediately fail. Try a partial response head and a complete switching response with an opaque suffix. A cancellation observed at the handoff checkpoint must prevent publication. Also exercise a close that throws immediately and one that fails after suspension. Check the original result, the separate cleanup error, the delivered response count and refusal of another request. Explicit disposal belongs to its caller. Language-specific lifetime tests are separate from the wire schedule totals.
+
+### Choose a forward proxy destination
+
+Run `python conformance/forward.py -- ./client`. Add `"forward": ["./client"]` to the candidate and require `--require-forward-for NAME`. The [observer](forward.py) appends `--forward PORT METHOD AUTHORITY TARGET MODE`. Preserve empty arguments. Treat the loopback connection as a proxy with default authority `proxy.test:8080`. Do not resolve any name.
+
+1. Preflight a pipeline of `HEAD /first` via `first.test`, the supplied method and target via the supplied authority, and direct `OPTIONS *`. In `header` mode also try to set `hOsT: other.test` on the second request. Otherwise the mode is `normal`.
+2. Write the entire accepted batch before reading the three 204 responses. On local rejection write nothing. Count only final responses to the batch.
+3. In either case send `POST /last` via `last.test` with the two bytes `ok` and Content-Length. Await 204. Send direct `GET /next`, await the closing 204 and check retirement. Print the batch count and LF.
+
+Expect 33 schedules per participating client, reported under `forwards`. The observer checks every byte, including field order and the absence of extra headers. Those are adapter choices. The [Lean proof](../lean/Forward.lean) assumes validated inputs. [TLC](../tla/Forward.tla) interleaves two messages across three actors and replays three changed request prefixes against the observer. A proxy can repair Host before the origin sees it.
 
 ### Choose a CONNECT destination
 

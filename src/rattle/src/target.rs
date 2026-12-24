@@ -25,7 +25,7 @@ fn component(bytes: &[u8], path_query: bool) -> bool {
     true
 }
 
-fn authority(value: &str, require_port: bool) -> Option<()> {
+pub(crate) fn authority(value: &str, require_port: bool) -> Option<()> {
     let suffix = if value.starts_with('[') {
         let end = value.find(']')?;
         let literal = &value[1..end];
@@ -54,6 +54,10 @@ fn authority(value: &str, require_port: bool) -> Option<()> {
     Some(())
 }
 
+pub(crate) fn origin(raw: &str) -> bool {
+    raw.starts_with('/') && component(raw.as_bytes(), true)
+}
+
 pub fn resolve(method: &str, raw: &str, host: &str) -> Option<(String, String)> {
     authority(host, false)?;
     if method == "CONNECT" {
@@ -61,15 +65,11 @@ pub fn resolve(method: &str, raw: &str, host: &str) -> Option<(String, String)> 
         return Some((raw.to_string(), raw.to_string()));
     }
     if raw == "*" {
-        if method != "OPTIONS" {
-            return None;
-        }
+        if method != "OPTIONS" { return None; }
         return Some((raw.to_string(), host.to_string()));
     }
     if raw.starts_with('/') {
-        if !component(raw.as_bytes(), true) {
-            return None;
-        }
+        if !origin(raw) { return None; }
         return Some((raw.to_string(), host.to_string()));
     }
     let (scheme, rest) = raw.split_once("://")?;

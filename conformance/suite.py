@@ -20,6 +20,7 @@ import switch_failure
 import handoff
 import close_policy
 import tunnel
+import forward
 import server_handoff
 import run
 import window
@@ -62,6 +63,7 @@ class Probe(NamedTuple):
 # sync. Python keyword names predate some of the JSON capability names.
 PROBES = {
     "close_policies": Probe("closePolicy", "closePolicies", "close policy", close_policy),
+    "forwards": Probe("forward", "forwards", "forward", forward),
     "tunnels": Probe("tunnel", "tunnels", "tunnel", tunnel),
     "switches": Probe("handoff", "handoffs", "handoff", handoff),
     "server_switches": Probe("serverHandoff", "serverHandoffs", "server handoff", server_handoff),

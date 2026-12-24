@@ -47,6 +47,10 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn target_form(proxy: bool, star: bool, options: bool) -> u8 {
+        if star && !options { 0 } else if !proxy { 1 } else if star { 3 } else { 2 }
+    }
+
     pub fn pipeline_action(closing: bool, more: bool, buffered: bool) -> u8 {
         if more {
             if closing { 3 } else { 2 }

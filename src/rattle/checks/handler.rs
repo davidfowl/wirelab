@@ -154,6 +154,10 @@ fn main() -> std::io::Result<()> {
     }
     if port == "--pipeline-pressure" { return pipeline::pressure(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--pipeline-write" { return pipeline::writes(); }
+    if port == "--forward" {
+        return pipeline::forward(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap(),
+                                 &args.next().unwrap(), &args.next().unwrap());
+    }
     if port == "--pipeline" { return pipeline::observe(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--request-body" { return request_body::serve(&args.next().unwrap()); }
     if port == "--upload-echo" { return source::echo(&args.next().unwrap()); }

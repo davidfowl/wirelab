@@ -176,7 +176,18 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted losing a queued response under the weaker contract', digest(out))
+        star = '    ensures { proxy ≡ true → star ≡ true → options ≡ true → result ≡ 3 }\n'
+        omit = 'else if star { 3 } else { 2 }'
+        keep_star = 'else { 2 }'
+        if source.count(star) != 1 or source.count(omit) != 1:
+            raise ValueError('missing absolute OPTIONS obligation')
+        weak.write_text(source.replace(star, '').replace(omit, keep_star))
+        out = work / 'keep_star.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted retaining * under the weakened proxy contract', digest(out))
         controls=[
+            ('keep_star', omit, keep_star, ['star ≡ true → options ≡ true → result ≡ 3']),
             ('drop_queued', branch, lose, ['more ≡ true → closing ≡ false → result ≡ 2']),
             ('skip_short', branch, 'if closing { 0 } else { 2 }',
              ['more ≡ true → closing ≡ true → result ≡ 3']),

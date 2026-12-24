@@ -4,6 +4,8 @@ The [client API](connection.blood) accepts an owned descriptor and accepts a sin
 
 [ClientConnection.download](../../examples/client#download-into-a-destination) borrows each decoded slice for a synchronous callback. Return false to stop. Check the final status before publishing the output. A failure can leave a prefix.
 
+Set [`ClientRequest.forward_authority`](../../examples/client#sending-a-request-through-a-forward-proxy) to the origin authority for one cleartext HTTP request through a forward proxy.
+
 Use [`open_tunnel_to`](../../examples/client#choosing-a-tunnel-destination) to choose a CONNECT destination separately from the connection's default authority. A closing success response is refused by default.
 
 Use [open_tunnel or upgrade](../../examples/client#taking-ownership-in-blood) for a protocol change. The [new owner](client_handoff.blood) takes the descriptor and the unread suffix together. Only local validation failure returns the original client. Match `.Refused(cleanup)` to inspect an optional close error. A successful reply [must arrive before the deadline](../../spec/SWITCH-FAILURE.md). The [decision](handoff.blood) is shared with the direct fixture. [Lean checks the extracted thresholds](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) against the same rule used for Rattle.
