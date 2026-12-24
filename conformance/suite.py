@@ -4,9 +4,11 @@ from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import run
+import window
 
 
 def require(condition, message):
@@ -26,16 +28,20 @@ def strings(items):
     return isinstance(items, list) and items and all(isinstance(x, str) and x.strip() for x in items)
 
 
-def plans(config, required, full):
+def plans(config, required, full, reads=()):
     require(isinstance(config, dict) and set(config) == {"version", "candidates"}
             and config["version"] == 1 and isinstance(config["candidates"], list)
             and config["candidates"], "expected a version 1 manifest with candidates")
     groups_by_name = {}
     for item in config["candidates"]:
-        require(isinstance(item, dict) and set(item) == {"name", "adapters"}, "expected name and adapters")
+        require(isinstance(item, dict) and {"name", "adapters"} <= set(item) <= {"name", "adapters", "controlledReads"},
+                "expected name, adapters and optional controlledReads")
         name = item["name"]
         require(isinstance(name, str) and name.strip() and name not in groups_by_name, "missing or duplicate candidate")
-        require(isinstance(item["adapters"], list) and item["adapters"], f"{name} needs adapters")
+        if "controlledReads" in item:
+            require(strings(item["controlledReads"]), f"{name} needs a controlledReads argument array")
+        require(isinstance(item["adapters"], list) and (item["adapters"] or "controlledReads" in item),
+                f"{name} needs adapters")
         groups = groups_by_name[name] = {}
         for adapter in item["adapters"]:
             require(isinstance(adapter, dict) and not set(adapter) - {"profiles", "command", "port", "slots"}
@@ -54,6 +60,8 @@ def plans(config, required, full):
         require(not missing, f"{name} missing required profiles {sorted(missing)}")
     unknown = set(full) - groups_by_name.keys()
     require(not unknown, f"missing required candidates {sorted(unknown)}")
+    missing_reads = set(reads) - {item["name"] for item in config["candidates"] if "controlledReads" in item}
+    require(not missing_reads, f"missing required controlled reads for {sorted(missing_reads)}")
     return groups_by_name
 
 
@@ -89,12 +97,29 @@ def replay(plan, cases):
     return rows
 
 
+def controlled_reads(command, cases):
+    rows = []
+    for mode in ("widths", "endings"):
+        row = dict(mode=mode, status="untested", passedSchedules=0)
+        rows.append(row)
+        if command is None:
+            continue
+        row["command"] = command
+        try:
+            count = window.check(command, terminal=mode == "endings", source=cases)
+            row.update(status="passed", passedSchedules=count)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            row.update(status="failed", error=str(exc))
+    return rows
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def report(manifest, vectors, required, full=()):
-    candidates = plans(json.loads(manifest, object_pairs_hook=unique), required, full)
+def report(manifest, vectors, required, full=(), reads=()):
+    config = json.loads(manifest, object_pairs_hook=unique)
+    candidates = plans(config, required, full, reads)
     spec = json.loads(vectors, object_pairs_hook=unique)
     require(spec["version"] == 1, "unsupported vector version")
     ids = [c["id"] for c in spec["cases"]]
@@ -103,9 +128,17 @@ def report(manifest, vectors, required, full=()):
             "each profile needs uniquely named cases")
     results = {name: replay(plan, spec["cases"]) for name, plan in candidates.items()}
     rows = [row for candidate in results.values() for row in candidate]
+    controlled = {item["name"]: controlled_reads(item.get("controlledReads"), spec["cases"])
+                  for item in config["candidates"]}
+    modes = [mode for candidate in controlled.values() for mode in candidate]
     return dict(version=1, manifestSha256=digest(manifest), vectorsSha256=digest(vectors),
                 shutdownSha256=digest(Path(run.__file__).with_name("shutdown.py").read_bytes()),
                 observerSha256=digest(Path(run.__file__).read_bytes()), suiteSha256=digest(Path(__file__).read_bytes()),
+                windowSha256=digest(Path(window.__file__).read_bytes()),
+                requireReadsFor=sorted(set(reads)), controlledReads=controlled,
+                passedReadSchedules=sum(mode["passedSchedules"] for mode in modes),
+                failedReadModes=sum(mode["status"] == "failed" for mode in modes),
+                untestedReadModes=sum(mode["status"] == "untested" for mode in modes),
                 required=sorted(set(required)), requireAllFor=sorted(set(full)), candidates=results,
                 passedSchedules=sum(row["passedSchedules"] for row in rows),
                 failedProfiles=sum(row["status"] == "failed" for row in rows),
@@ -118,9 +151,12 @@ def main():
     parser.add_argument("--require", choices=run.PROFILES, action="append", default=[])
     parser.add_argument("--require-all-for", metavar="NAME", action="append", default=[],
                         help="require this named candidate and every profile on it")
+    parser.add_argument("--require-reads-for", metavar="NAME", action="append", default=[],
+                        help="require this named candidate and both controlled read modes")
     args = parser.parse_args()
     try:
-        result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require, args.require_all_for)
+        result = report(args.manifest.read_bytes(), run.CASES.read_bytes(), args.require,
+                        args.require_all_for, args.require_reads_for)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
@@ -129,7 +165,12 @@ def main():
         for row in rows:
             if row["status"] == "failed":
                 print(name, row["profile"], row.get("error") or row["results"][-1], file=sys.stderr)
-    return int(result["failedProfiles"] > 0)
+        modes = result["controlledReads"][name]
+        print(name, *(f"{r['mode']}={r['status']}({r['passedSchedules']})" for r in modes), file=sys.stderr)
+        for mode in modes:
+            if mode["status"] == "failed":
+                print(name, mode["mode"], mode["error"], file=sys.stderr)
+    return int(result["failedProfiles"] + result["failedReadModes"] > 0)
 
 
 if __name__ == "__main__":

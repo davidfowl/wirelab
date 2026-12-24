@@ -16,11 +16,12 @@ python conformance/check.py --export http11-kit.zip
 
 The [shutdown example](spec/SHUTDOWN.md) shows why a new server should expose application events alongside the bytes it sends. A queued request ran after stop even though the response and EOF looked correct. Follow the example from the host counter to a Lean theorem, a native Rattle contract and a bounded multi-actor model.
 
-For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report lists every untested profile and any cases left after a failure. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
+For CI, [declare your adapter commands once](conformance#replay-a-project-in-ci). The JSON report separates network tests from [controlled reads](conformance#control-the-last-read) and lists untested profiles. The [19-byte example](spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) shows why the distinction matters. Once the [project applications](conformance/project.json) are built, replay them from the repository root.
 
 ```sh
 python conformance/suite.py conformance/project.json --require client \
-    --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > coverage.json
+    --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" > coverage.json
 ```
 
 ## Build an application

@@ -114,11 +114,6 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   python evidence/check-shutdown.py
   python evidence/check-shutdown-action.py
-  for mode in "" "--endings"; do
-    python conformance/window.py ${mode:+"$mode"} -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --window
-    python conformance/window.py ${mode:+"$mode"} -- tests/library/blood/checks --window
-    python conformance/window.py ${mode:+"$mode"} -- src/rattle/bazel-bin/handler_checks --window
-  done
   python evidence/check-client-boundary.py
   python evidence/check-upload-decision.py
   python evidence/check-stream-length.py
@@ -129,7 +124,8 @@ if [[ ${1:-native} == native ]]; then
   python conformance/framing.py ../scratch/{direct,blood,rattle}-modes
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"
   python conformance/suite.py conformance/project.json --require client \
-    --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > ../scratch/http11-coverage.json
+    --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" > ../scratch/http11-coverage.json
   python -u -m tests.library.admission
   python -m bench.csharp.dispatch --check --window-ms 2000
   python -u -m tests.library.handlers

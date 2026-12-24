@@ -3,6 +3,7 @@
   "candidates": [
     {
       "name": ".NET 11",
+      "controlledReads": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["dotnet", "examples/csharp/bin/Release/net11.0/Example.dll"]},
         {"profiles": ["pressure"], "slots": 128, "command": ["dotnet", "comparison/boundary/csharp/bin/Release/net11.0/Store.dll"]},
@@ -14,6 +15,7 @@
     },
     {
       "name": "Blood",
+      "controlledReads": ["tests/library/blood/checks", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["examples/blood/hello"]},
         {"profiles": ["pressure"], "slots": 8, "command": ["comparison/boundary/blood/store"]},
@@ -25,6 +27,7 @@
     },
     {
       "name": "Native Rattle",
+      "controlledReads": ["src/rattle/bazel-bin/handler_checks", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["src/rattle/bazel-bin/hello"]},
         {"profiles": ["pressure"], "slots": 8, "command": ["src/rattle/bazel-bin/store"]},

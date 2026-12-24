@@ -7,8 +7,12 @@ import sys
 CASES = Path(__file__).with_name("cases.json")
 
 
-def schedules():
-    for case in json.loads(CASES.read_text())["cases"]:
+def vectors():
+    return json.loads(CASES.read_text())["cases"]
+
+
+def schedules(cases=None):
+    for case in vectors() if cases is None else cases:
         if not case["id"].startswith("eof.") or case["boundary"] == "eof":
             continue
         reply = (case["head"] + case["encoded"]).encode("latin1")
@@ -26,9 +30,9 @@ def schedules():
                 yield label, row, result
 
 
-def endings():
+def endings(cases=None):
     """Offer the same prefix with two distinguishable results on the next read."""
-    for case in json.loads(CASES.read_text())["cases"]:
+    for case in vectors() if cases is None else cases:
         if not case["id"].startswith("eof."):
             continue
         head = case["head"].encode("latin1")
@@ -51,8 +55,8 @@ def endings():
                     yield label, row, f"{result} {cut} {state} {observed}"
 
 
-def check(command, *, terminal=False):
-    cases = list(endings() if terminal else schedules())
+def check(command, *, terminal=False, source=None):
+    cases = list(endings(source) if terminal else schedules(source))
     if not cases:
         raise ValueError("no controlled read cases")
     data = "".join(row for _, row, _ in cases).encode("ascii")
@@ -63,7 +67,7 @@ def check(command, *, terminal=False):
     for (label, _, expected), actual in zip(cases, lines, strict=True):
         if actual != expected:
             raise ValueError(f"{label}: expected {expected!r}, got {actual!r}")
-    print(f"Passed {len(cases)} controlled read schedules.")
+    return len(cases)
 
 
 if __name__ == "__main__":
@@ -73,4 +77,5 @@ if __name__ == "__main__":
         args = args[1:]
     if len(args) < 2 or args[0] != "--":
         sys.exit("usage: python conformance/window.py [--endings] -- COMMAND [ARGS ...]")
-    check(args[1:], terminal=terminal)
+    count = check(args[1:], terminal=terminal)
+    print(f"Passed {count} controlled read schedules.")

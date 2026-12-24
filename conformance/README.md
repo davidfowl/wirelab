@@ -112,13 +112,33 @@ python conformance/suite.py adapters.json --require server --require client > co
 
 Each `--require` applies to **every** candidate. Use `--require-all-for NAME` to require a particular candidate and every profile on it. Removing that candidate or one of its profiles then fails the check even if other candidates pass. The checker validates the whole manifest before starting a process. A candidate can assign each profile to one command. Commands run in the current working directory. Use separate arguments without shell quoting inside the JSON. Ports default to ephemeral. For a fixed port, add a numeric `port` beside `command`. The report includes command arguments, so keep secrets out of them.
 
-The suite prints a summary to stderr. The JSON records the hashes of the manifest, vectors, observer, shutdown helper and suite runner. Each candidate has one row per profile. A failure ends that profile, preserves the failing case and lists unrun cases under `untested`. The next profile can still run. A missing adapter leaves an entire profile untested. Exit 0 means every configured profile passed. Exit 1 means a test or launch failed. Invalid configuration or a missing required profile returns 2. Save the report alongside your candidate revision and binary hashes. Run [the proof checks](#3-connect-an-implementation-to-a-proof) separately.
+The suite prints a summary to stderr. The JSON records the hashes of the manifest, vectors, observers, shutdown helper and suite runner. Each candidate has one row per profile. A failure ends that profile, preserves the failing case and lists unrun cases under `untested`. The next profile can still run. A missing adapter leaves an entire profile untested. Exit 0 means every configured profile and read mode passed. Exit 1 means a test or launch failed. Invalid configuration or a missing required profile returns 2. Save the report alongside your candidate revision and binary hashes. Run [the proof checks](#3-connect-an-implementation-to-a-proof) separately.
+
+A client with a [scripted transport](#control-the-last-read) can also supply `controlledReads` alongside `adapters`. The command must handle both [exact widths](#control-the-last-read) and [terminal events](#distinguish-a-read-error-from-eof). You can start here before wiring up TCP. Save this as `reader.json`.
+
+```json
+{
+  "version": 1,
+  "candidates": [
+    {"name": "reader", "adapters": [], "controlledReads": ["./my-client", "--window"]}
+  ]
+}
+```
+
+```sh
+python conformance/suite.py reader.json --require-reads-for reader > coverage.json
+```
+
+This command requires both read modes for `reader`. Removing the command or renaming the candidate fails validation. A reader with no network adapters has eleven untested profiles. Conversely, `--require-all-for` covers only the eleven network profiles. Combine both flags when both kinds of evidence are required.
+
+Look under `controlledReads` for each mode's result. A failed comparison records the first differing schedule and gives that batch zero credit. The other mode still runs. The totals `passedReadSchedules`, `failedReadModes` and `untestedReadModes` stay separate from network counts. In this kit, each complete client adds 745 width schedules and 1,572 terminal event schedules.
 
 The [project manifest](project.json) is a worked example. Its programs come from the [HTTP/1.1 checkout](https://github.com/davidfowl/http11), outside the source kit. With those programs built, run the following from that checkout.
 
 ```sh
 python conformance/suite.py conformance/project.json --require client \
-  --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > coverage.json
+  --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" \
+    --require-reads-for ".NET 11" --require-reads-for Blood --require-reads-for "Native Rattle" > coverage.json
 ```
 
 Each public library covers 951 schedules. Of those, 798 come from six EOF vectors and the other 153 cover the remaining ten profiles. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.

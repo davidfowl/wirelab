@@ -2,6 +2,7 @@
 import io
 import json
 import socket
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -383,6 +384,50 @@ class SuiteTests(unittest.TestCase):
             {"profiles": list(suite.run.PROFILES), "command": ["./all"]}]})
         self.assertEqual(set(suite.plans(self.config, ["server"], ["full"])), {"demo", "full"})
 
+    def test_required_reads_validated_before_launch(self):
+        candidate = self.config["candidates"][0]
+        with patch("run.observe") as observer, patch("window.check") as checker:
+            with self.assertRaisesRegex(ValueError, "missing required controlled reads"):
+                suite.plans(self.config, [], [], ["demo"])
+            candidate["controlledReads"] = ["probe"]
+            with self.assertRaisesRegex(ValueError, "missing required controlled reads"):
+                suite.report(json.dumps(self.config).encode(), CASES.read_bytes(), [], reads=["other"])
+            for invalid in ("probe", [], [""], None):
+                candidate["controlledReads"] = invalid
+                with self.assertRaisesRegex(ValueError, "controlledReads argument array"):
+                    self.report()
+            observer.assert_not_called()
+            checker.assert_not_called()
+
+    def test_read_modes_use_reported_vectors_and_separate_totals(self):
+        candidate = self.config["candidates"][0]
+        candidate.update(adapters=[], controlledReads=["probe"])
+        vectors = json.loads(CASES.read_bytes())
+        vectors["cases"] = [c for c in vectors["cases"] if not c["id"].startswith("eof.")
+                            or c["id"] == "eof.fixed"]
+        with patch("window.subprocess.run") as execute:
+            for sequence in (window.schedules, window.endings):
+                self.assertTrue(list(sequence(vectors["cases"])))
+            execute.side_effect = [subprocess.CompletedProcess(["probe"], 0,
+                stdout="".join(answer + "\n" for _, _, answer in sequence(vectors["cases"])).encode())
+                for sequence in (window.schedules, window.endings)]
+            report = suite.report(json.dumps(self.config).encode(), json.dumps(vectors).encode(), [], reads=["demo"])
+        self.assertEqual(report["passedReadSchedules"], 85 + 168)
+        self.assertEqual(report["passedSchedules"], 0)
+        self.assertEqual(report["untestedProfiles"], len(suite.run.PROFILES))
+        self.assertEqual((report["failedReadModes"], report["untestedReadModes"]), (0, 0))
+
+    def test_read_failure_does_not_mask_other_mode(self):
+        self.config["candidates"][0].update(adapters=[], controlledReads=["probe"])
+        with patch("window.check", side_effect=[subprocess.TimeoutExpired("probe", 60), 1572]):
+            result = self.report()
+        self.assertEqual(result["failedReadModes"], 1)
+        self.assertEqual(result["failedProfiles"], 0)
+        first, second = result["controlledReads"]["demo"]
+        self.assertIn("timed out", first["error"])
+        self.assertEqual(second["status"], "passed")
+        self.assertEqual(result["passedReadSchedules"], 1572)
+
     def test_untested_is_distinct_from_passed(self):
         def successful(profile, cases, command, port):
             for case in cases:
@@ -393,6 +438,7 @@ class SuiteTests(unittest.TestCase):
         rows = result["candidates"]["demo"]
         self.assertEqual(result["failedProfiles"], 0)
         self.assertEqual(result["untestedProfiles"], len(rows) - 1)
+        self.assertEqual(result["untestedReadModes"], 2)
         self.assertEqual(rows[0]["status"], "passed")
         self.assertEqual(rows[0]["untested"], [])
         self.assertEqual(result["passedSchedules"], len(rows[0]["results"]))
