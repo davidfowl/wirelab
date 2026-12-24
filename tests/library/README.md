@@ -146,3 +146,16 @@ dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
 dotnet build tests/library/csharp -c Release
 DOTNET_TieredCompilation=0 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
 ```
+
+## Async response writes
+
+```sh
+source env.sh
+dotnet build tests/library/csharp -c Release
+dotnet build verification/inspect -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
+python evidence/check-stream-length.py
+python conformance/run.py stream -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll
+```
+
+[Deterministic checks](csharp/AsyncResponseChecks.cs) pause the second transport call, attempt an overlapping write, abandon a pending operation, cancel, and try a retained writer after the producer has returned. They also check short and oversized producers, empty writes, HEAD and negotiated trailers. The [independent observer](../../conformance) checks three exact wire outcomes through a real TCP listener.

@@ -1458,3 +1458,11 @@ The first [progress requirement](../spec/CONNECTIONS.md) asked whether a waiting
 The [native replay](../bench/RECOVERY.md) makes the cost of the fix visible. With prompt peer closure, a fifth probe completed in single-digit milliseconds at the median. With the same four clients holding their sending sides open, the medians exceeded 400 ms. Each worker bounded its own wait. The next client still paid for four sequential drains.
 
 All socket counts returned to baseline. Memory did not follow the same pattern. We need separate evidence for a process memory budget and sustained service.
+
+## 104 · What should another implementation inherit?
+
+The first C# writer filled one span synchronously. That was useful for formatting a known result but gave an asynchronous producer no place to wait for transport capacity. We added a [streaming writer](../src/csharp/Http11#streaming-a-response) and separated three observations. The producer can finish, a transport write can finish, and a receiver can see a complete HTTP message. The order matters when an application returns with a write pending.
+
+A three-byte declaration illustrates a missing obligation. One byte followed by one byte never exceeds the length. The receiver still waits for a third. The [shared proof](../lean/StreamLength.lean) now compares a sequence of writes with an independent sum. A candidate supplies its own transition and evidence for that transition. We tested this with the [compiled .NET check](../evidence/check-stream-length.py). Tightening one comparison to disallow equality breaks the proof.
+
+The [portable kit](../conformance) starts with eight cases. Each native example passed 60 server schedules, and each client fixture passed six. The .NET streaming adapter passed three more. The archive ran outside the checkout with a Blood server, a Rattle client and the .NET streaming handler. The same exported proof modules and reuse model ran independently of those binaries. A new server still needs its own refinement argument. Blood and Rattle still need public async streaming APIs.

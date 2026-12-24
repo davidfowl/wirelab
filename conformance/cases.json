@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "server.chunk-trailer-reuse",
+      "rfc": ["9112#7.1", "9112#9.3", "9110#6.5.1"],
+      "rule": "Finish the trailer section and preserve the next request. The echo adapter signals the trailer separately.",
+      "head": "POST /echo HTTP/1.1\r\nHost: example.org\r\nTransfer-Encoding: chunked\r\n\r\n",
+      "body": "3\r\na\r\n\r\n0\r\nX-Note:end\r\n\r\n",
+      "next": "GET / HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [
+        {"status": 200, "length": 3, "data": "a\r\n", "fields": {"x-observed-note": "yes"}},
+        {"status": 200, "length": 12, "data": "Hello World!"}
+      ],
+      "eofBeforeEnd": {"status": 400, "length": 0, "data": ""}
+    },
+    {
+      "id": "server.fixed-binary-reuse",
+      "rfc": ["9112#6.3", "9112#8", "9112#9.3"],
+      "rule": "Consume exactly four bytes before the next request. The buffered adapter rejects premature EOF with 400.",
+      "head": "POST /echo HTTP/1.1\r\nHost: example.org\r\nContent-Length: 4\r\n\r\n",
+      "body": "\u0000\u00ff\r\n",
+      "next": "HEAD / HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [
+        {"status": 200, "length": 4, "data": "\u0000\u00ff\r\n"},
+        {"status": 200, "length": 12, "data": ""}
+      ],
+      "eofBeforeEnd": {"status": 400, "length": 0, "data": ""}
+    },
+    {
+      "id": "stream.fixed",
+      "rfc": ["9112#6.3", "9112#9.3.2"],
+      "rule": "Combine two completed writes of one and two bytes under the declared length, then serve the next request.",
+      "head": "GET /stream/fixed HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "length": 3, "data": "a\r\n"}, {"status": 200, "length": 0, "data": ""}]
+    },
+    {
+      "id": "stream.chunked",
+      "rfc": ["9112#7.1", "9112#9.3.2"],
+      "rule": "In this adapter each nonempty write forms a chunk. Terminate only after both writes, then serve the next request.",
+      "head": "GET /stream HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [
+        {"status": 200, "coding": "chunked", "data": "1\r\na\r\n2\r\n\r\n\r\n0\r\n\r\n"},
+        {"status": 200, "length": 0, "data": ""}
+      ]
+    },
+    {
+      "id": "stream.abort",
+      "rfc": ["9112#7.1", "9112#8", "9112#9.3"],
+      "rule": "Abort after the first committed chunk. Do not publish a zero chunk, second status or successor.",
+      "head": "GET /stream/fail HTTP/1.1\r\nHost: example.org\r\n\r\n",
+      "body": "",
+      "next": "GET /ok HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      "expect": [{"status": 200, "coding": "chunked", "data": "1\r\na\r\n"}]
+    },
+    {
+      "id": "client.hints-head-chunks",
+      "rfc": ["9112#6.3", "9112#7.1", "9112#9.2"],
+      "rule": "Keep HEAD outstanding across 103. Ignore the advertised length on HEAD and consume the GET trailer before the next reply.",
+      "methods": ["HEAD", "GET", "GET"],
+      "responses": [
+        "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n2\r\n\r\n\r\n0\r\nX-Note:end\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n\u0000\u00ff"
+      ],
+      "exit": 0,
+      "stdout": "200 0\n200 3\na\r\n200 2\n\u0000\u00ff"
+    },
+    {
+      "id": "client.short-fixed",
+      "rfc": ["9112#6.3", "9112#8"],
+      "rule": "A buffered consumer cannot report success or reuse the connection if one byte is missing.",
+      "methods": ["GET", "GET"],
+      "responses": ["HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nab"],
+      "exit": 1,
+      "stdout": ""
+    },
+    {
+      "id": "client.short-trailer",
+      "rfc": ["9112#7.1", "9112#8"],
+      "rule": "A zero chunk alone cannot finish a trailer section. Wait for the final LF.",
+      "methods": ["GET", "GET"],
+      "responses": ["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\nX-Note:end\r\n\r"],
+      "exit": 1,
+      "stdout": ""
+    }
+  ]
+}

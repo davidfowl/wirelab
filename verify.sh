@@ -105,6 +105,17 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
+  python evidence/check-stream-length.py
+  python conformance/test_runner.py
+  python conformance/check.py --lean
+  python conformance/run.py stream -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll
+  python conformance/run.py server -- dotnet examples/csharp/bin/Release/net11.0/Example.dll
+  python conformance/run.py server -- examples/blood/hello
+  python conformance/run.py server -- src/rattle/bazel-bin/hello
+  python conformance/run.py client -- dotnet src/csharp/bin/Release/net11.0/Direct.dll
+  python conformance/run.py client -- src/blood/wire
+  python conformance/run.py client -- "$RATTLE_EXE"
   python -u -m tests.library.handlers
   python -u -m tests.library.response_limits --replay-clients
   python -u -m tests.library.response_fields --all-splits

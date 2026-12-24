@@ -27,8 +27,38 @@ static HttpResponse Identifier(Guid id) =>
 
 The callback runs synchronously after header validation and before the first response write. It receives exactly the declared number of bytes. The library clears the span first. A callback exception or a returned count that differs from the declared size fails before commitment. An active connection receives a single 500 and closes. HEAD reports the length and skips the callback.
 
-* For text, `HttpResponse.Text` counts UTF-8 bytes and encodes directly into the destination. `ContentLength` works for all three body forms. `Body` holds only explicitly supplied memory and is empty for generated responses, including `Text`.
+* For text, `HttpResponse.Text` counts UTF-8 bytes and encodes directly into the destination. `ContentLength` is now `int?`. It is null for a stream of unknown length. `Body` holds only explicitly supplied memory and is empty for generated responses, including `Text`.
 * For an existing array or memory slice, use `new HttpResponse(200, data)`. The writer may combine a small body with the headers and sends larger data from the original memory.
-* Both generated forms require a known length and buffer the response. They cannot stream an unbounded result. Do not retain the destination. An asynchronous transport keeps its lease until the write finishes, including during cancellation.
+* `Write` and `Text` require a known length and buffer the response. They cannot stream an unbounded result. Do not retain the destination. An asynchronous transport keeps its lease until the write finishes, including during cancellation.
 
 [What the tests and measurements establish](../../../bench/WRITERS.md)
+
+## Streaming a response
+
+Use [HttpResponse.Stream](../Messages.cs) when producing data requires asynchronous work or the final size is unknown. Each [WriteAsync](../HttpResponseBody.cs) waits for transport completion. Await it before producing the next segment.
+
+```csharp
+using Http11;
+
+static HttpResponse Send(IAsyncEnumerable<ReadOnlyMemory<byte>> records) =>
+    HttpResponse.Stream(async (body, cancellation) =>
+    {
+        await foreach (var record in records.WithCancellation(cancellation))
+            await body.WriteAsync(record);
+    });
+```
+
+Existing memory is borrowed until the write finishes. To format directly into a pooled segment, use the overload below. The span is valid only during the fill callback. The enclosing write can suspend.
+
+```csharp
+await body.WriteAsync(3, destination =>
+{
+    "abc"u8.CopyTo(destination);
+    return 3;
+});
+```
+
+* Supply `contentLength` to enforce an exact total. Without a length, each nonempty write is a chunk. Empty writes do nothing. The server completes the chunked message after the producer succeeds. Negotiated trailers also select chunked framing, even for a known length.
+* The library validates the head and optional trailers before starting the producer. HEAD skips the producer and omits Content-Length when unknown. For 204, 205 and 304, return a bodyless response.
+* The write timeout covers the producer and transport together. Honor cancellation and await every write. An exception after commitment ends the connection. The caller of `ServeConnectionAsync` owns disposal of its stream, including on failure.
+* The request body remains buffered. [Exact framing and failure behavior](../../../spec/OUTBOUND.md#what-if-a-producer-suspends) include the limitations of the proof.

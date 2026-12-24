@@ -36,6 +36,19 @@ if (args is ["capacity", var responseLibrary]) {
     return;
 }
 
+if (args is ["stream-length", var streamLibrary])
+{
+    var type = Assembly.LoadFile(Path.GetFullPath(streamLibrary)).GetType("Http11.HttpResponseBody", true)!;
+    var debit = type.GetMethod("Debit", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var debitBody = debit.GetMethodBody()!;
+    if (debit.IsGenericMethod || debitBody.ExceptionHandlingClauses.Count != 0 || debitBody.LocalVariables.Count != 0 ||
+        !debit.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int)}) ||
+        debit.ReturnType != typeof(int))
+        throw new InvalidDataException("Unexpected response debit method");
+    Console.WriteLine(Convert.ToHexString(debitBody.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["outbound" or "trailers" or "body-write", var libraryPath]) {
     var type = Assembly.LoadFile(Path.GetFullPath(libraryPath)).GetType("Wire", true)!;
     var plan = type.GetMethod("PlanResponse", BindingFlags.Static | BindingFlags.NonPublic)!;

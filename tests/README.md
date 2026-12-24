@@ -1,5 +1,7 @@
 # HTTP/1.1 tests
 
+For a new implementation, start with the [standalone wire profiles](../conformance). They use a local process adapter and a versioned JSON file. The rest of this directory targets this project's builds.
+
 Run the [library tests](library) to exercise standalone applications across languages.
 
 Run tests as Python modules from the repository root. The [verification script](../verify.sh) builds the binaries and runs the suites in order. Individual checks assume those binaries already exist.

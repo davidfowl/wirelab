@@ -1,0 +1,175 @@
+"""Standalone HTTP/1.1 loopback profiles. Standard library only."""
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+HOST = "127.0.0.1"
+TIMEOUT = 8
+CASES = Path(__file__).with_name("cases.json")
+
+
+def wire(text):
+    return text.encode("latin1")
+
+
+def equal(actual, expected, label):
+    if actual != expected:
+        raise ValueError(f"{label} expected {expected!r}, got {actual!r}")
+
+
+def line(reader):
+    value = reader.readline(8194)
+    if not value.endswith(b"\r\n") or b"\r" in value[:-2]:
+        raise ValueError(f"expected CRLF line, got {value[:100]!r}")
+    return value[:-2]
+
+
+def fields(reader):
+    result = {}
+    for _ in range(101):
+        raw = line(reader)
+        if not raw:
+            return result
+        key, sep, value = raw.partition(b":")
+        if not sep or not key or key.strip() != key:
+            raise ValueError(f"bad field {raw[:100]!r}")
+        result.setdefault(key.lower(), []).append(value.strip(b" \t"))
+    raise ValueError("too many fields for this profile")
+
+
+def reply(reader, expected):
+    status = line(reader)
+    prefix = b"HTTP/1.1 %d " % expected["status"]
+    equal(status[:len(prefix)], prefix, "status")
+    head = fields(reader)
+    if ("length" in expected) == ("coding" in expected):
+        raise ValueError("expected exactly one framing decision")
+    length = [wire(str(expected["length"]))] if "length" in expected else []
+    coding = [wire(expected["coding"])] if "coding" in expected else []
+    equal(head.get(b"content-length", []), length, "length")
+    equal([v.lower() for v in head.get(b"transfer-encoding", [])], coding, "coding")
+    for name, value in expected.get("fields", {}).items():
+        equal(head.get(wire(name.lower())), [wire(value)], name)
+    data = wire(expected["data"])
+    equal(reader.read(len(data)), data, "wire data")
+
+
+@contextmanager
+def child(command, port, **kwargs):
+    proc = subprocess.Popen(command, env=dict(os.environ, HTTP11_PORT=str(port)), **kwargs)
+    try:
+        yield proc
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        if proc.stdout:
+            proc.stdout.close()
+
+
+@contextmanager
+def endpoint(command, port):
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((HOST, port))
+        address = sock.getsockname()
+    with child(command + [str(address[1])], address[1], stdout=sys.stderr) as proc:
+        deadline = time.monotonic() + TIMEOUT
+        while True:
+            if proc.poll() is not None:
+                raise RuntimeError(f"server exited with {proc.returncode}")
+            try:
+                with socket.create_connection(address, TIMEOUT):
+                    break
+            except ConnectionRefusedError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("server startup")
+                time.sleep(0.05)
+        yield address
+
+
+def server(case, address):
+    body = wire(case["body"])
+    for incomplete in (False, True):
+        if incomplete and "eofBeforeEnd" not in case:
+            continue
+        for cut in range(len(body) + (not incomplete)):
+            label = f"{'EOF' if incomplete else 'split'} at body byte {cut}"
+            try:
+                with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+                    peer.sendall(wire(case["head"]) + body[:cut])
+                    if incomplete:
+                        peer.shutdown(socket.SHUT_WR)
+                        reply(reader, case["eofBeforeEnd"])
+                    else:
+                        peer.sendall(body[cut:] + wire(case["next"]))
+                        for expected in case["expect"]:
+                            reply(reader, expected)
+                    equal(reader.read(1), b"", "EOF")
+            except Exception as exc:
+                raise ValueError(f"{label}: {exc}") from exc
+            yield label
+
+
+def client(case, listener, command):
+    port = listener.getsockname()[1]
+    for label, size in (("whole", None), ("bytewise", 1)):
+        with child(command + ["exchange", *case["methods"]], port, stdout=subprocess.PIPE) as proc:
+            with listener.accept()[0] as peer, peer.makefile("rb") as reader:
+                peer.settimeout(TIMEOUT)
+                for i, text in enumerate(case["responses"]):
+                    method = case["methods"][i]
+                    equal(line(reader), wire(f"{method} /{i+1} HTTP/1.1"), "request")
+                    equal(fields(reader).get(b"host"), [wire(f"{HOST}:{port}")], "Host")
+                    data = wire(text)
+                    step = size or len(data)
+                    for start in range(0, len(data), step):
+                        peer.sendall(data[start:start+step])
+                peer.shutdown(socket.SHUT_WR)
+                equal(reader.read(1), b"", "unexpected request after final input")
+            stdout, _ = proc.communicate(timeout=TIMEOUT)
+            equal(proc.returncode, case["exit"], "client exit")
+            equal(stdout, wire(case["stdout"]), "published messages")
+        yield label
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
+    parser.add_argument("--case", help="run one exact case ID")
+    parser.add_argument("--vectors", type=Path, default=CASES)
+    parser.add_argument("profile", choices=("server", "stream", "client"))
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    spec = json.loads(args.vectors.read_text())
+    equal(spec["version"], 1, "vector version")
+    cases = [c for c in spec["cases"] if c["id"].startswith(args.profile + ".")
+             and (not args.case or c["id"] == args.case)]
+    if not args.command or not cases or len({c["id"] for c in cases}) != len(cases):
+        parser.error("provide an adapter command and select at least one unique case")
+    is_client = args.profile == "client"
+    port = args.port if args.port is not None else (18093 if is_client else 0)
+    context = socket.create_server((HOST, port)) if is_client else endpoint(args.command, port)
+    with context as target:
+        if is_client:
+            target.settimeout(TIMEOUT)
+        for case in cases:
+            try:
+                runs = list(client(case, target, args.command) if is_client else server(case, target))
+                if not runs:
+                    raise ValueError("empty schedule")
+            except Exception as exc:
+                print(json.dumps(dict(id=case["id"], passed=False, error=str(exc))), flush=True)
+                return 1
+            print(json.dumps(dict(id=case["id"], passed=True, schedules=len(runs))), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

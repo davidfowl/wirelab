@@ -14,7 +14,7 @@ sealed class BodyProbe(int size) : ProbeStream
     {
         Console.WriteLine("body_bytes,strategy,requests,allocated_bytes,writes");
         foreach (int length in new[] { 3, 65536 })
-        foreach (string strategy in new[] { "new", "preallocated", "writer" })
+        foreach (string strategy in new[] { "new", "preallocated", "writer", "stream" })
         {
             using var stream = new BodyProbe(length);
             stream.Measure(strategy);
@@ -31,9 +31,11 @@ sealed class BodyProbe(int size) : ProbeStream
             destination.Fill((byte)(completed + 1));
             return size;
         };
+        AsyncResponseBodyWriter produce = (body, _) => body.WriteAsync(size, fill);
         RequestHandler handler = (request, _) =>
         {
             if (request.Method != "GET" || request.Path != "/") throw new InvalidDataException("Request");
+            if (strategy == "stream") return new(HttpResponse.Stream(produce, size));
             if (strategy == "writer") return new(HttpResponse.Write(size, fill));
             var bytes = strategy == "new" ? new byte[size] : reusable;
             fill(bytes);

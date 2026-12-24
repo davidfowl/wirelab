@@ -12,6 +12,12 @@ if (args is ["body-lifetime"])
     return;
 }
 
+if (args is ["async-response"])
+{
+    await AsyncResponseChecks.Check();
+    return;
+}
+
 if (args is ["response-writer"])
 {
     await ResponseWriterChecks.Check();
@@ -30,6 +36,14 @@ await HttpServer.ListenAsync(options, (request, _) =>
             new HttpResponse(200) { Headers = { new(new string('N', int.Parse(path[6..10])),
                                                    new string('v', int.Parse(path[11..]))) } },
         var path when path.StartsWith("/budget/", StringComparison.Ordinal) => Budget(request),
+        "/stream" or "/stream/fail" or "/stream/fixed" => HttpResponse.Stream(async (body, token) =>
+        {
+            await body.WriteAsync(1, span => { span[0] = (byte)'a'; return 1; });
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            if (request.Path == "/stream/fail") throw new IOException("Stopped after the first write");
+            await body.WriteAsync(2, span => { "\r\n"u8.CopyTo(span); return 2; });
+        }, request.Path == "/stream/fixed" ? 3 : null),
         "/length" => new HttpResponse(200) { Headers = { new("CoNtEnT-LeNgTh", "3") } },
         "/coding" => new HttpResponse(200) { Headers = { new("Transfer-Encoding", "chunked") } },
         "/newline" => new HttpResponse(200) { Headers = { new("X-Test", "a\r\nb") } },

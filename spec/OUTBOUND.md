@@ -156,3 +156,20 @@ The [Rattle writer](../src/rattle/src/lib.rs) sends the application's vector aft
 Suppose an 81-byte head precedes the payload and the first send accepts 4,014,080 bytes. The first **4,013,999 body bytes** have already gone out. Restarting at body offset zero duplicates them. A send stopping at byte 80 instead leaves one head byte and the whole body.
 
 [VectoredWrite.lean](../lean/VectoredWrite.lean) proves that the pending slices equal the unsent suffix after any sequence of reported partial writes. It also proves that restarting the body after crossing the boundary duplicates bytes. This assumes ordered prefix writes and representable offsets. The theorem covers the offset model. The Blood compiler, socket implementation, deadlines and eventual completion remain outside it.
+
+## What if a producer suspends?
+
+Consider a length of three and application writes of one and two bytes. If the first operation is pending, the producer still owes the transport a stable byte. Neither the return of the handler nor the beginning of the next write proves delivery. The server waits for the transport operation to complete before updating the remaining count.
+
+| Event | Fixed length | Chunked |
+| --- | --- | --- |
+| Empty write | No change | No frame |
+| Successful nonempty write | Subtract the count after checking it fits | Emit size, data and CRLF. Check the same budget when a length was promised. |
+| Producer completes | Require zero remaining | Require any promised length to be satisfied, then send the zero chunk and trailer section |
+| Failure after commitment | Close. Never dispatch a successor. | Close without manufacturing a terminator or another status. |
+
+[RFC 9112 §§6.3 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-8) require a complete message boundary. The project additionally forbids overlapping writes, treats each nonempty streaming write as one chunk in the chunked path, and closes on a producer error even if the declared bytes have already been sent. A complete fixed-length response can already be visible to the client. Closing cannot retract those bytes.
+
+[StreamLength](../lean/StreamLength.lean) expresses the obligation for any implementation of a single debit. The independent oracle adds all write lengths. For any finite sequence of successful writes, the remaining count is zero exactly when the sum equals the declaration. Splitting a write cannot change the result. A weaker contract requiring only that no debit overflow permits two one-byte writes for a three-byte declaration.
+
+[The CIL adapter](../lean/StreamLengthIL.lean) recognizes the entire compiled .NET 11 debit method. It models signed comparison and subtraction on nonnegative Int32 arguments, extending the arithmetic to natural numbers. A changed branch rejecting equality fails [the check](../evidence/check-stream-length.py). This covers one helper. Call order, cancellation, write lifetime and socket behavior remain outside the theorem. [The public API tests](../tests/library/csharp/AsyncResponseChecks.cs) hold transport writes pending across cancellation, abandonment and attempted overlap. [The portable profiles](../conformance) exercise the bytes and successor over TCP.

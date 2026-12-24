@@ -1,10 +1,18 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. The public handlers buffer bodies. Separate protocol fixtures exercise streaming, clients and handoff.
+Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. C# handlers can also [stream responses asynchronously](src/csharp/Http11#streaming-a-response). Separate protocol fixtures exercise clients and handoff.
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 
 **Research status** · [What counts as done and what blocks production](docs/READINESS.md)
+
+## Test a new HTTP implementation
+
+Start with the [portable conformance kit](conformance). Supply a small server or client adapter. Run the same wire cases, check the independent Lean contracts and replay the TLA+ model. The kit explains how to add a rule and how to show that a test or proof actually detects a broken decision.
+
+```sh
+python conformance/check.py --export http11-kit.zip
+```
 
 ## Build an application
 

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Http11;
 
@@ -23,6 +25,9 @@ public sealed record HttpRequest(
 /// <summary>Fill the supplied span synchronously and return the number of bytes written.</summary>
 public delegate int ResponseBodyWriter(Span<byte> destination);
 
+/// <summary>Write sequentially until the response is complete, observing the write deadline.</summary>
+public delegate ValueTask AsyncResponseBodyWriter(HttpResponseBody body, CancellationToken cancellationToken);
+
 public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = default)
 {
     public List<HttpField> Headers { get; } = [];
@@ -30,42 +35,49 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     /// <summary>Optional ordered metadata, sent only when the peer accepts trailers.</summary>
     public List<HttpField> Trailers { get; } = [];
 
-    readonly ResponseBodyWriter? writer;
-    readonly string? text;
+    readonly object? source;
     readonly int? generatedLength;
+    internal AsyncResponseBodyWriter? Producer => source as AsyncResponseBodyWriter;
 
-    private HttpResponse(int status, int length, ResponseBodyWriter? writer, string? text) : this(status)
+    private HttpResponse(int status, int? length, object source) : this(status)
     {
         generatedLength = length;
-        this.writer = writer;
-        this.text = text;
+        this.source = source;
     }
 
-    /// <summary>The representation length in bytes, including for HEAD.</summary>
-    public int ContentLength => generatedLength ?? Body.Length;
+    /// <summary>Representation length in bytes, or null for an unknown-length stream.</summary>
+    public int? ContentLength => source is null ? Body.Length : generatedLength;
+
+    /// <summary>Produce the body asynchronously. Without a length the server frames each write as a chunk.</summary>
+    public static HttpResponse Stream(AsyncResponseBodyWriter writer, int? contentLength = null, int statusCode = 200)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        if (contentLength < 0) throw new ArgumentOutOfRangeException(nameof(contentLength));
+        return new(statusCode, contentLength, writer);
+    }
 
     /// <summary>Write directly into the final wire buffer. HEAD skips the callback.</summary>
     public static HttpResponse Write(int contentLength, ResponseBodyWriter writer, int statusCode = 200)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentOutOfRangeException.ThrowIfNegative(contentLength);
-        return new(statusCode, contentLength, writer, null);
+        return new(statusCode, contentLength, writer);
     }
 
     public static HttpResponse Text(string text, int statusCode = 200) =>
-        new(statusCode, Encoding.UTF8.GetByteCount(text), null, text)
+        new(statusCode, Encoding.UTF8.GetByteCount(text), text)
         {
             Headers = { new("Content-Type", "text/plain; charset=utf-8") }
         };
 
-    internal bool GeneratesBody => generatedLength.HasValue;
+    internal bool GeneratesBody => source != null;
 
     internal int Fill(Span<byte> destination)
     {
-        if (text != null) return Encoding.UTF8.GetBytes(text, destination);
+        if (source is string text) return Encoding.UTF8.GetBytes(text, destination);
         // The span comes from a shared pool. Even a callback that reports a
         // full count without initializing every byte must not expose old data.
         destination.Clear();
-        return writer!(destination);
+        return ((ResponseBodyWriter)source!)(destination);
     }
 }

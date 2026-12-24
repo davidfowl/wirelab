@@ -30,6 +30,8 @@ sealed partial class Wire
     {
         int headStart;
         BodyWrite placement;
+        HttpResponse? streaming = null;
+        bool chunked;
         ReadOnlyMemory<byte> data;
         try
         {
@@ -38,12 +40,21 @@ sealed partial class Wire
             var response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
             data = response.Body;
             if (response.GeneratesBody && !data.IsEmpty) throw new InvalidDataException();
-            var plan = PlanResponse(response.StatusCode, response.ContentLength, request.Method == "HEAD");
+            // A stream of unknown length cannot promise an empty representation.
+            if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
+                throw new InvalidDataException();
+            var plan = PlanResponse(response.StatusCode, response.ContentLength.GetValueOrDefault(), request.Method == "HEAD");
             if (plan == BodyPlan.Reject)
                 throw new InvalidDataException();
-            bool chunked = UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);
-            headStart = SerializeEnvelope(response, close, plan, chunked);
-            if (response.GeneratesBody)
+            bool trailers = UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);
+            chunked = trailers || (plan == BodyPlan.Content && response.ContentLength is null);
+            headStart = SerializeEnvelope(response, close, plan, chunked, trailers);
+            if (response.Producer != null)
+            {
+                if (plan == BodyPlan.Content) streaming = response;
+                placement = BodyWrite.Omit;
+            }
+            else if (response.GeneratesBody)
             {
                 // RFC 9112 §6.3. Generate after the validated head (and chunk
                 // size, if offered), before committing any bytes to the peer.
@@ -67,6 +78,13 @@ sealed partial class Wire
 
         lifetime.CancelAfter(options.WriteTimeout);
         await transport.WriteAsync(output.Written[headStart..], token);
+        if (streaming != null)
+        {
+            // Only normal producer completion can authorize the staged zero chunk
+            // or a successor. RFC 9112 §§7.1, 8 and 9.3.
+            var body = new HttpResponseBody(transport, token, streaming.ContentLength, chunked);
+            await body.ProduceAsync(streaming.Producer!);
+        }
         if (placement == BodyWrite.Separate) await transport.WriteAsync(data, token);
         if (headStart != 0) await transport.WriteAsync(output.Written[..headStart], token);
         output.Reset();
@@ -159,18 +177,25 @@ sealed partial class Wire
 
     // Stage the suffix first so both sections share one buffer even when
     // the body is sent directly from handler memory. Validate before writing.
-    int SerializeEnvelope(HttpResponse response, bool close, BodyPlan plan, bool chunked)
+    int SerializeEnvelope(HttpResponse response, bool close, BodyPlan plan, bool chunked, bool trailers)
     {
-        int size = response.ContentLength;
-        bool length = plan is BodyPlan.LengthOnly or BodyPlan.Content;
-        int slots = ResponseCapacity(close, length) - (chunked ? 1 : 0);
+        int size = response.ContentLength.GetValueOrDefault();
+        bool length = plan == BodyPlan.Content || (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
+        int slots = ResponseCapacity(close, length) - (trailers ? 1 : 0);
         if (response.Headers.Count > slots) throw new InvalidDataException();
         string declaration = "";
+        if (chunked)
+        {
+            // Each streaming write owns its own final CRLF. The buffered
+            // path sends it as part of the suffix after the single chunk.
+            output.Append(size == 0 || response.Producer != null ? "0\r\n"u8 : "\r\n0\r\n"u8);
+            if (!trailers) output.Append("\r\n"u8);
+        }
         if (response.Trailers.Count != 0)
         {
-            if (chunked) output.Append(size == 0 ? "0\r\n"u8 : "\r\n0\r\n"u8);
+            int keep = output.Count;
             declaration = SerializeTrailers(response.Trailers);
-            if (!chunked) output.Reset();
+            if (!trailers) output.Truncate(keep);
         }
         int start = output.Count;
         output.Start(response.StatusCode, close);
@@ -182,7 +207,7 @@ sealed partial class Wire
         if (chunked)
         {
             output.Append("Transfer-Encoding: chunked\r\n"u8);
-            output.Field("Trailer", declaration, start);
+            if (trailers) output.Field("Trailer", declaration, start);
         }
         else if (length)
         {
@@ -193,7 +218,7 @@ sealed partial class Wire
         output.Append("\r\n"u8);
         if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
         // RFC 9112 §7.1. Empty content begins at the staged terminal zero.
-        if (chunked && size > 0)
+        if (chunked && size > 0 && response.Producer == null)
         {
             output.Number(size, 'x');
             output.Append("\r\n"u8);

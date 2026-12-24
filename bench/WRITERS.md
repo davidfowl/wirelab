@@ -12,7 +12,7 @@ There are two costs to distinguish. A handler might allocate an array just to ha
 | [Blood](../src/blood) | Append to `res.body` in the handler. | Small fixed bodies share the header buffer when they fit. Larger fixed bodies use vectored I/O. The chunked path still copies the content. |
 | [Rattle](../src/rattle#writing-a-response) | Write to `response.body`, move a vector, or pass an owned UTF-8 string to `Response::from_string`. | Send the original body slice between the head and optional trailers. Header validation avoids a temporary lowercase string per field. |
 
-These APIs still buffer complete representations. The OS may also copy the data. See the [partial write proof and its limits](../spec/OUTBOUND.md#who-owns-the-body-during-a-write).
+These buffered APIs hold complete representations. C# now also has a [streaming option](#what-does-async-writing-cost). The OS may also copy the data. See the [partial write proof and its limits](../spec/OUTBOUND.md#who-owns-the-body-during-a-write).
 
 ## Allocation inside .NET 11
 
@@ -28,6 +28,19 @@ The [probe](csharp/BodyProbe.cs) changes the fill byte every request and checks 
 | 64 KiB | Writer | 839 | 1 |
 
 [Raw counters](csharp/bodies.csv) cover 8,192 requests per case after 2,048 warmups. The writer saves 65,560 allocated bytes per 64 KiB response compared with allocating an array each time. Reusing a private array matches the allocation result. The remaining 839 bytes include the request and response objects. The measurements exclude pool warmup, native memory and socket I/O. A transport write here is one call to `Stream.WriteAsync`.
+
+## What does async writing cost?
+
+After adding [HttpResponse.Stream](../src/csharp/Http11#streaming-a-response), we ran the same .NET 11 allocation probe twice. Both runs produced identical [raw counters](csharp/async-bodies.csv). These are separate from the historical table above.
+
+| Known size | New array | Reused array | Synchronous writer | Async writer |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 B | 863 B | 831 B | 831 B | 951 B |
+| 64 KiB | 66,391 B | 831 B | 831 B | 951 B |
+
+Each entry is managed bytes allocated per request after warmup, rounded to the nearest byte. The async producer filled one segment directly. It cost 120 additional bytes and took two transport calls, one for the head and one for the body. The synchronous callback took one call. A shared source field in the response replaced separate text and writer references. That reduced the buffered measurements by eight bytes per request.
+
+This probe uses a synchronously completing transport so thread allocation counts remain meaningful. It excludes suspended continuations, network latency, retained pool capacity and unknown-length chunk overhead. [Backpressure tests](../tests/library/csharp/AsyncResponseChecks.cs) force real suspension separately.
 
 ## Native servers on loopback
 

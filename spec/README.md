@@ -8,6 +8,8 @@ What could a test that checks only the echo have missed?
 
 [1 · Follow the bytes](#follow-the-bytes) &nbsp; / &nbsp; [2 · Resolve ambiguity](DECISIONS.md) &nbsp; / &nbsp; [3 · Read a proof](PROOFS.md) &nbsp; / &nbsp; [4 · Compare servers](../comparison/boundary)
 
+**Building another server or client?** Use the [portable kit](../conformance) to run this example against your own program. The kit separates shared rules from application choices, includes the proofs and shows where a new implementation must supply evidence.
+
 ## Follow the bytes
 
 TCP delivers an ordered stream. One read can contain half a line, a complete message or the end of one request and the start of another. **Framing** is the rule that assigns each byte to the right message.
