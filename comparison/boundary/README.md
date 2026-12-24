@@ -4,7 +4,7 @@
 
 [Trailers](#what-we-observed) · [Pipelining](#four-pipelined-cases) · [Replacing a resource](#does-the-second-get-see-the-replacement) · [HEAD and 304](#when-a-length-does-not-count-body-bytes) · [205 and client replay](#two-ways-to-send-an-empty-205) · [Field counts](#does-closing-a-connection-cost-a-field) · [Field order and whitespace](#what-happens-to-spaces-and-repeated-fields) · [Response trailers](#can-the-server-send-response-trailers) · [Empty PUT](#can-an-empty-put-carry-a-trailer) · [Run locally](#reproduce-the-run)
 
-**540 live cases** across seven servers, with 76 common cases per server and two additional response trailer cases per production engine. All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
+**560 live cases** across seven servers, with the same 80 cases per server. All seven passed the same 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines and 16 eight-request histories. Each application stores bytes under a new URL with PUT and reads them back with GET. We check response order, framing and **which version of the bytes** comes back.
 
 ## What we observed
 
@@ -142,24 +142,25 @@ The [driver](run.py) splits a line at its first colon. For production engines it
 
 With `--replay-clients`, we captured both pipelines from each engine and replayed each byte stream unchanged to the three project clients. The [harness](replay.py) requires every field occurrence in order, including generated fields. Its reference calculation lowercases the name, splits at the first colon and removes only outer spaces and tabs from the value. It also checks the status and content for each method.
 
-**42 of 42 field replays passed** across 21 pairings. Each reader returned the same label value from both wire spellings and preserved the two links. With the 270 length replays above and 24 response trailer replays below, that gives **336 complete client replays**. They measure response parsing on loopback. The client fixtures use numbered targets, so this does not exercise routing on the original servers.
+**42 of 42 field replays passed** across 21 pairings. Each reader returned the same label value from both wire spellings and preserved the two links. With the 270 length replays above and 84 response trailer replays below, that gives **396 complete client replays**. They measure response parsing on loopback. The client fixtures use numbered targets, so this does not exercise routing on the original servers.
 
 [Follow a field into the client](../../spec/RESPONSE-FIELDS.md#what-did-the-clients-publish) for the 103, trailer and incomplete-response controls.
 
 ## Can the server send response trailers?
 
-The [driver](sections.py) sends a GET with `TE: trailers` and `Connection: TE` followed by a second GET on the same connection. The first response carries an initial `X-Note: start`. We ask the handler to send `X-Note: end` after the content. We repeat this with an empty body.
+The [driver](sections.py) sends a GET with `TE: trailers` and `Connection: TE` followed by a second GET on the same connection. The first response carries an initial `X-Note: start`. We ask the handler to send `X-Note: end` after the content. We repeat this with an empty body, then repeat both cases without TE or its Connection option. The table shows whether the trailing note arrived. For each column the result was the same with three bytes and with zero.
 
-| Engine | With `abc` | With zero content bytes | What the application did |
+| Engine | Peer offers trailers | No offer | What the application did |
 | --- | --- | --- | --- |
-| Kestrel | Length 3, no trailer | Length 0, no trailer | [SupportsTrailers](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Http/Http.Abstractions/src/Extensions/ResponseTrailerExtensions.cs#L26-L51) returned false for HTTP/1.1. Our [handler](kestrel/Program.cs) explicitly selected a fixed length. |
+| Kestrel | Fixed length | Fixed length | [SupportsTrailers](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Http/Http.Abstractions/src/Extensions/ResponseTrailerExtensions.cs#L26-L51) returned false for HTTP/1.1. Our [handler](kestrel/Program.cs) explicitly selected a fixed length. |
 | Go | Chunked with trailer | Chunked with trailer | The [handler](origin.go) declared the field, committed the initial value and changed the value. [finalTrailers](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L538-L556) retrieves the later occurrence. |
 | Node | Chunked with trailer | Chunked with trailer | [addTrailers](origin.mjs) supplies the trailing value. [Node's final write](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L1436-L1443) puts it between the zero line and the last CRLF. |
 | nginx | Chunked with trailer | Chunked with trailer | [add_trailer](run.py) requests the [chunked output filter](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_chunked_filter_module.c#L72-L95) even when the response length is known. |
+| [C#](csharp/Program.cs), [Blood](blood/main.blood), [Rattle](../../src/rattle/examples/store.rs) | Chunked with trailer | Fixed length | The handler always supplies both values. [The writer](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers) checks the offer and chooses framing. |
 
-The three emitting engines sent the same 18 bytes for the empty case, `0\r\nX-Note: end\r\n\r\n`. Kestrel's two responses are absence controls. Its request trailer API worked in the PUT experiments above. Support depends on direction and protocol.
+Six writers sent the same 18 bytes for the empty case with an offer, `0\r\nX-Note: end\r\n\r\n`. Without the offer only Go, Node and nginx sent them. [RFC 9112 §7.4](https://www.rfc-editor.org/rfc/rfc9112#section-7.4) always allows chunked coding in HTTP/1.1. An offer communicates willingness to preserve trailers. Our handlers attach dispensable metadata, which makes both delivery policies useful comparisons. Kestrel's request trailer API worked in the PUT experiments above. Support depends on direction and protocol.
 
-All three readers preserved the two sections and the successor in **24 complete replays**. Six of these were the Kestrel controls. Removing the final LF of each of the six chunked responses withheld all output in **18 more checks**. The [proof walkthrough](../../spec/RESPONSE-TRAILERS.md) shows how a merged list can pass the other checks. The project library handlers currently use fixed lengths, so these two additional cases do not run against them.
+All three readers preserved the sections and successor in **84 complete replays**. The 28 captures included 18 chunked responses and 10 fixed-length controls. Removing the final LF of each chunked response withheld all output in **54 more checks**. The [proof walkthrough](../../spec/RESPONSE-TRAILERS.md) shows how a merged list can pass the other checks.
 
 ## Can an empty PUT carry a trailer?
 
@@ -201,7 +202,7 @@ bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
-The command above runs 62 cases per production engine. For all 540 cases, including the 16 histories per server and the three project libraries, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
+The command above runs 64 cases per production engine. For all 560 cases, including the 16 histories per server and the three project libraries, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains).
 
 ```sh
 source env.sh

@@ -11,6 +11,15 @@ priv fn header(mut res: wire.Response, name: str, value: str) {
 priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res: wire.Response) {
     let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
     let method = req.method.view_of()
+    if std.bytes.eq(method, b"GET") && (key == "/control/tails/body" || key == "/control/tails/empty") {
+        header(mut res, "X-Note", "start")
+        let note = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        note.name.push_str("X-Note")
+        note.value.push_str("end")
+        res.trailers.push(move note)
+        if key == "/control/tails/body" { res.body.push_str("abc") }
+        return
+    }
     if key == "/control/links" && (std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")) {
         header(mut res, "X-Label", "  red:blue  ")
         header(mut res, "Link", "</a>; rel=first; title=\"a,b\"")

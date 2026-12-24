@@ -10,13 +10,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from verification.outbound import (
-    blood, capacity, csharp, emit, field, translate, translate_capacity, translate_field,
+    blood, capacity, csharp, emit, field, trailers, translate, translate_capacity, translate_field,
+    translate_trailers,
 )
 
 NATIVE = ROOT / "src/rattle/outbound/src/lib.rt"
 
 
-def verify(work, code, budget_code, field_code, modules):
+def verify(work, code, budget_code, field_code, trailer_code, modules):
     env = dict(os.environ, LEAN_PATH=str(work))
 
     def lean(name, *theorems, reject=None, namespace="Outbound"):
@@ -35,7 +36,8 @@ def verify(work, code, budget_code, field_code, modules):
 
     for name in ("Policy", "Outbound", "OutboundIL", "DecimalBytes", "Decimal", "Positional",
                  "ResponseLength", "Sections", "ResponseBudget", "Trailers", "TrailerPairs",
-                 "ResponseField", "FieldValue", "ResponseHead"):
+                 "ResponseField", "FieldValue", "ResponseHead", "Chunks", "ChunkSafety", "Writes",
+                 "TrailerBody", "InterruptedTrailers", "ResponseSections", "TrailerGate", "TrailerEnvelope"):
         shutil.copy(ROOT / "lean" / (name + ".lean"), work)
 
     translate(NATIVE, work / "OutboundSpec.lean")
@@ -112,6 +114,42 @@ end Outbound
     lean("ResponseHead", "normalized", "fitsHead", "boundary", "segmented", "ordered", "reversed",
          namespace="ResponseHead")
 
+    # ResponseSections takes a validated, chunked response as its input.
+    # Check the decision to enter that path before changing any other proofs.
+    for name in ("Chunks", "ChunkSafety", "Writes", "TrailerBody", "InterruptedTrailers",
+                 "ResponseSections"):
+        lean(name)
+    translate_trailers(NATIVE, work / "TrailerSpec.lean")
+    lean("TrailerSpec")
+
+    def check_trailers(binary, ir, reject=None):
+        emit(work / "TrailerBytes.lean", binary, trailers(ir), "TrailerBytes")
+        lean("TrailerBytes")
+        lean("TrailerGate", "unique", "selected", "cilAgreement", "bloodAgreement",
+             "agreement", "delivery", reject=reject, namespace="TrailerGate")
+
+    check_trailers(trailer_code, modules)
+    lean("TrailerEnvelope", "membership", "once", "declarationFits", "budget", "trailerBudget",
+         "roundTrip", namespace="TrailerEnvelope")
+    envelope = (work / "TrailerEnvelope.lean").read_text()
+    charge = "app.length + 1 ≤ cap"
+    if envelope.count(charge) != 1:
+        raise ValueError("Missing trailer declaration charge")
+    (work / "NoTrailerSlot.lean").write_text(envelope.replace(charge, "app.length ≤ cap"))
+    lean("NoTrailerSlot", reject="budget", namespace="TrailerEnvelope")
+    print("Lean rejected forgetting the Trailer header slot.")
+
+    if trailer_code[:2] != bytes([2, 25]):
+        raise ValueError("Unexpected trailer gate plan test")
+    check_trailers(bytes([2, 24]) + trailer_code[2:], modules, "cilAgreement")
+    print("Lean rejected CIL selecting trailers on the length-only plan.")
+    old_gate = "%r_2 = icmp eq i8 %r_1, 3\n  br i1 %r_2, label %bb_2, label %bb_3"
+    changed = {p: text.replace(old_gate, old_gate.replace(", 3\n", ", 1\n")) for p, text in modules.items()}
+    if changed == modules:
+        raise ValueError("Missing content plan comparison in Blood IR")
+    check_trailers(trailer_code, changed, "bloodAgreement")
+    print("Lean rejected Blood selecting trailers on the no-length plan.")
+
     writer = (work / "ResponseHead.lean").read_text()
     ordered = "TrailerPairs.write (fs.map spaced)"
     if writer.count(ordered) != 1:
@@ -173,7 +211,7 @@ def main():
         subprocess.run(["blood", "build", "--emit", "ir", "-o", ir],
                        cwd=ROOT / "tests/library/blood", check=True)
         verify(work, code, csharp(assembly, "capacity"), csharp(assembly, "field"),
-               {p: p.read_text() for p in ir.glob("*.ll")})
+               csharp(assembly, "trailers"), {p: p.read_text() for p in ir.glob("*.ll")})
 
 
 if __name__ == "__main__":

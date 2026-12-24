@@ -17,6 +17,7 @@ classifying the fields.
 | [grant.step](../src/rattle/grant/src/lib.rt) | [Authorization on finite traces](../lean/GrantBridge.lean), [proof output](grant-bridge.log) | [Late and repeated release](native-grant.log) |
 | [reset.publish](../src/rattle/reset/src/lib.rt) | [Decoded 205 content and exact suffix](RESET.md) | [Accept one byte or reject all empty responses](native-reset.log) |
 | [clock.remaining](../src/rattle/clock/src/lib.rt) | [Time across any sequence of gaps](../lean/ClockBridge.lean), [proof output](clock-bridge.log) | [Renew the entire budget or admit equality](native-clock.log) |
+| [outbound.trailers](../src/rattle/outbound/src/lib.rt) | [Negotiation](../lean/TrailerGate.lean) · [declaration and both budgets](../lean/TrailerEnvelope.lean) | [Ignore Connection or allow a length-only plan](../spec/RESPONSE-TRAILERS.md#what-did-we-prove-about-sending) |
 | [outbound.field_fits](../src/rattle/outbound/src/lib.rt) | [Serialized line width](../lean/ResponseField.lean) · [ordered fields](../lean/ResponseHead.lean) | [Omit the space or reject a full line](../spec/RESPONSE-FIELDS.md#try-to-break-the-claim) |
 | [outbound.capacity](../src/rattle/outbound/src/lib.rt) | [Generated slots and section budget](../lean/ResponseBudget.lean) | [Forget Connection or waste the last slot](../spec/SECTIONS.md#how-many-fields-can-a-handler-return) |
 | [outbound.plan](../src/rattle/outbound/src/lib.rt) | [Final response and following bytes](../lean/OutboundIL.lean) | [Send content on HEAD or omit a 205 length](../spec/OUTBOUND.md) |

@@ -71,3 +71,18 @@ pub fn field_fits(name: usize, value: usize) -> u8
         1
     }
 }
+
+// RFC 9110 §10.1.4 and RFC 9112 §§6.3, 7.4. Our buffered origin
+// sends optional trailers only for the ordinary content plan (3).
+// "nominated" means Connection nominated TE, not Transfer-Encoding.
+#[total]
+pub fn trailers(plan: u8, nominated: bool, willing: bool, supplied: bool) -> u8
+    ensures { plan < 3 → result ≡ 0 }
+    ensures { 3 < plan → result ≡ 0 }
+    ensures { nominated ≡ false → result ≡ 0 }
+    ensures { willing ≡ false → result ≡ 0 }
+    ensures { supplied ≡ false → result ≡ 0 }
+    ensures { plan ≡ 3 → nominated ≡ true → willing ≡ true → supplied ≡ true → result ≡ 1 }
+{
+    if plan == 3 && nominated && willing && supplied { 1 } else { 0 }
+}

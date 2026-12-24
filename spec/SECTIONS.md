@@ -37,7 +37,8 @@ flowchart LR
 
 | Final response | Generated fields on a reusable connection | Handler slots on reuse | Handler slots on close |
 | --- | --- | ---: | ---: |
-| 200 to GET or HEAD | Date, Content-Length | 98 | 97 |
+| 200 to GET or HEAD with length | Date, Content-Length | 98 | 97 |
+| GET 200 with [negotiated trailers](RESPONSE-TRAILERS.md#two-limits-on-the-same-name) | Date, Transfer-Encoding, Trailer | 97 | 96 |
 | Empty 205 | Date, Content-Length | 98 | 97 |
 | 204 or 304 | Date | 99 | 98 |
 

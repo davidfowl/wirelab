@@ -17,6 +17,13 @@ def translate(source, dest):
                       "def outboundSpec (status size : Nat) (head : Bool) (result : Nat) : Prop :=")
 
 
+def translate_trailers(source, dest):
+    translate_clauses(source, dest,
+                      "pub fn trailers(plan: u8, nominated: bool, willing: bool, supplied: bool) -> u8",
+                      r"(?:supplied|nominated|willing) ≡ (?:true|false)|(?:plan|result|[0-9]+) (?:≡|<) (?:plan|[0-9]+)",
+                      "def trailerSpec (plan : Nat) (nominated willing supplied : Bool) (result : Nat) : Prop :=")
+
+
 def translate_capacity(source, dest):
     translate_clauses(source, dest,
                       "pub fn capacity(close: bool, length: bool) -> usize",
@@ -72,6 +79,15 @@ def blood(modules):
     for body in bodies:
         compare("response_plan", body, values)
     check_call(modules, "response_plan", symbol, "i8")
+    return values
+
+
+def trailers(modules):
+    symbol, bodies = definitions(modules, "response_trailers")
+    values = {"CONTENT": number(bodies[0], r"icmp eq i8 %r_1, (\d+)", 8)}
+    for body in bodies:
+        compare("response_trailers", body, values)
+    check_call(modules, "response_trailers", symbol, "i1")
     return values
 
 

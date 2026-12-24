@@ -412,7 +412,7 @@ def main():
                 captures = check_lengths(engine, port)
                 check_empty_trailers(engine, port)
                 links = check_links(engine, port)
-                sections = [] if engine in LIBRARIES else check_sections(engine, port, TIMEOUT)
+                sections = check_sections(engine, port, TIMEOUT, library=engine in LIBRARIES)
                 for index, rows in enumerate(sequences):
                     try:
                         check_history(port, rows)
@@ -424,8 +424,7 @@ def main():
                 from comparison.boundary.replay import replay, replay_fields, replay_sections
                 replay(engine, captures, TIMEOUT)
                 replay_fields(engine, links, TIMEOUT)
-                if sections:
-                    replay_sections(engine, sections, TIMEOUT)
+                replay_sections(engine, sections, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
             print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 

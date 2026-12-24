@@ -24,6 +24,9 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
 {
     public List<HttpField> Headers { get; } = [];
 
+    /// <summary>Optional ordered metadata, sent only when the peer accepts trailers.</summary>
+    public List<HttpField> Trailers { get; } = [];
+
     public static HttpResponse Text(string text, int statusCode = 200) =>
         new(statusCode, Encoding.UTF8.GetBytes(text))
         {

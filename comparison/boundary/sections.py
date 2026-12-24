@@ -1,5 +1,6 @@
 """Observe initial fields and trailers separately on HTTP/1.1 loopback streams."""
 import io
+from itertools import product
 import socket
 
 from tests.library.consumers import request
@@ -41,10 +42,11 @@ def read_chunks(reader):
     return bytes(data), block
 
 
-def check_sections(engine, port, timeout):
+def check_sections(engine, port, timeout, *, library):
     captures = []
-    for kind, body in ((b"body", b"abc"), (b"empty", b"")):
-        batch = request(b"GET", b"/control/tails/" + kind, b"TE: trailers\r\nConnection: TE\r\n")
+    offer = b"TE: trailers\r\nConnection: TE\r\n"
+    for fields, (kind, body) in product((offer, b""), ((b"body", b"abc"), (b"empty", b""))):
+        batch = request(b"GET", b"/control/tails/" + kind, fields)
         batch += request(b"GET", b"/control/links", b"Connection: close\r\n")
         with socket.create_connection(("127.0.0.1", port), timeout) as sock, sock.makefile("rb") as stream:
             sock.sendall(batch)
@@ -60,7 +62,9 @@ def check_sections(engine, port, timeout):
             assert capability in ([b"available"], [b"unavailable"])
         else:
             assert not capability
-        present = capability != [b"unavailable"]
+        # The project opts in per request. The Go, Node and nginx handlers
+        # explicitly supply optional metadata even without a TE offer.
+        present = bool(fields) if library else capability != [b"unavailable"]
         if present:
             assert values(head, b"transfer-encoding") == [b"chunked"]
             assert values(head, b"trailer") == [b"X-Note"]
@@ -82,6 +86,7 @@ def check_sections(engine, port, timeout):
         # For a chunked response, also end the stream just before the LF
         # completing the trailer section. A buffered client must publish nothing.
         captures.append((wire, expected, boundary - 1 if present else None))
-        print(engine, kind.decode(), "trailer end" if present else "response trailer API unavailable",
+        print(engine, "offer" if fields else "no offer", kind.decode(),
+              "trailer end" if present else "fixed length",
               "and intact successor", flush=True)
     return captures

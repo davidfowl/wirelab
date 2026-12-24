@@ -27,7 +27,7 @@ flowchart LR
 
 ## What HTTP permits
 
-[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives HEAD, 204 and 304 priority over length fields. [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6) separately constrains **whether a sender may write the field**. Our application API makes the following choices for buffered final responses. CONNECT and protocol switches have [separate ownership rules](HANDOFF.md).
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives HEAD, 204 and 304 priority over length fields. [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6) separately constrains **whether a sender may write the field**. The table shows our buffered final responses **without negotiated trailers**. A GET with [negotiated metadata](RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers) can instead use chunked framing. CONNECT and protocol switches have [separate ownership rules](HANDOFF.md).
 
 | Response | Handler supplies | Content-Length on the wire | Bytes after the blank line |
 | --- | --- | --- | --- |
@@ -60,7 +60,7 @@ Restoring the clause makes Rattle reject the changed function. Lean also proves 
 
 ## How the proof reaches the implementations
 
-The decision has four outcomes. Reject the handler response before sending it, omit both length and content, write only length, or write both. All three writers use that decision for the head and body. Invalid final statuses and forbidden content produce an empty 500 and close under local policy. An application can itself choose a valid 500, which may permit reuse.
+The body plan has four outcomes. Reject the response before sending it, omit both length and content, write only length, or allow content. The last plan defaults to a length and body. Only this plan permits a second decision to select chunked framing for trailers. The length proofs below assume the default path. Invalid final statuses and forbidden content produce an empty 500 and close under local policy. An application can itself choose a valid 500, which may permit reuse.
 
 | Evidence | What was checked | Assumptions |
 | --- | --- | --- |

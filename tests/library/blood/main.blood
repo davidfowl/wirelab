@@ -7,9 +7,49 @@ priv fn header(mut res: wire.Response, name: str, value: str) {
     res.headers.push(move field)
 }
 
+priv fn tails(req: wire.Request, mut res: wire.Response) {
+    res.status = std.num.parse_u16(req.path.to_str_range(7, req.path.len()) ?? "") ?? 0
+    for i in 0..req.headers.len() {
+        let h = req.headers[i]
+        let key = h.name.view_of()
+        let digits = h.value.to_str_range(0, h.value.len()) ?? ""
+        let n = (std.num.parse_u32(digits) ?? 0).to_u64()
+        if std.bytes.eq(key, b"x-body") && n <= 65536 {
+            for j in 0..n { res.body.push_byte(98) }
+        } else if std.bytes.eq(key, b"x-headers") && n <= 101 {
+            for j in 0..n { header(mut res, "X-Pad", "x") }
+        } else if std.bytes.eq(key, b"x-tails") && n <= 101 {
+            for j in 0..n {
+                let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                field.name.push_str("X-Pad")
+                field.value.push_str("x")
+                res.trailers.push(move field)
+            }
+        } else {
+            let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+            if std.bytes.eq(key, b"x-width") && n <= 8193 {
+                field.name.push_str("X-Pad")
+                for j in 0..n { field.value.push_byte(120) }
+            } else if std.bytes.eq(key, b"x-long") && n <= 8193 {
+                field.name.push_str("X-")
+                for j in 0..n { field.name.push_byte(110) }
+            } else if std.bytes.eq(key, b"x-invalid") {
+                field.name.push_str("X-Note")
+                field.value.push_str("a\r\nb")
+            } else if std.bytes.eq(key, b"x-field") {
+                field.name.push_bytes(h.value.view_of())
+                field.value.push_str("end")
+            } else { continue }
+            res.trailers.push(move field)
+        }
+    }
+}
+
 priv fn handle(req: wire.Request, mut res: wire.Response) {
     let path = req.path.view_of()
-    if path.len >= 6 && std.bytes.eq(path[0..6], b"/name/") {
+    if path.len >= 7 && std.bytes.eq(path[0..7], b"/tails/") {
+        tails(req, mut res)
+    } else if path.len >= 6 && std.bytes.eq(path[0..6], b"/name/") {
         header(mut res, req.path.to_str_range(6, path.len) ?? "", "x")
     } else if path.len == 15 && std.bytes.eq(path[0..6], b"/pair/") {
         let n = (std.num.parse_u16(req.path.to_str_range(6, 10) ?? "") ?? 0).to_u64()

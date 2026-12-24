@@ -3,6 +3,28 @@ use http11::{Request, Response, Server, ServerOptions};
 fn handle(request: Request) -> Response {
     let mut response = Response::new(200, Vec::new());
     let (name, value) = match request.path() {
+        path if path.starts_with("/tails/") => {
+            response.status = path[7..].parse().unwrap_or(0);
+            for (name, value) in &request.headers {
+                let v = std::str::from_utf8(value).unwrap_or("");
+                let n = v.parse::<usize>().unwrap_or(0);
+                match name.as_str() {
+                    "x-body" if n <= 65536 => response.body = vec![b'b'; n],
+                    "x-headers" if n <= 101 => {
+                        for _ in 0..n { response.headers.push(("X-Pad".to_owned(), b"x".to_vec())); }
+                    }
+                    "x-tails" if n <= 101 => {
+                        for _ in 0..n { response.trailers.push(("X-Pad".to_owned(), b"x".to_vec())); }
+                    }
+                    "x-width" if n <= 8193 => response.trailers.push(("X-Pad".to_owned(), vec![b'x'; n])),
+                    "x-long" if n <= 8193 => response.trailers.push((format!("X-{}", "n".repeat(n)), Vec::new())),
+                    "x-invalid" => response.trailers.push(("X-Note".to_owned(), b"a\r\nb".to_vec())),
+                    "x-field" => response.trailers.push((v.to_owned(), b"end".to_vec())),
+                    _ => {}
+                }
+            }
+            return response;
+        }
         path if path.starts_with("/name/") => (&path[6..], "x"),
         path if path.starts_with("/pair/") && path.len() == 15 => {
             let n = path[6..10].parse::<usize>().unwrap_or(0).min(8193);

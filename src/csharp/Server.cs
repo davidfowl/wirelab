@@ -318,7 +318,7 @@ sealed partial class Wire
                         headers!, stage!.GetBuffer().AsMemory(0, (int)stage.Length),
                         Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)));
                     committed = true;
-                    if (!await DispatchAsync(request, close, timeout)) return;
+                    if (!await DispatchAsync(request, close, negotiation.Te, preferences.Willing, timeout)) return;
                 }
                 else if (routing != 0)
                 {

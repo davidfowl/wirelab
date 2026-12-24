@@ -31,7 +31,7 @@ if (args is ["capacity", var responseLibrary]) {
     return;
 }
 
-if (args is ["outbound", var libraryPath]) {
+if (args is ["outbound" or "trailers", var libraryPath]) {
     var type = Assembly.LoadFile(Path.GetFullPath(libraryPath)).GetType("Wire", true)!;
     var plan = type.GetMethod("PlanResponse", BindingFlags.Static | BindingFlags.NonPublic)!;
     var planBody = plan.GetMethodBody()!;
@@ -42,6 +42,17 @@ if (args is ["outbound", var libraryPath]) {
         !Enum.GetNames(plan.ReturnType).SequenceEqual(new[] {"Reject", "NoLength", "LengthOnly", "Content"}) ||
         !Enum.GetValues(plan.ReturnType).Cast<object>().Select(Convert.ToInt32).SequenceEqual(new[] {0, 1, 2, 3}))
         throw new InvalidDataException("Unexpected response plan signature or enum");
+    if (args[0] == "trailers")
+    {
+        var gate = type.GetMethod("UseTrailers", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var gateBody = gate.GetMethodBody()!;
+        if (gate.IsGenericMethod || gateBody.ExceptionHandlingClauses.Count != 0 || gateBody.LocalVariables.Count != 0 ||
+            !gate.GetParameters().Select(p => p.ParameterType).SequenceEqual(
+                new[] {plan.ReturnType, typeof(bool), typeof(bool), typeof(bool)}) || gate.ReturnType != typeof(bool))
+            throw new InvalidDataException("Unexpected trailer gate signature");
+        Console.WriteLine(Convert.ToHexString(gateBody.GetILAsByteArray()!));
+        return;
+    }
     Console.WriteLine(Convert.ToHexString(planBody.GetILAsByteArray()!));
     return;
 }

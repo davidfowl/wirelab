@@ -28,6 +28,8 @@ pub struct Request {
 
 pub struct Response {
     pub status: u16 = 200,
+    // Optional ordered metadata. See spec/RESPONSE-TRAILERS.md.
+    pub trailers: Vec<Field> = [],
     pub headers: Vec<Field> = [],
     pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
 }
@@ -79,13 +81,56 @@ priv fn response_field_fits(name: u64, value: u64) -> bool {
     value <= pair - name
 }
 
-priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, close: bool) -> bool needs { std.sys.Clock } {
+// RFC 9110 §10.1.4 and RFC 9112 §§6.3, 7.4. Require both the TE
+// connection option and an offer of trailers on an ordinary response.
+priv fn response_trailers(plan: u8, nominated: bool, willing: bool, supplied: bool) -> bool {
+    plan == SEND_CONTENT && nominated && willing && supplied
+}
+
+priv fn trailer_name(name: [u8]) -> bool {
+    (name.len > 2 && same(name[0..2], "x-")) || same(name, "content-digest")
+        || same(name, "repr-digest") || same(name, "server-timing")
+}
+
+// RFC 9110 §§6.5.1, 6.6.2. Deduplicate only the announcement. The
+// separate section keeps every occurrence, including an empty value.
+priv fn prepare_trailers(res: Response, mut names: std.bytes.Bytes, mut block: std.bytes.Bytes) -> bool {
+    if res.trailers.len() > MAX_FIELDS { return false }
+    for i in 0..res.trailers.len() {
+        let f = res.trailers[i]
+        let name = f.name.view_of()
+        let value = f.value.view_of()
+        if !response_field_fits(name.len, value.len) || !send_token(name) || !trailer_name(name) { return false }
+        for b in value { if b != 9 && (b < 32 || b > 126) { return false } }
+        let label = f.name.to_str_ascii() catch { std.Malformed { .. } => { return false } }
+        for j in 0..i {
+            if same(res.trailers[j].name.view_of(), label) { break }
+        } else {
+            if names.len() != 0 { names.push_str(", ") }
+            names.push_bytes(name)
+            if !response_field_fits(b"Trailer".len, names.len()) { return false }
+        }
+        block.push_bytes(name)
+        block.push_str(": ")
+        block.push_bytes(value)
+        block.push_str("\r\n")
+        if block.len() + 2 > MAX_SECTION_BYTES { return false }
+    }
+    block.push_str("\r\n")
+    true
+}
+
+priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool) -> bool needs { std.sys.Clock } {
     let code = res.status
     let size = res.body.len()
     let plan = response_plan(code, size, head)
     if plan == REJECT_RESPONSE { return false }
     let length = plan == LENGTH_ONLY || plan == SEND_CONTENT
-    if res.headers.len() > response_capacity(close, length) { return false }
+    let chunked = response_trailers(plan, nominated, willing, res.trailers.len() != 0)
+    // Transfer-Encoding takes the length slot. Reserve one more for Trailer.
+    let slots = response_capacity(close, length)
+    let announcement: u64 = if chunked { 1 } else { 0 }
+    if res.headers.len() > slots - announcement { return false }
     reply_start(mut tx, code, close)
     for i in 0..res.headers.len() {
         let name = res.headers[i].name.view_of()
@@ -99,10 +144,30 @@ priv fn encode_response(mut tx: std.bytes.Bytes, res: Response, head: bool, clos
         tx.push_str("\r\n")
         if tx.len() > MAX_SECTION_BYTES { return false }
     }
-    if length { tx.push_str("Content-Length: $size\r\n") }
+    let block = std.bytes.Bytes.new()
+    if res.trailers.len() != 0 {
+        let names = std.bytes.Bytes.new()
+        if !prepare_trailers(res, mut names, mut block) { return false }
+        if chunked {
+            tx.push_str("Transfer-Encoding: chunked\r\nTrailer: ")
+            tx.push_bytes(names.view_of())
+            tx.push_str("\r\n")
+        }
+    }
+    if !chunked && length { tx.push_str("Content-Length: $size\r\n") }
     tx.push_str("\r\n")
     if tx.len() > MAX_SECTION_BYTES { return false }
-    if plan == SEND_CONTENT { tx.push_bytes(res.body.view_of()) }
+    if chunked {
+        // RFC 9112 §7.1. Empty content produces just the last chunk.
+        if size != 0 {
+            tx.push_hex(size, 0, .Lower)
+            tx.push_str("\r\n")
+            tx.push_bytes(res.body.view_of())
+            tx.push_str("\r\n")
+        }
+        tx.push_str("0\r\n")
+        tx.push_bytes(block.view_of())
+    } else if plan == SEND_CONTENT { tx.push_bytes(res.body.view_of()) }
     true
 }
 
@@ -137,7 +202,7 @@ priv fn serve_application(peer: std.os.Fd, options: ServerOptions, handle: (Requ
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             handle(req.request, mut res)
-            if !encode_response(mut tx, res, req.head_only, req.close) { status = 500 }
+            if !encode_response(mut tx, res, req.head_only, req.close, req.te, req.willing) { status = 500 }
         }
         if status != 0 {
             reply_start(mut tx, status, true)

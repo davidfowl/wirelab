@@ -5,6 +5,7 @@ await HttpServer.ListenAsync(options, (request, _) =>
 {
     var response = request.Path switch
     {
+        var path when path.StartsWith("/tails/", StringComparison.Ordinal) => Tails(request),
         var path when path.StartsWith("/name/", StringComparison.Ordinal) =>
             new HttpResponse(200) { Headers = { new(path[6..], "x") } },
         var path when path.StartsWith("/pair/", StringComparison.Ordinal) && path.Length == 15 =>
@@ -45,4 +46,33 @@ static HttpResponse Planned(string path)
     {
         Headers = { new("X-Test", "planned") }
     };
+}
+
+static HttpResponse Tails(HttpRequest request)
+{
+    var response = new HttpResponse(int.Parse(request.Path[7..]));
+    foreach (var (name, value) in request.Headers)
+    {
+        int.TryParse(value, out int n);
+        switch (name)
+        {
+            case "x-body" when n is >= 0 and <= 65536:
+                response = response with { Body = Enumerable.Repeat((byte)'b', n).ToArray() };
+                break;
+            case "x-headers" when n <= 101:
+            case "x-tails" when n <= 101:
+                var fields = name == "x-tails" ? response.Trailers : response.Headers;
+                for (int i = 0; i < n; i++) fields.Add(new("X-Pad", "x"));
+                break;
+            case "x-width" when n is >= 0 and <= 8193:
+                response.Trailers.Add(new("X-Pad", new string('x', n)));
+                break;
+            case "x-long" when n is >= 0 and <= 8193:
+                response.Trailers.Add(new("X-" + new string('n', n), ""));
+                break;
+            case "x-invalid": response.Trailers.Add(new("X-Note", "a\r\nb")); break;
+            case "x-field": response.Trailers.Add(new(value, "end")); break;
+        }
+    }
+    return response;
 }

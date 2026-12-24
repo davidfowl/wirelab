@@ -1,0 +1,52 @@
+define internal fastcc noundef i1 @blood$wire_wire.response_trailers$HASH(i8 noundef %arg_0, i1 noundef %arg_1, i1 noundef %arg_2, i1 noundef %arg_3) inlinehint align 64 #0 {
+entry_alloca:
+  %slot_0 = alloca i8, align 1
+  %slot_1 = alloca i8, align 1
+  %slot_2 = alloca i8, align 1
+  %slot_3 = alloca i8, align 1
+  %slot_4 = alloca i8, align 1
+  store i8 %arg_0, ptr %slot_0, align 1
+  %arg_1.z8 = zext i1 %arg_1 to i8
+  store i8 %arg_1.z8, ptr %slot_1, align 1
+  %arg_2.z8 = zext i1 %arg_2 to i8
+  store i8 %arg_2.z8, ptr %slot_2, align 1
+  %arg_3.z8 = zext i1 %arg_3 to i8
+  store i8 %arg_3.z8, ptr %slot_3, align 1
+  br label %bb_0
+bb_0:
+  %r_1 = load i8, ptr %slot_0, align 1
+  %r_2 = icmp eq i8 %r_1, CONTENT
+  br i1 %r_2, label %bb_2, label %bb_3
+bb_1:
+  %bz8_0 = zext i1 false to i8
+  store i8 %bz8_0, ptr %slot_4, align 1
+  br label %bb_10
+bb_2:
+  %r_3.b8 = load i8, ptr %slot_1, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_3 = trunc i8 %r_3.b8 to i1
+  br i1 %r_3, label %bb_4, label %bb_5
+bb_3:
+  br label %bb_1
+bb_4:
+  %r_4.b8 = load i8, ptr %slot_2, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_4 = trunc i8 %r_4.b8 to i1
+  br i1 %r_4, label %bb_6, label %bb_7
+bb_5:
+  br label %bb_1
+bb_6:
+  %r_5.b8 = load i8, ptr %slot_3, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_5 = trunc i8 %r_5.b8 to i1
+  br i1 %r_5, label %bb_8, label %bb_9
+bb_7:
+  br label %bb_1
+bb_8:
+  %bz8_1 = zext i1 true to i8
+  store i8 %bz8_1, ptr %slot_4, align 1
+  br label %bb_10
+bb_9:
+  br label %bb_1
+bb_10:
+  %r_8.b8 = load i8, ptr %slot_4, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_8 = trunc i8 %r_8.b8 to i1
+  ret i1 %r_8
+}

@@ -57,6 +57,16 @@ python -m tests.library.response_fields
 python -m tests.library.response_fields --all-splits
 ```
 
+## Optional response trailers
+
+Use the handler test programs above. The [trailer checks](response_trailers.py) ask for empty and nonempty content with different TE and Connection fields. Every final status from 200 to 599 appears. The checks also vary the total length of declared names, field counts, trailer bytes and chunk sizes. See [the wire examples](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
+
+```sh
+python -m tests.library.response_trailers
+```
+
+Expect 424 chunked responses, 14 fixed-length or bodyless responses and 22 refusals per library. Each accepted pipeline must leave the next response intact. Each refusal must yield one empty 500 and close, including when the peer omitted the TE offer.
+
 ## Follow the examples in the specification
 
 [boundaries.py](boundaries.py) runs the [illustrated chunk and trailer example](../../spec). [deadlines.py](deadlines.py) checks that progress midway through a header or body does not restart its clock. Both commands accept a subset of the same language names as consumers.py.

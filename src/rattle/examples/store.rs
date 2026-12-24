@@ -4,6 +4,13 @@ use std::collections::HashMap;
 
 fn handle(items: &mut HashMap<String, Vec<u8>>, request: Request) -> Response {
     match request.method.as_str() {
+        "GET" if request.target == "/control/tails/body" || request.target == "/control/tails/empty" => {
+            let data = if request.target.ends_with("/body") { b"abc".to_vec() } else { Vec::new() };
+            let mut res = Response::new(200, data);
+            res.headers.push(("X-Note".to_owned(), b"start".to_vec()));
+            res.trailers.push(("X-Note".to_owned(), b"end".to_vec()));
+            res
+        }
         "GET" | "HEAD" if request.target == "/control/links" => {
             let mut res = Response::new(200, b"abc".to_vec());
             res.headers.push(("X-Label".to_owned(), b"  red:blue  ".to_vec()));

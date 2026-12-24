@@ -8,6 +8,15 @@ await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handl
 
 HttpResponse Handle(HttpRequest request)
 {
+    if (request is { Method: "GET", Target: "/control/tails/body" or "/control/tails/empty" })
+    {
+        var response = new HttpResponse(200, request.Target.EndsWith("/body", StringComparison.Ordinal)
+            ? "abc"u8.ToArray() : ReadOnlyMemory<byte>.Empty);
+        response.Headers.Add(new("X-Note", "start"));
+        response.Trailers.Add(new("X-Note", "end"));
+        return response;
+    }
+
     if (request is { Method: "GET" or "HEAD", Target: "/control/links" })
     {
         var response = new HttpResponse(200, "abc"u8.ToArray());

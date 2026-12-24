@@ -35,6 +35,10 @@ mod outbound {
         (name != 0 && name <= pair && value <= pair - name) as u8
     }
 
+    pub fn trailers(plan: u8, nominated: bool, willing: bool, supplied: bool) -> u8 {
+        (plan == 3 && nominated && willing && supplied) as u8
+    }
+
     pub fn capacity(close: bool, length: bool) -> usize {
         super::message::MAX_FIELDS - 1 - close as usize - length as usize
     }
@@ -68,15 +72,25 @@ impl Request {
     }
 }
 
+// Validate and stage framing before writing any part of the response.
+// Content can still be sent from the handler's original allocation.
+struct Envelope {
+    head: Vec<u8>,
+    send_body: bool,
+    end: Vec<u8>,
+}
+
 pub struct Response {
     pub status: usize,
     pub headers: Fields,
     pub body: Vec<u8>,
+    /// Optional ordered metadata. See spec/RESPONSE-TRAILERS.md.
+    pub trailers: Fields,
 }
 
 impl Response {
     pub fn new(status: usize, body: Vec<u8>) -> Self {
-        Self { status, headers: Vec::new(), body }
+        Self { status, headers: Vec::new(), body, trailers: Vec::new() }
     }
 
     pub fn text(status: usize, text: &str) -> Self {
@@ -85,38 +99,87 @@ impl Response {
         response
     }
 
-    fn head(&self, close: bool, head_only: bool) -> Option<(Vec<u8>, bool)> {
-        // RFC 9110 §8.6 and RFC 9112 §6.3. HEAD carries metadata only.
-        // A 205 needs an explicit zero to delimit a persistent response.
+    fn append_field(bytes: &mut Vec<u8>, name: &str, value: &[u8], start: usize) -> Option<()> {
+        // RFC 9112 §5. The colon and space count even for an empty value.
+        if outbound::field_fits(name.len(), value.len()) == 0
+            || !name.bytes().all(message::token)
+            || !value.iter().all(|&c| c == 9 || (32..=126).contains(&c)) {
+            return None;
+        }
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.extend_from_slice(b": ");
+        bytes.extend_from_slice(value);
+        bytes.extend_from_slice(b"\r\n");
+        if bytes.len() - start > message::SECTION { return None; }
+        Some(())
+    }
+
+    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool) -> Option<Envelope> {
         let plan = outbound::plan(self.status, self.body.len(), head_only);
         if plan == 0 { return None; }
-        let length = plan >= 2;
-        // Include generated fields before accepting the application fields.
-        if self.headers.len() > outbound::capacity(close, length) { return None; }
+        let chunked = outbound::trailers(plan, nominated, willing, !self.trailers.is_empty()) == 1;
+        // The length slot becomes Transfer-Encoding. Trailer needs one more.
+        let slots = outbound::capacity(close, plan >= 2);
+        if self.headers.len() + chunked as usize > slots || self.trailers.len() > message::MAX_FIELDS {
+            return None;
+        }
         let status = if self.status == 200 { "200 OK".to_string() } else { format!("{} ", self.status) };
-        let mut bytes = date::start(&status)?.into_bytes();
+        let mut head = date::start(&status)?.into_bytes();
         for (name, value) in &self.headers {
-            // RFC 9112 §5. Validate the complete "name: value" width before copying.
-            // Host and Expect are reserved by the buffered API (spec/SECTIONS.md).
-            if outbound::field_fits(name.len(), value.len()) == 0
-                || !name.bytes().all(message::token)
-                || !value.iter().all(|&c| c == 9 || (32..=126).contains(&c))
-                || matches!(name.to_ascii_lowercase().as_str(), "content-length" | "transfer-encoding" |
-                    "connection" | "date" | "te" | "keep-alive" | "trailer" | "proxy-connection" | "upgrade" | "host" | "expect") {
+            Self::append_field(&mut head, name, value, 0)?;
+            if matches!(name.to_ascii_lowercase().as_str(), "content-length" | "transfer-encoding" |
+                "connection" | "date" | "te" | "keep-alive" | "trailer" | "proxy-connection" | "upgrade" | "host" | "expect") {
                 return None;
             }
-            bytes.extend_from_slice(name.as_bytes());
-            bytes.extend_from_slice(b": ");
-            bytes.extend_from_slice(value);
-            bytes.extend_from_slice(b"\r\n");
-            if bytes.len() > message::SECTION { return None; }
         }
-        if close { bytes.extend_from_slice(b"Connection: close\r\n"); }
-        if length { write!(bytes, "Content-Length: {}\r\n", self.body.len()).ok()?; }
-        bytes.extend_from_slice(b"\r\n");
-        if bytes.len() > message::SECTION { return None; }
-        Some((bytes, plan == 3))
+        if close { head.extend_from_slice(b"Connection: close\r\n"); }
+        let mut end = Vec::new();
+        if !self.trailers.is_empty() {
+            // RFC 9110 §§6.5.1, 6.6.2. Announce each name once in first-seen
+            // spelling. Preserve every value and its order in the trailer block.
+            let mut names: Vec<&str> = Vec::new();
+            let mut declaration = Vec::new();
+            if chunked {
+                if !self.body.is_empty() { end.extend_from_slice(b"\r\n"); }
+                end.extend_from_slice(b"0\r\n");
+            }
+            let start = end.len();
+            for (name, value) in &self.trailers {
+                if !trailer_name(name) { return None; }
+                Self::append_field(&mut end, name, value, start)?;
+                if !names.iter().any(|prior| prior.eq_ignore_ascii_case(name)) {
+                    if !names.is_empty() { declaration.extend_from_slice(b", "); }
+                    declaration.extend_from_slice(name.as_bytes());
+                    names.push(name);
+                }
+            }
+            end.extend_from_slice(b"\r\n");
+            if end.len() - start > message::SECTION || outbound::field_fits("Trailer".len(), declaration.len()) == 0 {
+                return None;
+            }
+            if chunked {
+                head.extend_from_slice(b"Transfer-Encoding: chunked\r\n");
+                Self::append_field(&mut head, "Trailer", &declaration, 0)?;
+            } else {
+                end.clear();
+            }
+        }
+        if !chunked && plan >= 2 { write!(head, "Content-Length: {}\r\n", self.body.len()).ok()?; }
+        head.extend_from_slice(b"\r\n");
+        if head.len() > message::SECTION { return None; }
+        // RFC 9112 §7.1. Empty content has only the final zero chunk.
+        if chunked && !self.body.is_empty() { write!(head, "{:x}\r\n", self.body.len()).ok()?; }
+        Some(Envelope { head, send_body: plan == 3, end })
     }
+}
+
+// This profile admits extension metadata and three defined trailer fields.
+// The application owns the meaning of any extension it puts here.
+fn trailer_name(name: &str) -> bool {
+    (name.len() > 2 && name.as_bytes()[..2].eq_ignore_ascii_case(b"x-"))
+        || name.eq_ignore_ascii_case("content-digest")
+        || name.eq_ignore_ascii_case("repr-digest")
+        || name.eq_ignore_ascii_case("server-timing")
 }
 
 const MAX_REQUESTS: usize = 100;
@@ -215,17 +278,20 @@ impl Server {
             };
             let close = h.close || index + 1 == self.options.max_requests;
             let head_only = h.method == "HEAD";
+            let nominated = h.fields.iter().any(|(key, value)| key == "connection" &&
+                value.split(|&c| c == b',').any(|v| message::trim(v).eq_ignore_ascii_case(b"te")));
             // RFC 9112 §9.3.2. Finish the handler before the next dispatch.
             // Ordering writes alone can hide a stale GET (spec/PIPELINING.md).
             let response = handler(Request {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
             });
-            let Some((head, send_body)) = response.head(close, head_only) else {
+            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
                 return date::reject(reader.get_mut(), "500 Internal Server Error");
             };
-            reader.get_mut().write_all(&head).ok()?;
-            if send_body { reader.get_mut().write_all(&response.body).ok()?; }
+            reader.get_mut().write_all(&envelope.head).ok()?;
+            if envelope.send_body { reader.get_mut().write_all(&response.body).ok()?; }
+            if !envelope.end.is_empty() { reader.get_mut().write_all(&envelope.end).ok()?; }
             if close { break; }
         }
         Some(())
