@@ -123,6 +123,7 @@ if [[ ${1:-native} == native ]]; then
   python conformance/suite.py conformance/project.json --require client \
     --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > ../scratch/http11-coverage.json
   python -u -m tests.library.admission
+  python -m bench.csharp.dispatch --check --window-ms 2000
   python -u -m tests.library.handlers
   python -u -m tests.library.response_limits --replay-clients
   python -u -m tests.library.response_fields --all-splits

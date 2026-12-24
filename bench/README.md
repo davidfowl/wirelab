@@ -10,6 +10,8 @@ The [.NET 11 allocation study](csharp) separates request reading, handler execut
 
 [Streaming three bytes](STREAMING.md) measures server CPU and RSS for fixed, chunked and trailer-bearing response producers across the three public libraries.
 
+[Blocked application code](csharp/DISPATCH.md) shows how socket scheduling affects progress during a handler or producer wait.
+
 [When one reader stops](PRESSURE.md) measures CPU, RSS, queued output and the other client’s latency on seven servers.
 
 [One slot, four waiting clients](RECOVERY.md) measures how closing a connection affects the next client under load.

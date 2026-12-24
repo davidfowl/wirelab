@@ -19,7 +19,7 @@ TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch") for ext in ("tla", "cfg")]
     files += ["conformance/" + name for name in
               ("README.md", "framing.py", "Adapter.lean", "ClientAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "project.json", "cases.json", "run.py", "suite.py", "check.py", "test_runner.py")]
@@ -37,7 +37,7 @@ def proofs(work, adapter, client, upload, gate, pressure):
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
         if name == "Check":
-            for claim in ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits",
+            for claim in ("candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "uploadStops", "continueStarts",
                           "pressureProgress", "Pressure.stalled", "Pressure.enabledIff"):
                 match = re.search(rf"'{claim}' depends on axioms: \[(.*?)\]", result.stdout, re.S)
@@ -125,6 +125,12 @@ theorem candidateFits {capacity free live}
     (Candidate.step free n).isSome = true ↔ live.sum + n ≤ capacity :=
   BodyBudget.fits Candidate.refines r n
 
+theorem candidateProbes (free n : Nat) :
+    (Candidate.step free (n+1) = none ∧ (Candidate.step free n).isSome = true ↔ free = n) ∧
+    ((∃ left, Candidate.step free n = some left ∧ Candidate.step left 1 = none) ↔ free = n) :=
+  BodyBudget.probes Candidate.refines free n
+
+#print axioms candidateProbes
 #print axioms candidateCommit
 #print axioms candidateFits
 #print axioms candidateExact
@@ -166,6 +172,10 @@ def model(work, jar):
                                         "short": "Ordered", "overbook": "Capacity"})
     check_model(work, jar, "Pressure", {"overbook": None}, omit="Capacity")
 
+    check_model(work, jar, "Dispatch", {"inline": "deadlock", "zero": "deadlock",
+                                        "early": "NoExtraGrant", "double": "NoExtraGrant", "leak": "Returned"})
+    check_model(work, jar, "Dispatch", {"double": None}, omit="NoExtraGrant")
+
     # A leaked reservation obeys the upper bound and can finish every peer.
     check_model(work, jar, "Admission", {"leak": None}, omit="Accounting")
 
@@ -190,7 +200,11 @@ def check_model(work, jar, name, faults, omit=None):
         if prop == "deadlock":
             expected = "Deadlock reached"
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
-            if name == "Pressure":
+            if name == "Dispatch":
+                phase, free = ('"probe"', "1") if fault == "inline" else ('"waiting"', "0")
+                valid = (last.get("phase") == phase and last.get("free") == free
+                         and last.get("far") == "TRUE" and last.get("released") == "FALSE")
+            elif name == "Pressure":
                 witness = ({"slow": '"paused"', "fast": "0", "sent": "1", "taken": "0"} if fault == "serial"
                            else {"slow": '"aborted"', "fast": "2", "free": "FALSE", "fresh": "FALSE"})
                 valid = all(last.get(k) == v for k, v in witness.items())

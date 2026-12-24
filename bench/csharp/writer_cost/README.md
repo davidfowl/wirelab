@@ -43,7 +43,7 @@ We alternated the same [060183a](https://github.com/davidfowl/http11/commit/0601
 | 64 KiB | Default | 365.0 | 2.62 | 38.77 | 2,759 |
 | 64 KiB | Inline | 103.5 | 1.00 | 37.74 | 1,253 |
 
-The [runtime switch](https://learn.microsoft.com/dotnet/core/runtime-config/networking#inline-socket-completions) allows application continuations on the socket event thread. A blocking or CPU-heavy handler can delay unrelated connections. The 135 .NET library schedules and ten direct client schedules passed with this setting in the adapter processes. The suite exercises functional behavior. It cannot establish fairness or sustained latency under saturation. We left the library defaults unchanged. The next test needs several active connections, a delayed handler and blocked output alongside a latency-sensitive client.
+The [runtime switch](https://learn.microsoft.com/dotnet/core/runtime-config/networking#inline-socket-completions) allows application continuations on the socket event thread. A blocking or CPU-heavy handler can delay unrelated connections. The 135 .NET library schedules and ten direct client schedules passed with this setting in the adapter processes. The suite exercises functional behavior. It cannot establish fairness or sustained latency under saturation. We left the library defaults unchanged. Follow-up runs check [a paused reader](../../PRESSURE.md) and [blocked handlers and producers](../DISPATCH.md). The latter exposed stalls with inline completions.
 
 ## Reproduce on Linux
 

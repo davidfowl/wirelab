@@ -68,7 +68,7 @@ python conformance/run.py admission -- tests/library/blood/checks
 python conformance/run.py admission -- src/rattle/bazel-bin/handler_checks
 ```
 
-[Admission](admission.py) sends two competing heads before reading either answer. Exactly one upload fits. It also suspends a C# response producer while a second client requests capacity. The [portable profile](../../conformance#buffered-admission-adapter) uses named peers to fix the order of decisions and test release after abort.
+[Admission](admission.py) sends two competing heads before reading either answer. Exactly one upload fits. It also pauses a response producer in each library while a second client requests capacity. The [portable profile](../../conformance#buffered-admission-adapter) uses named peers to fix the order of decisions and test release after successful output, producer failure and incomplete input. The [dispatch experiment](../../bench/csharp/DISPATCH.md) isolates scheduling on .NET 11.
 
 For every status from 100 through 600, the application returns either zero or three bytes to GET and HEAD. A successor in the same write must produce a complete second response after accepted output. Rejected output must produce a single empty 500 and close. [The writer contract](../../spec/OUTBOUND.md) explains the choices. Separate checks exercise custom framing fields, a newline in a value, the body limit before 100 Continue and connection quota.
 

@@ -1,5 +1,11 @@
 using Http11;
 
+if (args is [var port, "--dispatch", var mode])
+{
+    await DispatchProbe.Run(int.Parse(port), mode);
+    return;
+}
+
 if (args is ["client"])
 {
     await ClientChecks.Check();
@@ -35,12 +41,12 @@ if (args is ["response-writer"])
 // Every transport operation is still awaited in either configuration.
 bool yieldBetweenWrites = args is not [_, "--no-yield"];
 var options = new ServerOptions { Port = int.Parse(args[0]), MaxRequests = 2, MaxBodyBytes = 3, MaxBufferedBodyBytes = 4 };
-var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+using var release = new SemaphoreSlim(0);
 await HttpServer.ListenAsync(options, (request, _) =>
 {
     if (request.Path == "/release")
     {
-        release.TrySetResult();
+        release.Release();
         return ValueTask.FromResult(new HttpResponse(200));
     }
     var response = request.Path switch
@@ -52,10 +58,11 @@ await HttpServer.ListenAsync(options, (request, _) =>
             new HttpResponse(200) { Headers = { new(new string('N', int.Parse(path[6..10])),
                                                    new string('v', int.Parse(path[11..]))) } },
         var path when path.StartsWith("/budget/", StringComparison.Ordinal) => Budget(request),
-        "/hold" => HttpResponse.Stream(async (body, token) =>
+        "/hold" or "/hold-fail" when request.Body.Length == 3 => HttpResponse.Stream(async (body, token) =>
         {
             await body.WriteAsync(request.Body[..1]);
-            await release.Task.WaitAsync(token);
+            await release.WaitAsync(token);
+            if (request.Path == "/hold-fail") throw new IOException("Stopped after release");
             await body.WriteAsync(request.Body[1..]);
         }, request.Body.Length),
         "/stream" or "/stream/fail" or "/stream/fixed" or "/stream/empty" or "/stream/over"

@@ -40,6 +40,29 @@ theorem fits {debit : Debit} (h : Refines debit) {capacity free live}
   rw [h]
   split <;> simp <;> omega
 
+-- Two requests can observe an exact balance without reading the counter.
+-- A refusal changes nothing. If the fitting request comes first, its debit
+-- must leave no capacity for even one more byte.
+theorem probes {debit : Debit} (h : Refines debit) (free n : Nat) :
+    (debit free (n+1) = none ∧ (debit free n).isSome = true ↔ free = n) ∧
+    ((∃ left, debit free n = some left ∧ debit left 1 = none) ↔ free = n) := by
+  unfold Refines at h
+  constructor
+  · rw [h, h]
+    split <;> split <;> simp <;> omega
+  · constructor
+    · rintro ⟨left, accepted, refused⟩
+      rw [h] at accepted refused
+      split at accepted
+      · have eq := Option.some.inj accepted
+        split at refused
+        · contradiction
+        · omega
+      · contradiction
+    · intro eq
+      subst free
+      exact ⟨0, by simp [h], by simp [h]⟩
+
 inductive Within : List Nat → List Nat → Prop
   | nil : Within [] []
   | cons {n k ns ks} : n ≤ k → Within ns ks → Within (n :: ns) (k :: ks)
@@ -65,4 +88,5 @@ example : ∃ capacity a b : Nat, a ≤ capacity ∧ b ≤ capacity ∧ capacity
 #print axioms conserved
 #print axioms fits
 #print axioms bounded
+#print axioms probes
 end BodyBudget

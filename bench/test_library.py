@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from bench.csharp.dispatch import report as dispatch_report
 from bench.csharp.writer_cost.report import report
 from bench.library import date, exchange, LINKS
 from bench.pressure import report as pressure_report
@@ -36,6 +37,16 @@ class LibraryBench(unittest.TestCase):
         for wrong in (body[:-1], body[:-1] + b"x"):
             with self.assertRaises(AssertionError):
                 exchange(io.BytesIO(head + wrong), "C#", 100, False, body)
+
+    def test_dispatch(self):
+        with (Path(__file__).parent / "csharp/dispatch.csv").open() as file:
+            rows = list(csv.DictReader(file))
+        with contextlib.redirect_stdout(io.StringIO()):
+            dispatch_report(rows)
+            for bad in (rows[:-1], rows + rows, [dict(rows[0], pending="99"), *rows[1:]],
+                        [dict(rows[0], observed_ms="0"), *rows[1:]]):
+                with self.assertRaises(ValueError):
+                    dispatch_report(bad)
 
     def test_pressure(self):
         with Path(__file__).with_name("pressure.csv").open() as file:

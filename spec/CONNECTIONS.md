@@ -121,9 +121,30 @@ sequenceDiagram
 
 [Lean](../lean/BodyBudget.lean) proves conservation and the exact admission condition over arbitrary sequences of atomic charges and releases in any order. If each live request stays within its own charge, the total decoded content fits. Release consumes one matching charge. The proof assumes the implementation actually performs these transitions. It does not establish request identity, compiler correctness or cleanup on every exit.
 
-[Admission.tla](../tla/Admission.tla) explores three competing decisions, including reads that fail and writes that finish. A decision using an old snapshot admits too much. Early return and failure to return a charge break accounting. With only the upper bound and eventual completion, the leaking server passes. See the [portable controls](../conformance#3-connect-an-implementation-to-a-proof) for assumptions and commands. The [socket checks](../tests/library/admission.py) exercise competing heads and a paused C# response. Their interleavings are samples.
+[Admission.tla](../tla/Admission.tla) explores three competing decisions, including reads that fail and writes that finish. A decision using an old snapshot admits too much. Early return and failure to return a charge break accounting. With only the upper bound and eventual completion, the leaking server passes. See the [portable controls](../conformance#3-connect-an-implementation-to-a-proof) for assumptions and commands. The [socket checks](../tests/library/admission.py) exercise competing heads and paused producers in all three public libraries. Their interleavings are samples.
 
 Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A timed-out handler can retain its input. See the [four-upload measurements](../bench/UPLOADS.md).
+
+### Can another request release a paused response?
+
+A handler can finish before its response producer does. Suppose a listener accepts at most three content bytes per request and four across all requests. Client A sends `abc`. Its producer promises three bytes and writes `a`, then waits for a signal from another handler. Releasing the charge when the first handler returns would allow too much content. Holding it forever would deny later requests.
+
+| Observation in order | What the test learns |
+| --- | --- |
+| A's client receives the first byte | The response has started. The producer must still account for two bytes. |
+| B asks to send two bytes with Expect and receives 503 | Fewer than two bytes are available. |
+| C asks for one and receives 100 | Exactly one byte was available. C keeps its reservation. |
+| A bodyless GET releases A | A zero-byte request must be able to run even with no free content budget. |
+| A sends `bc` and closes, or the producer fails and the client gets EOF after `a` | Complete and incomplete responses have different wire outcomes. Both must release the reservation. |
+| D asks for three and receives 100. E asks for one and receives 503. | Exactly three were available. A leak fails the first check. A double return fails the second. |
+
+[BodyBudget.probes](../lean/BodyBudget.lean) establishes both observations for any natural number of free bytes and any debit operation satisfying the [adapter contract](../conformance/Adapter.lean). The theorem assumes a refusal changes nothing and no other request changes the balance between probes. A passing network test cannot prove those assumptions or identify which reservation was released.
+
+There is a second resource in the experiment. A free connection slot cannot make progress if its socket event thread is blocked. In the [.NET experiment](../bench/csharp/DISPATCH.md), synchronous waits with inline completions stalled two of eight other clients on this host. One of the other six could have answered a health check throughout the stall.
+
+[Dispatch.tla](../tla/Dispatch.tla) gives one independent request a different event loop. The others share the waiting callback's loop. With weak fairness for the finite set of work actions, the normal model visits 20 states. Both a blocked event loop and a rule refusing zero-byte work at zero balance deadlock. Releasing the charge early, losing it on abort or returning it twice breaks the expected grants. Omit the invariant against excess grants and TLC accepts a double return.
+
+Replay [the same two schedules](../conformance#buffered-admission-adapter) with a new implementation. The C# adapter awaits a semaphore. Blood and Rattle occupy a test worker and allow a different worker to signal it. These fixtures require spare execution capacity. They make no progress claim if every worker waits on a request that can only run on those same workers.
 
 ### When can a reader allocate the declared size?
 

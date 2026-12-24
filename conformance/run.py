@@ -46,6 +46,20 @@ def fields(reader):
     raise ValueError("too many fields for this profile")
 
 
+def read_exact(reader, size):
+    # Unbuffered sockets can return a short read without reaching EOF.
+    first = reader.read(size)
+    if len(first) == size or not first:
+        return first
+    result = bytearray(first)
+    while len(result) < size:
+        part = reader.read(size - len(result))
+        if not part:
+            break
+        result.extend(part)
+    return bytes(result)
+
+
 def reply(reader, expected, data=None):
     status = line(reader)
     prefix = b"HTTP/1.1 %d " % expected["status"]
@@ -72,7 +86,7 @@ def reply(reader, expected, data=None):
         equal(values, [wire(value)], name)
     if data is None:
         data = wire(expected["data"])
-    actual = reader.read(len(data))
+    actual = read_exact(reader, len(data))
     if actual != data:
         mismatch = next((i for i, (a, b) in enumerate(zip(actual, data)) if a != b), len(actual))
         raise ValueError(f"wire data differs at offset {mismatch}, received {len(actual)} of {len(data)} bytes")
@@ -283,9 +297,41 @@ def pressure(case, address):
         yield label
 
 
+def admission_step(peer, reader, step, remaining):
+    # A suspended writer owns a length and the same socket until completion
+    # or EOF. Never consume bytes from another connection to finish it.
+    if remaining is not None:
+        if "quietMs" in step:
+            if select.select([peer], [], [], step["quietMs"]/1000)[0]:
+                raise ValueError("producer advanced or closed before release")
+            return remaining
+        if step.get("abort") is not True:
+            if "finish" not in step:
+                raise ValueError("expected producer completion or abort")
+            data = wire(step["finish"])
+            equal(len(data), remaining, "outstanding length")
+            equal(read_exact(reader, len(data)), data, "producer suffix")
+    else:
+        if "send" not in step:
+            raise ValueError("no pending producer")
+        peer.sendall(wire(step["send"]))
+        if step.get("endInput"):
+            peer.shutdown(socket.SHUT_WR)
+        expected = step["expect"]
+        if "prefix" in expected:
+            data = wire(expected["prefix"])
+            if not 0 < len(data) < expected["length"]:
+                raise ValueError("expected a proper response prefix")
+            reply(reader, expected, data)
+            return expected["length"] - len(data)
+        reply(reader, expected)
+        if expected["status"] == 100:
+            return None
+    equal(reader.read(1), b"", "EOF")
+    return 0
+
+
 def admission(case, address):
-    # The next step starts only after the previous status has been observed.
-    # A 100 leaves that connection live, a final response must end in EOF.
     live = {}
     with ExitStack() as stack:
         for index, step in enumerate(case["steps"], 1):
@@ -293,19 +339,17 @@ def admission(case, address):
             try:
                 if key not in live:
                     peer = stack.enter_context(socket.create_connection(address, TIMEOUT))
-                    reader = stack.enter_context(peer.makefile("rb"))
-                    live[key] = peer, reader
-                peer, reader = live[key]
-                peer.sendall(wire(step["send"]))
-                if step.get("endInput"):
-                    peer.shutdown(socket.SHUT_WR)
-                expected = step["expect"]
-                reply(reader, expected)
-                if expected["status"] != 100:
-                    equal(reader.read(1), b"", "EOF")
+                    # A read-ahead buffer could hide bytes during the quiet check.
+                    reader = stack.enter_context(peer.makefile("rb", buffering=0))
+                    live[key] = peer, reader, None
+                peer, reader, remaining = live[key]
+                left = admission_step(peer, reader, step, remaining)
+                if left == 0:
                     del live[key]
                     reader.close()
                     peer.close()
+                else:
+                    live[key] = peer, reader, left
             except Exception as exc:
                 raise ValueError(f"step {index} on {key}: {exc}") from exc
         equal(list(live), [], "unfinished uploads")

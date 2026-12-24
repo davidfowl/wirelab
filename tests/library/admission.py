@@ -68,7 +68,6 @@ if __name__ == "__main__":
         with server(command + [str(port)], port):
             for _ in range(32):
                 compete(("127.0.0.1", port))
-            if name == "csharp":
-                paused_writer(("127.0.0.1", port))
-                print(name, "held request charge through asynchronous response")
+            paused_writer(("127.0.0.1", port))
+            print(name, "held request charge through paused response")
             print(name, "32 overlapping pairs each admitted exactly one request")

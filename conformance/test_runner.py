@@ -8,7 +8,7 @@ from unittest.mock import patch
 import framing
 import suite
 
-from run import CASES, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
+from run import CASES, admission_step, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
 
 
 class ObserverTests(unittest.TestCase):
@@ -74,6 +74,41 @@ class ObserverTests(unittest.TestCase):
                                 (final + b"\r\n", deny)):
             with self.subTest(image=image), self.assertRaises(ValueError):
                 reply(io.BytesIO(image), expected)
+
+    def test_producer_release(self):
+        class SplitReader(io.BytesIO):
+            def read(self, n=-1):
+                return super().read(min(n, 1))
+
+        ok = self.cases["admission.producer"]["steps"]
+        fail = self.cases["admission.producer-abort"]["steps"]
+        self.assertEqual(ok[5]["finish"], "bc")
+        self.assertTrue(fail[5]["abort"])
+        for step, data in ((ok[5], b"bc"), (fail[5], b"")):
+            self.assertEqual(admission_step(None, SplitReader(data), step, 2), 0)
+            with self.assertRaises(ValueError):
+                admission_step(None, SplitReader(data + b"!"), step, 2)
+        for wrong in (b"b", b"cb", b""):
+            with self.assertRaises(ValueError):
+                admission_step(None, SplitReader(wrong), ok[5], 2)
+        with self.assertRaisesRegex(ValueError, "outstanding length"):
+            admission_step(None, SplitReader(b"bc"), ok[5], 3)
+
+    def test_early_producer(self):
+        steps = self.cases["admission.producer"]["steps"]
+        head = b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\n\r\n"
+        for extra in (b"", b"b"):
+            a, b = socket.socketpair()
+            with a, b, a.makefile("rb", buffering=0) as reader:
+                a.settimeout(1)
+                b.sendall(head + b"a" + extra)
+                left = admission_step(a, reader, steps[0], None)
+                self.assertEqual(left, 2)
+                if not extra:
+                    self.assertEqual(admission_step(a, reader, {"quietMs": 0}, left), left)
+                    b.shutdown(socket.SHUT_WR)
+                with self.assertRaisesRegex(ValueError, "before release"):
+                    admission_step(a, reader, {"quietMs": 0}, left)
 
     def test_requires_framing(self):
         expected = self.cases["stream.fixed"]["expect"][0]

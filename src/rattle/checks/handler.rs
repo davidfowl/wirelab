@@ -1,6 +1,14 @@
 use http11::{Request, Response, Server, ServerOptions};
+use std::sync::{Arc, Condvar, Mutex};
 
-fn handle(request: Request) -> Response {
+// Test-only gate. The observer releases each paused producer on a separate
+// connection and terminates the process if the listener cannot make progress.
+struct Gate {
+    open: Mutex<bool>,
+    changed: Condvar,
+}
+
+fn handle(request: Request, gate: &Arc<Gate>) -> Response {
     let mut response = Response::new(200, Vec::new());
     let (name, value) = match request.path() {
         path if path.starts_with("/tails/") => {
@@ -77,6 +85,24 @@ fn handle(request: Request) -> Response {
             if trailers { response.trailers.push(("X-End".to_owned(), b"yes".to_vec())); }
             return response;
         }
+        "/hold" | "/hold-fail" if request.body.len() == 3 => {
+            let gate = gate.clone();
+            return Response::stream(200, Some(3), move |body| {
+                body.write(&request.body[..1])?;
+                // No store or transport lock spans the application wait.
+                {
+                    let mut open = gate.changed.wait_while(gate.open.lock().unwrap(), |v| !*v).unwrap();
+                    *open = false;
+                }
+                if request.path() == "/hold-fail" { return Err(std::io::ErrorKind::Other.into()); }
+                body.write(&request.body[1..])
+            });
+        }
+        "/release" => {
+            *gate.open.lock().unwrap() = true;
+            gate.changed.notify_one();
+            return response;
+        }
         "/length" => ("CoNtEnT-LeNgTh", "3"),
         "/coding" => ("Transfer-Encoding", "chunked"),
         "/newline" => ("X-Test", "a\r\nb"),
@@ -100,5 +126,6 @@ fn handle(request: Request) -> Response {
 fn main() -> std::io::Result<()> {
     let port = std::env::args().nth(1).unwrap();
     let options = ServerOptions { max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4, ..ServerOptions::default() };
-    Server::bind(&format!("127.0.0.1:{port}"), options)?.serve(handle)
+    let gate = Arc::new(Gate { open: Mutex::new(false), changed: Condvar::new() });
+    Server::bind(&format!("127.0.0.1:{port}"), options)?.serve(|request| handle(request, &gate))
 }

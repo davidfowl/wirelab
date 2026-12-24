@@ -4,7 +4,7 @@ Take one rule from the specification, make it observable at the application boun
 
 For a selector you can already call, [check all 48 framing decisions](#check-a-framing-decision-before-opening-a-socket) with Lean before you have a working transport.
 
-This is a starter suite. It checks 43 behaviors across nine profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks 45 behaviors across nine profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -64,7 +64,7 @@ python conformance/suite.py conformance/project.json --require client \
   --require-all-for ".NET 11" --require-all-for Blood --require-all-for "Native Rattle" > coverage.json
 ```
 
-Each public library covers 137 schedules, including eleven for streaming output and two for output pressure. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+Each public library covers 139 schedules, including eleven for streaming output, four for admission and two for output pressure. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
@@ -112,7 +112,19 @@ Use the same port convention. Give the listener at least three available connect
 
 For this optional policy, reserve the declared length for fixed uploads and three bytes for chunked uploads. Refuse individual oversize declarations with 413. If the charge would exceed the shared budget, send 503 immediately, even without Expect. Both refusals require zero length and connection close. A grant with Expect sends 100 before reading the body. Keep the reservation through response completion or abort. Return 400 and close on incomplete input or decoding failure.
 
-Each step in [cases.json](cases.json) sends bytes to a named peer. The first occurrence opens a socket. `endInput` half-closes its sending side. A 100 keeps the socket open for a later step. A final reply must be followed by EOF. All observations happen before the next step, so no sleeps determine who obtained capacity. The first schedule has 16 steps and the second has 10. A server can implement RFC 9110 with another overload policy. Report that choice separately.
+The [cases](cases.json) name each connection. The first occurrence opens a socket. `endInput` half-closes its sending side. A 100 keeps it live. A complete final response must be followed by EOF. The overlap and input-failure schedules use only `/ok`. Run just one with `--case admission.overlap` or `--case admission.release`.
+
+The two producer schedules add an application gate. Implement these three paths in the adapter. Use the public response API and keep the gate outside any lock needed by the other handlers.
+
+| Request | Handler behavior |
+| --- | --- |
+| POST /hold with `abc` | Start 200 with Content-Length 3 and Connection close. Write and flush the first byte `a`. Wait for one release, then write `bc` and finish. |
+| POST /hold-fail with `abc` | Start and wait identically. After release, fail the producer. The connection must end immediately after `a`. |
+| GET /release | Signal exactly one waiting producer. Return 200 with zero length and close. Reset the gate between waits. |
+
+The observer reads the head and `prefix`. It then asks for two bytes of capacity and expects refusal. A one-byte request must still receive 100. Keep it outstanding. Check silence on the writer for `quietMs`, then send the bodyless release even though free capacity is zero. The observer requires `finish` to supply exactly the missing bytes, or `abort` to leave the response incomplete. A three-byte charge must now fit and an extra byte must fail. Finally finish both outstanding uploads.
+
+If your application can suspend, use an asynchronous wait. A synchronous wait on a shared socket thread can strand the very request that must release it. This profile exercises a local policy. The quiet window samples the wait. It cannot tell whether the entire response had been buffered privately or prove the duration of a real scheduler delay.
 
 ### Output pressure adapter
 
@@ -199,6 +211,7 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 | duplex.stall, duplex.stop, duplex.short, duplex.hint, duplex.early-ok | [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) recommends monitoring for errors. Stopping on every concurrent 4xx and 5xx is a stricter local policy. | [UploadPolicy](../lean/UploadPolicy.lean) separates delivery from reuse. [Duplex](../tla/Duplex.tla) checks bounded interleavings. The early 200 case goes beyond this model. |
 | expect.* | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits a finite wait. [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) controls closure. | [ContinueWait.exactly](../lean/ContinueWait.lean) characterizes permission to start. [TimedContinue](../tla/TimedContinue.tla) checks races with the timer. |
 | pressure.progress | [RFC 9112 §§9.3.2 and 9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2) cover response order and concurrency. Independent progress, the slot bound and queueing at capacity are local policies. | [Pressure](../lean/Pressure.lean) covers the paused interval. [TLC](../tla/Pressure.tla) explores recovery and disconnect. Real-time scheduling remains open. |
+| admission.producer, admission.producer-abort | [RFC 9112 §§6.3 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-8) distinguish completed from truncated output. Holding a charge until the producer finishes or fails is a local policy. | [BodyBudget.probes](../lean/BodyBudget.lean) characterizes the balance seen by consecutive probes. [Dispatch](../tla/Dispatch.tla) tests whether a release request can run. |
 | admission.overlap, admission.release | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits an immediate final response. [§15.6.4](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) describes temporary overload. Exact charging is local policy. | [BodyBudget.fits](../lean/BodyBudget.lean) assumes atomic debits and one release per live charge. [Admission](../tla/Admission.tla) tests what happens if a caller breaks those assumptions. |
 
 ## 3. Connect an implementation to a proof
@@ -267,6 +280,8 @@ The TLC command needs Java and the jar pinned by SHA-256 in [check.py](check.py)
 [TimedContinue.cfg](../tla/TimedContinue.cfg) uses two ticks, two interim slots and seven origin scripts. A 200 waits for an upload, a 417 can arrive independently and the timer can expire during a head. With weak fairness for work as a whole, TLC finds 120 states and checks progress, deadlock, single release, the deadline and release reasons. The four controls send again after a late grant, fire inside a partial head, send on 103 or reset the timer on 103. Replay the first three with `expect.silent`, `expect.partial` and `expect.grant`. The deadline control needs a local clock test for precise replay. The model ends on a final head or quota failure. It assumes the origin finishes each started head and omits real time and body framing.
 
 For output pressure, replace the grant condition in [PressureAdapter.lean](PressureAdapter.lean). Assume B has a spare slot and finite work, and that A stops consuming bytes. The scheduler can prefer A until its remaining output fits or the available send window fills. At that point B must be able to advance. [Pressure.enabledIff](../lean/Pressure.lean) proves that this condition is necessary and sufficient to avoid a stuck pending state in this model. Given continued work, the checker derives a bound of `min(size, window) − queued + remaining` abstract steps. Try `Pressure.serial` as the gate. When the window is smaller than the output, the stalled state has no step. Relate actual locks, queue ownership and dispatch to the model separately. The bound excludes scheduler delays, competing arrivals and retries.
+
+[Dispatch.cfg](../tla/Dispatch.cfg) starts with a three-byte reservation against four bytes. One request can use another event loop. The rest share the waiting producer's loop. With weak fairness for work as a whole the normal model visits 20 states. Blocking the loop or refusing a zero-byte request at zero capacity deadlocks. Early release, a leak after abort and a double return break the expected decisions. Drop the check for an extra grant and the double return passes in 20 states. The Lean checker derives `candidateProbes` from your debit rule. A refusal for n+1 followed by a grant for n identifies exactly n free bytes. Granting n followed by refusing one also works. Both arguments assume no unrelated changes, one correct debit per grant and refusals that leave capacity unchanged.
 
 [Pressure.cfg](../tla/Pressure.cfg) leaves two slots after accounting for the other live clients. With four units left to send, one unit of window and weak fairness for work as a whole, [TLC](../tla/Pressure.tla) visits 28 states. A serialized dispatcher and a slot leaked on abort each deadlock. Early publication breaks response order. Overbooking breaks capacity. Omitting capacity lets the overbooking model pass in 58 states. Replay with `pressure.progress` and a slot count. The model abstracts completion as draining the ordered output. The observer does not require C's bytes to wait for A's application to read the last byte.
 

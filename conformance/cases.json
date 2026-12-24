@@ -430,6 +430,40 @@
       ]
     },
     {
+      "id": "admission.producer",
+      "rfc": ["9110#10.1.1", "9110#15.6.4", "9112#6.3", "9112#8", "9112#9.3"],
+      "rule": "Keep the request charged while its writer waits. Return capacity after exact completion.",
+      "steps": [
+        {"peer": "A", "send": "POST /hold HTTP/1.1\r\nHost: example.org\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc", "expect": {"status": 200, "length": 3, "prefix": "a", "fields": {"connection": "close"}}},
+        {"peer": "B", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 503, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "C", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 1\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "A", "quietMs": 60},
+        {"peer": "R", "send": "GET /release HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n", "expect": {"status": 200, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "A", "finish": "bc"},
+        {"peer": "D", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 3\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "E", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 1\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 503, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "C", "send": "c", "expect": {"status": 200, "length": 1, "data": "c", "fields": {"connection": "close"}}},
+        {"peer": "D", "send": "xyz", "expect": {"status": 200, "length": 3, "data": "xyz", "fields": {"connection": "close"}}}
+      ]
+    },
+    {
+      "id": "admission.producer-abort",
+      "rfc": ["9110#10.1.1", "9110#15.6.4", "9112#6.3", "9112#8", "9112#9.3"],
+      "rule": "A failed producer must close after one byte and return the charge.",
+      "steps": [
+        {"peer": "A", "send": "POST /hold-fail HTTP/1.1\r\nHost: example.org\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc", "expect": {"status": 200, "length": 3, "prefix": "a", "fields": {"connection": "close"}}},
+        {"peer": "B", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 503, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "C", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 1\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "A", "quietMs": 60},
+        {"peer": "R", "send": "GET /release HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n", "expect": {"status": 200, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "A", "abort": true},
+        {"peer": "D", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 3\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 100}},
+        {"peer": "E", "send": "POST /ok HTTP/1.1\r\nHost: example.org\r\nContent-Length: 1\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n", "expect": {"status": 503, "length": 0, "data": "", "fields": {"connection": "close"}}},
+        {"peer": "C", "send": "c", "expect": {"status": 200, "length": 1, "data": "c", "fields": {"connection": "close"}}},
+        {"peer": "D", "send": "xyz", "expect": {"status": 200, "length": 3, "data": "xyz", "fields": {"connection": "close"}}}
+      ]
+    },
+    {
       "id": "admission.release",
       "rfc": ["9110#10.1.1", "9110#15.6.4", "9112#9.3"],
       "rule": "Incomplete input and decoding errors must return capacity before the server closes. A fresh full charge must then fit.",

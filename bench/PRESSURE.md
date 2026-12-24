@@ -19,7 +19,7 @@ The table shows medians across four pairs per configuration. Read each arrow as 
 | Rattle | 53.49 → 61.90 | 1,119.83 → 1,867.13 | 1.77 → 2.27 | 3,801,168 |
 | C# inline | 169.48 → 182.18 | 2,326.75 → 2,015.01 | 36.01 → 35.94 | 3,792,976 |
 
-[Raw measurements](pressure.csv) contain 32,768 timed requests. CPU varied widely. For example, with a paused reader the default .NET process used 191–1,203 µs per request and the inline configuration used 103–287. Several medians improve with an extra client. No improvement from slowing a reader follows from these short runs. The [socket dispatch setting](csharp/writer_cost) still needs a test with an application handler that blocks the event thread. The library default is unchanged.
+[Raw measurements](pressure.csv) contain 32,768 timed requests. CPU varied widely. For example, with a paused reader the default .NET process used 191–1,203 µs per request and the inline configuration used 103–287. Several medians improve with an extra client. No improvement from slowing a reader follows from these short runs. A [separate experiment](csharp/DISPATCH.md) found that a blocking callback can stall other clients with inline completions. The library default is unchanged.
 
 ## What the experiment holds constant
 
