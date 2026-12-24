@@ -2,6 +2,11 @@
 import argparse
 import subprocess
 
+if __package__:
+    from . import upgrade_fields
+else:
+    import upgrade_fields
+
 HINT = b"HTTP/1.1 103 Early Hints\r\nX-Interim: 1\r\n\r\n"
 SWITCH = b"HTTP/1.1 101 Switching Protocols\r\n"
 OPTION = b"Connection: keep-alive, UpGrAdE\r\n"
@@ -35,6 +40,18 @@ def status_cases():
 def schedules():
     yield from boundary_cases()
     yield from status_cases()
+    yield from field_cases()
+
+
+def field_cases():
+    for row in upgrade_fields.cases():
+        head = SWITCH + OPTION + row.wire() + b"\r\n"
+        data = head + OPAQUE
+        for width in (1, len(data)):
+            count = len(head) if width == 1 else len(data)
+            ok = row.client == "101"
+            yield (f"fields.{row.name} width={width}", "upgrade", width, data, row.client,
+                   count if ok else None, OPAQUE if ok else b"")
 
 
 def boundary_cases():

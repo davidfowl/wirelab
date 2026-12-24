@@ -4,6 +4,11 @@ from dataclasses import dataclass
 from itertools import product
 import subprocess
 
+if __package__:
+    from . import upgrade_fields
+else:
+    import upgrade_fields
+
 TUNNEL = b"CONNECT origin.test:443 HTTP/1.1\r\n"
 GET = b"GET /chat HTTP/1.1\r\n"
 HOST = b"Host: origin.test:443\r\n"
@@ -110,6 +115,18 @@ def schedules():
             yield Case(f"{label} width={width}", "accept", width, data, status, calls)
 
     yield from decisions()
+    yield from field_cases()
+
+
+def field_cases():
+    for row in upgrade_fields.cases():
+        head = GET + HOST + NOMINATE + row.wire() + b"\r\n"
+        ok = row.server == 101
+        data = head + (PAYLOAD if ok else b"")
+        for width in (1, len(data)):
+            count = len(head) if width == 1 else len(data)
+            yield Case(f"fields.{row.name} width={width}", "accept", width, data, row.server,
+                       int(row.server != 400), count if ok else -1, PAYLOAD if ok else b"")
 
 
 def observe(case, line):

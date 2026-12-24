@@ -24,6 +24,7 @@ Start with one decision. Write down the expected outcome before running the libr
 
 | Question | Observation to expose | Worked example |
 |---|---|---|
+| Can joining two field lines change the outcome? | Count empty list members across the whole head. | [How a seven-byte change passed 3,363 handoff tests](spec/HANDOFF.md#can-a-line-break-change-the-decision) |
 | Can the server switch protocols? | Count the callbacks and record how many bytes were flushed before the first callback. | [Two GET requests that differ by one field](spec/HANDOFF.md#can-a-server-select-an-unoffered-protocol) |
 | Does the client recognize every successful CONNECT? | Record the status and which reader receives the next byte. | [How 841 passing tests missed status 299](spec/HANDOFF.md#what-did-841-handoff-tests-miss) |
 | Did queued work run after shutdown? | Count handler calls even when the response and EOF look correct. | [From a host counter to Lean, Rattle and TLA+](spec/SHUTDOWN.md) |

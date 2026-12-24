@@ -12,7 +12,8 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-MODULES = ("Handoff", "Relay", "HandoffReads", "Upgrade", "HandoffDecision", "ServerHandoff", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
+MODULES = ("Handoff", "Relay", "HandoffReads", "Upgrade", "HandoffDecision", "ServerHandoff",
+           "Sections", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "ClientReuse", "ClientBoundary", "ReadEnd", "ClientWindow", "Duplex", "UploadPolicy",
            "Expect", "ContinueWait", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown")
 TLC = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
@@ -23,7 +24,7 @@ def export(path):
     files += [f"tla/{name}.{ext}" for name in ("Switch", "Reuse", "Admission", "Duplex", "TimedContinue", "Pressure", "Dispatch", "Shutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
-              ("README.md", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
+              ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
@@ -32,19 +33,24 @@ def export(path):
     print(path, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, action, handoff, server_handoff):
+def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, action, handoff, server_handoff, upgrade):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
                                 text=True, cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "HandoffReads"):
-            claims = ("serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
+        if name in ("Check", "ShutdownDecision", "ClientBoundary", "ReadEnd", "HandoffReads", "UpgradeFields", "UpgradeControl"):
+            claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
             if name == "ShutdownDecision":
                 claims = ("ShutdownDecision.actions", "ShutdownDecision.preserves")
+            if name == "UpgradeControl":
+                claims = ("UpgradeControl.fresh", "UpgradeControl.split", "UpgradeControl.rejected")
+            if name == "UpgradeFields":
+                claims = ("UpgradeFields.join", "UpgradeFields.accumulate", "UpgradeFields.repeated",
+                          "UpgradeFields.exact", "UpgradeFields.compose", "UpgradeFields.combine", "UpgradeFields.roles")
             if name == "HandoffReads":
                 claims = ("HandoffReads.partition", "HandoffReads.ownership", "HandoffReads.refused")
             if name == "ReadEnd":
@@ -61,6 +67,10 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
     for name in MODULES:
         shutil.copyfile(ROOT / "lean" / (name + ".lean"), work / (name + ".lean"))
         compile_module(name)
+    shutil.copyfile(upgrade, work / "UpgradeAdapter.lean")
+    compile_module("UpgradeAdapter")
+    shutil.copyfile(HERE / "UpgradeControl.lean", work / "UpgradeControl.lean")
+    compile_module("UpgradeControl")
     shutil.copyfile(server_handoff, work / "ServerHandoffAdapter.lean")
     compile_module("ServerHandoffAdapter")
     shutil.copyfile(handoff, work / "HandoffAdapter.lean")
@@ -94,6 +104,14 @@ import PressureAdapter
 import ShutdownAdapter
 import HandoffAdapter
 import ServerHandoffAdapter
+import UpgradeAdapter
+
+def upgradeRoles := UpgradeFields.roles (read := UpgradeCandidate.read) UpgradeCandidate.refines
+  (server := ServerCandidate.eligible) (client := HandoffCandidate.gate)
+  ServerCandidate.refines HandoffCandidate.refines
+def upgradeCombine := UpgradeFields.combine (read := UpgradeCandidate.read) UpgradeCandidate.refines
+#print axioms upgradeRoles
+#print axioms upgradeCombine
 
 def serverHandoff := ServerHandoff.owner (gate := ServerCandidate.eligible) ServerCandidate.refines
 #print axioms serverHandoff
@@ -216,9 +234,11 @@ def handoff_oracle(work):
     from handoff import status_cases
     from server_handoff import decisions
 
-    def compare(module, expected, label):
+    import upgrade_fields
+
+    def compare(module, expected, label, data=""):
         shutil.copyfile(HERE / module, work / module)
-        run = subprocess.run(["lean", "--run", module], cwd=work,
+        run = subprocess.run(["lean", "--run", module], cwd=work, input=data,
                              env=dict(os.environ, LEAN_PATH=str(work)), text=True, timeout=120,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if run.returncode:
@@ -233,6 +253,12 @@ def handoff_oracle(work):
             "CONNECT and Upgrade status decisions")
     compare("ServerHandoffStatus.lean", (f"{c.name} {c.status}" for c in decisions()),
             "server handoff decisions")
+    rows = list(upgrade_fields.cases())
+    # Pass only the actual field-value octets. The oracle receives no
+    # item classifications, line counts, expected decisions or case names.
+    data = "".join(" ".join(",".join(map(str, v)) or "-" for v in row.values) + "\n" for row in rows)
+    compare("UpgradeOracle.lean", (f"{row.server} {row.client}" for row in rows),
+            "raw Upgrade field lists for both roles", data)
 
 
 def eof_oracle(work):
@@ -495,6 +521,7 @@ if __name__ == "__main__":
     parser.add_argument("--client-adapter", type=Path, help="check a local Lean model of client reuse")
     parser.add_argument("--reuse-adapter", type=Path, help="check a local post-framing reuse decision")
     parser.add_argument("--server-handoff-adapter", type=Path, help="check a server eligibility decision")
+    parser.add_argument("--upgrade-adapter", type=Path, help="check a per-field Upgrade reader for both roles")
     parser.add_argument("--handoff-adapter", type=Path, help="check a local CONNECT and Upgrade decision")
     parser.add_argument("--upload-adapter", type=Path, help="check a local Lean model of stopping an upload")
     parser.add_argument("--continue-adapter", type=Path, help="check a local Lean model of Expect decisions")
@@ -508,7 +535,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         if any((args.lean, args.adapter, args.client_adapter, args.reuse_adapter, args.upload_adapter, args.handoff_adapter,
-                args.server_handoff_adapter, args.continue_adapter, args.pressure_adapter, args.shutdown_adapter, args.shutdown_action)):
+                args.server_handoff_adapter, args.upgrade_adapter, args.continue_adapter, args.pressure_adapter, args.shutdown_adapter, args.shutdown_action)):
             proofs(work, args.adapter or HERE / "Adapter.lean", args.client_adapter or HERE / "ClientAdapter.lean",
                    args.reuse_adapter or HERE / "ReuseAdapter.lean",
                    args.upload_adapter or HERE / "UploadAdapter.lean",
@@ -517,9 +544,11 @@ if __name__ == "__main__":
                    args.shutdown_adapter or HERE / "ShutdownAdapter.lean",
                    args.shutdown_action or HERE / "ShutdownAction.lean",
                    args.handoff_adapter or HERE / "HandoffAdapter.lean",
-                   args.server_handoff_adapter or HERE / "ServerHandoffAdapter.lean")
-        if args.lean:
+                   args.server_handoff_adapter or HERE / "ServerHandoffAdapter.lean",
+                   args.upgrade_adapter or HERE / "UpgradeAdapter.lean")
+        if args.lean or args.upgrade_adapter:
             handoff_oracle(work)
+        if args.lean:
             eof_oracle(work)
             client_control(work)
         if args.tlc:

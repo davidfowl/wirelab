@@ -1,4 +1,4 @@
-"""Check the assembled .NET server decision and isolate two handoff mistakes."""
+"""Check the assembled .NET server decision and isolate handoff and field parsing mistakes."""
 from pathlib import Path
 import os
 import re
@@ -9,7 +9,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from conformance import server_handoff
+from conformance import handoff, server_handoff
+from verification import upgrade_quota
 
 INSPECT = ROOT / "verification/inspect/bin/Release/net11.0/Inspect.dll"
 CHECKS = Path("tests/library/csharp")
@@ -100,6 +101,57 @@ theorem missingNomination :
             print("Rejected changed server at", error)
         else:
             raise AssertionError("Changed server passed " + name)
+
+    source.write_text(original)
+    check_quota(work, baseline)
+
+
+def check_quota(work, baseline):
+    # Reset the empty-member budget at each field boundary. The downstream
+    # decision still sees the same matching protocol and the same nomination.
+    source = work / "src/csharp/Negotiation.cs"
+    original = source.read_text()
+    start = "public void Upgrade(ReadOnlySpan<char> list, string? supported) {"
+    if original.count(start) != 1:
+        raise ValueError("Missing Upgrade accumulator")
+    source.write_text(original.replace(start, start + "\n            emptyProtocols = 0;"))
+    subprocess.run(["dotnet", "build", "-c", "Release"], cwd=work / CHECKS, check=True, timeout=180)
+    if gate(work / OUT / "Http11.dll") != baseline:
+        raise AssertionError("Unexpected change to server eligibility")
+    print("Resetting the quota preserved every instruction in the server eligibility helper.")
+    upgrade_quota.export(work, ROOT / OUT / "Http11.dll", work / OUT / "Http11.dll")
+    for module in ("Policy", "Selector", "Sections", "StrictLine", "SectionWire", "FieldWire",
+                   "HandoffDecision", "UpgradeFields", "UpgradeControl", "UpgradeBytes",
+                   "UpgradeIL", "QuotaBytes"):
+        if module not in ("UpgradeBytes", "QuotaBytes"):
+            directory = "conformance" if module == "UpgradeControl" else "lean"
+            shutil.copy(ROOT / directory / (module + ".lean"), work)
+        compile_lean(work, module)
+    shutil.copy(ROOT / "lean/UpgradeQuotaIL.lean", work)
+    compile_lean(work, "UpgradeQuotaIL", "UpgradeQuotaIL.decoded", "UpgradeQuotaIL.counts",
+                 "UpgradeQuotaIL.many", "UpgradeQuotaIL.agreement", "UpgradeQuotaIL.lostQuota")
+
+    name = "fields.empty.17.split width=1"
+    for module, flag, message in (
+        (handoff, "--handoff", "expected failed, got 101"),
+        (server_handoff, "--server-handoff", "wrong HTTP handler count"),
+    ):
+        def label(case):
+            return case.name if module is server_handoff else case[0]
+
+        command = ["dotnet", str(work / OUT / "Checks.dll"), flag]
+        previous = [case for case in module.schedules() if not label(case).startswith("fields.")]
+        print(flag, "quota reset passed", module.check(command, previous), "earlier schedules.")
+        [row] = [case for case in module.field_cases() if label(case) == name]
+        module.check(["dotnet", str(ROOT / OUT / "Checks.dll"), flag], [row])
+        try:
+            module.check(command, [row])
+        except ValueError as error:
+            if str(error) != f"{name}: {message}":
+                raise
+            print(flag, "rejected quota reset at", error)
+        else:
+            raise AssertionError("Missed per-line quota reset in " + flag)
 
 
 if __name__ == "__main__":

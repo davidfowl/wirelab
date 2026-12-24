@@ -11,6 +11,7 @@ import handoff
 import server_handoff
 import run
 import window
+import upgrade_fields
 
 
 def require(condition, message):
@@ -145,6 +146,7 @@ def report(manifest, vectors, required, full=(), reads=(), switches=(), server_s
                 shutdownSha256=digest(Path(run.__file__).with_name("shutdown.py").read_bytes()),
                 observerSha256=digest(Path(run.__file__).read_bytes()), suiteSha256=digest(Path(__file__).read_bytes()),
                 windowSha256=digest(Path(window.__file__).read_bytes()),
+                upgradeFieldsSha256=digest(Path(upgrade_fields.__file__).read_bytes()),
                 serverHandoffSha256=digest(Path(server_handoff.__file__).read_bytes()),
                 requireServerHandoffFor=sorted(set(server_switches)), serverHandoffs=servers,
                 passedServerHandoffSchedules=sum(row["passedSchedules"] for row in servers.values()),

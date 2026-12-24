@@ -193,6 +193,7 @@ if (args is ["allow",var path]) {
     return;
 }
 
+bool upgradeFields = args is ["upgrade-fields", _];
 bool fixtureHeader=args is ["fixture-header",_];
 bool buffered=args is ["buffered-body",_];
 bool declaration=args is ["declaration" or "declaration-caller",_];
@@ -202,10 +203,17 @@ bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool dispatch=args is ["RequestOnce" or "RequestLine" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "SwitchAsync",_];
-var asm=Assembly.LoadFile(Path.GetFullPath(fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
+var asm=Assembly.LoadFile(Path.GetFullPath(upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
-if (fixtureHeader) {
+if (upgradeFields) {
+    var negotiation = asm.GetType("Wire+Negotiation", true)!;
+    method = negotiation.GetMethod("Upgrade", BindingFlags.Instance | BindingFlags.Public)!;
+    if (!negotiation.IsValueType || method.IsGenericMethod || method.ReturnType != typeof(void) ||
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(ReadOnlySpan<char>), typeof(string)}) ||
+        !BitConverter.IsLittleEndian)
+        throw new InvalidDataException("Unexpected Upgrade reader");
+} else if (fixtureHeader) {
     var endpoint = asm.GetType("FixtureApplication", true)!;
     method = endpoint.GetMethod("ObserveHeader", BindingFlags.Public | BindingFlags.Instance)!;
     if (!endpoint.IsSealed || method.GetBaseDefinition().DeclaringType != asm.GetType("ServerApplication", true) ||
@@ -288,6 +296,19 @@ for(int pc=0;pc<bytes.Length;) {
     }
     rows.Add(new {start,end,name=op.Name,flow=op.FlowControl.ToString(),targets,symbol});
     pc=end;
+}
+if (upgradeFields) {
+    var counter = method.DeclaringType!.GetField("emptyProtocols", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    if (counter.FieldType != typeof(int) || counter.Module != method.Module)
+        throw new InvalidDataException("Unexpected Upgrade quota");
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        bytes = Convert.ToHexString(bytes), rows, counter = counter.MetadataToken,
+        handlers = body.ExceptionHandlingClauses.Select(c => new {
+            kind = c.Flags.ToString(), c.TryOffset, c.TryLength, c.HandlerOffset, c.HandlerLength
+        }),
+        locals = body.LocalVariables.Select(v => v.LocalType.FullName)
+    }));
+    return;
 }
 var roots=new List<int> {0};
 foreach(var clause in body.ExceptionHandlingClauses) {

@@ -11,9 +11,48 @@ import handoff
 import server_handoff
 import shutdown
 import suite
+import upgrade_fields
 import window
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_request, quiet, reply, upload_bytes, wire
+
+
+class UpgradeFieldTests(unittest.TestCase):
+    def test_both_roles_receive_the_same_values(self):
+        rows = list(upgrade_fields.cases())
+        self.assertEqual(len(rows), 334)
+        self.assertEqual(len({r.name for r in rows}), len(rows))
+        clients = list(handoff.field_cases())
+        servers = list(server_handoff.field_cases())
+        self.assertEqual(len(clients), 2 * len(rows))
+        self.assertEqual(len(servers), len(clients))
+        for i, row in enumerate(rows):
+            wire = b"".join(b"Upgrade:" + value + b"\r\n" for value in row.values) + b"\r\n"
+            for j in (2*i, 2*i+1):
+                name, _, width, data, status, count, _ = clients[j]
+                server = servers[j]
+                self.assertEqual(data, handoff.SWITCH + handoff.OPTION + wire + handoff.OPAQUE)
+                request = server_handoff.GET + server_handoff.HOST + server_handoff.NOMINATE + wire
+                self.assertEqual(server.data, request + (server_handoff.PAYLOAD if row.server == 101 else b""))
+                self.assertEqual((width, server.width), (1, 1) if j % 2 == 0 else (len(data), len(server.data)))
+                self.assertEqual((name, server.name), (f"fields.{row.name} width={width}",
+                                                       f"fields.{row.name} width={server.width}"))
+                self.assertEqual((status, server.status), (row.client, row.server))
+                self.assertEqual(count is not None, status == "101")
+                self.assertEqual(server.transfer >= 0, server.status == 101)
+
+    def test_charge_and_role_boundaries(self):
+        rows = {r.name: r for r in upgrade_fields.cases()}
+        for count in (15, 16, 17):
+            one, two = (rows[f"empty.{count}.{kind}"] for kind in ("single", "split"))
+            self.assertEqual(b",".join(two.values), one.values[0])
+            self.assertEqual(one.values[0], b"," * count + b"chat/Ab")
+            for row in (one, two):
+                self.assertEqual((row.server, row.client), (400, "failed") if count == 17 else (101, "101"))
+        for name, expected in (("list.mm.1", (101, "failed")), ("list.em.1", (101, "101")),
+                               ("list.xm.0", (101, "failed")), ("list.x.0", (403, "failed")),
+                               ("no-version", (400, "failed"))):
+            self.assertEqual((rows[name].server, rows[name].client), expected)
 
 
 class HandoffTests(unittest.TestCase):

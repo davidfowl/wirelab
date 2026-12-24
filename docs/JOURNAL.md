@@ -1680,3 +1680,13 @@ We changed the Blood helper to read nomination twice. The original and changed c
 Adding a field to the request also moved the offsets in an existing client check. We had to review the [client call site](../verification/ir/accept_switch_call.template) even though its rule was unchanged. This is the maintenance cost of checking a compiler's concrete layout. Keep the shared predicate, executable examples and observation format independent of those offsets.
 
 All three libraries passed 1,522 server schedules each. Each public client echoed 262,171 bytes in both modes against three public servers and three fixtures, for 36 loopback exchanges. Blood rejected retaining the write callback and reusing a moved descriptor. The library still relies on cooperative cancellation and uses a worker for the duration of a switch. We have no end-to-end proof of parsing, callback timing or network delivery.
+
+## 129 · A proof that starts one field too late
+
+What state does an Upgrade field inherit? [The portable reader](../conformance#check-the-same-upgrade-fields-in-both-roles) now takes the summary and the remaining empty-member allowance from earlier lines. A fresh-state proof let a reader reset the allowance on every line. [Lean proves](../conformance/UpgradeControl.lean) that this reader satisfies the weak rule and violates the stronger one. Asking whether joining two adjacent lines changes the result made the missing obligation concrete.
+
+We [changed one assignment](../evidence/check-server-handoff.py) in a temporary .NET build. All 1,841 earlier client schedules and 1,522 earlier server schedules passed. On a list split into eight and nine empty members, the client accepted a 101 and the server reached its handler. The same list joined with a comma failed as intended. Our limit of 16 is policy. We are measuring the consistency of that policy across equivalent line layouts.
+
+The original and changed .NET builds have identical server eligibility instructions, protocol lookup and 33-byte counter update. [Seven bytes at field entry](../spec/HANDOFF.md#can-a-line-break-change-the-decision) changed the outcome. Lean now checks the extracted counter policy and lookup together, assuming the reference byte classifier. Linking the real classifier and the calling loops remains open.
+
+All three public libraries exercised 334 shared lists twice in each role. A new implementation can reuse the lists independently of Lean, or supply its own Lean reader and prove the composition law. The two observations answer different questions. The first checks a particular executable on concrete bytes. The second covers arbitrary field sequences in a model.

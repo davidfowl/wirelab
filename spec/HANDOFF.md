@@ -252,6 +252,45 @@ The stronger caller check rejects the substituted method token.
 [Recorded checks](../evidence/upgrade.log) include both controls. TCP
 write splits exercise the sockets without prescribing read boundaries.
 
+## Can a line break change the decision?
+
+We gave a .NET reader a fresh empty-member allowance for each Upgrade field. It passed the **1,841 client and 1,522 server handoff schedules** we had at the time. The compiled server decision and the protocol lookup table were unchanged. A counter that belongs to the message had become local to one field.
+
+Consider these two lines in a GET with `Connection: Upgrade`, or in an otherwise eligible 101 response.
+
+```http
+Upgrade:,,,,,,,
+Upgrade:,,,,,,,,,chat/Ab
+```
+
+Seven commas on the first line make **eight** empty members, including the one after the final comma. The second line adds nine empty members and one matching protocol. [RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) describes combining field lines in order with a comma. [§5.6.1.2](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1.2) requires recipients to ignore a reasonable number of empty elements. We chose 16 across the list. Rejecting the seventeenth is project policy.
+
+```mermaid
+flowchart LR
+    A["16 slots"] --> B["First line uses 8"]
+    B --> C["Carry 8 forward"]
+    B --> D["Reset to 16"]
+    C --> E["Second line needs 9"]
+    D --> F["Second line uses 9"]
+    E --> G["Reject before switching"]
+    F --> H["7 left, switch incorrectly"]
+```
+
+The changed reader rejected the comma-joined equivalent and accepted the two lines. On a GET this let the request reach the application instead of returning 400. On a 101 the client took ownership instead of refusing the switch. The [experiment](../evidence/check-server-handoff.py) rebuilds the change in a temporary copy. It requires both earlier suites to pass and both new checks to catch the difference at `fields.empty.17.split width=1`.
+
+### What had to change in the proof?
+
+| Question | Check and scope |
+|---|---|
+| Is each field handled correctly in isolation? | [UpgradeControl.fresh](../conformance/UpgradeControl.lean) proves the reset reader satisfies this weaker contract. Every test of that contract starts with the full allowance. |
+| Does a line preserve the state of earlier lines? | [UpgradeFields](../lean/UpgradeFields.lean) starts with the raw values after the colon. A replacement reader must handle **any** incoming summary and allowance. Lean proves that joining adjacent lines preserves rejection or the exact summary and remaining allowance for arbitrary surrounding lines. |
+| Does the same input mean the same thing to both peers? | The field grammar is shared. The [roles theorem](../lean/UpgradeFields.lean) proves that a nominated bodyless GET needs a matching member and the corresponding unframed 101 needs exactly one matching layer. The [334 lists](../conformance/upgrade_fields.py) exercise both public APIs in all three languages. |
+| Did the compiled change affect the counter? | [The extractor](../verification/upgrade_quota.py) found the same 33-byte increment, comparison and throw sequence in both .NET builds. The changed method gained seven bytes at entry to store zero. [Lean](../lean/UpgradeQuotaIL.lean) interprets these fragments together with the [compiled lookup](../lean/UpgradeIL.lean). Given the reference classifier, the original model agrees across arbitrary field lists. Lean also evaluates the changed model on both spellings above. |
+
+The .NET check trusts metadata extraction, the instruction patterns and delivery of each member to the right branch. It does not prove the span enumerator, trimming, token comparison, calling loops or runtime. The Blood and Rattle adapters replay the same values. Their compiled field loops still need a proof covering these transitions.
+
+For a new implementation, start with the [portable reader contract](../conformance#check-the-same-upgrade-fields-in-both-roles). To reproduce the .NET comparison, [build the inspector and test programs](../tests/library#public-server-handoff) and run `python evidence/check-server-handoff.py`.
+
 ## Which owner gets the suffix?
 
 [h11's state tests](https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L131-L181)
@@ -300,7 +339,7 @@ We replaced that slice with an empty array in a [temporary client build](../evid
 | [UpgradeIL](../lean/UpgradeIL.lean) and [SwitchIL](../lean/SwitchIL.lean) | The [checker](../evidence/check-upgrade.py) extracts the table and 101 branch from the consumer's Http11.dll and separately checks the direct fixture. | Classified inputs, reflected metadata and restricted CIL semantics. This decision does not cover CONNECT or the stream wrapper. |
 | [Release CIL copy check](../verification/client_reuse.py) | The success path passes a copy of `input[pos..end]` and the transport to the new stream. Replacing the slice with an empty array fails this check. | This is a structural instruction check. Cursor correctness, runtime semantics and the constructor implementation remain assumptions. |
 | [HandoffReads.ownership](../lean/HandoffReads.lean) | For arbitrary HTTP read boundaries and application read sizes, bytes delivered so far, bytes still buffered and later bytes reconstruct the original payload in order. | The handoff was authorized and supplied the correct unread bytes. |
-| [Public client checks](../tests/library#public-client-handoff) | All three public client adapters each exercised 1,841 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers and two public servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
+| [Public client checks](../tests/library#public-client-handoff) | All three public client adapters each exercised 2,509 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers and three public servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
 
 ## Can refusing every Upgrade pass verification?
 
@@ -352,7 +391,7 @@ HTTP/1.1 299 Status\r\n
 | [Original boundary cases](../conformance/handoff.py) | Missed the change. The 200 and 201 byte boundaries were still correct. |
 | [Blood IR check](../verification/blood_handoff.py) | Matched the same branches and extracted an exclusive upper bound of 299. Structural agreement alone permits the changed number. |
 | [Lean agreement](../lean/BloodHandoffAgreement.lean) | The original rule agrees for all classified inputs. For the changed build, `omitted299` proves that agreement is false using a concrete 299. |
-| [Expanded observer](../conformance#transfer-a-client-connection) | Reports `status.connect.299: expected 299, got failed`. Each of the three unmodified clients passes all 1,841 schedules. |
+| [Expanded observer](../conformance#transfer-a-client-connection) | Reports `status.connect.299: expected 299, got failed`. Each of the three unmodified clients passes the original 1,841 schedules and the [668 field schedules](#can-a-line-break-change-the-decision). |
 
 ### Reproduce the experiment
 

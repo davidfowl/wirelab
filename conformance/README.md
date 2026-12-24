@@ -336,12 +336,13 @@ Record the fetched count at the decision. If a handle survives, verify that a se
 
 Print `STATUS FETCHED PAYLOAD_HEX WRITES_HEX` per line. Use `failed` for refusal and `-` for an empty payload. Include the entire outbound request and any opaque bytes in `WRITES_HEX`. A successful switch to an empty stream still has a status and emits the two bytes. Only a rejected switch has no owner. See the [C#](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/HandoffProbe.cs), [Blood](https://github.com/davidfowl/http11/blob/main/tests/library/blood/handoff.blood) and [native Rattle](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/handoff.rs) adapters.
 
-[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives CONNECT success precedence over framing fields. [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires a compatible Upgrade selection. This profile chooses a single layer, refuses a close option, and closes on refusal. The observer runs 1,841 schedules per client.
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives CONNECT success precedence over framing fields. [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires a compatible Upgrade selection. This profile chooses a single layer, refuses a close option, and closes on refusal. The observer runs 2,509 schedules per client.
 
 | Cases | What to check |
 |---|---|
 | 841 boundary and refusal schedules | Every truncation before four successful heads end, each read width through a binary suffix, deliberate refusals and an empty stream. |
 | 1,000 status schedules | Send each status from 100 through 599 once per intent. A 1xx other than 101 precedes a successful final head. Every final GET response advertises the offered layer. Only 101 transfers ownership for GET. |
+| 668 [field schedules](#check-the-same-upgrade-fields-in-both-roles) | Compare each 101 selection to the same list interpreted as a GET offer. |
 
 Try replacing the CONNECT upper bound with `status < 299`. The first group missed this change in Blood. The second group reports `status.connect.299`. [HandoffStatus.lean](HandoffStatus.lean) independently computes the expected final decision from the intent and code using the candidate gate. Run `python conformance/check.py --lean` to compare all 1,000 answers. This comparison assumes the fields match the schedule and leaves actual parsing to the adapter checks.
 
@@ -380,7 +381,7 @@ Print `CALLS OWNERS FETCHED COMMITTED INPUT_HEX OUTPUT_HEX` once per line. The f
 
 Another 288 cases vary method (CONNECT, GET, POST), closure, Expect, framing, Host, Connection nomination and protocol membership. **An empty decoded body can still have framing.** With the matching GET offer, no length permits a switch, while a zero chunk completes an ordinary HTTP request. For this profile the handler returns 403 on an ineligible GET or POST. Send exactly `HTTP/1.1 100 Continue\r\n\r\n` first if that request has Expect and a fixed or chunked body. Ineligible CONNECT gets 400 before dispatch and before Continue. These are local admission and application choices. A different destination and disabled CONNECT have separate rules.
 
-Run `python conformance/check.py --lean` to compare the [288 final status decisions](ServerHandoffStatus.lean) with the adapter proven against the portable rule. The observer checks the actual interim responses and callback entries independently. A complete run has 1,522 server schedules per implementation.
+Run `python conformance/check.py --lean` to compare the [288 final status decisions](ServerHandoffStatus.lean) with the adapter proven against the portable rule. The observer checks the actual interim responses and callback entries independently. A complete run has 2,190 server schedules per implementation including the [shared field checks](#check-the-same-upgrade-fields-in-both-roles).
 
 In CI set `"serverHandoff": ["./my-server", "--server-handoff"]` beside `adapters` and pass `--require-server-handoff-for NAME`. Missing commands remain untested under `serverHandoffs`.
 
@@ -391,6 +392,39 @@ python conformance/check.py --server-handoff-adapter MyServer.lean
 ```
 
 [The theorem](../lean/ServerHandoff.lean) composes the gate with application consent, write and flush outcomes and a well-formed field boundary. It relates the bytes already fetched to the bytes read later across arbitrary splits. A handwritten adapter leaves a gap to the binary. Even a proof of a compiled gate still takes I/O outcomes as inputs. Measure those at the callback.
+
+### Check the same Upgrade fields in both roles
+
+Send the same fields first in a bodyless GET and then as the selection in an unframed 101. Assume a persistent connection with `Connection: Upgrade`. Our application supports one layer, `chat/Ab`. The protocol name ignores ASCII case and the version matches exactly.
+
+| Field values in wire order | What the server does | What the client does |
+|---|---|---|
+| `ChAt/Ab` | Switch | Switch |
+| `chat/ab` | Dispatch and decline | Refuse the channel |
+| `other, chat/Ab` | Select chat | Refuse the extra layer |
+| `chat/Ab` and then `chat/Ab` | Select chat | Refuse the duplicate layer |
+| `chat/Ab` and then `other/` | Reject before dispatch | Refuse malformed syntax |
+
+[RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) distinguishes an offer from the layers selected. The one-layer limit and the 403 fallback are application policy. [§5.6.1.2](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1.2) requires ignoring a reasonable number of empty list members. We allow 16 across all Upgrade lines. An empty member at the end of a line still counts.
+
+The [generator](upgrade_fields.py) constructs 334 lists with known answers. It tries every grouping of up to three empty, matching and other members, quota boundaries, version and syntax variations, and every visible ASCII byte inside a name and a version. Each [client](#transfer-a-client-connection) and [server](#transfer-a-server-connection) observer runs them one byte at a time and in one read. That adds 668 schedules to each role. The JSON report identifies the shared generator by `upgradeFieldsSha256`.
+
+To check your reader, copy [UpgradeAdapter.lean](UpgradeAdapter.lean) and replace `UpgradeCandidate.read`. The function consumes one raw field value after the colon, a supported protocol, the previous summary and the remaining empty-member allowance. Prove `refines` for **every incoming state**. Run the following from the extracted kit, substituting your file for the sample.
+
+```sh
+python conformance/check.py --upgrade-adapter conformance/UpgradeAdapter.lean
+```
+
+[Lean](../lean/UpgradeFields.lean) composes your reader over arbitrary lists of field lines. Replacing an adjacent pair with one comma-joined value must preserve the summary, remaining allowance and rejection. The proof connects the result to both [server](ServerHandoffAdapter.lean) and [client](HandoffAdapter.lean) decisions. Pass `--server-handoff-adapter` and `--handoff-adapter` to supply your own gates. The [oracle](UpgradeOracle.lean) receives the raw octets for each list without the expected answers. It computes both decisions for comparison with the generator.
+
+Try the [weaker contract](UpgradeControl.lean) that always starts with 16. A reader that resets the allowance at the start of each field satisfies it. The two lines below contain eight and nine empty members. The reset reader accepts them and rejects their comma-joined equivalent. Both observers must reject this reader at `fields.empty.17.split width=1`.
+
+```http
+Upgrade:,,,,,,,
+Upgrade:,,,,,,,,,chat/Ab
+```
+
+The model starts after field identification. It assumes correct extraction of ordered values and Connection nomination. Proving your Lean adapter still leaves the link to your executable, so run the two observers on the binaries you plan to ship.
 
 ### Uploads with simultaneous responses
 
@@ -430,6 +464,7 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 
 | Case | Source and observable invariant | Reusable evidence and its boundary |
 | --- | --- | --- |
+| fields.* | [RFC 9110 §§5.3 and 7.8](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) govern combining field lines and selecting protocols. | [UpgradeFields.combine and roles](../lean/UpgradeFields.lean) cover field values and the quota across lines. They assume field identification and nomination. |
 | server.chunk-trailer-reuse, client.short-trailer | [RFC 9112 §7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) requires a complete trailer section. The suffix belongs to the next message. | [TrailerBody.complete](../lean/TrailerBody.lean) and [InterruptedTrailers.everyCut](../lean/InterruptedTrailers.lean) cover the modeled encoding. [Reuse](../tla/Reuse.tla) distinguishes the zero chunk from the final blank line. |
 | storage.echo-boundary | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) and [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) require the full content. Staging and allocation are local decisions. | [BodyStorage.exact and segmented](../lean/BodyStorage.lean) prove copy order and independence from unused bytes under the full-block assumption. The same file gives an optional growth policy. |
 | server.fixed-binary-reuse, client.short-fixed, stream.fixed | [§6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) and [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8) require the exact declared size. | [StreamLength.exact](../lean/StreamLength.lean) applies to completed fixed-length writes. The receive side needs its own evidence. |
