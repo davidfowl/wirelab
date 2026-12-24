@@ -17,6 +17,21 @@ The [external examples](../../comparison/VALIDATION.md) compare a normal respons
 
 [consumers.py](consumers.py) checks HEAD with a successor, 100 Continue, binary echo, trailers, routing, closure and premature EOF. It splits a fixed-length request at every byte offset into two writes. TCP can combine the writes. The check observes responses and their boundaries, without assuming the server made two reads.
 
+## Listener startup and retry
+
+Build the hello examples above and the three graceful shutdown adapters. Run the [startup checks](startup.py) on Linux. Pass `csharp`, `blood` or `rattle` to select one implementation.
+
+```sh
+dotnet build tests/library/csharp -c Release
+(cd tests/library/blood && blood build -o checks)
+(cd src/rattle && bazel build :handler_checks)
+python -m tests.library.startup
+```
+
+For each of the six hosts, the test holds a loopback port open while starting the host on that address. The host must exit with status 1 and write nothing to stdout. The test keeps stdin open so an adapter waiting for a command cannot pass by seeing EOF. The C# console hosts report the occupied port on stderr. Callers of the library still receive the socket exception.
+
+The test then releases the port and launches a fresh process on the same address. The ordinary example must serve `Hello World!` and close cleanly. The graceful adapter runs [shutdown.held.finish](../../conformance#graceful-shutdown-adapter), completes an admitted request and restarts in the same process. The restarted application must answer `new`. This checks recovery after a bind conflict. The separate [Rattle startup test](../../src/rattle/src/phase.rs) exercises a later failure during worker creation.
+
 ## Request lines and field ownership
 
 The [C# request checks](csharp/RequestLineChecks.cs) give the server a complete buffer or one byte per read. They inspect both requests after the connection has been disposed. Method case, the encoded target, authority and opaque field bytes must survive reuse of the read buffer. The checks also cover the line length limit, malformed whitespace, EOF and a bodyless HEAD error.

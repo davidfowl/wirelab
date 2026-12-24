@@ -1,8 +1,19 @@
 using Http11;
+using System.Net.Sockets;
 
 var options = new ServerOptions { Port = args.Length == 0 ? 8080 : int.Parse(args[0]) };
 
-await HttpServer.ListenAsync(options, (request, cancellation) =>
+try
+{
+    await HttpServer.ListenAsync(options, Handle);
+}
+catch (SocketException error) when (error.SocketErrorCode == SocketError.AddressAlreadyInUse)
+{
+    Console.Error.WriteLine($"Port {options.Port} is already in use.");
+    Environment.ExitCode = 1;
+}
+
+static ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken cancellation)
 {
     var response = (request.Method, request.Path) switch
     {
@@ -11,7 +22,7 @@ await HttpServer.ListenAsync(options, (request, cancellation) =>
         _ => HttpResponse.Text("Not found", 404)
     };
     return ValueTask.FromResult(response);
-});
+}
 
 static HttpResponse Echo(HttpRequest request)
 {

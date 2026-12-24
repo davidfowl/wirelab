@@ -1,4 +1,5 @@
 using Http11;
+using System.Net.Sockets;
 
 if (args is ["retirement"])
 {
@@ -127,7 +128,15 @@ if (args is ["--eof", var endpoint, var method, var count])
 
 if (args is ["--shutdown", var bind, var milliseconds, ..] && args.Length <= 4)
 {
-    await ShutdownProbe.Run(int.Parse(bind), int.Parse(milliseconds), args.Length == 4 ? int.Parse(args[3]) : null);
+    try
+    {
+        await ShutdownProbe.Run(int.Parse(bind), int.Parse(milliseconds), args.Length == 4 ? int.Parse(args[3]) : null);
+    }
+    catch (SocketException error) when (error.SocketErrorCode == SocketError.AddressAlreadyInUse)
+    {
+        Console.Error.WriteLine($"Port {bind} is already in use.");
+        Environment.ExitCode = 1;
+    }
     return;
 }
 
