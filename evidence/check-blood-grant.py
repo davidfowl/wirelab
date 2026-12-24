@@ -4,7 +4,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
 from verification.blood_grant import read, extract
-from verification.blood_count import extract as read_count
+from verification.blood_count import extract as read_count, project, saved_count
 
 def check(tmp):
     src=tmp/'src'
@@ -58,6 +58,15 @@ def check(tmp):
                 raise ValueError(result.stdout+result.stderr)
             print(result.stdout,end='')
     check_count(folder,False)
+    path=project(folder)
+    for args in ('i64 %r_223, i64 %r_224', 'i64 %r_102, i64 %r_103', 'i64 %r_502, i64 %r_503'):
+        if path.count(args)!=1: raise ValueError('Missing operand pair '+args)
+        swapped=', '.join(reversed(args.split(', ')))
+        try: saved_count(path.replace(args,swapped))
+        except ValueError as err:
+            if str(err)!='Unexpected upload count operand path': raise
+            print('Reader rejected swapped operands',args)
+        else: raise ValueError('Accepted swapped operands '+args)
     result=lean('--root='+str(root/'lean'),'-o','UploadHistory.olean',str(root/'lean/UploadHistory.lean'))
     if result.returncode or 'sorryAx' in result.stdout: raise ValueError(result.stdout+result.stderr)
     print(result.stdout,end='')

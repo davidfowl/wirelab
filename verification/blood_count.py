@@ -1,6 +1,6 @@
 """Project the local grant-to-upload_reply operand path in emitted Blood IR."""
 from pathlib import Path
-import hashlib,re,sys
+import hashlib,re
 from verification.blood_grant import definitions
 
 def project(folder):
@@ -13,8 +13,10 @@ def project(folder):
             bodies[m[2]]=(m[1],m[0])
     reply=bodies['upload_reply'][0]
     out=[]
-    for name,slots,regs in [('upload','15|20|24','223|224|226|227|232|233|235|236|246|247|501'),
-                            ('upload_reply','4|6|8|10|11','0|4|5|9|10|11|12|102|103|105|134')]:
+    # Pin both operands of each gate and both final arguments of the
+    # granted call. Status, saved count and deadline are all i64.
+    for name,slots,regs in [('upload','15|20|24','223|224|225|227|228|233|234|236|237|247|248|502|503'),
+                            ('upload_reply','4|6|8|10|11','0|4|5|9|10|11|12|102|103|104|106|135')]:
         out.append(name)
         body=bodies[name][1]
         block=None
@@ -29,11 +31,16 @@ def project(folder):
             out.append(block+' '+cleaned.strip())
     return '\n'.join(out)+'\n'
 
+def saved_count(text):
+    expected=Path(__file__).with_name('ir').joinpath('count.template').read_text()
+    reset=expected.replace('i64 %r_502, i64 %r_503)','i64 0, i64 %r_503)')
+    reset=re.sub(r'^.*%r_502 = load .*\n','',reset,flags=re.M)
+    if text == expected: return True
+    if text == reset: return False
+    raise ValueError('Unexpected upload count operand path')
+
 def extract(folder,dest):
     text=project(folder)
-    expected=Path(__file__).with_name('ir').joinpath('count.template').read_text()
-    reset=expected.replace('i64 %r_501, i64 %r_502)','i64 0, i64 %r_502)')
-    reset=re.sub(r'^.*%r_501 = load .*\n','',reset,flags=re.M)
-    if text not in (expected,reset): raise ValueError('Unexpected upload count operand path')
-    print('Grant count argument', 'zero' if text==reset else 'saved',hashlib.sha256(text.encode()).hexdigest())
-    Path(dest).write_text('def savedCount : Bool := '+('false' if text==reset else 'true')+'\n')
+    saved=saved_count(text)
+    print('Grant count argument', 'saved' if saved else 'zero',hashlib.sha256(text.encode()).hexdigest())
+    Path(dest).write_text('def savedCount : Bool := '+('true' if saved else 'false')+'\n')

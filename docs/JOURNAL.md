@@ -1864,3 +1864,9 @@ The [Go Early Hints test](../comparison/PARITY.md) made a useful distinction. Go
 We removed the intermediate mixed-case field name in .NET 11. Host gets its existing canonical string. An exact comparison matters. A temporary prefix comparison caused a valid Host-X field to collide with Host. The Lean example and the public handler test both caught the change.
 
 [Eight paired runs](../bench/csharp/fields) saved 64 bytes per short GET and 1,664 with fifty extra fields. A request with one wide field allocated less but had a worse median CPU time. The [seven-server run](../bench/csharp/fields#how-do-the-seven-servers-compare-now) put nginx first on median CPU and native Rattle first on peak memory for the short GET. The workload leaves many questions open, including which design handles slow readers best at the same offered load.
+
+## 149 · When the proof reader stops recognizing the code
+
+The network suite passed. The separate Blood upload check stopped before it could tell Lean which argument the compiled caller passed. The compiler had shifted the register numbers in both loops by one at the gate calls. We checked the loads and branches on each side of the 100 Continue grant. The caller still carried its count forward.
+
+The [revised check](../evidence/BLOOD-GRANT.md) includes the status and deadline loads alongside the saved count. The reader rejects swapping these same-typed operands in the extracted instructions. Passing zero instead has a defined meaning in the model. We rebuilt that change and Lean rejected restarting the count. A broken connection between the executable and the model should stay visible even when every wire test passes.

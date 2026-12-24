@@ -89,6 +89,8 @@ assumes the normal control path, correct status and loop index, and
 absence of unexpected memory effects. It does not verify all branches,
 the optimizer, task scheduling or the native instruction stream.
 
+The current Blood build shifted the register numbers in both upload loops by one at the gate calls. Our old projection stopped before producing a result. The current projection includes the status loads and the deadline load alongside the count. The [controls](check-blood-grant.py) swap the status and count on both sides of the grant and swap the count with the deadline in the projected call. All three arguments have the same integer type. The reader must reject each swap. The separate compiled zero control still has to reach Lean. Another compiler layout change requires reviewing the projection again.
+
 ## Which copy of the limit did we check?
 
 In the [cached build](grant-cached.log), Blood emitted both a primary
