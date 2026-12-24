@@ -1990,3 +1990,10 @@ Blood now [reports how each exchange ends](../src/blood/README.md#counting-how-e
 A callback can also hide the cause. It may ignore a failed write and return success, or report failure only because the write failed. The reader and writer now record a transport error where it happens. [54 socket schedules and 26 virtual-clock schedules](../tests/library#how-did-each-exchange-end) caught all 20 altered builds.
 
 The first run of the socket driver waited 15 seconds for a server and failed. It has not happened again. The likely cause is another process taking the chosen port, and the driver now retries when a server cannot bind.
+## 165 · Can a stop be both too late and early enough?
+
+[Issue #15](https://github.com/davidfowl/http11/issues/15) began with a missing test. Removing the line that counts a cancellation after a complete request head still passed all 39 C# schedules. To reach that instant, we let a temporary build stop its own listener on either side of the [admission decision](../spec/SHUTDOWN.md#where-the-rfc-ends).
+
+That exposed a second problem in the original server. It read the flag once to count cancellation and again to decide whether to return. A stop between the reads skipped the handler and left the exchange to be counted as a rejection. The [server](../src/csharp/Server.cs) now reads once. If stop wins, the peer sees EOF and the host counts one cancellation. If admission wins, this GET runs once, sends a complete reply with `Connection: close` and counts one completion.
+
+The first [check](../evidence/check-stop-window.py) accepted a 12-byte status prefix. An independent reviewer pointed out that even a truncated response would pass. The revised check compares the entire reply through EOF. A separate checkout reproduced both schedules at db84ad1 and caught both altered builds. These two orders exercise the local policy in an instrumented build. The Lean checks for nearby EOF handling leave cancellation timing and the runtime outside their proofs.
