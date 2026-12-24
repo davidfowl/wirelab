@@ -112,8 +112,8 @@ From the project root, after a native build, run the following checks.
 source env.sh
 python evidence/case_index.py --check
 python tla/check-pool.py
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.pool_checks
-bash direct/prove.sh
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.models.pool_checks
+bash verification/prove.sh
 ```
 
 To regenerate the supplementary bibliography from the pinned local

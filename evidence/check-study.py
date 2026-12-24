@@ -36,14 +36,14 @@ def study():
     for fact in ['origin = <<417>>','wire = <<100>>','seen = 1','sent = 1']:
         require(fact in trace,fact)
     grant=read('evidence/native-grant.log')
-    digest=sha256((root/'rattle/grant/src/lib.rt').read_bytes()).hexdigest()
+    digest=sha256((root/'src/rattle/grant/src/lib.rt').read_bytes()).hexdigest()
     require('lib.rt '+digest in grant and 'Rattle rejected repeat with no theorem' in grant,
             'stale native control')
     lean=read('evidence/grant-bridge.log')
     require("'GrantBridge.release'" in lean and 'sorryAx' not in lean,'missing release proof')
     require('Lean rejected replacing byte equality' in read('evidence/reframe-lean.log'),'missing Lean control')
     trial=read('evidence/request-weak.log')
-    framing=sha256((root/'rattle/framing/src/lib.rt').read_bytes()).hexdigest()
+    framing=sha256((root/'src/rattle/framing/src/lib.rt').read_bytes()).hexdigest()
     require('original framing '+framing in trial and 'sorryAx' not in trial,'stale framing experiment')
     for theorem in ('strong','gap','twoAnswers','badSender'):
         require("'RequestWeak."+theorem+"'" in trial and 'theorem '+theorem in read('lean/RequestWeak.lean'),theorem)

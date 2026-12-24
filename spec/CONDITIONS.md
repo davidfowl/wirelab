@@ -32,7 +32,7 @@ The [experiment](../evidence/check-conditions.py) changes the boolean argument a
 * [RFC 9110 §8.8.3](https://www.rfc-editor.org/rfc/rfc9110#section-8.8.3) gives the case-sensitive weak prefix and opaque tag alphabet. Bytes 33, 35 through 126 and 128 through 255 are data. A quote closes the tag, including after a backslash. [TagSyntax](../lean/TagSyntax.lean) proves a two-way characterization of one tag for a supplied strength and arbitrary suffix. [TagSyntaxIL](../lean/TagSyntaxIL.lean) substitutes the extracted C# octet classifier into this Lean reader. The negative build admits a space.
 * [§13.1](https://www.rfc-editor.org/rfc/rfc9110#section-13.1.1) distinguishes a wildcard testing existence from a list testing a selected tag. [Conditions](../lean/Conditions.lean) relates a list scan to an independent existential witness, proves that splitting a list preserves the result and covers missing, untagged and tagged selections. The AnTT [model](../antt/src/Lib.antt) treats the relation between each candidate and the current tag as input. It checks split lists, sticky matches, comparison strength and precedence.
 * [§13.2](https://www.rfc-editor.org/rfc/rfc9110#section-13.2) puts normal checks first. The direct listeners ignore these conditions for routing failures, OPTIONS, CONNECT and the protocol switch. If-Match precedes If-None-Match. For the latter, a match means 304 for GET or HEAD and 412 for other applicable methods. [ConditionsIL](../lean/ConditionsIL.lean) checks that the actual compiled decision implements the contract on classified inputs. Swapping the outcome when both checks fail must break the proof.
-* [The caller extractor](../direct/tag_caller.py) identifies the two normalized name comparisons, tuple locals, destinations and calls in Session.MoveNext. It rejects alternate normal entries into the argument sequences. [TagCaller](../lean/TagCaller.lean) checks the extracted loads and literal at both calls under restricted CIL semantics and connects the comparison flag to the witness predicate. This trusts the disassembler, metadata and extractor. It assumes the correct name dispatch, value local contents and the behavior of Push. Full byte-to-list refinement and a proof of the network effects remain open.
+* [The caller extractor](../verification/tag_caller.py) identifies the two normalized name comparisons, tuple locals, destinations and calls in Session.MoveNext. It rejects alternate normal entries into the argument sequences. [TagCaller](../lean/TagCaller.lean) checks the extracted loads and literal at both calls under restricted CIL semantics and connects the comparison flag to the witness predicate. This trusts the disassembler, metadata and extractor. It assumes the correct name dispatch, value local contents and the behavior of Push. Full byte-to-list refinement and a proof of the network effects remain open.
 
 ## Service policy
 
@@ -48,7 +48,7 @@ Run after building the direct binaries.
 
 ```sh
 source env.sh
-bash direct/prove.sh
+bash verification/prove.sh
 python -m tests.server.condition_checks
 python evidence/check-conditions.py
 bash evidence/check-antt.sh

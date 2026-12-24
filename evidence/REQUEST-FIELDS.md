@@ -16,11 +16,11 @@ From the project directory with the native tools and builds available, run
 source env.sh
 python -u evidence/check-native-grant.py --framing
 python -u evidence/check-request-fields.py
-RATTLE_EXE=rattle/bazel-bin/wire python -u -m tests.client.request_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -u -m tests.client.request_checks
 ```
 
 The [native controls](native-framing.log) change each boundary in
-[request_fields](../rattle/framing/src/lib.rt). Rattle rejects accepting
+[request_fields](../src/rattle/framing/src/lib.rt). Rattle rejects accepting
 98 caller fields with a generated length and rejecting 98 without one.
 The 100-field policy does not claim to prevent any specific CVE.
 

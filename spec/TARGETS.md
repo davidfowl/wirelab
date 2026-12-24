@@ -68,7 +68,7 @@ requests vary the split point across the entire head and pipeline a health
 check. Missing, duplicated and invalid Host cases must close before that
 second request can run.
 
-Run `bash direct/prove.sh`. [AuthorityIL](../lean/AuthorityIL.lean)
+Run `bash verification/prove.sh`. [AuthorityIL](../lean/AuthorityIL.lean)
 interprets the observed release method instructions for nullable string
 references under an explicit ECMA-335 subset. It connects the selector
 to [Authority.select](../lean/Authority.lean) for ordinary origin and
@@ -83,7 +83,7 @@ It does not establish a native Rattle implementation proof.
 
 ### One destination visible to a handler
 
-The [Rattle reader](../rattle/src/message.rs) previously retained both a
+The [Rattle reader](../src/rattle/src/message.rs) previously retained both a
 selected authority and the original, potentially conflicting Host.
 For ordinary requests it now replaces the value of that single validated
 field with the selected authority before returning the head. CONNECT
@@ -197,8 +197,8 @@ response now uses 403 consistently with the other readers.
 
 ### Compiled ordering
 
-[The extractor](../direct/tunnel.py) reads the release async state machine
-through [the .NET inspector](../direct/inspect/Program.cs). It identifies
+[The extractor](../verification/tunnel.py) reads the release async state machine
+through [the .NET inspector](../verification/inspect/Program.cs). It identifies
 the Host field load, the short branch over an InvalidDataException and the
 instruction sequence throwing Rejection with argument 403. It exports normal
 predecessors from the throw backwards and treats method, handler and filter

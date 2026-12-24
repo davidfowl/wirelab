@@ -8,12 +8,12 @@
           "detail": "evidence/BLOOD-GRANT.md",
           "log": "evidence/source-end-proof.log",
           "source_sha256": {
-            "direct/blood/gate.blood": "08a3d9adc926c4460cc95598e5925fb6403592c6bd445a49308aacf3c2a23282",
-            "direct/blood_grant.py": "7358a070bf8cdabcbd52eeab7c7fb01a69615e3068d491f4c1cd8930a00ab117",
-            "direct/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
             "lean/BloodGrant.lean": "4952281c0f20ede887ebf2b611dfdff882e7bab30f75c3ad631ba7b2d8dc234e",
             "lean/BudgetGateIL.lean": "64535bcf56e5db905808f6ee248e6259ea0d401ba1108a93b6da4d8bde57496c",
-            "lean/GrantBridge.lean": "84575a94957be2ff1e6da9133906602722798c36fe2f0c3df5612149e5641f48"
+            "lean/GrantBridge.lean": "84575a94957be2ff1e6da9133906602722798c36fe2f0c3df5612149e5641f48",
+            "src/blood/gate.blood": "08a3d9adc926c4460cc95598e5925fb6403592c6bd445a49308aacf3c2a23282",
+            "verification/blood_grant.py": "7358a070bf8cdabcbd52eeab7c7fb01a69615e3068d491f4c1cd8930a00ab117",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e"
           },
           "theorems": [
             "BloodGrant.contract",
@@ -31,11 +31,11 @@
               "repeat"
             ],
             "sha256": "516fc5e2a59fd381aca3a74741018318e28bcc277db0a12c0cba4548aebb1a05",
-            "source": "rattle/grant/src/lib.rt"
+            "source": "src/rattle/grant/src/lib.rt"
           }
         ],
         "scope": "Decision at a supplied count only. No proxy forwarding bound.",
-        "translation": "direct/grant_contract.py"
+        "translation": "verification/grant_contract.py"
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/source-end.log",
@@ -392,12 +392,12 @@
           "detail": "evidence/BLOOD-IR.md",
           "log": "evidence/combined-proof.log",
           "source_sha256": {
-            "direct/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
-            "direct/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
-            "direct/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
-            "direct/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
-            "direct/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f",
-            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef"
+            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef",
+            "verification/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
+            "verification/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
+            "verification/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
+            "verification/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f"
           },
           "theorems": [
             "BloodIR.request",
@@ -414,7 +414,7 @@
               "nonfinal"
             ],
             "sha256": "668fd0e611e56c2fc808d4b3baba2e97dd793dd6750f4efedd1eaa5e96874347",
-            "source": "rattle/chain/src/lib.rt"
+            "source": "src/rattle/chain/src/lib.rt"
           },
           {
             "log": "evidence/native-framing.log",
@@ -423,11 +423,11 @@
               "until_eof"
             ],
             "sha256": "2ca03e212b9b6b33ad7f43df134699626df0e0c3a04586369f9faef6aef7cc4c",
-            "source": "rattle/framing/src/lib.rt"
+            "source": "src/rattle/framing/src/lib.rt"
           }
         ],
         "scope": "ordered tokens and no Content-Length, prior syntax checks assumed",
-        "translation": "direct/grant_contract.py"
+        "translation": "verification/grant_contract.py"
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/invite-proof.log",
@@ -445,7 +445,7 @@
         ]
       },
       "regression": "tests/framing/transfer_checks.py",
-      "related_control": "direct/prove.sh",
+      "related_control": "verification/prove.sh",
       "related_property": "chain",
       "rfc_markdown": "[9112 \u00a7\u00a76.1, 6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) define final coding and request length.",
       "signals": [
@@ -563,12 +563,12 @@
           "detail": "evidence/BLOOD-IR.md",
           "log": "evidence/combined-proof.log",
           "source_sha256": {
-            "direct/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
-            "direct/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
-            "direct/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
-            "direct/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
-            "direct/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f",
-            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef"
+            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef",
+            "verification/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
+            "verification/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
+            "verification/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
+            "verification/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f"
           },
           "theorems": [
             "BloodIR.regroup"
@@ -584,7 +584,7 @@
               "nonfinal"
             ],
             "sha256": "668fd0e611e56c2fc808d4b3baba2e97dd793dd6750f4efedd1eaa5e96874347",
-            "source": "rattle/chain/src/lib.rt"
+            "source": "src/rattle/chain/src/lib.rt"
           },
           {
             "log": "evidence/native-framing.log",
@@ -593,11 +593,11 @@
               "until_eof"
             ],
             "sha256": "2ca03e212b9b6b33ad7f43df134699626df0e0c3a04586369f9faef6aef7cc4c",
-            "source": "rattle/framing/src/lib.rt"
+            "source": "src/rattle/framing/src/lib.rt"
           }
         ],
         "scope": "grouping after tokenization only, no obsolete folding proof",
-        "translation": "direct/grant_contract.py"
+        "translation": "verification/grant_contract.py"
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/section-live.log",
@@ -615,7 +615,7 @@
         ]
       },
       "regression": "tests/framing/section_checks.py",
-      "related_control": "direct/prove.sh",
+      "related_control": "verification/prove.sh",
       "related_property": "fold",
       "rfc_markdown": "[9110 \u00a75.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) preserves field order. [9112 \u00a75.2](https://www.rfc-editor.org/rfc/rfc9112#section-5.2) gives specific obsolete folding rules.",
       "signals": [
@@ -733,12 +733,12 @@
           "detail": "evidence/BLOOD-IR.md",
           "log": "evidence/combined-proof.log",
           "source_sha256": {
-            "direct/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
-            "direct/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
-            "direct/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
-            "direct/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
-            "direct/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f",
-            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef"
+            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef",
+            "verification/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
+            "verification/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
+            "verification/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
+            "verification/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f"
           },
           "theorems": [
             "BloodIR.sameState",
@@ -755,11 +755,11 @@
               "allow_del"
             ],
             "sha256": "92d2c4a25cb4e155e02f9bfc618cb4c2b805f6793fb0dc965e33fcd7fb3ccbf1",
-            "source": "rattle/lines/src/lib.rt"
+            "source": "src/rattle/lines/src/lib.rt"
           }
         ],
         "scope": "one octet at a time, model assumes correct iteration",
-        "translation": "direct/grant_contract.py"
+        "translation": "verification/grant_contract.py"
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/line-live.log",
@@ -892,12 +892,12 @@
           "detail": "evidence/BLOOD-IR.md",
           "log": "evidence/combined-proof.log",
           "source_sha256": {
-            "direct/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
-            "direct/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
-            "direct/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
-            "direct/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
-            "direct/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f",
-            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef"
+            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef",
+            "verification/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
+            "verification/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
+            "verification/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
+            "verification/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f"
           },
           "theorems": [
             "BloodIR.sameState",
@@ -914,11 +914,11 @@
               "allow_del"
             ],
             "sha256": "92d2c4a25cb4e155e02f9bfc618cb4c2b805f6793fb0dc965e33fcd7fb3ccbf1",
-            "source": "rattle/lines/src/lib.rt"
+            "source": "src/rattle/lines/src/lib.rt"
           }
         ],
         "scope": "one octet at a time, model assumes correct iteration",
-        "translation": "direct/grant_contract.py"
+        "translation": "verification/grant_contract.py"
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/head-cr.log",
@@ -1198,12 +1198,12 @@
           "detail": "evidence/BLOOD-IR.md",
           "log": "evidence/combined-proof.log",
           "source_sha256": {
-            "direct/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
-            "direct/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
-            "direct/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
-            "direct/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
-            "direct/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f",
-            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef"
+            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef",
+            "verification/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
+            "verification/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
+            "verification/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
+            "verification/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f"
           },
           "theorems": [
             "BloodIR.duplicate"
@@ -1219,7 +1219,7 @@
               "nonfinal"
             ],
             "sha256": "668fd0e611e56c2fc808d4b3baba2e97dd793dd6750f4efedd1eaa5e96874347",
-            "source": "rattle/chain/src/lib.rt"
+            "source": "src/rattle/chain/src/lib.rt"
           },
           {
             "log": "evidence/native-framing.log",
@@ -1228,11 +1228,11 @@
               "until_eof"
             ],
             "sha256": "2ca03e212b9b6b33ad7f43df134699626df0e0c3a04586369f9faef6aef7cc4c",
-            "source": "rattle/framing/src/lib.rt"
+            "source": "src/rattle/framing/src/lib.rt"
           }
         ],
         "scope": "model consumes every classified token in order",
-        "translation": "direct/grant_contract.py"
+        "translation": "verification/grant_contract.py"
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/invite-proof.log",
@@ -1248,7 +1248,7 @@
         "vendor_publications": []
       },
       "regression": "tests/framing/transfer_checks.py",
-      "related_control": "direct/prove.sh",
+      "related_control": "verification/prove.sh",
       "related_property": "duplicates",
       "rfc_markdown": "[9110 \u00a75.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) and [9112 \u00a76.1](https://www.rfc-editor.org/rfc/rfc9112#section-6.1) govern ordering and coding chains.",
       "signals": [
@@ -1549,12 +1549,12 @@
           "detail": "evidence/BLOOD-IR.md",
           "log": "evidence/combined-proof.log",
           "source_sha256": {
-            "direct/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
-            "direct/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
-            "direct/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
-            "direct/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
-            "direct/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f",
-            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef"
+            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef",
+            "verification/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
+            "verification/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
+            "verification/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
+            "verification/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f"
           },
           "theorems": [
             "BloodIR.sameState",
@@ -1571,11 +1571,11 @@
               "allow_del"
             ],
             "sha256": "92d2c4a25cb4e155e02f9bfc618cb4c2b805f6793fb0dc965e33fcd7fb3ccbf1",
-            "source": "rattle/lines/src/lib.rt"
+            "source": "src/rattle/lines/src/lib.rt"
           }
         ],
         "scope": "one octet at a time, model assumes correct iteration",
-        "translation": "direct/grant_contract.py"
+        "translation": "verification/grant_contract.py"
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/line-live.log",
@@ -1707,12 +1707,12 @@
           "detail": "evidence/BLOOD-IR.md",
           "log": "evidence/combined-proof.log",
           "source_sha256": {
-            "direct/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
-            "direct/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
-            "direct/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
-            "direct/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
-            "direct/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f",
-            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef"
+            "lean/BloodIR.lean": "9e027ea889c00ab86dca2862da39d4ded5c41eba3f1063ae1535e04c5076d7ef",
+            "verification/blood_ir.py": "f60bf9d701df631f3dd7d60d2eb47be52fadfb0d98a1bf9bcfb8039de62c23f7",
+            "verification/grant_contract.py": "bc9f5b319b0c69e2875569fcc417ba7459b87093f11fcdaa9d7079427688393e",
+            "verification/ir/coding_step.template": "1c7751a2bebaceae2937d589306421e84b49a5239ff99f4468e7603ea61f06da",
+            "verification/ir/line_step.template": "d8d0ad3621d3acb10c47943f41e834ccb3a71eafe584dfc0c12c140e251661b0",
+            "verification/ir/select.template": "3cb70263e8377f00497c144561b8b317a1e10d4c1f054b2b4a2d0a8d01323d4f"
           },
           "theorems": [
             "BloodIR.exactBoundary"
@@ -1728,11 +1728,11 @@
               "allow_del"
             ],
             "sha256": "92d2c4a25cb4e155e02f9bfc618cb4c2b805f6793fb0dc965e33fcd7fb3ccbf1",
-            "source": "rattle/lines/src/lib.rt"
+            "source": "src/rattle/lines/src/lib.rt"
           }
         ],
         "scope": "caller must start at the exact end of the data",
-        "translation": "direct/grant_contract.py"
+        "translation": "verification/grant_contract.py"
       },
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/line-live.log",

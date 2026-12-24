@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
-PROJECT=ROOT/'rattle'
+PROJECT=ROOT/'src/rattle'
 
 def query(project):
     return json.loads(subprocess.check_output([
@@ -92,7 +92,8 @@ def main():
     audit(query(PROJECT),PROJECT)
     if not args.control: return
     with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as tmp:
-        work=Path(tmp)
+        work=Path(tmp)/'rattle'
+        work.mkdir()
         shutil.copytree(PROJECT/'src',work/'src')
         for crate in ('grant','lines','framing','chain','reset'): shutil.copytree(PROJECT/crate,work/crate)
         for name in ('.bazelversion','MODULE.bazel','MODULE.bazel.lock'):

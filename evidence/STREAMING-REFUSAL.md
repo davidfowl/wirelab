@@ -32,7 +32,7 @@ It does not model stdin, trailers or these workers.
 
 ## What the proofs say
 
-The [Rattle contract](../rattle/grant/src/lib.rt) decides whether to release
+The [Rattle contract](../src/rattle/grant/src/lib.rt) decides whether to release
 a writer. [Lean](../lean/GrantBridge.lean) compares that contract with
 the modeled C# decision using extracted release instructions. The
 [quota check](../lean/BudgetGateIL.lean) includes the loop test. These
@@ -59,9 +59,9 @@ trailer-bearing prefixes and echoed both complete controls. That gives
 
 ## Remaining trust and lifecycle work
 
-[C#](../direct/csharp/Program.cs) can abandon a pending console read and
-[Rattle](../rattle/src/client.rs) can leave a reader thread blocked until
-process exit. [Blood](../direct/blood/upload.blood) uses Linux readiness
+[C#](../src/csharp/Upload.cs) can abandon a pending console read and
+[Rattle](../src/rattle/src/client.rs) can leave a reader thread blocked until
+process exit. [Blood](../src/blood/upload.blood) uses Linux readiness
 polling and task cancellation. Initial stdin reads can still block.
 These are one-shot clients. A reusable library needs cancellable input,
 worker cleanup, bounded shutdown and a defined replay contract. The proofs
@@ -71,11 +71,11 @@ From the project root after building the native targets, run
 
 ```sh
 source env.sh
-export RATTLE_EXE=rattle/bazel-bin/wire
+export RATTLE_EXE=src/rattle/bazel-bin/wire
 python -m tests.client.early_upload_checks
 python -m tests.streaming.interrupted_checks
 python -m tests.models.continue_model_checks
-bash direct/prove.sh
+bash verification/prove.sh
 ```
 
 For a checkout with the later [source failure fix](SOURCE-END.md), first apply [its reverse patch](source-old.patch). For the blocking control apply [this reverse change](streaming-serial.patch)

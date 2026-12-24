@@ -14,19 +14,19 @@ def table(env, model, name, stem, row, column, rows, outcomes, description):
         raise ValueError(f'bad {name} matrix')
     banner = f'// Generated from lean/{model}.lean. {description}\n'
     values = ', '.join(map(str, cells))
-    Path(f'direct/csharp/{name}Table.g.cs').write_text(banner+f'''static class {name}Table {{
+    Path(f'src/csharp/{name}Table.g.cs').write_text(banner+f'''static class {name}Table {{
     private static readonly int[] Cells = {{ {values} }};
     public static int Step(int {row},int {column}) => Cells[{row} * 2 + {column}];
 }}
 ''')
-    Path(f'direct/blood/{stem}_table.blood').write_text(banner+f'''namespace wire
+    Path(f'src/blood/{stem}_table.blood').write_text(banner+f'''namespace wire
 
 priv fn {stem}_step({row}: u64, {column}: bool) -> u16 {{
     let cells: [u16; {size}] = [{values}]
     cells[{row}*2 + (if {column} {{ 1 }} else {{ 0 }})]
 }}
 ''')
-    Path(f'rattle/src/{stem}_table.rs').write_text(banner+f'''pub fn step({row}: usize, {column}: bool) -> usize {{
+    Path(f'src/rattle/src/{stem}_table.rs').write_text(banner+f'''pub fn step({row}: usize, {column}: bool) -> usize {{
     const CELLS: [usize; {size}] = [{values}];
     CELLS[{row} * 2 + {column} as usize]
 }}

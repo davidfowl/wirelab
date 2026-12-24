@@ -23,7 +23,7 @@ def check(dll,changed):
 
 with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as td:
     out=Path(td)
-    project=ROOT/'direct/csharp'
+    project=ROOT/'src/csharp'
     dll=Path('bin/Release/net11.0/Direct.dll')
     for src in [ROOT/'global.json',project/'Direct.csproj',*project.glob('*.cs')]:
         shutil.copy(src,out)

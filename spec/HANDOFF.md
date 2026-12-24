@@ -38,9 +38,9 @@ It does not implement WebSocket or any second HTTP version.
 
 | Path | Code |
 |---|---|
-| C# | [Server](../direct/csharp/Server.cs) and [handoff](../direct/csharp/Handoff.cs) share the same buffered cursor. |
-| Blood | [Server](../direct/blood/server.blood) passes the receive buffer to [handoff](../direct/blood/handoff.blood). The client joins the sender on the receive error path too. |
-| Rattle dialect | [Handoff](../rattle/src/handoff.rs) retains the same BufReader. The [response parser](../rattle/src/message.rs) ignores framing field semantics on successful CONNECT. Native verification remains open. |
+| C# | [Server](../src/csharp/Server.cs) and [handoff](../src/csharp/Handoff.cs) share the same buffered cursor. |
+| Blood | [Server](../src/blood/server.blood) passes the receive buffer to [handoff](../src/blood/handoff.blood). The client joins the sender on the receive error path too. |
+| Rattle dialect | [Handoff](../src/rattle/src/handoff.rs) retains the same BufReader. The [response parser](../src/rattle/src/message.rs) ignores framing field semantics on successful CONNECT. Native verification remains open. |
 
 ## Why transfer the buffer?
 
@@ -126,7 +126,7 @@ Selected getter and the 46-byte decision in AcceptSwitch.MoveNext.
 In this build the block starts at 585. The call at 609 must reference
 Selected on the same negotiation slot used to read Nominated. All four
 conditional branches skip to 631 on failure. Success leaves at 629 for
-the SetResult epilogue at 732. The [extractor](../direct/switch_path.py)
+the SetResult epilogue at 732. The [extractor](../verification/switch_path.py)
 uses .NET reflection for metadata, checks the epilogue shape, and exports
 branch and exceptional entries into the block interior for Lean to reject.
 The proof trusts extraction and the semantics of that instruction pattern.
@@ -167,7 +167,7 @@ even when the suffix is empty. The lists of classified members and raw
 lines are still separate inputs. No theorem ties them together yet.
 The live dual-proposal server tests are independent of this client proof.
 
-During `bash direct/prove.sh`, the [empty-stream control](../evidence/check-switch-boundary.sh)
+During `bash verification/prove.sh`, the [empty-stream control](../evidence/check-switch-boundary.sh)
 grants an empty stream on every refusal. Lean rejects both the complete
 message contract and the incomplete-CR case. Checking only the sequence
 of bytes delivered would miss this change.

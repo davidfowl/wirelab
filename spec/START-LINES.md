@@ -21,7 +21,7 @@ These are different interfaces. A parser test alone cannot establish how an enti
 
 ## Evidence boundary
 
-[StartLine](../lean/StartLine.lean) defines version decisions and proves an equivalence for a status prefix with an arbitrary suffix. The independent encoder splits the number by division and remainder. The decoder uses place values. [StartLineIL](../lean/StartLineIL.lean) evaluates two extracted .NET 11 Release methods under restricted stack semantics. It checks the version decision for every pair of digits and substitutes the compiled digit arithmetic into the Lean reader. Try changing the hundreds multiplier to ten or making 1.2 fail. [The proof script](../direct/prove.sh) builds those changes in a temporary copy.
+[StartLine](../lean/StartLine.lean) defines version decisions and proves an equivalence for a status prefix with an arbitrary suffix. The independent encoder splits the number by division and remainder. The decoder uses place values. [StartLineIL](../lean/StartLineIL.lean) evaluates two extracted .NET 11 Release methods under restricted stack semantics. It checks the version decision for every pair of digits and substitutes the compiled digit arithmetic into the Lean reader. Try changing the hundreds multiplier to ten or making 1.2 fail. [The proof script](../verification/prove.sh) builds those changes in a temporary copy.
 
 The actual caller's character checks, suffix validation, exception handling and network effects remain outside those two theorems. AnTT checks the version policy on natural numbers independently. Blood and the Rattle dialect consume generated decisions. Native implementation verification remains open.
 
@@ -29,7 +29,7 @@ Run from the project directory with the direct binaries built and the environmen
 
 ```sh
 python -m tests.server.version_checks
-bash direct/prove.sh
+bash verification/prove.sh
 bash evidence/check-antt.sh
 ```
 

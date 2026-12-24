@@ -6,7 +6,7 @@ import argparse, os, runpy, select, shutil, socket, subprocess, sys, tempfile
 root=Path(__file__).resolve().parents[1]
 replay=runpy.run_path(str(root/'evidence/check-rattle-repeat.py'))
 out=replay['out']
-project=root/'rattle'
+project=root/'src/rattle'
 
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
@@ -54,7 +54,7 @@ def mutate(work):
         path=work/(name+'.rt')
         path.write_text(source)
         module=work/(name+'.lean')
-        subprocess.run([sys.executable,str(root/'direct/grant_contract.py'),str(path),str(module),'--request-fields'],check=True)
+        subprocess.run([sys.executable,str(root/'verification/grant_contract.py'),str(path),str(module),'--request-fields'],check=True)
         spec=module.read_text().replace('def fieldSpec ',f'def {name.lower()}Spec ')
         module.write_text(spec)
         print(name,digest(path),digest(module))

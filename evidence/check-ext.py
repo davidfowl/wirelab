@@ -16,7 +16,7 @@ def change(file,packed=False):
     file.write_text(src.replace(old,new))
 
 def verify(work,compat):
-    cs=ROOT/'direct/csharp'
+    cs=ROOT/'src/csharp'
     dll=Path('bin/Release/net11.0/Direct.dll')
     for src in [ROOT/'global.json',cs/'Direct.csproj',*cs.glob('*.cs')]: shutil.copy(src,work)
     change(work/'ExtensionTable.g.cs')
@@ -46,12 +46,12 @@ end ChunkExtIL
             print('Lean rejected end of line in state 7 and checked the changed compiled decision.')
     blood=work/'blood'
     blood.mkdir()
-    for src in (ROOT/'direct/blood').glob('[!.]*.blood'): shutil.copy(src,blood)
+    for src in (ROOT/'src/blood').glob('[!.]*.blood'): shutil.copy(src,blood)
     change(blood/'extension_table.blood',True)
     subprocess.run(['blood','build','-o','changed'],cwd=blood,check=True)
     pairs=[(18094,CS,['dotnet',str(work/dll),'serve']),(18095,BLOOD,[str(blood/'changed'),'serve'])]
     if compat:
-        shutil.copytree(ROOT/'rattle/src',work/'src')
+        shutil.copytree(ROOT/'src/rattle/src',work/'src')
         change(work/'src/extension_table.rs')
         subprocess.run(['rustc','--edition=2024','-A','dead_code','src/main.rs','-o','changed'],cwd=work,check=True)
         pairs.append((18092,[RATTLE],[str(work/'changed')]))

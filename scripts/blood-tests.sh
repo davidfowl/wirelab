@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source env.sh
-commit=$(awk -F'"' '/commit:/ {print $2; exit}' blood-http/package.lock)
+commit=$(awk -F'"' '/commit:/ {print $2; exit}' comparison/blood-http/package.lock)
 dest=$root/scratch/upstream-$commit
 mkdir -p "$dest"
 for repo in "$XDG_CACHE_HOME"/blood/pkgs/git/*.git; do

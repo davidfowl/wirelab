@@ -50,7 +50,7 @@ has its own retry available.
 ## What is verified
 
 * [RetryIL](../lean/RetryIL.lean) evaluates the two actual C# Release
-  methods in [RetryWindow](../direct/csharp/RetryWindow.cs) with a
+  methods in [RetryWindow](../src/csharp/RetryWindow.cs) with a
   restricted unsigned instruction interpreter. It proves equivalence
   to membership in the union of earlier issued prefixes and proves a
   shorter later window cannot forget a previously covered identity.
@@ -83,7 +83,7 @@ checks the binary and replays the four-request scenario on loopback.
 
 ```sh
 source env.sh
-bash direct/prove.sh
+bash verification/prove.sh
 bash evidence/check-antt.sh
 python -m tests.client.retry_checks
 python -m tests.client.client_pipeline

@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,os,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct.blood_ir import extract
+from verification.blood_ir import extract
 
 def change(path,old,new):
     text=path.read_text()
@@ -13,7 +13,7 @@ def change(path,old,new):
 def check(work):
     src=work/'blood'
     src.mkdir()
-    for path in (ROOT/'direct/blood').glob('[!.]*.blood'): shutil.copy(path,src)
+    for path in (ROOT/'src/blood').glob('[!.]*.blood'): shutil.copy(path,src)
     env=dict(os.environ,LEAN_PATH=str(work)+os.pathsep+os.environ['LEAN_PATH'])
     def compile_ir(name):
         out=work/name

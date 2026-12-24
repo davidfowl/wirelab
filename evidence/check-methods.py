@@ -15,7 +15,7 @@ sys.path.insert(0,str(ROOT))
 from tests.direct_checks import server
 from tests.server.method_checks import HOST,exchange,READ
 
-PROJECT=ROOT/'direct/csharp'
+PROJECT=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 WIRE=b'POST /health HTTP/1.1\r\n'+HOST+b'Content-Length: 0\r\n\r\n'
 
@@ -26,7 +26,7 @@ def check(dll,expected):
     with server(['dotnet',str(dll),'serve'],18094):
         exchange(18094,WIRE,405,expected)
 
-INSPECT=ROOT/'direct/inspect/bin/Release/net11.0/Inspect.dll'
+INSPECT=ROOT/'verification/inspect/bin/Release/net11.0/Inspect.dll'
 
 def export(dll,work):
     info=json.loads(subprocess.check_output(['dotnet',str(INSPECT),'allow',str(dll)]))

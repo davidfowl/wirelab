@@ -12,7 +12,7 @@ def generate(build=True):
     note="// Generated from lean/ChunkExt.lean. State 0 starts, 9 rejects. Column 8 ends the line.\n"
     def rows(values,n):
         return "".join("        "+", ".join(map(str,values[i:i+n]))+",\n" for i in range(0,len(values),n))
-    Path("direct/csharp/ExtensionTable.g.cs").write_text(note+"""static class ExtClassTable {
+    Path("src/csharp/ExtensionTable.g.cs").write_text(note+"""static class ExtClassTable {
     static readonly int[] Cells = {
 """+rows(classes,16)+"""    };
     public static int Step(int b) => Cells[b];
@@ -23,7 +23,7 @@ static class ExtensionTable {
     public static int Step(int state, int kind) => Cells[state*10+kind];
 }
 """)
-    Path("rattle/src/extension_table.rs").write_text(note+"""pub fn valid(bytes: &[u8]) -> bool {
+    Path("src/rattle/src/extension_table.rs").write_text(note+"""pub fn valid(bytes: &[u8]) -> bool {
     const CLASS: [u8; 256] = [
 """+rows(classes,16)+"""    ];
     const NEXT: [u8; 100] = [
@@ -36,7 +36,7 @@ static class ExtensionTable {
     NEXT[q*10 + 8] == 0
 }
 """)
-    Path("direct/blood/extension_table.blood").write_text(note+'''namespace wire
+    Path("src/blood/extension_table.blood").write_text(note+'''namespace wire
 
 priv fn extensions_valid(d: [u8]) -> bool {
     let classes = b"'''+''.join(map(str,classes))+'''"

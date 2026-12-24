@@ -7,7 +7,7 @@ for every modeled input while leaving that possibility open.
 
 ## Follow one claim
 
-1. [Rattle's grant function](../rattle/grant/src/lib.rt) requires a release
+1. [Rattle's grant function](../src/rattle/grant/src/lib.rt) requires a release
    to imply that the body was unsent, the status was 100 and fewer than
    16 interim replies preceded it. The limit is local policy.
 2. [Native controls](native-grant.log) change the code to allow repeated

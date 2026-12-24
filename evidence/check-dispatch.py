@@ -4,13 +4,13 @@ from socket import create_server
 import os,select,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct.dispatch_path import extract
+from verification.dispatch_path import extract
 from tests.client.dispatch_checks import ADDR,distinction,metadata,FIVE,HINT,EMPTY
 from tests.client.client_pipeline import process,peer,result
 from tests.client.responses import request
-from direct import ordinary_path,reader_path
+from verification import ordinary_path,reader_path
 
-CS=ROOT/'direct/csharp'
+CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 
 def change(path,before,after):
@@ -79,9 +79,9 @@ end ReaderIL
     reader(work/"status"/DLL,True)
 
 def build(work,mode):
-    for label,before,after in [('status','status is <200 or 204 or 304','status is <200 or 204 or 305'),
+    for label,before,after in [('status','status is < 200 or 204 or 304','status is < 200 or 204 or 305'),
                                ('oldest','wire.Receive(methods[index]','wire.Receive(methods[issued-1]'),
-                               ('method','Head(method=="HEAD")','Head(method=="GET")')]:
+                               ('method','Head(method == "HEAD")','Head(method == "GET")')]:
         project=work/label
         project.mkdir()
         for source in [ROOT/'global.json',CS/'Direct.csproj',*CS.glob('*.cs')]: shutil.copy(source,project)
@@ -90,11 +90,11 @@ def build(work,mode):
     certify(work)
     blood=work/'blood'
     blood.mkdir()
-    for f in (ROOT/'direct/blood').glob('[!.]*.blood'): shutil.copy(f,blood)
+    for f in (ROOT/'src/blood').glob('[!.]*.blood'): shutil.copy(f,blood)
     change(blood/'exchange.blood','mut msg, method == "HEAD", until','mut msg, !live && args[issued-1] == "HEAD", until')
     subprocess.run(['blood','build','-o','changed'],cwd=blood,check=True)
     if mode=='compat':
-        shutil.copytree(ROOT/'rattle/src',work/'src')
+        shutil.copytree(ROOT/'src/rattle/src',work/'src')
         change(work/'src/client.rs','&start, Some(method.as_str())','&start, Some(methods[issued-1].as_str())')
         subprocess.run(['rustc','--edition=2024','-A','dead_code','src/main.rs','-o','changed'],cwd=work,check=True)
 
@@ -120,9 +120,9 @@ def pause(listener,cmd,verb,status,wrong):
 
 def exercise(work,mode):
     pairs=[('C# '+kind,['dotnet',str(CS/DLL)],['dotnet',str(work/kind/DLL)]) for kind in ('oldest','method')]
-    pairs.append(('Blood',[str(ROOT/'direct/blood/wire')],[str(work/'blood/changed')]))
+    pairs.append(('Blood',[str(ROOT/'src/blood/wire')],[str(work/'blood/changed')]))
     if mode=='compat':
-        pairs.append(('Rust compatibility',[str(ROOT/'rattle/compat')],[str(work/'changed')]))
+        pairs.append(('Rust compatibility',[str(ROOT/'src/rattle/compat')],[str(work/'changed')]))
     with create_server(ADDR) as listener:
         listener.settimeout(8)
         metadata(listener,['dotnet',str(CS/DLL)])

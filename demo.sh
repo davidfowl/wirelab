@@ -3,21 +3,21 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source env.sh
-export RATTLE_EXE=rattle/bazel-bin/wire
+export RATTLE_EXE=src/rattle/bazel-bin/wire
 if [[ ${1:-} == --build ]]; then
     shift
-    dotnet build direct/csharp -c Release -t:Rebuild
+    dotnet build src/csharp -c Release -t:Rebuild
     python -u evidence/check-blood-repeat.py --install
-    (cd rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire)
+    (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire)
 fi
-if [[ ! -f direct/csharp/bin/Release/net11.0/Direct.dll || ! -x direct/blood/wire || ! -x $RATTLE_EXE ]]; then
+if [[ ! -f src/csharp/bin/Release/net11.0/Direct.dll || ! -x src/blood/wire || ! -x $RATTLE_EXE ]]; then
     echo 'Build the native clients and servers with ./demo.sh --build' >&2
     exit 1
 fi
 cmp "$RATTLE_EXE.verdict" "$RATTLE_EXE"
 case "$*" in
-    "serve csharp") exec dotnet direct/csharp/bin/Release/net11.0/Direct.dll serve ;;
-    "serve blood")  exec direct/blood/wire serve ;;
+    "serve csharp") exec dotnet src/csharp/bin/Release/net11.0/Direct.dll serve ;;
+    "serve blood")  exec src/blood/wire serve ;;
     "serve rattle") exec "$RATTLE_EXE" ;;
     "") ;;
     *) echo 'Usage  ./demo.sh [--build] [serve csharp|blood|rattle]' >&2; exit 2 ;;

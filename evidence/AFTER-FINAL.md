@@ -106,7 +106,7 @@ jar available, run
 
 ```sh
 source env.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -u tla/check-after-final.py --replay
+RATTLE_EXE=src/rattle/bazel-bin/wire python -u tla/check-after-final.py --replay
 python evidence/case_index.py --check
 ```
 

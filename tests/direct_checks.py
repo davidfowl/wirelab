@@ -7,8 +7,8 @@ from socket import create_connection, IPPROTO_TCP, TCP_NODELAY
 from http.client import parse_headers
 from tests.streaming import stream_checks as stream
 
-CS = ["dotnet","direct/csharp/bin/Release/net11.0/Direct.dll","serve"]
-BLOOD = ["direct/blood/wire","serve"]
+CS = ["dotnet","src/csharp/bin/Release/net11.0/Direct.dll","serve"]
+BLOOD = ["src/blood/wire","serve"]
 DIRECT = [(CS,18094),(BLOOD,18095),([RATTLE],18092)]
 
 POST=b"POST /echo HTTP/1.1\r\nHost: local.test\r\n"

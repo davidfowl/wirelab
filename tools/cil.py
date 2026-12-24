@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 import sys
 direct = len(sys.argv) == 2
-assembly = sys.argv[1] if direct else "kestrel/bin/Release/net11.0/Wire.dll"
+assembly = sys.argv[1] if direct else "comparison/kestrel/bin/Release/net11.0/Wire.dll"
 
 raw = subprocess.check_output(["dotnet",assembly,"cil"],text=True)
 code,token,table,*enums = raw.splitlines()

@@ -7,15 +7,15 @@ from tests.direct_checks import CS, BLOOD
 os.environ["Logging__LogLevel__Default"]="Warning"
 targets=[("CSharp-direct",CS,18094),("Blood-direct",BLOOD,18095)]
 if "--direct" not in sys.argv:
-    targets.extend([("Kestrel11-adapter",["dotnet",DLL],18090),("Blood-package",["blood-http/wire"],18091)])
+    targets.extend([("Kestrel11-adapter",["dotnet",DLL],18090),("Blood-package",["comparison/blood-http/wire"],18091)])
 rounds = 2 if "--smoke" in sys.argv else 50
 trials = 1 if "--smoke" in sys.argv else 5
 with tempfile.TemporaryDirectory() as tmp:
     load=tmp+"/load"
     subprocess.run(["go","build","-o",load,"bench/load.go"],check=True)
-    if RATTLE=="rattle/compat":
+    if RATTLE=="src/rattle/compat":
         exe=tmp+"/compat"
-        subprocess.run(["rustc","--edition=2024","-O","-A","dead_code","rattle/src/main.rs","-o",exe],check=True)
+        subprocess.run(["rustc","--edition=2024","-O","-A","dead_code","src/rattle/src/main.rs","-o",exe],check=True)
         targets.append(("rustc-compat",[exe],18092))
     else:
         targets.append(("Rattle-candidate",[RATTLE],18092))

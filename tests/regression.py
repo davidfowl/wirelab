@@ -16,7 +16,7 @@ cases = [get, get+get, get[:-1], b"", get.replace(b"\r\n",b"\n"), get.replace(b"
 for i,wire in enumerate(cases):
     ref = run(["lean/frame"],wire)
     assert ref.split()[0] in (b"done",b"reject",b"incomplete")
-    for cmd in [["blood/frame"],["dotnet","dafny/bin/Release/net11.0/Http11.dll"]]:
+    for cmd in [["comparison/blood-frame/frame"],["dotnet","dafny/bin/Release/net11.0/Http11.dll"]]:
         actual = run(cmd,wire)
         assert actual == ref, (i,cmd,ref,actual)
 print(len(cases),"limited-profile status and offset comparisons passed for Lean, Blood and Dafny/C#")

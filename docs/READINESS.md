@@ -4,7 +4,7 @@
 
 [How Lean compares Rattle contracts, Blood LLVM output and C# bytecode](../evidence/BLOOD-IR.md) covers request framing across repeated field lines. Tokenization and socket behavior remain separate obligations.
 
-[Direct targets](../direct/README.md) own the protocol. Kestrel, HttpClient and the Blood HTTP package are separate comparison paths.
+[Direct targets](../src/README.md) own the protocol. Kestrel, HttpClient and the Blood HTTP package are separate comparison paths.
 
 The specification and three independently usable HTTP/1.1 implementations
 are required deliverables. None is ready for a production deployment.

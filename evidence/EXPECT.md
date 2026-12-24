@@ -44,8 +44,8 @@ replay it. [Two controls](check-expect.sh) make hints release the body or
 allow another release after a repeated grant. Both break proofs.
 
 [Generation](../tools/generate_expect.py) evaluates all six cells. The
-[C#](../direct/csharp/Program.cs) and [Blood](../direct/blood/upload.blood)
-clients consume generated tables. [Native Rattle](../rattle/grant/src/lib.rt)
+[C#](../src/csharp/Upload.cs) and [Blood](../src/blood/upload.blood)
+clients consume generated tables. [Native Rattle](../src/rattle/grant/src/lib.rt)
 expresses the decision in branches. [Lean](BLOOD-GRANT.md) compares
 the extracted Blood thresholds, quota and table with the C# model and
 the Rattle clauses. The complete IO loops still need refinement proofs.
@@ -101,9 +101,9 @@ eligibility checks. Clients never treat a response Expect as a request.
 
 [Invitation](../lean/Invitation.lean) specifies the outcome by membership
 and emptiness of the entire sequence. [Generation](../tools/generate.py)
-emits six cells for [C#](../direct/csharp/InvitationTable.g.cs),
-[Blood](../direct/blood/invitation_table.blood) and the
-[Rattle dialect](../rattle/src/invitation_table.rs).
+emits six cells for [C#](../src/csharp/InvitationTable.g.cs),
+[Blood](../src/blood/invitation_table.blood) and the
+[Rattle dialect](../src/rattle/src/invitation_table.rs).
 [InvitationIL](../lean/InvitationIL.lean) checks the observed C# Release
 instructions, field token and table under the restricted Selector
 semantics. For every list of lists of classified members, the compiled
@@ -130,7 +130,7 @@ build. [AnTT rejects a changed denial rule](invite-antt.log) independently.
 ```sh
 source env.sh
 python tools/generate.py
-bash direct/prove.sh
+bash verification/prove.sh
 bash evidence/check-antt.sh
 python evidence/check-invitation.py
 python -m tests.server.invitation_checks
@@ -164,7 +164,7 @@ Aborting the operation without a new automatic attempt is a local policy.
 
 | Current check | Evidence | Remaining assumption |
 |---|---|---|
-| Read the actual close field before returning the ordinary response head | [C#](../direct/csharp/Response.cs), [Blood](../direct/blood/head.blood), [dialect](../rattle/src/message.rs), [CloseIL](../lean/CloseIL.lean) | Correct field tokenization, classification and entry into the checked C# block |
+| Read the actual close field before returning the ordinary response head | [C#](../src/csharp/Response.cs), [Blood](../src/blood/head.blood), [dialect](../src/rattle/src/message.rs), [CloseIL](../lean/CloseIL.lean) | Correct field tokenization, classification and entry into the checked C# block |
 | Only an open 100 can release this pending upload | [CloseUpload](../lean/CloseUpload.lean) composes the C# guard with the previously checked gate | The driver calls the gate only on successful return |
 | Keep the same request across admissible notices and stop at the local quota | [NoticeIL](../lean/NoticeIL.lean) checks the tuple fields, threshold branch, counter and edge back to the method test | Successful awaits return the expected tuple and preserve captured fields |
 | Closing suppresses the current event and everything after it | [AnTT](../antt/src/Lib.antt) proves noClosingGrant after arbitrary hints | Model of a classified trace, native refinement open |
@@ -193,7 +193,7 @@ source env.sh
 python -m tests.client.notice_checks
 python evidence/check-interim-close.py compat
 python evidence/check-notice.py
-bash direct/prove.sh
+bash verification/prove.sh
 bash evidence/check-antt.sh
 ```
 
@@ -227,7 +227,7 @@ final-status check. This order matters because a write cannot be undone.
 
 [Lean](../lean/BudgetGateIL.lean) checks the complete C# Step instruction
 sequence, the numeric bound, status classification and selected
-[Upload fragments](../direct/budget_path.py) including the loop counter,
+[Upload fragments](../verification/budget_path.py) including the loop counter,
 argument loads and branch to SendBody. The trace proof composes the decoded
 decision with the existing Lookup proof. Starting pending, exactly one
 authorization occurs iff the first non-hint in the first 16 accepted
@@ -249,7 +249,7 @@ results carry no native Rattle verdict.
 
 ## Native upload decision
 
-The [Rattle function](../rattle/grant/src/lib.rt) takes an already parsed
+The [Rattle function](../src/rattle/grant/src/lib.rt) takes an already parsed
 status, whether the body has been sent and how many interim replies
 preceded this one. Its contract covers all valid HTTP statuses. Result
 0 waits, 1 releases the body and 2 stops waiting without granting a send.
@@ -261,7 +261,7 @@ After building the native target, run
 and typing steps with the checked logic and core contracts prepared by
 Bazel. It requires both modified sources to fail their specific clauses
 without producing a theorem. See the [hashes and diagnostics](native-grant.log).
-The [Rust compatibility source](../rattle/src/gate.rs) is generated from
+The [Rust compatibility source](../src/rattle/src/gate.rs) is generated from
 Lean and has separate tests. No equivalence proof connects the two.
 The local theorem leaves parsing, closure policy, counter maintenance,
 dispatch and actual writes to the caller.
@@ -278,14 +278,14 @@ It authorizes exactly when the first non-hint in the first sixteen
 responses is a grant. This counts authorizations, independently of
 whether the transport succeeds.
 
-The [extractor](../direct/grant_contract.py) translates the small
+The [extractor](../verification/grant_contract.py) translates the small
 comparison and implication language into Lean. Its translation, the
 mapping of native integers to naturals and the CIL interpretation are
 trusted. Lean does not consume Rattle proof terms. The two checks
 are the native proof of the source clauses and the Lean proof about
 their translation. The compatibility implementation remains separate.
 
-Run `bash direct/prove.sh` for the Lean comparison and
+Run `bash verification/prove.sh` for the Lean comparison and
 `python evidence/check-native-grant.py` after the native build for the
 source checks. The [weakened specification](check-grant-bridge.sh)
 drops the clause requiring an unexhausted client to wait on a hint.

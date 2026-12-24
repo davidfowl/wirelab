@@ -6,7 +6,7 @@ import shutil, subprocess, tempfile
 
 plan=run_path(str(Path(__file__).with_name('check-rattle-plan.py')))
 project=plan['PROJECT']
-scratch=project.parents[1]/'scratch'
+scratch=plan['ROOT'].parent/'scratch'
 crates=('grant','lines','framing','chain','reset')
 out=Path('bazel-out/k8-fastbuild/bin')
 
@@ -43,7 +43,7 @@ def replay(name,steps,base):
         (work/out/'external').symlink_to((base/out/'external').resolve(strict=True))
         (work/'external').mkdir()
         # Avoid depending on the execroot's transient external symlinks.
-        for mapping in (project.parent/'evidence/rattle-logic.txt').read_text().splitlines():
+        for mapping in (plan['ROOT']/'evidence/rattle-logic.txt').read_text().splitlines():
             dep=Path(mapping.split('=',1)[1]).parts[1]
             link=work/'external'/dep
             if not link.exists():
@@ -70,7 +70,7 @@ def main():
     steps=list(applications(graph))
     print('compiler',digest(base/steps[0][2][0]))
     reference=project/'bazel-bin/wire'
-    expected=(reference.read_bytes(),subprocess.check_output(['lean','--run','lean/Policy.lean'],cwd=project.parent))
+    expected=(reference.read_bytes(),subprocess.check_output(['lean','--run','lean/Policy.lean'],cwd=plan['ROOT']))
     if len(expected[1].splitlines())!=48: raise ValueError('incomplete reference')
     print('Bazel executable',digest(reference))
     a=replay('one-',steps,base)

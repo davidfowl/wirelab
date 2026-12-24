@@ -7,7 +7,7 @@
 The goal covers the wire protocol in [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112)
 and relevant semantics in [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110).
 This is a milestone inventory. A passing example is insufficient to close a
-whole RFC section. [Direct implementation coverage](../direct/README.md) is tracked separately from comparison adapter results. Rattle compatibility evidence uses rustc throughout.
+whole RFC section. [Direct implementation coverage](../src/README.md) is tracked separately from comparison adapter results. Rattle compatibility evidence uses rustc throughout.
 
 | Requirement | Evidence | Open acceptance criteria |
 |---|---|---|
@@ -31,7 +31,7 @@ whole RFC section. [Direct implementation coverage](../direct/README.md) is trac
 | RFC 9110 §§10.1.4, 12.4.2 and RFC 9112 §7.4 | [TE list membership, weights and trailer opt-in](../spec/TRAILERS.md#negotiating-trailer-delivery), Lean grammar equivalence and AnTT invalidation | Wire scanner refinement, additional coding selection and ranking |
 | RFC 9110 §§5.6.7 and 6.6.1 | [Origin Date generation](../spec/DATE.md), Lean calendar arithmetic, exhaustive compatibility day tests and live freshness checks | Clock failure and formatter refinement |
 | Serialization | [Direct request serializer, field budget and caller controls](../evidence/REQUEST-FIELDS.md), Lean chunk and [trailer pair round trips](../lean/TrailerPairs.lean), empty-write invariance, interrupted streams, nine binary client/server pairings | Prove complete message serialization, parsing inverse, arbitrary remainder and safe reuse across implementations |
-| Verification | [Direct compiled evidence](../direct/prove.sh), Lean, Dafny, C# policy comparison and separate limited profile | Native Rattle verification, Blood and C# implementation refinement, independent full wire grammar |
+| Verification | [Direct compiled evidence](../verification/prove.sh), Lean, Dafny, C# policy comparison and separate limited profile | Native Rattle verification, Blood and C# implementation refinement, independent full wire grammar |
 
 Completion requires reproducible native builds and tests across all three
 languages, exact status and consumed-byte evidence for the full grammar,

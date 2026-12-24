@@ -4,10 +4,10 @@ from socket import create_server
 import os,sys,tempfile,shutil,subprocess
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct import ordinary_path,switch_path
+from verification import ordinary_path,switch_path
 from tests.client.switch_intent import ADDR,ordinary,handoff
 
-CS=ROOT/'direct/csharp'
+CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 
 def main():
@@ -46,8 +46,8 @@ def main():
                 changed=original.replace('&& status==101','&& status>=101')
                 assert changed.count('&& status>=101')==2
             else:
-                changed=original.replace('if (status==101)','if (status==102)')
-                assert changed.count('if (status==102)')==1
+                changed=original.replace('if (status == 101)','if (status == 102)')
+                assert changed.count('if (status == 102)')==1
             path.write_text(changed)
             subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
             check(name,extract,lemma,work)

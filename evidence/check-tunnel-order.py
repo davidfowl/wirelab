@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from tests.interop import server
 from tests.direct_checks import CS,BLOOD
-from direct.tunnel import extract
+from verification.tunnel import extract
 
 def observe(cmd,port,early):
     with server(cmd,port):
@@ -63,11 +63,11 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as folder:
         work=Path(folder)
         check_order(work,CS[1],False)
-        cs=ROOT/'direct/csharp'
+        cs=ROOT/'src/csharp'
         for f in [ROOT/'global.json',cs/'Direct.csproj',*cs.glob('*.cs')]:
             shutil.copy(f,work)
-        line='                if (connect && parts[1]!="localhost:18094") throw new Rejection(403);\n'
-        marker='                bool connect=parts[0]=="CONNECT";\n'
+        line='                if (connect && parts[1] != "localhost:18094") throw new Rejection(403);\n'
+        marker='                bool connect = parts[0] == "CONNECT";\n'
         replace(work/'Server.cs',line,'')
         replace(work/'Server.cs',marker,marker+line)
         subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
@@ -79,7 +79,7 @@ def main():
         check_order(work,dll,True)
         blood=work/'blood'
         blood.mkdir()
-        for f in (ROOT/'direct/blood').glob('[!.]*.blood'):
+        for f in (ROOT/'src/blood').glob('[!.]*.blood'):
             shutil.copy(f,blood)
         marker='        req.tunnel_allowed = std.bytes.eq(raw, b"localhost:18095")\n'
         replace(blood/'request.blood',marker,marker+'        if !req.tunnel_allowed { return 403 }\n')

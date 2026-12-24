@@ -144,7 +144,7 @@ discard, early finals and reuse belong in the specification too.
 
 **Scope correction.** The previous Kestrel and Blood package paths are
 comparison implementations. They supplied evidence on wire behavior but
-delegated protocol decisions. [Direct clients](../direct/README.md) now own
+delegated protocol decisions. [Direct clients](../src/README.md) now own
 the upload exchange. The earlier confidence in each adapter does not
 transfer to a replacement server. This remains a separate proof obligation.
 
@@ -169,7 +169,7 @@ or metadata tokens. We now extract from Direct.dll and recheck the framing
 selector and quota methods on that build. [GateIL](../lean/GateIL.lean) additionally
 relates the compiled upload lookup to arbitrary classified traces. A disposable
 build that treats a hint as permission fails. We still rely on correct
-classification and calls. [Direct coverage](../direct/README.md).
+classification and calls. [Direct coverage](../src/README.md).
 
 ## 08 · A wrong client can conserve every request ID
 
@@ -789,7 +789,7 @@ writes do not determine the segmentation observed by a TCP receiver.
 ## 39 · Which function did we prove?
 
 The Lean table and the Rust compatibility tests told us little about
-the native Rattle proof path. We wrote a [total function](../rattle/grant/src/lib.rt)
+the native Rattle proof path. We wrote a [total function](../src/rattle/grant/src/lib.rt)
 with ten postconditions directly in Rattle. Changing one comparison
 invalidated two claims. Returning permission twice invalidated a different
 pair. The [recorded failures](../evidence/native-grant.log) name the exact
@@ -1144,7 +1144,7 @@ baseline DLL. A byte comparison against the staged build caught the problem
 before the new socket run. Forcing a rebuild restored the expected bytes.
 A third build in an empty directory also produced the same DLL.
 
-The [proof runner](../direct/prove.sh) now rebuilds the release DLL and the
+The [proof runner](../verification/prove.sh) now rebuilds the release DLL and the
 instruction reader, logs both digests and compares the DLL to a clean build
 from the copied sources before extracting instructions. The clean build
 uses the same SDK and environment. This catches stale output here and

@@ -5,10 +5,10 @@ import os,shutil,subprocess,sys,tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct.budget_path import extract
+from verification.budget_path import extract
 from tests.client.grant_checks import ADDR,exchange
 
-CS=ROOT/'direct/csharp'
+CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 
 def change(file,original,replacement):
@@ -52,18 +52,18 @@ end BudgetGateIL
     print('Identical lookup tables. Lean rejected a quota of 17 at the Step call.')
     blood=work/'blood'
     blood.mkdir()
-    for f in (ROOT/'direct/blood').glob('[!.]*.blood'): shutil.copy(f,blood)
+    for f in (ROOT/'src/blood').glob('[!.]*.blood'): shutil.copy(f,blood)
     change(blood/'gate.blood','upload_limit() -> u64 { 16 }', 'upload_limit() -> u64 { 17 }')
     subprocess.run(['blood','build','-o','changed'],cwd=blood,check=True)
     if mode=='compat':
-        shutil.copytree(ROOT/'rattle/src',work/'src')
+        shutil.copytree(ROOT/'src/rattle/src',work/'src')
         change(work/'src/gate.rs','MAX_INTERIM: usize = 16;','MAX_INTERIM: usize = 17;')
         subprocess.run(['rustc','--edition=2024','-A','dead_code','src/main.rs','-o','changed'],cwd=work,check=True)
 
 def exercise(work,mode):
     pairs=[('C#',['dotnet',str(CS/DLL)],['dotnet',str(work/DLL)]),
-           ('Blood',[str(ROOT/'direct/blood/wire')],[str(work/'blood/changed')])]
-    if mode=='compat': pairs.append(('Rust compatibility',[str(ROOT/'rattle/compat')],[str(work/'changed')]))
+           ('Blood',[str(ROOT/'src/blood/wire')],[str(work/'blood/changed')])]
+    if mode=='compat': pairs.append(('Rust compatibility',[str(ROOT/'src/rattle/compat')],[str(work/'changed')]))
     with create_server(ADDR) as listener:
         listener.settimeout(7)
         for label,original,changed in pairs:

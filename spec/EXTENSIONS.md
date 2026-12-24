@@ -38,9 +38,9 @@ maps bytes into eight classes. The [independent byte regex](../tests/framing/ext
 checks the classification on live messages.
 
 [Generation](../tools/generate_ext.py) emits 256 class entries and a 100-cell
-matrix for [C#](../direct/csharp/ExtensionTable.g.cs),
-[Blood](../direct/blood/extension_table.blood) and
-[Rattle](../rattle/src/extension_table.rs). State 9 rejects permanently.
+matrix for [C#](../src/csharp/ExtensionTable.g.cs),
+[Blood](../src/blood/extension_table.blood) and
+[Rattle](../src/rattle/src/extension_table.rs). State 9 rejects permanently.
 Column 8 tests whether the scanner can finish. Column 9 is reserved.
 The [CIL proof](../lean/ChunkExtIL.lean) interprets both compiled lookups
 and checks the fold, terminal test and early rejection for all octet lists.

@@ -3,9 +3,9 @@ from pathlib import Path
 import json, hashlib, os, select, shutil, socket, subprocess, sys, tempfile
 root=Path(__file__).resolve().parents[1]
 dll=Path('bin/Release/net11.0/Direct.dll')
-inspect=root/'direct/inspect/bin/Release/net11.0/Inspect.dll'
-source=root/'direct/csharp'
-contract=root/'rattle/framing/src/lib.rt'
+inspect=root/'verification/inspect/bin/Release/net11.0/Inspect.dll'
+source=root/'src/csharp'
+contract=root/'src/rattle/framing/src/lib.rt'
 
 def build(folder):
     subprocess.run(['dotnet','build',str(folder),'-c','Release','--nologo','-v:q'],cwd=root,check=True)
@@ -83,7 +83,7 @@ def run(work):
     original=extract(source/dll)
     print('RequestFields',original.hex())
     print('framing',hashlib.sha256(contract.read_bytes()).hexdigest())
-    subprocess.run([sys.executable,str(root/'direct/grant_contract.py'),str(contract),str(work/'RequestFieldSpec.lean'),'--request-fields'],check=True)
+    subprocess.run([sys.executable,str(root/'verification/grant_contract.py'),str(contract),str(work/'RequestFieldSpec.lean'),'--request-fields'],check=True)
     compile('RequestFieldSpec')
     write(original)
     for name in ['StrictLine','Sections','SectionWire','RequestOnce','RequestFieldsIL']:
@@ -93,7 +93,7 @@ def run(work):
     observe(source/dll,False)
     print('Empty POST with 98 extra fields refused before connect.')
     shutil.copy(root/'global.json',work)
-    for name,before,after in [('gate','97u : 98u','98u : 98u'),('caller','/2),length)','/2),false)')]:
+    for name,before,after in [('gate','97u : 98u','98u : 98u'),('caller','/ 2), length)','/ 2), false)')]:
         dest=work/name
         dest.mkdir()
         for f in [*source.glob('*.cs'),*source.glob('*.csproj')]: shutil.copy(f,dest)
@@ -116,5 +116,5 @@ def run(work):
         print(name, 'proof rejected' if name=='gate' else 'proof still passes', 'and 101 fields reached loopback')
 if __name__=='__main__':
     build(source)
-    build(root/'direct/inspect')
+    build(root/'verification/inspect')
     with tempfile.TemporaryDirectory() as tmp: run(Path(tmp))

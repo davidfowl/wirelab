@@ -11,7 +11,7 @@ The client must stop an incomplete upload even when a complete 200 arrives first
 
 [Walkthrough](../walkthrough.html) pages 43–45 replay the [two-byte counterexample](../tla/README.md#does-a-relay-preserve-the-body), a proxy grant racing a refusal, and [the trust boundary for compiled code](../evidence/TRUST.md). Run `python evidence/check-study.py` to check the recorded traces and controls, or `python tla/check.py` to repeat the first five models.
 
-[Can a verified method still send 101 fields?](../evidence/REQUEST-FIELDS.md) The [single-request clients](../direct/README.md#send-one-request) share a field budget. Page 47 compares a missing Rattle requirement with a C# caller passing the wrong argument. Both changed clients send 101 fields.
+[Can a verified method still send 101 fields?](../evidence/REQUEST-FIELDS.md) The [single-request clients](../src/README.md#send-one-request) share a field budget. Page 47 compares a missing Rattle requirement with a C# caller passing the wrong argument. Both changed clients send 101 fields.
 
 [Why could an upload stall with a complete 413 waiting?](../evidence/DUPLEX.md) The sixth TLA+ model makes the scheduling failure explicit. Lean checks every exported edge of the corrected bounded graph and proves progress for arbitrary positive window sizes under the stated assumptions.
 
@@ -21,7 +21,7 @@ Page 40 pairs six upstream examples with their Lean theorems. Pages 41 and 42 ex
 
 [Research journal](JOURNAL.md) · [Trailer demo](../spec/TRAILERS.md) · [Interactive walkthrough](../walkthrough.html) · [Benchmark protocol](../bench/README.md) · [Upgrade proof and controls](../spec/HANDOFF.md#offers-and-selections)
 
-**Implementation boundary.** [Direct TCP targets](../direct/README.md) own HTTP behavior. Kestrel, HttpClient and the Blood HTTP package serve as comparison paths. See the [six-repository source study](../evidence/EXPECT.md) and [test matrix](../evidence/TESTS.md).
+**Implementation boundary.** [Direct TCP targets](../src/README.md) own HTTP behavior. Kestrel, HttpClient and the Blood HTTP package serve as comparison paths. See the [six-repository source study](../evidence/EXPECT.md) and [test matrix](../evidence/TESTS.md).
 
 **Work in progress.** The target is a client and server in C#, Blood and
 Rattle. No HTTP/2, HTTP/3 or automatic version negotiation. The test services
@@ -84,7 +84,7 @@ status branch and paths into that write.
 
 **A proof boundary in practice.** The original .NET 8 adapter accepted
 a signed length even though the compiled decimal arithmetic passed verification.
-A [field-specific decoder](../kestrel/LengthEncoding.cs) now checks the digits before
+A [field-specific decoder](../comparison/kestrel/LengthEncoding.cs) now checks the digits before
 numeric conversion. Kestrel 11 also rejects the sign by default. The [length study](../evidence/LENGTHS.md) shows the failing
 case, the additional proof, live regressions and remaining assumptions.
 

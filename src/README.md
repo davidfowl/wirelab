@@ -1,24 +1,16 @@
-# Direct HTTP/1.1 implementations
+# HTTP/1.1 implementations
 
-[How Lean compares Rattle contracts, Blood LLVM output and C# bytecode](../evidence/BLOOD-IR.md) covers request framing across repeated field lines. Tokenization and socket behavior remain separate obligations.
+Follow a `POST /echo` through the three servers. Each connection keeps its own read buffer. The reader must consume exactly one body and leave the next request untouched, even when both arrive in a single read.
 
-The target owns the state machine, wire grammar, framing, serialization,
-timeouts and decisions about persistence. Operating system sockets and
-language runtime primitives remain trusted. HTTP libraries may participate
-as external comparators and test observers only.
+| Step | C# | Blood | Rattle |
+| --- | --- | --- | --- |
+| Accept a TCP connection | [Listen](csharp/Server.cs) | [main](blood/main.blood) | [main](rattle/src/main.rs#L349) |
+| Read the request line and fields | [Session](csharp/Server.cs#L156) · [ReadLine](csharp/Wire.cs) | [start_line and field](blood/request.blood) | [read_head](rattle/src/message.rs#L133) |
+| Choose the body framing | [Policy.Select](csharp/Policy.g.cs) | [select](blood/policy.blood) | [select](rattle/src/policy.rs) |
+| Consume the body | [Pump](csharp/Server.cs#L85) | [body_in](blood/server.blood#L64) | [read_body](rattle/src/message.rs#L377) |
+| Write the response and decide whether to loop | [Session](csharp/Server.cs#L156) | [reply](blood/reply.blood) · [session](blood/server.blood#L106) | [session](rattle/src/main.rs#L163) |
 
-| Target | Implemented without an HTTP package | Work remaining |
-|---|---|---|
-| [C# on .NET 11](csharp/Program.cs) | [TCP listener](csharp/Server.cs), TCP upload client, CRLF reader, status and field validation, [response reader](csharp/Response.cs) with streaming and pipelining, generated policy and Expect tables | General client, remaining server grammar and end-to-end proof |
-| [Blood](blood/upload.blood) | [TCP listener](blood/server.blood), TCP upload client with [direct head parser](blood/head.blood), [bounded socket operations](blood/transport.blood), [response reader](blood/exchange.blood) with streaming and pipelining and generated Expect table | General client, remaining server grammar and end-to-end proof |
-| [Rattle source](../rattle/src/main.rs) | Dialect client and server with own wire parser and serializer | [Native program and five component libraries](../evidence/NATIVE.md). End-to-end verification and remaining RFC coverage open |
-
-The [Kestrel project](../kestrel) including its custom middleware and
-HttpClient commands, and the [Blood HTTP package adapter](../blood-http)
-are comparison paths. They cannot discharge a direct implementation
-requirement. Kestrel comparison measurements include our middleware unless
-explicitly indicated. Existing benchmark rows and historical proof results
-retain their original scope.
+For the other end of the connection, start with the [C#](csharp/RequestOnce.cs), [Blood](blood/request_once.blood) or [Rattle](rattle/src/client.rs#L243) client. The [wire tests](../tests) exercise both sides. [Verification tools](../verification) extract selected decisions for Lean. The [comparison projects](../comparison) run separately.
 
 ## Send one request
 
@@ -26,9 +18,9 @@ All three direct clients accept `request PORT METHOD TARGET [NAME VALUE]...`.
 With a direct server listening on 18094, run these commands from the project root.
 
 ```sh
-printf 'hello' | direct/blood/wire request 18094 POST /echo Content-Type text/plain
-dotnet direct/csharp/bin/Release/net11.0/Direct.dll request 18094 HEAD /health </dev/null
-rattle/bazel-bin/wire request 18094 OPTIONS '*' </dev/null
+printf 'hello' | src/blood/wire request 18094 POST /echo Content-Type text/plain
+dotnet src/csharp/bin/Release/net11.0/Direct.dll request 18094 HEAD /health </dev/null
+src/rattle/bazel-bin/wire request 18094 OPTIONS '*' </dev/null
 ```
 
 The client reads stdin to EOF, then sends to IPv4 loopback only. Use
@@ -63,9 +55,9 @@ build is required for this test.
 
 ```sh
 source env.sh
-dotnet build direct/csharp -c Release
-(cd direct/blood && blood check && blood lint && blood build -o wire)
-rustc --edition=2024 -A dead_code rattle/src/main.rs -o rattle/compat
+dotnet build src/csharp -c Release
+(cd src/blood && blood check && blood lint && blood build -o wire)
+rustc --edition=2024 -A dead_code src/rattle/src/main.rs -o src/rattle/compat
 python -m tests.client.upload_checks --direct
 python -m tests.framing.line_checks
 python -m tests.framing.extension_checks
@@ -82,7 +74,7 @@ python -m tests.client.reply_errors
 bash evidence/check-outstanding.sh
 python -m tests.direct_checks
 python -m tests.server.metadata_checks
-bash direct/prove.sh
+bash verification/prove.sh
 python evidence/check-upgrade.py
 python evidence/check-intent.py
 python evidence/check-dispatch.py compat
@@ -122,8 +114,8 @@ provisional data immediately. Its exit code is the completion signal.
 
 ## Listeners and tested scope
 
-Use `dotnet direct/csharp/bin/Release/net11.0/Direct.dll serve` on
-127.0.0.1 port 18094 or `direct/blood/wire serve` on 18095. The dialect
+Use `dotnet src/csharp/bin/Release/net11.0/Direct.dll serve` on
+127.0.0.1 port 18094 or `src/blood/wire serve` on 18095. The dialect
 server listens on 18092. Each test starts and stops its own process.
 
 The new C# and Blood servers implement [four target forms](../spec/TARGETS.md),
@@ -139,9 +131,9 @@ receives content. A plain GET to /status/304 now returns 200. Send
 [Byte ranges](../spec/RANGES.md) apply to GET on both immutable routes. With the C# listener running, the commands below each print a line containing `206 1 1-1` followed by `k`. The final command assumes the compatibility build.
 
 ```sh
-dotnet direct/csharp/bin/Release/net11.0/Direct.dll range 18094 1 1
-direct/blood/wire range 18094 1 1
-rattle/compat range 18094 1 1
+dotnet src/csharp/bin/Release/net11.0/Direct.dll range 18094 1 1
+src/blood/wire range 18094 1 1
+src/rattle/compat range 18094 1 1
 ```
 
 The /echo handler stages data before success. The /stream handler commits
@@ -168,7 +160,7 @@ The [status and intent experiment](../evidence/SWITCHES.md) checks the 101 decis
 
 ## What the compiler checks establish
 
-[prove.sh](prove.sh) builds Direct.dll and extracts instructions and table
+[prove.sh](../verification/prove.sh) builds Direct.dll and extracts instructions and table
 cells from that assembly into an isolated Lean workspace. The [selector](../lean/Selector.lean)
 covers 48 classified inputs. [Quota](../lean/Quota.lean) checks three counter
 methods and proves a prefix property for a modeled serial driver.
@@ -195,7 +187,7 @@ trailers. Run `python -m tests.framing.section_checks`, `python -m tests.framing
 [Admission](../lean/Admission.lean) and [CapabilityIL](../lean/CapabilityIL.lean)
 connect the observed coding transition, message framing and decoder
 capability lookups to a token-list specification. The ninth C# method
-check covers the decoder lookup. Run `bash direct/prove.sh` for the method proofs,
+check covers the decoder lookup. Run `bash verification/prove.sh` for the method proofs,
 the [compiled async caller check](../evidence/CALLER.md) and three temporary
 builds that change the caller while preserving the lookup methods.
 
@@ -206,7 +198,7 @@ See [Date generation and freshness](../spec/DATE.md) for the wall-clock assumpti
 The [strict CRLF scanner](../evidence/LINES.md) uses the same generated byte decisions with a zero content limit immediately after counted chunk data.
 
 [Resource capabilities](../spec/METHODS.md) add two independent C# checks. Run
-`python evidence/check-methods.py` after `bash direct/prove.sh` to compare
+`python evidence/check-methods.py` after `bash verification/prove.sh` to compare
 the compiled Allow strings with the routing decisions and exercise a build
 that advertises a refused method. The direct Linux test harness uses
 per-port locks shared by build copies under the same workspace root.

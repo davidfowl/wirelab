@@ -20,11 +20,11 @@ All three servers sample per final response. No application field can
 override Date. Informational responses omit it. Successful CONNECT
 includes Date before the blank line transferring ownership of the stream.
 
-* [C#](../direct/csharp/Server.cs) formats UTC with the invariant R format.
-* [Blood](../direct/blood/reply.blood) uses UTC calendar components and
+* [C#](../src/csharp/Server.cs) formats UTC with the invariant R format.
+* [Blood](../src/blood/reply.blood) uses UTC calendar components and
   writes English names and two-digit time fields. It assumes a four-digit
   year in the wall clock.
-* [Rattle](../rattle/src/date.rs) uses whole POSIX seconds from 1970 through
+* [Rattle](../src/rattle/src/date.rs) uses whole POSIX seconds from 1970 through
   9999. An out-of-range reading stops the response. A binary search locates
   January 1, then the month scan consumes whole months. The remaining
   zero-based offset becomes a one-based day. Time zone and locale settings
@@ -41,7 +41,7 @@ from whole days and the three time components. The proof uses natural
 numbers. Clock reads, machine arithmetic, weekday and name tables, byte
 formatting and the connection to compiled code remain outside the proof.
 
-[Compatibility tests](../rattle/compat_tests.rs) compare all 2,932,897
+[Compatibility tests](../src/rattle/compat_tests.rs) compare all 2,932,897
 calendar days with a forward enumeration, then sample complete strings
 including the 2038 boundary. [Controls](../evidence/date-proof.log)
 change a month boundary in Lean and remove the century exception in the
@@ -57,7 +57,7 @@ From the project root, after building the direct targets, run
 ```sh
 source env.sh
 bash evidence/check-calendar.sh compat
-rustc --edition=2024 -A dead_code --test rattle/compat_tests.rs -o rattle/tests
-rattle/tests
+rustc --edition=2024 -A dead_code --test src/rattle/compat_tests.rs -o src/rattle/tests
+src/rattle/tests
 python -m tests.server.date_checks
 ```

@@ -13,7 +13,7 @@ def generate():
     if values != [1,0,2,0,0,2]: raise ValueError("review changed gate")
     table=", ".join(map(str,values))
     note="// Generated from lean/Expect.lean. Each row covers grant, hint and terminal.\n"
-    Path("direct/csharp/Gate.g.cs").write_text(note+"""static class Gate {
+    Path("src/csharp/Gate.g.cs").write_text(note+"""static class Gate {
     public const int MaximumInterim = """+str(limit)+""";
     static readonly int[] Table = { """+table+""" };
     public static int Lookup(int sent, int kind) => Table[sent * 3 + kind];
@@ -22,7 +22,7 @@ def generate():
         Lookup(sent ? 1 : 0, status == 100 ? 0 : status is >= 102 and < 200 ? 1 : 2);
 }
 """)
-    Path("direct/blood/gate.blood").write_text(note+"""namespace wire
+    Path("src/blood/gate.blood").write_text(note+"""namespace wire
 
 priv fn upload_limit() -> u64 { """+str(limit)+""" }
 
@@ -34,7 +34,7 @@ priv fn gate(sent: bool, status: u64, seen: u64) -> u8 {
     table[row + col]
 }
 """)
-    Path("rattle/src/gate.rs").write_text(note+"""pub const MAX_INTERIM: usize = """+str(limit)+""";
+    Path("src/rattle/src/gate.rs").write_text(note+"""pub const MAX_INTERIM: usize = """+str(limit)+""";
 pub fn step(sent: bool, status: usize, seen: usize) -> u8 {
     if seen >= MAX_INTERIM { return 2; }
     let row = if sent { 3 } else { 0 };

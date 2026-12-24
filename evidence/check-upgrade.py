@@ -10,10 +10,10 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from socket import create_server
 from tests.interop import port_lock
-from direct.switch_path import extract
+from verification.switch_path import extract
 from tests.streaming.upgrade_checks import ADDR, scripted, SWITCH, NOM, fields, MATCH, OTHER
 
-CS=ROOT/'direct/csharp'
+CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 
 def proof(work,assembly,changed):

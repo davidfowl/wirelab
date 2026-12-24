@@ -10,17 +10,17 @@ classifying the fields.
 
 | Native total function | Checked relation in Lean | Changed source rejected by Rattle |
 |---|---|---|
-| [lines.step](../rattle/lines/src/lib.rt) | [Every byte in both states](../lean/LineBridge.lean), [proof output](line-bridge.log) | [Wrong byte after CR and changed DEL boundary](native-lines.log) |
-| [chain.step](../rattle/chain/src/lib.rt) | [Arbitrarily many token lists in field order](../lean/ChainBridge.lean), [proof output](chain-bridge.log) | [Forget a duplicate or forget a final chunked coding](native-chain.log) |
-| [framing.select](../rattle/framing/src/lib.rt) | [All 48 classified inputs](../lean/FramingBridge.lean), [proof output](framing-bridge.log) | [Honor a conflicting length or delimit requests by EOF](native-framing.log) |
-| [framing.request_fields](../rattle/framing/src/lib.rt) | [Generated field count, compiled C# and line boundary](REQUEST-FIELDS.md) | [Allow 101 fields or waste the last slot](native-framing.log) |
-| [grant.step](../rattle/grant/src/lib.rt) | [Authorization on finite traces](../lean/GrantBridge.lean), [proof output](grant-bridge.log) | [Late and repeated release](native-grant.log) |
-| [reset.publish](../rattle/reset/src/lib.rt) | [Decoded 205 content and exact suffix](RESET.md) | [Accept one byte or reject all empty responses](native-reset.log) |
+| [lines.step](../src/rattle/lines/src/lib.rt) | [Every byte in both states](../lean/LineBridge.lean), [proof output](line-bridge.log) | [Wrong byte after CR and changed DEL boundary](native-lines.log) |
+| [chain.step](../src/rattle/chain/src/lib.rt) | [Arbitrarily many token lists in field order](../lean/ChainBridge.lean), [proof output](chain-bridge.log) | [Forget a duplicate or forget a final chunked coding](native-chain.log) |
+| [framing.select](../src/rattle/framing/src/lib.rt) | [All 48 classified inputs](../lean/FramingBridge.lean), [proof output](framing-bridge.log) | [Honor a conflicting length or delimit requests by EOF](native-framing.log) |
+| [framing.request_fields](../src/rattle/framing/src/lib.rt) | [Generated field count, compiled C# and line boundary](REQUEST-FIELDS.md) | [Allow 101 fields or waste the last slot](native-framing.log) |
+| [grant.step](../src/rattle/grant/src/lib.rt) | [Authorization on finite traces](../lean/GrantBridge.lean), [proof output](grant-bridge.log) | [Late and repeated release](native-grant.log) |
+| [reset.publish](../src/rattle/reset/src/lib.rt) | [Decoded 205 content and exact suffix](RESET.md) | [Accept one byte or reject all empty responses](native-reset.log) |
 
 ## What the checks establish
 
 Rattle checks each total function against the clauses on its source.
-The [205 reader](../direct/reset_extract.py) handles the reset contract. The [translator](../direct/grant_contract.py) accepts comparison and
+The [205 reader](../verification/reset_extract.py) handles the reset contract. The [translator](../verification/grant_contract.py) accepts comparison and
 implication clauses and emits a conjunction in Lean. Lean proves facts
 about this translation and restricted models of the corresponding C#
 Release instructions. It does not import Rattle proof terms. The
@@ -30,7 +30,7 @@ toolchains and the runtime remain in the trust boundary.
 The [Bazel audit](rattle-plan.log) checks that each native library’s
 contracts are inputs to the wire theorem and its typed theorem reaches
 the verdict. An unproved build plan must fail this audit. The [build
-rules](../rattle/BUILD.bazel) exclude the compatibility line, coding
+rules](../src/rattle/BUILD.bazel) exclude the compatibility line, coding
 and grant files. The framing wrapper chooses the native implementation
 through the contracts feature. A verdict alone cannot tell whether
 the caller supplies the right state, preserves every occurrence, or
@@ -70,7 +70,7 @@ python evidence/check-native-grant.py --lines
 python evidence/check-native-grant.py --chain
 python evidence/check-native-grant.py --framing
 python evidence/check-native-grant.py --reset
-bash direct/prove.sh
+bash verification/prove.sh
 python evidence/case_index.py --check
 ```
 
@@ -107,7 +107,7 @@ python evidence/check-dotnet-repeat.py
 ```
 
 The Blood script uses fresh project stores. Passing `--install` also
-publishes the matching executable to `direct/blood/wire`. The .NET 11
+publishes the matching executable to `src/blood/wire`. The .NET 11
 project maps absolute source paths for deterministic debug information.
 Both checks use one host. See [the build notes](../docs/JOURNAL.md#49--can-we-repeat-the-build-in-another-directory).
 

@@ -49,7 +49,7 @@ def measure(exe):
 with tempfile.TemporaryDirectory(dir=root.parent/'scratch') as tmp:
     d=Path(tmp)
     for name in ['package.blood','line_table.blood']:
-        shutil.copy(root/'direct/blood'/name,d)
+        shutil.copy(root/'src/blood'/name,d)
     shutil.copy(root/'bench/line_probe.blood',d/'main.blood')
     shutil.copy(root/'bench/reference.blood',d/'reference.blood')
     subprocess.run(['blood','build','-o','probe'],cwd=d,check=True,stdout=sys.stderr)

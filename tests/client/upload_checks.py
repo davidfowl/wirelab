@@ -8,8 +8,8 @@ from tests.interop import DLL, RATTLE, server
 from tests.client.responses import ADDR
 from tests.direct_checks import DIRECT
 
-CLIENTS = [["dotnet","direct/csharp/bin/Release/net11.0/Direct.dll"],["direct/blood/wire"],[RATTLE]]
-SERVERS = [(["dotnet",DLL],18090),(["blood-http/wire"],18091)]+DIRECT
+CLIENTS = [["dotnet","src/csharp/bin/Release/net11.0/Direct.dll"],["src/blood/wire"],[RATTLE]]
+SERVERS = [(["dotnet",DLL],18090),(["comparison/blood-http/wire"],18091)]+DIRECT
 FIRST = b"\0\xffhi\r\n"
 REST = bytes(range(256))*9
 GO = b"HTTP/1.1 100 Continue\r\n\r\n"

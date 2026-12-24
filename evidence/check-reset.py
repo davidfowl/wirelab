@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,os,shutil,subprocess,sys,tempfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
-from direct.reset_extract import extract,translate,cil,DLL
+from verification.reset_extract import extract,translate,cil,DLL
 
 def change(p,old,new):
     src=p.read_text()
@@ -26,7 +26,7 @@ def check(tmp):
             if name!='Policy':print(p.stdout,end='')
     src=tmp/'blood'
     src.mkdir()
-    for p in (root/'direct/blood').glob('*.blood'): shutil.copy(p,src)
+    for p in (root/'src/blood').glob('*.blood'): shutil.copy(p,src)
     ir=tmp/'ir'
     subprocess.run(['blood','build','--emit','ir','-o',str(ir)],cwd=src,check=True)
     inputs=tmp/'ResetBytes.lean'
@@ -38,7 +38,7 @@ def check(tmp):
         lean('ResetBoundary')
     original=inputs.read_text()
     print('Extracted inputs',hashlib.sha256(original.encode()).hexdigest())
-    rule=(root/'rattle/reset/src/lib.rt').read_text()
+    rule=(root/'src/rattle/reset/src/lib.rt').read_text()
     short=rule.replace('    ensures { size ≡ 0 → result ≡ 1 }\n','')
     inputs.write_text(original.replace(translate(rule),translate(short)))
     lean('ResetBytes')
@@ -60,12 +60,12 @@ theorem gap : resetSpec 205 0 0 ∧ resetSpec 205 0 1 := by simp [resetSpec]
     print('Lean rejected the changed LLVM comparison against one')
     cs=tmp/'csharp'
     cs.mkdir()
-    for f in [root/'global.json',root/'direct/csharp/Direct.csproj',*(root/'direct/csharp').glob('*.cs')]:
+    for f in [root/'global.json',root/'src/csharp/Direct.csproj',*(root/'src/csharp').glob('*.cs')]:
         shutil.copy(f,cs)
-    change(cs/'Response.cs','status!=205 || size==0','status!=206 || size==0')
+    change(cs/'Response.cs','status != 205 || size == 0','status != 206 || size == 0')
     subprocess.run(['dotnet','build','-c','Release'],cwd=cs,check=True)
     changed=cil(cs)
-    before=cil(root/'direct/csharp',False)
+    before=cil(root/'src/csharp',False)
     if changed!=before[:2]+[206]+before[3:]: raise ValueError(changed)
     inputs.write_text(original.replace(str(before),str(changed)))
     lean('ResetBytes')
@@ -77,7 +77,7 @@ theorem gap : resetSpec 205 0 0 ∧ resetSpec 205 0 1 := by simp [resetSpec]
     from tests.reset_checks import HEAD,ONE
     with socket.create_server(('127.0.0.1',0)) as listener:
         listener.settimeout(6)
-        for folder,expected,exit_code in [(root/'direct/csharp',b'',1),(cs,b'205 1\nx',0)]:
+        for folder,expected,exit_code in [(root/'src/csharp',b'',1),(cs,b'205 1\nx',0)]:
             with subprocess.Popen(['dotnet',str(folder/DLL),'request',str(listener.getsockname()[1]),'GET','/sample'],
                                   stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as p:
                 try:

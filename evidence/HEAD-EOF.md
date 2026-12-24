@@ -57,7 +57,7 @@ Use the built project and free loopback ports 18090, 18092, 18094,
 
 ```sh
 source env.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -u bench/eof/compare.py > ../scratch/observations.log
+RATTLE_EXE=src/rattle/bazel-bin/wire python -u bench/eof/compare.py > ../scratch/observations.log
 python bench/eof/summarize.py ../scratch/observations.log
 python bench/eof/summarize.py
 ```

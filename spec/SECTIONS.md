@@ -50,8 +50,8 @@ client and server. [The 31 cases](../evidence/section-live.log) require a valid 
 A refused server request must close without dispatching the next one.
 A failed staged first reply must publish neither response.
 
-These tests exercise the [C#](../direct/csharp/Server.cs),
-[Blood](../direct/blood/server.blood) and [Rattle](../rattle/src/message.rs)
+These tests exercise the [C#](../src/csharp/Server.cs),
+[Blood](../src/blood/server.blood) and [Rattle](../src/rattle/src/message.rs)
 readers. The proofs assume correct field widths, initial budgets and
 complete CRLF detection. They do not model allocations, timeout behavior,
 every raw read schedule, or the compiler's implementation of each loop.
@@ -95,7 +95,7 @@ Run from the project root after the native build.
 ```sh
 source env.sh
 bash evidence/check-joint.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.server.field_wire_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.server.field_wire_checks
 ```
 
 [Two changed parsers](../evidence/combined-proof.log) permit a space in

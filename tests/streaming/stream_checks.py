@@ -131,7 +131,7 @@ def mixed(port):
     print(port,"preserved one ordered 100-request budget across mixed routes and framing")
 
 if __name__=="__main__":
-    for cmd,port in [(["dotnet",DLL],18090),(["blood-http/wire"],18091),([RATTLE],18092)]:
+    for cmd,port in [(["dotnet",DLL],18090),(["comparison/blood-http/wire"],18091),([RATTLE],18092)]:
         with server(cmd,port):
             mixed(port)
             isolation(port)

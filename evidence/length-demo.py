@@ -33,9 +33,9 @@ def observe(project):
 
 with TemporaryDirectory(dir=root.parent/"scratch") as tmp:
     project = Path(tmp)
-    for path in (root/"kestrel").glob("*.cs"):
+    for path in (root/"comparison/kestrel").glob("*.cs"):
         shutil.copy(path,project/path.name)
-    shutil.copy(root/"kestrel/Wire.csproj",project)
+    shutil.copy(root/"comparison/kestrel/Wire.csproj",project)
     program = project/"Program.cs"
     original = program.read_text()
     if original.count(hook)!=1:

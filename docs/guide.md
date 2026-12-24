@@ -51,11 +51,11 @@ For individual services after a compatibility build, run one command per termina
 
 ```sh
 source env.sh
-dotnet kestrel/bin/Release/net11.0/Wire.dll
+dotnet comparison/kestrel/bin/Release/net11.0/Wire.dll
 # or
-blood-http/wire
+comparison/blood-http/wire
 # or, for Rust compatibility testing only
-rattle/compat
+src/rattle/compat
 ```
 
 Ports are 18090, 18091 and 18092 respectively. The live endpoints accept
@@ -68,12 +68,12 @@ instances before running the harness.
 
 ## Code and trust boundary
 
-- [Kestrel](../kestrel/Program.cs) uses ASP.NET Core Http1 plus a 1.1 version check.
-  The SocketsHttpHandler client requests exactly 1.1. [Blood](../blood-http/main.blood)
+- [Kestrel](../comparison/kestrel/Program.cs) uses ASP.NET Core Http1 plus a 1.1 version check.
+  The SocketsHttpHandler client requests exactly 1.1. [Blood](../comparison/blood-http/main.blood)
   uses the locked Blood http package over cleartext loopback. The package includes
   other protocols, but these endpoints do not enable them.
-- [Rattle](../rattle/src/main.rs) uses the .rs dialect for sockets and .rt libraries for [five decisions](../evidence/NATIVE.md).
-  [Message parsing](../rattle/src/message.rs) and [chunk extensions](../rattle/src/extensions.rs)
+- [Rattle](../src/rattle/src/main.rs) uses the .rs dialect for sockets and .rt libraries for [five decisions](../evidence/NATIVE.md).
+  [Message parsing](../src/rattle/src/message.rs) and [chunk extensions](../src/rattle/src/extensions.rs)
   operate on bytes. Eight workers accept connections. The streaming route
   forwards bounded blocks. Other routes buffer bodies. Some errors close without an HTTP error response.
 - [Lean authority](../lean/Authority.lean) proves occurrence counting, routing precedence
@@ -120,7 +120,7 @@ the reflection export, enum layout checks, table snapshot and its continued
 immutability, and the correspondence of the small semantics with .NET.
 It does not use LeanCIL, verify arbitrary CIL or prove the JIT correct.
 
-The same command checks three [C# quota methods](../kestrel/Quota.cs) called
+The same command checks three [C# quota methods](../comparison/kestrel/Quota.cs) called
 by Kestrel middleware. [Quota.lean](../lean/Quota.lean) models unsigned comparison,
 checked addition and the load and return instructions in the release assembly.
 It proves the exact cutoff and that an admitted request can safely debit one

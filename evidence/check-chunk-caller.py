@@ -3,17 +3,17 @@ from pathlib import Path
 import os,shutil,subprocess,sys,tempfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
-from direct.ext_path import extract
+from verification.ext_path import extract
 
-cs=root/'direct/csharp'
+cs=root/'src/csharp'
 dll=Path('bin/Release/net11.0/Direct.dll')
 with tempfile.TemporaryDirectory(dir=root.parent/'scratch') as d:
     work=Path(d)
     for src in [root/'global.json',cs/'Direct.csproj',*cs.glob('*.cs')]: shutil.copy(src,work)
     server=work/'Server.cs'
     original=server.read_text()
-    assert original.count('ExtensionTable.Step(state,8)')==1
-    server.write_text(original.replace('ExtensionTable.Step(state,8)','ExtensionTable.Step(state,1)'))
+    assert original.count('ExtensionTable.Step(state, 8)')==1
+    server.write_text(original.replace('ExtensionTable.Step(state, 8)','ExtensionTable.Step(state, 1)'))
     subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
     lean=work/'lean'
     lean.mkdir()

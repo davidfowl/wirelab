@@ -18,12 +18,12 @@ links={
     'range-quota': ('RangeBudget.overLimit','beyondQuota','tests/server/range_checks.py','evidence/check-range-budget.py','evidence/range-budget.log'),
     'range-number': ('RangeBudget.intermediate',None,'tests/server/range_checks.py','evidence/check-range-budget.py','evidence/range-budget.log'),
     'drain': ('Ingress.drainError','drainFailed','tests/server/drain_checks.py','evidence/control.py','evidence/drain.log'),
-    'chain': ('Codings.requestBoundary','mustRefuse','tests/framing/transfer_checks.py','direct/prove.sh','evidence/invite-proof.log'),
-    'fold': ('Codings.ordered','codingSplit','tests/framing/section_checks.py','direct/prove.sh','evidence/section-live.log'),
+    'chain': ('Codings.requestBoundary','mustRefuse','tests/framing/transfer_checks.py','verification/prove.sh','evidence/invite-proof.log'),
+    'fold': ('Codings.ordered','codingSplit','tests/framing/section_checks.py','verification/prove.sh','evidence/section-live.log'),
     'line': ('StrictLineIL.completeIff','noBareLF','tests/framing/line_checks.py','evidence/check-line-control.py','evidence/line-live.log'),
     'account': ('Metadata.exact',None,'tests/server/metadata_checks.py','evidence/check-metadata.sh','evidence/metadata.log'),
     'trailers': ('Sections.noRecovery','needsFinalLF','tests/framing/section_checks.py','evidence/control.py','evidence/section-live.log'),
-    'duplicates': ('Codings.duplicateReject','repeatedAnywhere','tests/framing/transfer_checks.py','direct/prove.sh','evidence/invite-proof.log'),
+    'duplicates': ('Codings.duplicateReject','repeatedAnywhere','tests/framing/transfer_checks.py','verification/prove.sh','evidence/invite-proof.log'),
     'payload': ('StrictLineIL.payloadDelimiter','lineSuffix','tests/framing/line_checks.py','evidence/check-line-control.py','evidence/line-live.log'),
     'advertisement': ('SwitchIL.exitIff','onlyAdvertisement','tests/client/switch_intent.py','evidence/check-intent.py','evidence/intent.log'),
     'unsolicited': ('OrdinaryIL.refusal','noUnsolicited','tests/client/switch_intent.py','evidence/check-intent.py','evidence/intent.log'),
@@ -61,9 +61,10 @@ def combined(key):
         require(all("'"+claim+"'" in proof for claim in claims) and 'sorryAx' not in proof and 'error:' not in proof,key)
         hashes={}
         for src in ('lean/BloodGrant.lean','lean/GrantBridge.lean','lean/BudgetGateIL.lean',
-                    'direct/grant_contract.py','direct/blood_grant.py','direct/blood/gate.blood'):
+                    'verification/grant_contract.py','verification/blood_grant.py','src/blood/gate.blood'):
             digest=hashlib.sha256((PROJECT/src).read_bytes()).hexdigest()
-            require(digest+' '+src in (ROOT/'source-end.inputs').read_text().splitlines(),src)
+            recorded=src.replace('src/blood/', 'direct/blood/').replace('verification/', 'direct/')
+            require(digest+' '+recorded in (ROOT/'source-end.inputs').read_text().splitlines(),src)
             hashes[src]=digest
         return dict(theorems=claims,source_sha256=hashes,log='evidence/source-end-proof.log',
                     boundary='Extracted decision fragments only. Parsed status and counter supplied.',
@@ -71,8 +72,8 @@ def combined(key):
     log='evidence/combined-proof.log'
     proof=(PROJECT/log).read_text()
     hashes={}
-    for src in ['lean/BloodIR.lean','direct/blood_ir.py','direct/grant_contract.py',
-                'direct/ir/select.template','direct/ir/line_step.template','direct/ir/coding_step.template']:
+    for src in ['lean/BloodIR.lean','verification/blood_ir.py','verification/grant_contract.py',
+                'verification/ir/select.template','verification/ir/line_step.template','verification/ir/coding_step.template']:
         digest=hashlib.sha256((PROJECT/src).read_bytes()).hexdigest()
         require(Path(src).name+' '+digest in proof,src+' differs from joint proof run')
         hashes[src]=digest
@@ -98,7 +99,7 @@ def component(key):
     packages=[crate]+(['framing'] if key in ('chain','duplicates','fold') else [])
     checks=[]
     for package in packages:
-        src=f'rattle/{package}/src/lib.rt'
+        src=f'src/rattle/{package}/src/lib.rt'
         digest=hashlib.sha256((PROJECT/src).read_bytes()).hexdigest()
         log=f'evidence/native-{package}.log'
         text=(PROJECT/log).read_text()
@@ -113,7 +114,7 @@ def component(key):
         require(len(controls)==2,log)
         checks.append(dict(source=src,sha256=digest,log=log,mutations=controls))
     return dict(native_components=checks,lean=lemma,lean_log=f'evidence/{bridge}-bridge.log',
-                scope=scope,translation='direct/grant_contract.py',cross_language=combined(key))
+                scope=scope,translation='verification/grant_contract.py',cross_language=combined(key))
 
 def multi_actor(key):
     # Related properties of local fixtures only. Do not imply incident replay.

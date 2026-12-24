@@ -49,5 +49,5 @@ must fail that theorem. No corresponding native Rattle proof yet.
 extension lengths. It checks one byte below, exactly at and one byte above
 the cap. On success the following pipelined request must still work. On
 failure the staged handler must return 400 and close. The live handler
-after commitment can only abort. [Results](metadata.log) cover [C#](../direct/csharp/Server.cs),
-[Blood](../direct/blood/server.blood) and [the dialect under rustc](../rattle/src/message.rs).
+after commitment can only abort. [Results](metadata.log) cover [C#](../src/csharp/Server.cs),
+[Blood](../src/blood/server.blood) and [the dialect under rustc](../src/rattle/src/message.rs).

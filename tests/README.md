@@ -4,7 +4,7 @@ Run tests as Python modules from the repository root. The [verification script](
 
 ```sh
 source env.sh
-export RATTLE_EXE=rattle/bazel-bin/wire
+export RATTLE_EXE=src/rattle/bazel-bin/wire
 python -m tests.reset_checks
 python -m tests.client.client_pipeline
 python -m tests.server.method_checks

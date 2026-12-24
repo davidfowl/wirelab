@@ -1,0 +1,150 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+
+sealed partial class Wire
+{
+    async Task<(int status, Mode mode, int size, bool close)> Head(bool headOnly)
+    {
+        string start = await Line();
+        rangeValue = null; repeatedRange = false; multipartRange = false;
+        int status = Status(start);
+        if (status == 101) throw new InvalidDataException("Unexpected switch");
+        bool empty = headOnly || status is < 200 or 204 or 304;
+        var negotiation = new Negotiation();
+        int budget = 65536 - start.Length - 2;
+        string? length = null;
+        var chain = new TransferChain();
+        for (int fields = 0; ; fields++)
+        {
+            var line = await Line();
+            budget -= line.Length + 2;
+            if (budget < 0) throw new InvalidDataException("Head too large");
+            if (line.Length == 0) break;
+            if (fields >= 100) throw new InvalidDataException("Too many fields");
+            var (name, value) = Field(line);
+            switch (name)
+            {
+                case "content-type":
+                    multipartRange |= value.Split(';', 2)[0].TrimEnd(' ', '\t').Equals("multipart/byteranges", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "content-range":
+                    repeatedRange = rangeValue != null;
+                    rangeValue = value;
+                    break;
+                case "transfer-encoding":
+                    chain.Push(value);
+                    break;
+                case "content-length":
+                    foreach (var part in value.Split(','))
+                    {
+                        string digits = part.Trim(' ', '\t');
+                        if (digits.Length == 0) throw new InvalidDataException();
+                        foreach (char c in digits) if (!char.IsAsciiDigit(c)) throw new InvalidDataException();
+                        string canonical = digits.TrimStart('0');
+                        if (length != null && canonical != length) throw new InvalidDataException();
+                        length = canonical;
+                    }
+                    break;
+                case "connection": negotiation.Connection(value); break;
+            }
+        }
+        // RFC 9112 section 9.6 closes on the message containing the option.
+        if (status < 200 && negotiation.Closing) throw new InvalidDataException("Interim close");
+        var coding = chain.Finish();
+        if (!ReplyGuard.Allows(status, length != null, coding != Transfer.Absent))
+            throw new InvalidDataException("Invalid response framing fields");
+        Mode mode = Policy.Select(empty ? Role.NoBody : Role.Response, coding, length == null ? Length.Absent : Length.Valid);
+        if (mode == Mode.Reject || (!empty && chain.Unsupported)) throw new InvalidDataException();
+        int n = mode == Mode.Fixed && length!.Length > 0 ? Count(length, 10) : 0;
+        return (status, mode, n, negotiation.Closing || mode == Mode.Eof);
+    }
+
+    async Task Send(string method, int index)
+    {
+        if (method is not ("GET" or "HEAD")) throw new InvalidDataException();
+        await Write($"{method} /{index} HTTP/1.1\r\nHost: 127.0.0.1:18093\r\n\r\n");
+    }
+
+    // RFC 9110 §15.3.6 concerns decoded content, after RFC 9112 framing.
+    static bool MayPublish(int status, long size) => status != 205 || size == 0;
+
+    async Task<bool> Receive(string method, bool live, Stream output)
+    {
+        bool close = false;
+        for (int i = 0; i <= 16; i++)
+        {
+            var (status, mode, size, stop) = await Head(method == "HEAD");
+            close |= stop;
+            if (status < 200) continue;
+            if (live && status != 200) throw new InvalidDataException("Expected 200");
+            using var stage = live ? null : new MemoryStream();
+            await Pump(mode, size, stage, live ? output : null);
+            if (stage != null)
+            {
+                if (!MayPublish(status, stage.Length)) throw new InvalidDataException("Content on 205");
+                await output.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"{status} {stage.Length}\n"), token);
+                await output.WriteAsync(stage.GetBuffer().AsMemory(0, (int)stage.Length), token);
+            }
+            return close;
+        }
+        throw new InvalidDataException("Too many interim responses");
+    }
+
+    public static async Task Exchange(string[] methods, bool live, bool pipeline, Stream output)
+    {
+        foreach (var method in methods)
+            if (method is not ("GET" or "HEAD")) throw new InvalidDataException();
+        bool serial = false;
+        uint previousEnd = 0;
+        int index = 0;
+        while (index < methods.Length)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var socket = new TcpClient { NoDelay = true };
+            await socket.ConnectAsync(IPAddress.Loopback, 18093, timeout.Token);
+            var wire = new Wire(socket.GetStream(), timeout.Token);
+            int issued = index;
+            while (index < methods.Length)
+            {
+                timeout.CancelAfter(30000);
+                if (issued == index)
+                {
+                    int count = Math.Min(methods.Length - index, pipeline && !serial ? 16 : 1);
+                    for (int j = 0; j < count; j++)
+                    {
+                        var method = methods[issued++];
+                        await wire.Send(method, issued);
+                    }
+                }
+                // Probe without consuming. EOF after even one octet, including
+                // an interim response, belongs to Receive and is terminal.
+                if (pipeline)
+                {
+                    try { await wire.Fill(); }
+                    catch (EndOfStreamException)
+                    {
+                        if (RetryWindow.IsReplay((uint)index, previousEnd)) throw;
+                        previousEnd = RetryWindow.Preserve(previousEnd, (uint)issued);
+                        serial = true;
+                        break;
+                    }
+                }
+                bool close = await wire.Receive(methods[index], live, output);
+                index++;
+                if (close)
+                {
+                    previousEnd = RetryWindow.Preserve(previousEnd, (uint)issued);
+                    // An explicit close leaves the outstanding suffix unanswered.
+                    // Retry safe requests on a fresh connection, one at a time.
+                    serial = true;
+                    break;
+                }
+                if (issued == index && wire.pos != wire.end) break;
+            }
+        }
+    }
+}

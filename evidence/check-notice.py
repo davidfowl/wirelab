@@ -4,10 +4,10 @@ from socket import create_server
 import os,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct import dispatch_path,notice_path,ordinary_path,close_path
+from verification import dispatch_path,notice_path,ordinary_path,close_path
 from tests.client.notice_checks import ADDR,threshold
 
-CS=ROOT/'direct/csharp'
+CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 
 def build(work):
@@ -16,8 +16,8 @@ def build(work):
     for source in [ROOT/'global.json',CS/'Direct.csproj',*CS.glob('*.cs')]: shutil.copy(source,work)
     path=work/'Response.cs'
     source=path.read_text()
-    assert source.count('if (status<200) continue;')==1
-    path.write_text(source.replace('if (status<200) continue;','if (status<199) continue;'))
+    assert source.count('if (status < 200) continue;')==1
+    path.write_text(source.replace('if (status < 200) continue;','if (status < 199) continue;'))
     subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
     env=dict(os.environ,LEAN_PATH=str(lean))
     for name in ('Outstanding','DispatchIL','OrdinaryIL','CloseIL','NoticeIL'):

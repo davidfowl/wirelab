@@ -10,7 +10,7 @@ sys.path.insert(0,str(ROOT))
 from tests.server.condition_checks import exchange, lines, WEAK, TAG
 from tests.interop import server
 
-PROJECT=ROOT/'direct/csharp'
+PROJECT=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 BOTH=lines(b'If-Match',[WEAK])+lines(b'If-None-Match',[TAG])
 
@@ -28,14 +28,14 @@ with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as td:
         shutil.copy(file,out)
     server_src=out/'Server.cs'
     original=server_src.read_text()
-    assert original.count('required.Push(value,true)')==1
-    server_src.write_text(original.replace('required.Push(value,true)','required.Push(value,false)'))
+    assert original.count('required.Push(value, true)')==1
+    server_src.write_text(original.replace('required.Push(value, true)','required.Push(value, false)'))
     subprocess.run(['dotnet','build','-c','Release'],cwd=out,check=True)
     assert snapshot(PROJECT/DLL)==snapshot(out/DLL)
     exercise(PROJECT/DLL,412)
     exercise(out/DLL,304)
     print('Tag and condition CIL, tokens and arrays agree. The changed caller chose the wrong comparison.')
-    from direct.tag_caller import extract
+    from verification.tag_caller import extract
     import os
     env=dict(os.environ,LEAN_PATH=str(out))
     for module in ('Conditions','TagCaller'):

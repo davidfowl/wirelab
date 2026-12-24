@@ -68,12 +68,12 @@ or prove the socket implementations equal to the reference receiver.
 
 ## What reaches the implementations?
 
-* [Native Rattle](../rattle/reset/src/lib.rt) proves the total decision
-  function. The [message reader](../rattle/src/message.rs) calls it after
+* [Native Rattle](../src/rattle/reset/src/lib.rt) proves the total decision
+  function. The [message reader](../src/rattle/src/message.rs) calls it after
   buffering decoded content. The [build graph](reset-plan.log) connects
   the library to the application's theorem and verdict.
-* [The reader](../direct/reset_extract.py) recognizes a complete Blood
-  LLVM function against a [template](../direct/ir/may_publish.template)
+* [The reader](../verification/reset_extract.py) recognizes a complete Blood
+  LLVM function against a [template](../verification/ir/may_publish.template)
   and reads its status and length constants. It inspects two nearby
   argument and branch sequences. It does not establish the provenance
   of every loaded value or correctness of the optimizer.
@@ -95,10 +95,10 @@ After the native build, use the project root.
 
 ```sh
 source env.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -u -m tests.reset_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -u -m tests.reset_checks
 python -u evidence/check-native-grant.py --reset
 python -u evidence/check-reset.py
-bash direct/prove.sh
+bash verification/prove.sh
 ```
 
 The last command also prepares the dependencies and checks the

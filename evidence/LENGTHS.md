@@ -22,7 +22,7 @@ limit. Empty list members are rejected by the decimal model.
 ## What the build proves
 
 1. [Decimal.appendExact](../lean/Decimal.lean) interprets the extracted
-   CIL of [DecimalLength.Append](../kestrel/DecimalLength.cs). For every
+   CIL of [DecimalLength.Append](../comparison/kestrel/DecimalLength.cs). For every
    accumulator up to 16 MiB and every digit 0 through 9, checked unsigned
    multiplication and addition return the exact mathematical result.
    A mutated multiplier of nine breaks this theorem.
@@ -40,7 +40,7 @@ limit. Empty list members are rejected by the decimal model.
    Transport scheduling and live stream consumption remain unproved.
 
 5. [Digit.isDigit](../lean/Digit.lean) interprets the release CIL of
-   [LengthEncoding.IsDigit](../kestrel/LengthEncoding.cs) with wrapping
+   [LengthEncoding.IsDigit](../comparison/kestrel/LengthEncoding.cs) with wrapping
    32-bit subtraction and an unsigned comparison. It checks every
    byte against the independent range 48 through 57. Digit.noSign rejects
    either sign with any suffix. Digit.transparent proves that adding the
@@ -90,7 +90,7 @@ for a malformed or over-wide value. The framework owns conversion and
 error handling. The decoder allows at most 19 significant digits.
 Kestrel still rejects values outside Int64 even with 19 digits.
 
-[Decoder tests](../kestrel/LengthEncodingChecks.cs) cover all 256 interior
+[Decoder tests](../comparison/kestrel/LengthEncodingChecks.cs) cover all 256 interior
 octets and nine edge cases. [Socket tests](../tests/framing/length_checks.py) check signed
 values, an exact 16 MiB body and two pipelines where header-like data in
 the body must survive unchanged but a signed length in the next request

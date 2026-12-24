@@ -9,7 +9,7 @@ if len(modes) != 48 or not set(modes) == set(names):
 banner = "// Generated from lean/Policy.lean via generate.py.\n"
 def rows(prefix):
     return "\n".join("    "+", ".join(prefix+x for x in modes[i:i+3])+"," for i in range(0,48,3))
-Path("direct/csharp/Policy.g.cs").write_text(banner+"""enum Role { Request, Response, NoBody, Handoff }
+Path("src/csharp/Policy.g.cs").write_text(banner+"""enum Role { Request, Response, NoBody, Handoff }
 enum Transfer { Absent, Chunked, Other, Invalid }
 enum Length { Absent, Valid, Invalid }
 enum Mode { Empty, Fixed, Chunks, Eof, Switch, Reject }
@@ -21,7 +21,7 @@ static class Policy {
         Table[(int)role * 12 + (int)te * 3 + (int)cl];
 }
 """)
-Path("rattle/src/policy.rs").write_text(banner+"""
+Path("src/rattle/src/policy.rs").write_text(banner+"""
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode { Empty, Fixed, Chunks, Eof, Switch, Reject }
 #[derive(Clone, Copy)]
@@ -51,7 +51,7 @@ pub fn select(r: Role, t: Transfer, l: Length) -> Mode {
     table[(r as usize)*12 + (t as usize)*3 + l as usize]
 }
 """)
-Path("blood-http/policy.blood").write_text(banner+"""namespace wire
+Path("comparison/blood-http/policy.blood").write_text(banner+"""namespace wire
 
 @derive(Copy, std.Eq)
 pub enum Mode { Empty, Fixed, Chunks, Eof, Switch, Reject }
@@ -74,18 +74,18 @@ if len(cells)!=10 or any(type(n)!=int or n not in range(5) for n in cells):
     raise ValueError("coding transition output")
 values = ", ".join(map(str,cells))
 banner = "// Generated from lean/Codings.lean via generate.py. Columns are other, chunked.\n"
-for folder in ("direct/csharp","kestrel"):
+for folder in ("src/csharp","comparison/kestrel"):
     Path(folder,"CodingTable.g.cs").write_text(banner+"""static class CodingTable {
     private static readonly int[] Cells = { """+values+""" };
     public static int Step(int state, int column) => Cells[state * 2 + column];
 }
 """)
-Path("rattle/src/coding_table.rs").write_text(banner+"""pub fn step(state: usize, chunked: bool) -> usize {
+Path("src/rattle/src/coding_table.rs").write_text(banner+"""pub fn step(state: usize, chunked: bool) -> usize {
     let cells = ["""+values+"""];
     cells[state * 2 + chunked as usize]
 }
 """)
-for folder in ("direct/blood","blood-http"):
+for folder in ("src/blood","comparison/blood-http"):
     Path(folder,"coding_table.blood").write_text(banner+"""namespace wire
 
 pub fn coding_step(state: u64, column: u64) -> u64 {
@@ -95,10 +95,10 @@ pub fn coding_step(state: u64, column: u64) -> u64 {
 }
 """)
 
-Path("kestrel/Policy.g.cs").write_bytes(Path("direct/csharp/Policy.g.cs").read_bytes())
+Path("comparison/kestrel/Policy.g.cs").write_bytes(Path("src/csharp/Policy.g.cs").read_bytes())
 import generate_expect
 generate_expect.generate()
-Path("direct/blood/policy.blood").write_bytes(Path("blood-http/policy.blood").read_bytes())
+Path("src/blood/policy.blood").write_bytes(Path("comparison/blood-http/policy.blood").read_bytes())
 
 subprocess.run(["lean","-o","ReplyGuard.olean","ReplyGuard.lean"],cwd="lean",env=env,check=True)
 guard = json.loads(subprocess.check_output(["lean","EmitGuard.lean"],cwd="lean",env=env,text=True))
@@ -106,14 +106,14 @@ if guard != [1,1,0,1,0,0]:
     raise ValueError("review changed response validation")
 values = ", ".join(map(str,guard))
 banner = "// Generated from lean/ReplyGuard.lean. Columns count framing field kinds.\n"
-Path("direct/csharp/ReplyGuard.g.cs").write_text(banner+"""static class ReplyGuard {
+Path("src/csharp/ReplyGuard.g.cs").write_text(banner+"""static class ReplyGuard {
     static readonly int[] Table = { """+values+""" };
     public static int Lookup(int row, int column) => Table[row * 3 + column];
     public static bool Allows(int status, bool sized, bool coded) =>
         Lookup(status < 200 || status == 204 ? 1 : 0, (sized ? 1 : 0) + (coded ? 1 : 0)) == 1;
 }
 """)
-Path("direct/blood/guard.blood").write_text(banner+"""namespace wire
+Path("src/blood/guard.blood").write_text(banner+"""namespace wire
 
 priv fn allowed_reply(status: u64, sized: bool, coded: bool) -> bool {
     let row: u64 = if status < 200 || status == 204 { 1 } else { 0 }
@@ -122,7 +122,7 @@ priv fn allowed_reply(status: u64, sized: bool, coded: bool) -> bool {
     table[row*3+col] == 1
 }
 """)
-Path("rattle/src/guard.rs").write_text(banner+"""pub fn allows(status: usize, sized: bool, coded: bool) -> bool {
+Path("src/rattle/src/guard.rs").write_text(banner+"""pub fn allows(status: usize, sized: bool, coded: bool) -> bool {
     let row = if status < 200 || status == 204 { 1 } else { 0 };
     let col = (sized as usize) + (coded as usize);
     ["""+values+"""][row * 3 + col] == 1
@@ -136,12 +136,12 @@ if len(cap)!=12 or any(x not in (0,400,501) for x in cap):
     raise ValueError("unexpected request capability policy")
 values = ", ".join(map(str,cap))
 banner = "// Generated from lean/Capability.lean. Columns are supported and unsupported.\n"
-Path("direct/csharp/Capability.g.cs").write_text(banner+"""static class Capability {
+Path("src/csharp/Capability.g.cs").write_text(banner+"""static class Capability {
     static readonly int[] Table = { """+values+""" };
     public static int Lookup(int mode, int unsupported) => Table[mode * 2 + unsupported];
 }
 """)
-Path("direct/blood/capability.blood").write_text(banner+"""namespace wire
+Path("src/blood/capability.blood").write_text(banner+"""namespace wire
 
 priv fn request_error(mode: Mode, unsupported: bool) -> u16 {
     let row: u64 = match mode {
@@ -151,7 +151,7 @@ priv fn request_error(mode: Mode, unsupported: bool) -> u16 {
     table[row*2 + (if unsupported { 1u64 } else { 0u64 })]
 }
 """)
-Path("rattle/src/capability.rs").write_text(banner+"""use crate::policy::Mode;
+Path("src/rattle/src/capability.rs").write_text(banner+"""use crate::policy::Mode;
 pub fn request_error(mode: Mode, unsupported: bool) -> usize {
     ["""+values+"""][mode as usize * 2 + unsupported as usize]
 }
@@ -163,12 +163,12 @@ if cells != [2,1,2,1,2,2]:
     raise ValueError("review changed invitation semantics")
 values=", ".join(map(str,cells))
 banner="// Generated from lean/Invitation.lean via generate.py. Columns are other, bare 100-continue.\n"
-Path("direct/csharp/InvitationTable.g.cs").write_text(banner+"""static class InvitationTable {
+Path("src/csharp/InvitationTable.g.cs").write_text(banner+"""static class InvitationTable {
     private static readonly int[] Cells = { """+values+""" };
     public static int Step(int state, int column) => Cells[state * 2 + column];
 }
 """)
-Path("direct/blood/invitation_table.blood").write_text(banner+"""namespace wire
+Path("src/blood/invitation_table.blood").write_text(banner+"""namespace wire
 
 pub fn invitation_step(state: u64, bare: bool) -> u64 {
     if state >= 3 { return 2 }
@@ -176,7 +176,7 @@ pub fn invitation_step(state: u64, bare: bool) -> u64 {
     cells[state * 2 + (if bare { 1 } else { 0 })]
 }
 """)
-Path("rattle/src/invitation_table.rs").write_text(banner+"""pub fn step(state: usize, bare: bool) -> usize {
+Path("src/rattle/src/invitation_table.rs").write_text(banner+"""pub fn step(state: usize, bare: bool) -> usize {
     let cells = ["""+values+"""];
     cells[state * 2 + bare as usize]
 }

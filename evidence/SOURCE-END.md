@@ -12,9 +12,9 @@ this success policy.
 ## How a single extra byte changed the outcome
 
 The peer sent 100, consumed every data chunk, and kept the connection
-open. The old [C# client](../direct/csharp/Program.cs) stopped producing
+open. The old [C# client](../src/csharp/Upload.cs) stopped producing
 chunks but waited for a response before checking the failed writer.
-The peer never saw the end of the request. The old [Blood client](../direct/blood/upload.blood)
+The peer never saw the end of the request. The old [Blood client](../src/blood/upload.blood)
 closed its sending half, so the peer saw EOF. Its own receive operation
 kept waiting. We stopped both after a five-second observation window,
 before their longer network deadlines. [Old observations](source-before.log)
@@ -22,8 +22,8 @@ before their longer network deadlines. [Old observations](source-before.log)
 C# now observes producer failure during both response head and body reads.
 It closes the one-shot transport, observes the outstanding read and
 propagates the writer failure. Blood cancels the enclosing upload scope,
-and [the poll loop](../direct/blood/transport.blood) checks cancellation
-when it wakes. The [native Rattle client](../rattle/src/client.rs) already
+and [the poll loop](../src/blood/transport.blood) checks cancellation
+when it wakes. The [native Rattle client](../src/rattle/src/client.rs) already
 shut down both directions on writer failure. An input read blocked forever
 before detecting EOF or an error remains a separate lifecycle concern.
 
@@ -62,8 +62,8 @@ After building, run from the project root
 
 ```sh
 source env.sh
-RATTLE_EXE=rattle/bazel-bin/wire python tla/check-source-end.py --replay
-bash direct/prove.sh
+RATTLE_EXE=src/rattle/bazel-bin/wire python tla/check-source-end.py --replay
+bash verification/prove.sh
 ```
 
 The TLC jar comes from `python tla/check.py`. To repeat the old stalls
@@ -77,7 +77,7 @@ The first wait reads a response head. The second pumps its body into a
 private buffer. Changing either call to pass a null writer makes an error
 in the sender invisible during that wait.
 
-[The instruction reader](../direct/writer_path.py) resolves each read,
+[The instruction reader](../verification/writer_path.py) resolves each read,
 the corresponding generic WhileSending method and its awaiter in the
 Release assembly. It rejects branches into the interior of the extracted
 fragments. [Lean](../lean/WriterPath.lean) checks the bytes that load the

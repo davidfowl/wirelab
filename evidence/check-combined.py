@@ -8,8 +8,8 @@ def check():
     dirs=[Path(x) for x in os.environ['LEAN_PATH'].split(os.pathsep)]
     def module(name):
         return next(p/(name+'.lean') for p in dirs if (p/(name+'.lean')).is_file())
-    for path in [lean,project/'direct/blood_ir.py',project/'direct/grant_contract.py',
-                 *[project/f'direct/ir/{x}.template' for x in ('select','coding_step','line_step')],
+    for path in [lean,project/'verification/blood_ir.py',project/'verification/grant_contract.py',
+                 *[project/f'verification/ir/{x}.template' for x in ('select','coding_step','line_step')],
                  *[module(x) for x in ('BloodBytes','CodingBytes','Observed','LineBytes','FrameSpec','ChainSpec','LineSpec')]]:
         print(path.name,hashlib.sha256(path.read_bytes()).hexdigest(),flush=True)
     with tempfile.TemporaryDirectory() as tmp:

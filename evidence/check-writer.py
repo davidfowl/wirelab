@@ -3,12 +3,12 @@ from pathlib import Path
 import os,shutil,subprocess,sys,tempfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
-from direct.writer_path import extract
+from verification.writer_path import extract
 from tests.client.source_end_checks import test,OK
 dll=Path('bin/Release/net11.0/Direct.dll')
 
 def check(tmp):
-    source=root/'direct/csharp'
+    source=root/'src/csharp'
     shutil.copy(root/'global.json',tmp)
     for f in [source/'Direct.csproj',*source.glob('*.cs')]: shutil.copy(f,tmp)
     env=dict(os.environ,LEAN_PATH=str(tmp))
@@ -18,10 +18,10 @@ def check(tmp):
     (tmp/'WriterPath.lean').write_text(proof)
     for phase,call,reply in [('original',None,None),('head','Head(false)',b''),('body','Pump(mode, size, stage)',OK[:-1])]:
         if call:
-            original=(source/'Program.cs').read_text()
-            old='WhileSending('+call+',writer)'
+            original=(source/'Upload.cs').read_text()
+            old='WhileSending('+call+', writer)'
             if original.count(old)!=1: raise RuntimeError(old)
-            (tmp/'Program.cs').write_text(original.replace(old,'WhileSending('+call+',null)'))
+            (tmp/'Upload.cs').write_text(original.replace(old,'WhileSending('+call+', null)'))
             subprocess.run(['dotnet','build','-c','Release','-t:Rebuild'],cwd=tmp,check=True)
         assembly=(tmp if call else source)/dll
         extract(assembly,tmp/'WriterBytes.lean')

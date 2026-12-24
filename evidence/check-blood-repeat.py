@@ -7,7 +7,7 @@ def digest(path):
 parser=argparse.ArgumentParser()
 parser.add_argument('--install',action='store_true')
 args=parser.parse_args()
-src=sorted((project/'direct/blood').glob('[!.]*.blood'))
+src=sorted((project/'src/blood').glob('[!.]*.blood'))
 print('blood',digest(Path(shutil.which('blood'))))
 manifest=''.join(digest(p)+' '+p.name+'\n' for p in src)
 print(len(src),'source files',hashlib.sha256(manifest.encode()).hexdigest())
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(dir=project.parent/'scratch') as tmp:
     if a[0]!=expected: raise ValueError('disagree with Lean')
     print('All answers agree with Lean.')
     if args.install:
-        dest=project/'direct/blood'
+        dest=project/'src/blood'
         current=sorted(dest.glob('[!.]*.blood'))
         if ''.join(digest(p)+' '+p.name+'\n' for p in current)!=manifest:
             raise ValueError('source changed during build')

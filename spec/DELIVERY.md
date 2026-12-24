@@ -43,14 +43,14 @@ every remaining digit after reaching the sentinel.
 
 ## Where the proof reaches the program
 
-The [C# client](../direct/csharp/RangeClient.cs) stages the body and parses
+The [C# client](../src/csharp/RangeClient.cs) stages the body and parses
 the field before calling PublishPartial. The synchronous method reads
 MemoryStream.Length, calls Fits and either throws or calls Emit with the
 same output, body, cancellation token and the two returned positions.
 There is no await between measuring the body and this call.
 
-The [inspector](../direct/inspect/Program.cs) checks signatures, resolved
-call targets, locals, stack capacity and exception regions. The [exporter](../direct/delivery.py)
+The [inspector](../verification/inspect/Program.cs) checks signatures, resolved
+call targets, locals, stack capacity and exception regions. The [exporter](../verification/delivery.py)
 copies bytes and resolved tokens from the Release assembly. [DeliveryIL](../lean/DeliveryIL.lean)
 recognizes two restricted instruction sequences. Their symbolic semantics
 model the comparison, immediate, branch polarity and output argument slots.

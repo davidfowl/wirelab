@@ -2,7 +2,7 @@
 from pathlib import Path
 import hashlib,shutil,subprocess,tempfile
 project=Path(__file__).resolve().parents[1]
-src=project/'direct/csharp'
+src=project/'src/csharp'
 def build(folder):
     folder.mkdir()
     for path in [*src.glob('*.cs'),src/'Direct.csproj']: shutil.copyfile(path,folder/path.name)

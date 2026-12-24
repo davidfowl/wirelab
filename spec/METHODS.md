@@ -36,7 +36,7 @@ Run from the project directory after building the direct binaries.
 
 ```sh
 source env.sh
-bash direct/prove.sh
+bash verification/prove.sh
 python -m tests.server.method_checks
 python -m tests.server.drain_checks
 python evidence/check-methods.py

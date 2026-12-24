@@ -2,7 +2,7 @@
 from pathlib import Path
 import hashlib,shutil,subprocess,tempfile
 root=Path(__file__).resolve().parents[1]
-sources=sorted((root/'direct/blood').glob('[!.]*.blood'))
+sources=sorted((root/'src/blood').glob('[!.]*.blood'))
 with tempfile.TemporaryDirectory(dir=root.parent/'scratch') as tmp:
     for name in ('plain','checked','late-file','check','lint'):
         work=Path(tmp)/name

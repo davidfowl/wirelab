@@ -3,9 +3,9 @@ import os, socket, subprocess, select
 from concurrent.futures import ThreadPoolExecutor
 
 clients = {
-    'C#': ['dotnet','direct/csharp/bin/Release/net11.0/Direct.dll'],
-    'Blood': ['direct/blood/wire'],
-    'Rattle': [os.environ.get('RATTLE_EXE','rattle/bazel-bin/wire')],
+    'C#': ['dotnet','src/csharp/bin/Release/net11.0/Direct.dll'],
+    'Blood': ['src/blood/wire'],
+    'Rattle': [os.environ.get('RATTLE_EXE','src/rattle/bazel-bin/wire')],
 }
 def check(cmd):
     with socket.socket() as listener, ThreadPoolExecutor(1) as pool:

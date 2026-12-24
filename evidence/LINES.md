@@ -47,9 +47,9 @@ including the two delimiter bytes.
   immediately. The former C# and Blood paths read an entire line before
   checking whether it was empty.
 * [The generator](../tools/generate_line.py) emits 512 decisions for two
-  states and all 256 octets. [C#](../direct/csharp/Program.cs),
+  states and all 256 octets. [C#](../src/csharp/Wire.cs),
   and the Rust compatibility code use the cells for requests and
-  responses. [Blood](../direct/blood/line_table.blood) now uses comparisons
+  responses. [Blood](../src/blood/line_table.blood) now uses comparisons
   checked against the same table by the generator and against the
   classifier through [extracted LLVM IR](BLOOD-IR.md). A caller stops after the LF and keeps the unread bytes.
 * [StrictLineIL](../lean/StrictLineIL.lean) compares the observed .NET
@@ -59,7 +59,7 @@ including the two delimiter bytes.
   the modeled scan. It assumes correct iteration, offsets and arguments,
   an unchanged private array, and correct runtime semantics. It does not
   prove any whole socket reader. [AnTT](../antt/src/Lib.antt) checks
-  lineSuffix, noBareLF and oweLF on classified bytes. The [native Rattle decision](../rattle/lines/src/lib.rt) is proved separately.
+  lineSuffix, noBareLF and oweLF on classified bytes. The [native Rattle decision](../src/rattle/lines/src/lib.rt) is proved separately.
   [LineBridge](../lean/LineBridge.lean) proves its translated clauses determine
   the C# action and lifts them to the modeled reader. The socket loop remains open.
 
@@ -81,7 +81,7 @@ in order, with listeners stopped.
 ```sh
 source env.sh
 python tools/generate_line.py
-bash direct/prove.sh
+bash verification/prove.sh
 bash evidence/check-antt.sh
 python evidence/check-line-control.py
 python -m tests.framing.line_checks

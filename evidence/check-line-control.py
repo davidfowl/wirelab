@@ -22,7 +22,7 @@ def observe(path,ending,expected):
 with TemporaryDirectory(dir=ROOT.parent/'scratch') as tmp:
     base=Path(tmp)
     shutil.copy(ROOT/'global.json',base)
-    project=ROOT/'direct/csharp'
+    project=ROOT/'src/csharp'
     for name in ['original','changed']:
         folder=base/name
         folder.mkdir()

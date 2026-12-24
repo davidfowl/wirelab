@@ -11,7 +11,7 @@ sys.path.insert(0,str(ROOT))
 from tests.interop import server
 from tests.server.range_checks import observe, R, CR
 
-CS=ROOT/'direct/csharp'
+CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 
 def wire(project,changed):

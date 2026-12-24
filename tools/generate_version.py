@@ -9,13 +9,13 @@ def generate():
     if len(cells)!=100 or set(cells)!={0,400,505}: raise ValueError('bad version matrix')
     banner='// Generated from lean/StartLine.lean. Rows are major versions and columns are minor versions.\n'
     rows=''.join('        '+', '.join(map(str,cells[i:i+10]))+',\n' for i in range(0,100,10))
-    Path('direct/csharp/VersionTable.g.cs').write_text(banner+'''static class VersionTable {
+    Path('src/csharp/VersionTable.g.cs').write_text(banner+'''static class VersionTable {
     private static readonly int[] Cells = {
 '''+rows+'''    };
     public static int Step(int major, int minor) => Cells[major * 10 + minor];
 }
 ''')
-    Path('direct/blood/version_table.blood').write_text(banner+'''namespace wire
+    Path('src/blood/version_table.blood').write_text(banner+'''namespace wire
 
 pub fn version_step(major: u8, minor: u8) -> u16 {
     if major >= 10 || minor >= 10 { return 400 }
@@ -25,7 +25,7 @@ pub fn version_step(major: u8, minor: u8) -> u16 {
     cells[major.to_u64()*10 + minor.to_u64()]
 }
 ''')
-    Path('rattle/src/version_table.rs').write_text(banner+'''pub fn step(major: u8, minor: u8) -> usize {
+    Path('src/rattle/src/version_table.rs').write_text(banner+'''pub fn step(major: u8, minor: u8) -> usize {
     const CELLS: [usize; 100] = [
 '''+rows+'''    ];
     CELLS[major as usize * 10 + minor as usize]

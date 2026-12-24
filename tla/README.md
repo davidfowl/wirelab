@@ -59,7 +59,7 @@ From the project root with Java 21 and built clients, run
 ```sh
 source env.sh
 python tla/check.py
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.pipeline_model_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.models.pipeline_model_checks
 ```
 
 The runner fetches TLC 1.8.0 on first use and checks the release SHA-256.
@@ -103,12 +103,12 @@ enumerated [terminal histories](histories.py) for both models.
 histories to each native client and verifies the full payload on success, a prefix of one authorized encoding on a racing refusal, EOF,
 status of the process and output. It can put both a grant and a refusal
 in one write. TCP read boundaries can differ. [Results](../evidence/continue-native.log)
-cover small uploads. Separate [blocked writer tests](../evidence/STREAMING-REFUSAL.md) cover two refusal schedules. [Rattle](../rattle/grant/src/lib.rt) and [Lean](../lean/GrantBridge.lean)
+cover small uploads. Separate [blocked writer tests](../evidence/STREAMING-REFUSAL.md) cover two refusal schedules. [Rattle](../src/rattle/grant/src/lib.rt) and [Lean](../lean/GrantBridge.lean)
 address the local decision on classified statuses, including an interim
 limit outside this model.
 
 ```sh
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.continue_model_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.models.continue_model_checks
 ```
 
 ## Can the next exchange start?
@@ -146,7 +146,7 @@ also exercise client publication independently of the proxy model.
 source env.sh
 python tla/check.py
 bash evidence/check-trailer-pairs.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.reuse_model_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.models.reuse_model_checks
 ```
 
 ## Who owns bytes after a switch?
@@ -190,7 +190,7 @@ Aborted writes and a stalled local input remain outside the proof.
 source env.sh
 python tla/check.py
 bash evidence/check-handoff.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.switch_model_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.models.switch_model_checks
 ```
 
 [Native results](../evidence/switch-model-native.log)
@@ -231,7 +231,7 @@ The in-memory fixture is separate from the implementation proof.
 source env.sh
 python tla/check.py
 bash evidence/check-reframe.sh
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.models.reframe_model_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.models.reframe_model_checks
 ```
 
 ## What if an upload meets an early error?
@@ -306,8 +306,8 @@ From the project root after building native targets, run
 
 ```sh
 source env.sh
-RATTLE_EXE=rattle/bazel-bin/wire python tla/check-upload-race.py --replay
-bash direct/prove.sh
+RATTLE_EXE=src/rattle/bazel-bin/wire python tla/check-upload-race.py --replay
+bash verification/prove.sh
 ```
 
 The second command checks the model and replays the schedules. The last
@@ -326,7 +326,7 @@ explain why a proxy may have to close if it cannot establish consumption.
 
 [AfterFinal](AfterFinal.tla) permits drainage after an early final and
 separates queuing a successor from parsing it. Run
-`RATTLE_EXE=rattle/bazel-bin/wire python -u tla/check-after-final.py --replay`
+`RATTLE_EXE=src/rattle/bazel-bin/wire python -u tla/check-after-final.py --replay`
 from the project root after sourcing env.sh. The [study](../evidence/AFTER-FINAL.md)
 records assumptions, six changes, the Lean move comparison and the
 separate Go and direct-server experiments.

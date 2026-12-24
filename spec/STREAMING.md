@@ -81,21 +81,21 @@ Clients of this route should consume output while uploading.
 
 From the project root after a build, run `source env.sh`, then
 `Logging__LogLevel__Default=Warning python -m tests.streaming.stream_checks`. For native
-Rattle set `RATTLE_EXE=rattle/bazel-bin/wire`. The normal compatibility
+Rattle set `RATTLE_EXE=src/rattle/bazel-bin/wire`. The normal compatibility
 run uses rustc. The harness owns its listeners and sends only loopback traffic.
 
 | Listener | Implementation | Limitation |
 |---|---|---|
-| 18090 | [Kestrel](../kestrel/Program.cs) reads and flushes asynchronously | Framework parser, backpressure and cancellation trusted |
-| 18091 | [Blood](../blood-http/stream.blood) uses next_head and ChunkedDecoder, four accept workers | One connection loop with nonblocking [socket operations](../blood-http/transport.blood), 10 s per head and 30 s per body and reply. Each active exchange occupies a worker |
-| 18092 | [Dialect adapter](../rattle/src/main.rs) uses [a bounded pump](../rattle/src/message.rs) for both buffered and streaming operations | Eight blocking workers and per-operation timeouts. Native build pending |
+| 18090 | [Kestrel](../comparison/kestrel/Program.cs) reads and flushes asynchronously | Framework parser, backpressure and cancellation trusted |
+| 18091 | [Blood](../comparison/blood-http/stream.blood) uses next_head and ChunkedDecoder, four accept workers | One connection loop with nonblocking [socket operations](../comparison/blood-http/transport.blood), 10 s per head and 30 s per body and reply. Each active exchange occupies a worker |
+| 18092 | [Dialect adapter](../src/rattle/src/main.rs) uses [a bounded pump](../src/rattle/src/message.rs) for both buffered and streaming operations | Eight blocking workers and per-operation timeouts. Native build pending |
 
 [The socket suite](../tests/streaming/stream_checks.py) withholds all but nine octets
 until the response delivers those nine bytes, even within a single
 unfinished chunk. It checks 100 Continue, short fixed and chunked input,
 EOF during trailers, a second pipelined request, and isolation from two
 stalled uploads. A mixed pipeline alternates buffered and live routes over fixed and chunked framing and checks one 100-request quota. [The deadline check](../tests/server/deadline_checks.py) adds partial input halfway through the header interval to test that the deadline stays fixed. A reset or EOF without another response byte is accepted
-after truncation. [The sink test](../rattle/compat_tests.rs) injects
+after truncation. [The sink test](../src/rattle/compat_tests.rs) injects
 short writes and a broken sink. These observations sample schedules and
 do not establish end-to-end transport correctness.
 
@@ -109,10 +109,10 @@ zero. A downstream consumer that needs atomicity must stage changes until
 that signal. The CLI never pools this connection. Each implementation caps
 decoded bodies at 16 MiB. Output to a blocked pipe can still stall progress.
 
-* [Direct C#](../direct/csharp/Response.cs) streams to stdout through the same bounded pump as the server.
-* [Direct Blood](../direct/blood/exchange.blood) uses one owned socket per connection and the shared incremental body decoder.
-* [Dialect](../rattle/src/client.rs) pumps through a flushing writer.
-* [C# HttpClient](../kestrel/Exchange.cs) and [Blood HttpStream](../blood-http/exchange.blood) run as separate comparison targets.
+* [Direct C#](../src/csharp/Response.cs) streams to stdout through the same bounded pump as the server.
+* [Direct Blood](../src/blood/exchange.blood) uses one owned socket per connection and the shared incremental body decoder.
+* [Dialect](../src/rattle/src/client.rs) pumps through a flushing writer.
+* [C# HttpClient](../comparison/kestrel/Exchange.cs) and [Blood HttpStream](../comparison/blood-http/exchange.blood) run as separate comparison targets.
 
 [RFC 9112 §§6.3, 7.1 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-8)
 distinguish three cases. A fixed body ends at its exact count. A chunked
@@ -179,7 +179,7 @@ that choice open. Once a streaming 200 starts, close without the final
 chunk. Idle EOF between exchanges produces no response.
 
 [EOFIL.cut](../lean/EOFIL.lean) composes properPrefix with a restricted
-decoder for the [C# exception regions](../direct/eof_path.py). It checks
+decoder for the [C# exception regions](../verification/eof_path.py). It checks
 the emitted EndOfStreamException filter around Pump and GetResult, the
 InvalidDataException translation, the outer filter, commitment check and
 the 400, close and zero-length arguments at the write. It assumes a short
@@ -235,14 +235,14 @@ not wait for EOF.
 
 [Before the change](../evidence/head-eof-before.log), C# closed silently
 for all of these incomplete prefixes. Both choices are permitted. The
-difference exposed an unstated project policy. The C# [request reader](../direct/csharp/Server.cs)
+difference exposed an unstated project policy. The C# [request reader](../src/csharp/Server.cs)
 now checks for the first byte before entering the EOF handler for the
 start line. It accepts bytes already buffered from the preceding read.
 Subsequent field lines always count as part of a started message.
 
 [HeadEOF.exact](../lean/HeadEOF.lean) checks the two call arguments, the
 prefetch guard and the translation of an EOF exception under a restricted
-CIL interpretation. [The extractor](../direct/head_path.py) checks
+CIL interpretation. [The extractor](../verification/head_path.py) checks
 metadata, instruction locations and exception regions. The theorem
 assumes the session reaches the right call site, the current line prefix
 is tracked correctly, Fill preserves unread input, Line raises on EOF,
@@ -259,9 +259,9 @@ on idle close. The other loses the error after a complete request line.
 
 ```sh
 source env.sh
-dotnet build direct/csharp -c Release
-dotnet build direct/inspect -c Release
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.server.head_eof_checks
+dotnet build src/csharp -c Release
+dotnet build verification/inspect -c Release
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.server.head_eof_checks
 bash evidence/check-chunk-stream.sh
 python evidence/check-head-eof.py
 ```
@@ -306,5 +306,5 @@ Reproduce from the project root after building the direct targets.
 ```sh
 source env.sh
 lean lean/FixedDrain.lean
-RATTLE_EXE=rattle/bazel-bin/wire python -m tests.streaming.stream_boundary_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.streaming.stream_boundary_checks
 ```

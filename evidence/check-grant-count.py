@@ -33,7 +33,7 @@ def test(listener,cmd,trace,before,over,changed):
             if child.poll() is None: child.kill()
 
 def check(tmp):
-    src=ROOT/'direct/blood'
+    src=ROOT/'src/blood'
     for f in src.glob('[!.]*.blood'): shutil.copy(f,tmp)
     file=tmp/'upload.blood'
     original=file.read_text()

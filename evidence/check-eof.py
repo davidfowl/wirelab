@@ -3,7 +3,7 @@ from pathlib import Path
 import os,subprocess,sys,socket,shutil,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct.eof_path import extract
+from verification.eof_path import extract
 from tests.direct_checks import POST,TE,CS,server
 from tests.streaming.stream_checks import response
 
@@ -19,7 +19,7 @@ def cut(cmd,changed):
         assert r.read(1)==b''
 
 def check(work):
-    cs=ROOT/'direct/csharp'
+    cs=ROOT/'src/csharp'
     dll=Path('bin/Release/net11.0/Direct.dll')
     for src in [ROOT/'global.json',cs/'Direct.csproj',*cs.glob('*.cs')]: shutil.copy(src,work)
     p=work/'Server.cs'

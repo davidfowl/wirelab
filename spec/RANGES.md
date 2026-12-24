@@ -125,7 +125,7 @@ wire tests. Reproduce with `./verify.sh compat` or from a built tree with
 ```sh
 source env.sh
 bash evidence/check-ranges.sh
-bash direct/prove.sh
+bash verification/prove.sh
 bash evidence/check-antt.sh
 python -m tests.server.range_checks
 python -m tests.client.range_client_checks

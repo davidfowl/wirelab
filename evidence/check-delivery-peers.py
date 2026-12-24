@@ -28,18 +28,18 @@ def main(mode):
         work=Path(tmp)
         blood=work/'blood'
         blood.mkdir()
-        for src in (ROOT/'direct/blood').glob('[!.]*.blood'):
+        for src in (ROOT/'src/blood').glob('[!.]*.blood'):
             shutil.copy(src,blood)
         change(blood/'range_client.blood','r.last-r.first+1 == size','r.last-r.first+2 == size')
         subprocess.run(['blood','build','-o','changed'],cwd=blood,check=True)
-        exercise(ROOT/'direct/blood/wire',False)
+        exercise(ROOT/'src/blood/wire',False)
         exercise(blood/'changed',True)
         print('Blood size mutation released two bytes for 1-1 and rejected a valid 1-2')
         if mode=='compat':
-            shutil.copytree(ROOT/'rattle/src',work/'src')
+            shutil.copytree(ROOT/'src/rattle/src',work/'src')
             change(work/'src/ranges.rs','size==last-first+1','size==last-first+2')
             subprocess.run(['rustc','--edition=2024','-A','dead_code','src/main.rs','-o','changed'],cwd=work,check=True)
-            exercise(ROOT/'rattle/compat',False)
+            exercise(ROOT/'src/rattle/compat',False)
             exercise(work/'changed',True)
             print('Rust compatibility size mutation released two bytes for 1-1 and rejected a valid 1-2')
 

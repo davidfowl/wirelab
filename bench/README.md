@@ -14,7 +14,7 @@ python bench/run.py > ../scratch/trials.csv
 
 The default compiles the dialect source with rustc -O. For native measurements
 first require `./verify.sh native` to pass, then set
-`RATTLE_EXE=rattle/bazel-bin/wire` for the runner. The label
+`RATTLE_EXE=src/rattle/bazel-bin/wire` for the runner. The label
 Rattle-candidate alone cannot establish compiler provenance.
 
 [The driver](load.go) sends the next request only after fully reading the
@@ -42,7 +42,7 @@ trial with 200 warmup and 200 measured requests per lane per workload.
 experiment on four shared CPU cores during Rattle bootstrap. The only
 server change was enabling TCP_NODELAY on accepted dialect sockets.
 Rebuild the before variant by omitting the set_nodelay line in
-[main.rs](../rattle/src/main.rs) in a disposable copy. Treat the other
+[main.rs](../src/rattle/src/main.rs) in a disposable copy. Treat the other
 servers as unchanged controls. Warmup is too short for stable JIT results.
 A closed-loop client reduces offered traffic as latency grows and therefore
 understates delays under overload.

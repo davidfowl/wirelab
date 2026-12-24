@@ -32,10 +32,10 @@ values in order. We keep all accepted trailer occurrences separate.
   subset of sensitive field names. Keeping an extension value for inspection
   confers no authority to interpret or forward it.
 
-[C#](../direct/csharp/Trailers.cs) returns a separate array on completion.
-[Blood](../direct/blood/request.blood) builds a normalized buffer and the
-[section reader](../direct/blood/server.blood) sets ready at the final
-empty line. [Rattle](../rattle/src/message.rs) returns an ordered vector
+[C#](../src/csharp/Trailers.cs) returns a separate array on completion.
+[Blood](../src/blood/request.blood) builds a normalized buffer and the
+[section reader](../src/blood/server.blood) sets ready at the final
+empty line. [Rattle](../src/rattle/src/message.rs) returns an ordered vector
 from the body reader. Existing streaming routes can discard this result.
 
 ## Sender and demonstration
@@ -96,11 +96,11 @@ from another terminal with the Blood client.
 
 ```sh
 source env.sh
-dotnet direct/csharp/bin/Release/net11.0/Direct.dll serve
+dotnet src/csharp/bin/Release/net11.0/Direct.dll serve
 ```
 
 ```sh
-printf hello | direct/blood/wire trailers 18094
+printf hello | src/blood/wire trailers 18094
 ```
 
 The diagnostic output starts with a decimal byte count followed by LF,

@@ -21,7 +21,7 @@ def first(project,expected):
 
 with TemporaryDirectory(dir=ROOT.parent/'scratch') as tmp:
     path=Path(tmp)
-    src=ROOT/'direct/csharp'
+    src=ROOT/'src/csharp'
     shutil.copy(ROOT/'global.json',path)
     for pattern in ('*.cs','*.csproj'):
         for file in src.glob(pattern):

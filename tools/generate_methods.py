@@ -12,7 +12,7 @@ def generate():
     verbs=['GET','HEAD','POST','OPTIONS']
     values=[', '.join(v for j,v in enumerate(verbs) if cells[i*5+j]<400) for i in range(4)]
     strings=', '.join(json.dumps(v) for v in values)
-    Path('direct/csharp/MethodTable.g.cs').write_text(banner+'''static class MethodTable {
+    Path('src/csharp/MethodTable.g.cs').write_text(banner+'''static class MethodTable {
     private static readonly int[] Cells = {
 '''+rows+'''    };
     private static readonly string[] Methods = { '''+strings+''' };
@@ -20,7 +20,7 @@ def generate():
     public static string Allow(int resource) => Methods[resource];
 }
 ''')
-    Path('direct/blood/method_table.blood').write_text(banner+'''namespace wire
+    Path('src/blood/method_table.blood').write_text(banner+'''namespace wire
 
 priv fn method_step(resource: u64, verb: u64) -> u16 {
     let cells: [u16; 20] = [
@@ -35,7 +35,7 @@ priv fn allow_value(resource: u64) -> str {
     }
 }
 ''')
-    Path('rattle/src/method_table.rs').write_text(banner+'''pub fn step(resource: usize, verb: usize) -> usize {
+    Path('src/rattle/src/method_table.rs').write_text(banner+'''pub fn step(resource: usize, verb: usize) -> usize {
     const CELLS: [usize; 20] = [
 '''+rows+'''    ];
     CELLS[resource * 5 + verb]

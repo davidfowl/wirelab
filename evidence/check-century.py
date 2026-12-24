@@ -33,7 +33,7 @@ def run(mode):
         cs=out/'csharp'
         cs.mkdir()
         shutil.copy(ROOT/'global.json',out)
-        for src in [*(ROOT/'direct/csharp').glob('*.cs'),ROOT/'direct/csharp/Direct.csproj']:
+        for src in [*(ROOT/'src/csharp').glob('*.cs'),ROOT/'src/csharp/Direct.csproj']:
             shutil.copy(src,cs)
         change(cs/'HttpDates.cs','DateTime.UtcNow','new DateTime(2026,3,1,12,34,56,DateTimeKind.Utc)')
         dll=cs/'bin/Release/net11.0/Direct.dll'
@@ -48,7 +48,7 @@ def run(mode):
             subprocess.run(['lean','-o',name+'.olean',name+'.lean'],cwd=out,env=env,check=True)
         def prove(mutant=False):
             code=read_code(dll)
-            live=read_code(ROOT/'direct/csharp/bin/Release/net11.0/Direct.dll')
+            live=read_code(ROOT/'src/csharp/bin/Release/net11.0/Direct.dll')
             if not mutant:
                 assert code==live
             else:
@@ -75,7 +75,7 @@ def run(mode):
         check(cmd,18094,True)
         blood=out/'blood'
         blood.mkdir()
-        for src in (ROOT/'direct/blood').glob('[!.]*.blood'):
+        for src in (ROOT/'src/blood').glob('[!.]*.blood'):
             shutil.copy(src,blood)
         path=blood/'http_date.blood'
         src=path.read_text()
@@ -86,7 +86,7 @@ def run(mode):
         subprocess.run(['blood','build','-o','wire'],cwd=blood,check=True)
         check([str(blood/'wire'),'serve'],18095)
         if mode=='compat':
-            shutil.copytree(ROOT/'rattle/src',out/'src')
+            shutil.copytree(ROOT/'src/rattle/src',out/'src')
             change(out/'src/http_date.rs','SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs()','1772368496')
             subprocess.run(['rustc','--edition=2024','-A','unused_imports','-A','dead_code','src/main.rs','-o','compat'],cwd=out,check=True)
             check([str(out/'compat')],18092)

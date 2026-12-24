@@ -1,0 +1,8 @@
+# Comparison implementations
+
+The standalone HTTP/1.1 servers and clients live in [src](../src). This directory contains the reference programs used in experiments.
+
+- [Kestrel](kestrel) hosts the ASP.NET Core comparison server and .NET HTTP client.
+- [Blood HTTP](blood-http) exercises the packaged library.
+- [Blood framing](blood-frame) implements the original restricted grammar for the [boundary regression](../tests/regression.py).
+- [Go client](after_final.go) checks upload behavior after an early final response.

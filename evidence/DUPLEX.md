@@ -38,9 +38,9 @@ counts can vary, and the test asserts a strict prefix under backpressure.
 The five-second observation does not establish an infinite hang. The
 original socket deadlines could eventually break the wait.
 
-[C#](../direct/csharp/RequestOnce.cs) starts a network write task.
-[Blood](../direct/blood/request_once.blood) forks a sender in a task scope.
-[Rattle](../rattle/src/client.rs) uses a writer thread with a cloned socket.
+[C#](../src/csharp/RequestOnce.cs) starts a network write task.
+[Blood](../src/blood/request_once.blood) forks a sender in a task scope.
+[Rattle](../src/rattle/src/client.rs) uses a writer thread with a cloned socket.
 The reader stops writes on the error head, before waiting for the error body.
 A failed upload alone cannot justify success. The error reply still has to
 pass response framing, and a truncated reply cannot release staged output.
@@ -92,7 +92,7 @@ From the project root with native builds available, run
 ```sh
 source env.sh
 python -u tla/check-duplex.py
-RATTLE_EXE=rattle/bazel-bin/wire python -u -m tests.streaming.duplex_checks
+RATTLE_EXE=src/rattle/bazel-bin/wire python -u -m tests.streaming.duplex_checks
 ```
 
 The model check uses the pinned TLC jar installed by `python tla/check.py`.

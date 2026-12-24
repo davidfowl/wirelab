@@ -31,7 +31,7 @@ From /workspace/http11, use `source env.sh` first.
 
 ### A caller that skips a proven check
 
-Run `bash direct/prove.sh` for the [C# caller experiment](CALLER.md).
+Run `bash verification/prove.sh` for the [C# caller experiment](CALLER.md).
 The test compares three incorrect builds with an original release
 and checks where the proof fails for each one. It uses port 18094.
 

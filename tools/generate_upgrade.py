@@ -9,19 +9,19 @@ def generate():
     if len(cells)!=8 or any(x not in range(4) for x in cells): raise ValueError('unexpected transition')
     banner='// Generated from lean/Upgrade.lean. Columns are other, exact match. Skip empty members.\n'
     data=', '.join(map(str,cells))
-    Path('direct/csharp/UpgradeTable.g.cs').write_text(banner+'''static class UpgradeTable {
+    Path('src/csharp/UpgradeTable.g.cs').write_text(banner+'''static class UpgradeTable {
     private static readonly int[] Cells = { '''+data+''' };
     public static int Step(int state, int match) => Cells[state * 2 + match];
 }
 ''')
-    Path('direct/blood/upgrade_table.blood').write_text(banner+'''namespace wire
+    Path('src/blood/upgrade_table.blood').write_text(banner+'''namespace wire
 
 priv fn upgrade_step(state: u64, hit: bool) -> u64 {
     let cells: [u64; 8] = ['''+data+''']
     cells[state*2 + (if hit { 1 } else { 0 })]
 }
 ''')
-    Path('rattle/src/upgrade_table.rs').write_text(banner+'''pub fn step(state: usize, hit: bool) -> usize {
+    Path('src/rattle/src/upgrade_table.rs').write_text(banner+'''pub fn step(state: usize, hit: bool) -> usize {
     const CELLS: [usize; 8] = ['''+data+'''];
     CELLS[state*2 + hit as usize]
 }

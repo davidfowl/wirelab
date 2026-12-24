@@ -14,8 +14,8 @@ The partitions can differ. Their flattened, classified tokens must agree
 in order. For any Content-Length category and any proposed request framing
 result, all three relations agree.
 
-* Rattle supplies the contracts of [chain.step](../rattle/chain/src/lib.rt)
-  and [framing.select](../rattle/framing/src/lib.rt). The proof quantifies
+* Rattle supplies the contracts of [chain.step](../src/rattle/chain/src/lib.rt)
+  and [framing.select](../src/rattle/framing/src/lib.rt). The proof quantifies
   over every transition function satisfying the extracted clauses.
 * The Blood relation reads constants extracted from pre-optimization LLVM IR.
 * The C# relation runs the restricted [coding](../lean/CodingIL.lean)
@@ -32,10 +32,10 @@ for the latter, with no Content-Length field in the request.
 
 ## How we tied Blood to the proof
 
-Run `source env.sh` and `bash direct/prove.sh` from the project root.
+Run `source env.sh` and `bash verification/prove.sh` from the project root.
 The [test driver](check-blood-ir.py) emits fresh IR and runs the
-[reader](../direct/blood_ir.py). Each accepted function must match a
-complete [instruction template](../direct/ir), including indexing,
+[reader](../verification/blood_ir.py). Each accepted function must match a
+complete [instruction template](../verification/ir), including indexing,
 bounds checks and returns. The reader checks both copies of the framing
 selector. It extracts 48 framing entries, 10 coding transitions and the
 five unsigned constants used by the line branches. The

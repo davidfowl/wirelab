@@ -40,9 +40,9 @@ the validity of quoted strings are outside those theorems.
 method under the restricted CIL model and proves the result for arbitrary
 repetition of that lookup. This assumes the correct initial state, token
 classification, call order and final state interpretation. Reflection,
-the table snapshot and runtime remain trusted. The [C# adapter](../kestrel/Codings.cs)
-receives Kestrel's already parsed headers. The [dialect adapter](../rattle/src/codings.rs)
-consumes bounded field lines. [Blood](../blood-http/main.blood) checks the
+the table snapshot and runtime remain trusted. The [C# adapter](../comparison/kestrel/Codings.cs)
+receives Kestrel's already parsed headers. The [dialect adapter](../src/rattle/src/codings.rs)
+consumes bounded field lines. [Blood](../comparison/blood-http/main.blood) checks the
 singleton accepted by the [locked package](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/http/http.blood#L1045-L1066).
 Its earlier rejection paths do not pass through our table.
 
@@ -60,8 +60,8 @@ chunked and returns 501 for a single field containing gzip then chunked.
 Blood returns 400 for the equivalent two-field case and the quoted parameter
 case, where the other adapters return 501. This is a compatibility gap.
 Each error case checks the server signals closure and reaches EOF without a client close request. This samples mandatory
-shutdown. Run `python -m tests.framing.coding_checks` after the build for the [focused results](coding-close.log). [Dialect tests](../rattle/compat_tests.rs) exercise response
-classification over multiple buffer capacities. [Blood tests](../blood-http/coding_tests.blood)
+shutdown. Run `python -m tests.framing.coding_checks` after the build for the [focused results](coding-close.log). [Dialect tests](../src/rattle/compat_tests.rs) exercise response
+classification over multiple buffer capacities. [Blood tests](../comparison/blood-http/coding_tests.blood)
 exercise all ten transitions independently of the package parser.
 
 These obligations address aspects of CVE-2022-32213, CVE-2022-32215
@@ -69,8 +69,8 @@ and CVE-2024-1135. The [ledger](CASES.md) records the remaining gaps.
 
 ## Direct implementation and verification
 
-The [C# scanner](../direct/csharp/TransferChain.cs), [Blood scanner](../direct/blood/codings.blood)
-and [Rattle source](../rattle/src/codings.rs) now keep ordered state across
+The [C# scanner](../src/csharp/TransferChain.cs), [Blood scanner](../src/blood/codings.blood)
+and [Rattle source](../src/rattle/src/codings.rs) now keep ordered state across
 all occurrences. They allow at most 16 empty members across the head and
 reject a present field sequence containing no coding. They check quoted
 values before treating commas as list separators. The supported transfer
@@ -96,7 +96,7 @@ They fail closed on a body that requires a missing decoder.
 
 ### Proof and negative controls
 
-Run `bash direct/prove.sh` for the proofs and the loopback controls.
+Run `bash verification/prove.sh` for the proofs and the loopback controls.
 [Admission](../lean/Admission.lean) assumes tokenized field occurrences,
 a classified length and a present Transfer-Encoding field. [CapabilityIL](../lean/CapabilityIL.lean)
 composes three observed C# instruction sequences under the restricted

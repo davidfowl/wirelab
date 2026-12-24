@@ -10,14 +10,14 @@ def generate():
     if len(values)!=768 or set(values)!=set(range(1,6)): raise ValueError('invalid literal DFA')
     banner='// Generated from lean/Literal.lean. Six states by 128 ASCII bytes. Accept 4, reject 5.\n'
     rows=',\n'.join('        '+','.join(map(str,values[i:i+32])) for i in range(0,768,32))
-    Path('direct/csharp/LiteralTable.g.cs').write_text(banner+'''static class LiteralTable {
+    Path('src/csharp/LiteralTable.g.cs').write_text(banner+'''static class LiteralTable {
     private static readonly int[] Cells = {
 '''+rows+'''
     };
     public static int Step(int state, int c) => Cells[state * 128 + c];
 }
 ''')
-    Path('direct/blood/literal_table.blood').write_text(banner+'''namespace wire
+    Path('src/blood/literal_table.blood').write_text(banner+'''namespace wire
 
 priv fn ipv_future(d: [u8]) -> bool {
     let cells: [u8; 768] = [
@@ -32,7 +32,7 @@ priv fn ipv_future(d: [u8]) -> bool {
     state == 4
 }
 ''')
-    Path('rattle/src/literal_table.rs').write_text(banner+'''pub fn accepts(bytes: &[u8]) -> bool {
+    Path('src/rattle/src/literal_table.rs').write_text(banner+'''pub fn accepts(bytes: &[u8]) -> bool {
     const CELLS: [u8; 768] = [
 '''+rows+'''
     ];

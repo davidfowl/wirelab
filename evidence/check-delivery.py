@@ -8,10 +8,10 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct.delivery import extract
+from verification.delivery import extract
 from tests.client.range_client_checks import fixture, origin, partial_reply
 
-CS=ROOT/'direct/csharp'
+CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 CONTROLS=[
     ('length','b-a+1==size','b-a+2==size',1,3,1,1),

@@ -11,7 +11,7 @@ The project makes that early refusal mandatory for this case.
 
 ## The experiment
 
-Run `source env.sh` and `bash direct/prove.sh` in the project root.
+Run `source env.sh` and `bash verification/prove.sh` in the project root.
 The script builds the independent .NET 11 server and a separate assembly
 inspector. It starts each server on loopback port 18094 in turn and sends
 only the request head. The [three mutations](check-admission.py) compile
@@ -34,9 +34,9 @@ searching the assembly for a guard sequence is insufficient.
 
 ## What the compiler emitted
 
-The [inspector](../direct/inspect/Program.cs) locates the async Session
+The [inspector](../verification/inspect/Program.cs) locates the async Session
 state machine through reflection, reads MoveNext bytes and decodes
-instruction boundaries. [The exporter](../direct/caller.py) locates
+instruction boundaries. [The exporter](../verification/caller.py) locates
 the decoder lookup by metadata token and the unique literal invitation
 followed by Wire.Write. It records the arguments and the guard as raw
 instruction bytes. It walks backwards from the call site to construct a

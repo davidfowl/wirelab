@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source env.sh
 project=$PWD
-dotnet build kestrel -c Release
+dotnet build comparison/kestrel -c Release
 python tools/cil.py
 cd lean
 export LEAN_PATH="$PWD"
@@ -18,7 +18,7 @@ lean -o Decimal.olean Decimal.lean
 lean -o Positional.olean Positional.lean
 lean -o DigitBytes.olean DigitBytes.lean
 lean Digit.lean
-dotnet ../kestrel/bin/Release/net11.0/Wire.dll test-decoder
+dotnet ../comparison/kestrel/bin/Release/net11.0/Wire.dll test-decoder
 # Negative control: change the row stride only in a disposable proof input.
 sed 's/31, 12, 90/31, 11, 90/' Observed.lean > "$root/scratch/Mutated.lean"
 if lean "$root/scratch/Mutated.lean" > "$root/scratch/negative.log" 2>&1; then
@@ -35,13 +35,13 @@ lean Quota.lean
 # Recompile the changed C# and extract fresh instructions in isolation.
 cd ..
 tmp=$(mktemp -d "$root/scratch/quota.XXXXXX")
-mkdir "$tmp/kestrel" "$tmp/lean"
-cp kestrel/*.cs kestrel/Wire.csproj "$tmp/kestrel/"
+mkdir -p "$tmp/comparison/kestrel" "$tmp/lean"
+cp comparison/kestrel/*.cs comparison/kestrel/Wire.csproj "$tmp/comparison/kestrel/"
 cp tools/cil.py "$tmp/"
 cp lean/{Quota.lean,Policy.olean,Cycle.olean} "$tmp/lean/"
 cd "$tmp"
-sed -i 's/used < 100u/used < 101u/' kestrel/Quota.cs
-dotnet build kestrel -c Release
+sed -i 's/used < 100u/used < 101u/' comparison/kestrel/Quota.cs
+dotnet build comparison/kestrel -c Release
 python cil.py
 cd lean
 export LEAN_PATH=$PWD

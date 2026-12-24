@@ -6,13 +6,13 @@ the six cells and even the entire emitted Blood gate function unchanged.
 The gate calls a separate function for that limit. Its caller can now
 authorize sending on the seventeenth response.
 
-[Raw record](blood-grant.log) · [Reader](../direct/blood_grant.py) ·
+[Raw record](blood-grant.log) · [Reader](../verification/blood_grant.py) ·
 [Proof](../lean/BloodGrant.lean) · [Controls](check-blood-grant.py)
 
 ## What crossed the language boundary
 
-The reader matches complete bodies for [gate](../direct/ir/gate.template)
-and [upload_limit](../direct/ir/upload_limit.template) from a fresh Blood
+The reader matches complete bodies for [gate](../verification/ir/gate.template)
+and [upload_limit](../verification/ir/upload_limit.template) from a fresh Blood
 build before LLVM optimization. It checks the callee symbol against the
 definition, linkage, copies, branch directions, row selection and address
 calculation. It extracts the quota, three status thresholds and six cells.
@@ -23,7 +23,7 @@ Lean proves that both possible rows plus the selected column fit the six
 cells without unsigned addition overflow. For any inputs represented by
 the modeled machines, the Blood decision agrees with the restricted
 [C# instruction model](../lean/BudgetGateIL.lean). For parsed statuses
-of at least 100, an action satisfies the extracted [Rattle contract](../rattle/grant/src/lib.rt)
+of at least 100, an action satisfies the extracted [Rattle contract](../src/rattle/grant/src/lib.rt)
 if and only if the Blood decision returns it. Use the intersection of the
 platforms' representable ranges when applying the mathematical statement.
 
@@ -46,7 +46,7 @@ using the changed extraction, the original C# decision and both positive
 and negative assertions about the Rattle clauses. Two edits to emitted IR
 redirect the quota call or change the index arithmetic. The reader rejects
 those before any semantic proof. Run `source env.sh` and
-`bash direct/prove.sh` from the project root to repeat the checks.
+`bash verification/prove.sh` from the project root to repeat the checks.
 
 These are decision-level controls. A duplicate grant in a decision table
 does not imply a duplicate send in the running client. Blood's post-grant
@@ -77,10 +77,10 @@ All three original clients accepted 16 and rejected 17 with grants at
 positions 1, 8 and 16 on both upload paths. The changed Blood caller
 accepted both counts in all six pairs. The [record](grant-count.log)
 shows 36 original and 12 changed exchanges. Reproduce after building
-with `RATTLE_EXE=rattle/bazel-bin/wire python evidence/check-grant-count.py`.
+with `RATTLE_EXE=src/rattle/bazel-bin/wire python evidence/check-grant-count.py`.
 
-[The operand reader](../direct/blood_count.py) recognizes the [selected
-instructions](../direct/ir/count.template) that increment and save the
+[The operand reader](../verification/blood_count.py) recognizes the [selected
+instructions](../verification/ir/count.template) that increment and save the
 count, supply the fifth explicit argument of upload_reply and initialize
 the next loop. The generated CountBytes module distinguishes the saved
 operand from literal zero. The same decision proofs pass after rebuilding

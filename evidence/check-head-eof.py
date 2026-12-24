@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,os,shutil,socket,subprocess,sys,tempfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
-from direct import eof_path,head_path
+from verification import eof_path,head_path
 from tests.direct_checks import server
 from tests.server.head_eof_checks import reply
 
@@ -27,13 +27,13 @@ def compile_project(work):
 
 def run(tmp):
     shutil.copy(root/'global.json',tmp)
-    build(root/'direct/inspect',tmp/'inspect')
+    build(root/'verification/inspect',tmp/'inspect')
     inspector=compile_project(tmp/'inspect')/'Inspect.dll'
     eof_path.INSPECT=inspector
     prefix=b'GET /health HTTP/1.1\r\n'
     for name,old,new in [('baseline','',''),('idle','true','false'),('fields','false','true')]:
         work=tmp/name
-        build(root/'direct/csharp',work)
+        build(root/'src/csharp',work)
         source=work/'Server.cs'
         if old:
             text=source.read_text()

@@ -3,13 +3,13 @@ import os,sys,subprocess,shutil,tempfile,re
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
-from direct.blood_grant import read, extract
-from direct.blood_count import extract as read_count
+from verification.blood_grant import read, extract
+from verification.blood_count import extract as read_count
 
 def check(tmp):
     src=tmp/'src'
     src.mkdir()
-    for p in (root/'direct/blood').glob('[!.]*.blood'):
+    for p in (root/'src/blood').glob('[!.]*.blood'):
         shutil.copy(p,src)
     gate=src/'gate.blood'
     original=gate.read_text()

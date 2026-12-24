@@ -2,7 +2,7 @@
 import contextlib,io,re,sys,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from direct.blood_ir import extract
+from verification.blood_ir import extract
 
 def run(folder):
     # Build a minimal reader fixture from the emitted function bodies. Place

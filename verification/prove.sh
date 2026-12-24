@@ -9,27 +9,27 @@ mkdir "$tmp/lean" "$tmp/csharp"
 trap 'find "$tmp/lean" -maxdepth 1 -type f -name "*.olean" -delete' EXIT
 cp global.json "$tmp/"
 cp lean/{GrantBridge,Chunks,ChunkSafety,Writes,Trailers,TrailerPairs,TrailerBody,InterruptedUpload,InterruptedTrailers,SegmentedTrailers,SourceEnd,CloseUpload,CloseIL,NoticeIL,ReaderIL,DispatchIL,OrdinaryIL,Handoff,SwitchBoundary,Upgrade,UpgradeIL,SwitchIL,Port,Literal,EmitLiteral,LiteralIL,CallerIL,ByteRanges,RangeGateIL,DateGate,DateGateIL,TagSyntax,TagSyntaxIL,Conditions,ConditionsIL,Methods,MethodsIL,StartLine,StartLineIL,StrictLine,StrictLineIL,LineBridge,FramingBridge,ChainBridge,ChunkExt,ChunkExtIL,ChunkCaller,RetryIL,RetryPlan,Outstanding,Capability,CapabilityIL,Admission,Invitation,InvitationIL,Codings,CodingIL,Authority,AuthorityIL,Policy,Selector,Expect,GateIL,BudgetGateIL,ReplyGuard,GuardIL,Cycle,Quota}.lean "$tmp/lean/"
-cp direct/csharp/*.cs direct/csharp/*.csproj "$tmp/csharp/"
+cp src/csharp/*.cs src/csharp/*.csproj "$tmp/csharp/"
 # Restoring or copying sources can preserve timestamps older than a stale DLL.
-dotnet build direct/csharp -c Release -t:Rebuild
-dotnet build direct/inspect -c Release -t:Rebuild
-sha256sum direct/csharp/bin/Release/net11.0/Direct.dll direct/inspect/bin/Release/net11.0/Inspect.dll
+dotnet build src/csharp -c Release -t:Rebuild
+dotnet build verification/inspect -c Release -t:Rebuild
+sha256sum src/csharp/bin/Release/net11.0/Direct.dll verification/inspect/bin/Release/net11.0/Inspect.dll
 dotnet build "$tmp/csharp" -c Release
-cmp direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/csharp/bin/Release/net11.0/Direct.dll"
+cmp src/csharp/bin/Release/net11.0/Direct.dll "$tmp/csharp/bin/Release/net11.0/Direct.dll"
 echo "Release DLL matches a clean build from copied sources."
 
-python direct/switch_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/SwitchBytes.lean"
-python direct/ordinary_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/OrdinaryBytes.lean"
-python direct/dispatch_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/DispatchBytes.lean"
-python direct/reader_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/ReaderBytes.lean"
-python direct/notice_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/NoticeBytes.lean"
-python direct/close_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CloseBytes.lean"
-python direct/budget_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/BudgetGateBytes.lean"
-python direct/ext_path.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/ChunkBytes.lean"
-python direct/caller.py direct/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CallerBytes.lean"
+python verification/switch_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/SwitchBytes.lean"
+python verification/ordinary_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/OrdinaryBytes.lean"
+python verification/dispatch_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/DispatchBytes.lean"
+python verification/reader_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/ReaderBytes.lean"
+python verification/notice_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/NoticeBytes.lean"
+python verification/close_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CloseBytes.lean"
+python verification/budget_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/BudgetGateBytes.lean"
+python verification/ext_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/ChunkBytes.lean"
+python verification/caller.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CallerBytes.lean"
 cd "$tmp"
 export LEAN_PATH="$PWD/lean"
-python "$project/tools/cil.py" "$project/direct/csharp/bin/Release/net11.0/Direct.dll"
+python "$project/tools/cil.py" "$project/src/csharp/bin/Release/net11.0/Direct.dll"
 (
     cd lean
     for mod in Authority AuthorityBytes Policy Selector Upgrade UpgradeBytes SwitchBytes OrdinaryBytes DispatchBytes ReaderBytes NoticeBytes CloseBytes Literal EmitLiteral LiteralBytes TagSyntax TagBytes Conditions ConditionBytes ByteRanges RangeGateBytes DateGate DateGateBytes Methods MethodBytes StartLine VersionBytes StatusBytes StrictLine LineBytes ChunkExt ExtClassBytes ExtensionBytes ChunkBytes RetryBytes Invitation InvitationBytes Codings CodingBytes Capability CapabilityBytes CallerBytes Cycle QuotaBytes Expect GateBytes BudgetGateBytes ReplyGuard GuardBytes; do
@@ -46,10 +46,10 @@ python "$project/tools/cil.py" "$project/direct/csharp/bin/Release/net11.0/Direc
     bash "$project/evidence/check-switch-boundary.sh"
     lean InvitationIL.lean
     lean -o StrictLineIL.olean StrictLineIL.lean
-    python "$project/direct/grant_contract.py" "$project/rattle/lines/src/lib.rt" LineSpec.lean --lines
+    python "$project/verification/grant_contract.py" "$project/src/rattle/lines/src/lib.rt" LineSpec.lean --lines
     lean -o LineSpec.olean LineSpec.lean
     lean -o LineBridge.olean LineBridge.lean
-    python "$project/direct/grant_contract.py" "$project/rattle/framing/src/lib.rt" FrameSpec.lean --framing
+    python "$project/verification/grant_contract.py" "$project/src/rattle/framing/src/lib.rt" FrameSpec.lean --framing
     lean -o FrameSpec.olean FrameSpec.lean
     lean -o FramingBridge.olean FramingBridge.lean
     lean -o ChunkExtIL.olean ChunkExtIL.lean
@@ -68,7 +68,7 @@ python "$project/tools/cil.py" "$project/direct/csharp/bin/Release/net11.0/Direc
     lean NoticeIL.lean
     lean RetryPlan.lean
     lean -o CodingIL.olean CodingIL.lean
-    python "$project/direct/grant_contract.py" "$project/rattle/chain/src/lib.rt" ChainSpec.lean --chain
+    python "$project/verification/grant_contract.py" "$project/src/rattle/chain/src/lib.rt" ChainSpec.lean --chain
     lean -o ChainSpec.olean ChainSpec.lean
     lean -o ChainBridge.olean ChainBridge.lean
     python -u "$project/evidence/check-blood-ir.py"

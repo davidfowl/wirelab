@@ -13,8 +13,8 @@ import socket
 import subprocess
 import time
 
-RATTLE = os.environ.get("RATTLE_EXE", "rattle/compat")
-DLL = "kestrel/bin/Release/net11.0/Wire.dll"
+RATTLE = os.environ.get("RATTLE_EXE", "src/rattle/compat")
+DLL = "comparison/kestrel/bin/Release/net11.0/Wire.dll"
 
 @contextlib.contextmanager
 def port_lock(port):
@@ -97,7 +97,7 @@ def check(port, chunks):
             assert reply.status == 200 and reply.read() == expected
     print(port, "Lean chunk round trip", len(expected), "bytes")
 
-    for client in ["blood-http/wire", RATTLE]:
+    for client in ["comparison/blood-http/wire", RATTLE]:
         subprocess.run([client, "probe", str(port)], check=True, timeout=20)
         print(client, "passed POST to",port)
     subprocess.run(["dotnet", DLL, "probe", str(port)], check=True, timeout=30)
@@ -136,6 +136,6 @@ def check(port, chunks):
 
 if __name__ == "__main__":
     chunks = subprocess.check_output(["lean","--run","lean/EmitChunks.lean"],env=dict(os.environ,LEAN_PATH=str(Path("lean").resolve())))
-    for cmd,port in [(["dotnet",DLL],18090),(["blood-http/wire"],18091),([RATTLE],18092)]:
+    for cmd,port in [(["dotnet",DLL],18090),(["comparison/blood-http/wire"],18091),([RATTLE],18092)]:
         with server(cmd,port):
             check(port,chunks)

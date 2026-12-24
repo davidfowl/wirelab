@@ -75,8 +75,8 @@ For a sequential exchange, buffered surplus after the last outstanding
 message makes the connection ineligible for reuse. A socket that has bytes
 queued outside the application buffer still requires idle monitoring.
 The test suite samples TCP write schedules. Delivery to the parser can
-be coalesced. [C#](../direct/csharp/Response.cs) ·
-[Blood](../direct/blood/exchange.blood) · [Dialect](../rattle/src/client.rs).
+be coalesced. [C#](../src/csharp/Response.cs) ·
+[Blood](../src/blood/exchange.blood) · [Dialect](../src/rattle/src/client.rs).
 
 ## Body length and field validity
 
@@ -140,7 +140,7 @@ positive. A terminal error by itself is insufficient evidence.
 1. [DispatchIL](../lean/DispatchIL.lean) recognizes the instructions at
    the send and receive call sites, the interpolated request write, HEAD
    argument, index initialization, connection restart and increment on
-   successful completion. The [extractor](../direct/dispatch_path.py)
+   successful completion. The [extractor](../verification/dispatch_path.py)
    checks that there are only two direct stores per counter and no
    address-taking of those slots. It rejects jumps into the interior of
    the straight-line fragments.
@@ -174,7 +174,7 @@ the selector result before later capability and body checks.
 
 ### Reproduce the experiment
 
-Build the direct targets and inspector as in [the direct guide](../direct/README.md).
+Build the direct targets and inspector as in [the direct guide](../src/README.md).
 Use port 18093 exclusively. The five method patterns assign distinct
 five-bit labels to all 32 slots over two windows. Any fixed reassignment
 to another slot disagrees in some run. This does not enumerate all possible
@@ -183,7 +183,7 @@ recovery, checking the verb and request number on the new connection.
 
 ```sh
 source env.sh
-bash direct/prove.sh
+bash verification/prove.sh
 python -m tests.client.dispatch_checks
 python evidence/check-dispatch.py compat
 bash evidence/check-antt.sh

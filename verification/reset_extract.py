@@ -1,12 +1,12 @@
 """Closed instruction shapes for the post-framing 205 decision."""
 from pathlib import Path
 import re,hashlib,json,subprocess
-from direct.blood_grant import definitions,number,compare
+from verification.blood_grant import definitions,number,compare
 ROOT=Path(__file__).resolve().parents[1]
 DLL=Path('bin/Release/net11.0/Direct.dll')
 def cil(folder,callers=True):
     def read(mode):
-        return subprocess.check_output(['dotnet',str(ROOT/'direct/inspect/bin/Release/net11.0/Inspect.dll'),
+        return subprocess.check_output(['dotnet',str(ROOT/'verification/inspect/bin/Release/net11.0/Inspect.dll'),
                                        mode,str(folder/DLL)],text=True)
     data=bytes.fromhex(read('reset'))
     if callers:
@@ -66,9 +66,9 @@ def translate(src):
     return 'def resetSpec (status size result : Nat) : Prop :=\n  '+' ∧\n  '.join(clauses)+'\n'
 
 def extract(ir_dir,dest):
-    code=cil(ROOT/'direct/csharp')
+    code=cil(ROOT/'src/csharp')
     target,zero=ir(ir_dir)
     print('MayPublish CIL',code,'Blood constants',target,zero)
-    text=translate((ROOT/'rattle/reset/src/lib.rt').read_text())
+    text=translate((ROOT/'src/rattle/reset/src/lib.rt').read_text())
     text+=f'def resetIL : List Nat := {code}\ndef bloodTarget : Nat := {target}\ndef bloodEmpty : Nat := {zero}\n'
     dest.write_text(text)

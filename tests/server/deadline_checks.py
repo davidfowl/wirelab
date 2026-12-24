@@ -33,6 +33,6 @@ if __name__=="__main__":
         with server(cmd,port):
             check_deadlines(port)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        jobs=[pool.submit(exercise,cmd,port) for cmd,port in [(["blood-http/wire"],18091),(CS,18094),(BLOOD,18095)]]
+        jobs=[pool.submit(exercise,cmd,port) for cmd,port in [(["comparison/blood-http/wire"],18091),(CS,18094),(BLOOD,18095)]]
         for job in jobs:
             job.result()

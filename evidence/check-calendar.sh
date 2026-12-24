@@ -12,8 +12,8 @@ fi
 grep -q 'Calendar.inverse.*sorryAx' "$dir/result"
 echo 'Lean rejected keeping day one of the next month in the previous month'
 if [[ ${1:-} == compat ]]; then
-    cp -r rattle/src "$dir/"
-    cp rattle/compat_tests.rs "$dir/"
+    cp -r src/rattle/src "$dir/"
+    cp src/rattle/compat_tests.rs "$dir/"
     sed -i 's/jan1(hi) - jan1(lo) == 366/lo % 4 == 0/' "$dir/src/date.rs"
     rustc --edition=2024 -A dead_code --test "$dir/compat_tests.rs" -o "$dir/changed"
     if "$dir/changed" --exact every_gregorian_day > "$dir/result" 2>&1; then

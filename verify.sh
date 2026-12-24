@@ -37,38 +37,38 @@ bash evidence/check-port.sh
 python evidence/case_index.py --check
 python evidence/check-switch-screen.py
 python tools/generate.py
-bash direct/prove.sh
+bash verification/prove.sh
 python -u evidence/check-request-fields.py
-(cd direct/blood && blood check && blood lint)
+(cd src/blood && blood check && blood lint)
 python -u evidence/check-blood-repeat.py --install
 python -u evidence/check-dotnet-repeat.py
 ./scripts/verify-cil.sh
 (cd lean && LEAN_PATH=$PWD lean Connection.lean)
 lean --run lean/Policy.lean > ../scratch/lean-modes
-dotnet kestrel/bin/Release/net11.0/Wire.dll policy > ../scratch/csharp-modes
+dotnet comparison/kestrel/bin/Release/net11.0/Wire.dll policy > ../scratch/csharp-modes
 diff -u ../scratch/{lean,csharp}-modes
 echo "48 C# policy outputs agree with Lean"
-(cd blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
+(cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire)
-  cmp rattle/bazel-bin/wire.verdict rattle/bazel-bin/wire
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire)
+  cmp src/rattle/bazel-bin/wire.verdict src/rattle/bazel-bin/wire
   python -u evidence/check-native-grant.py
   python -u evidence/check-native-grant.py --lines
   python -u evidence/check-native-grant.py --framing
   python -u evidence/check-native-grant.py --chain
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-request-weak.py
-  sha256sum ../.tools/rattle/rattle/build/rattle rattle/bazel-bin/wire
-  export RATTLE_EXE=rattle/bazel-bin/wire
+  sha256sum ../.tools/rattle/rattle/build/rattle src/rattle/bazel-bin/wire
+  export RATTLE_EXE=src/rattle/bazel-bin/wire
 else
-  rustc --edition=2024 -A dead_code --test rattle/compat_tests.rs -o rattle/tests
-  rattle/tests
-  rustc --edition=2024 -A dead_code rattle/src/main.rs -o rattle/compat
-  export RATTLE_EXE=rattle/compat
+  rustc --edition=2024 -A dead_code --test src/rattle/compat_tests.rs -o src/rattle/tests
+  src/rattle/tests
+  rustc --edition=2024 -A dead_code src/rattle/src/main.rs -o src/rattle/compat
+  export RATTLE_EXE=src/rattle/compat
 fi
-dotnet direct/csharp/bin/Release/net11.0/Direct.dll policy > ../scratch/direct-modes
-direct/blood/wire policy > ../scratch/blood-modes
+dotnet src/csharp/bin/Release/net11.0/Direct.dll policy > ../scratch/direct-modes
+src/blood/wire policy > ../scratch/blood-modes
 diff -u ../scratch/{lean,direct}-modes
 diff -u ../scratch/{lean,blood}-modes
 echo "48 direct .NET and Blood decisions each agree with Lean"
@@ -156,6 +156,6 @@ python -u -m tests.server.date_checks
 python -u -m tests.server.metadata_checks
 ./scripts/blood-tests.sh
 ./dafny/check.sh
-(cd blood && blood test && blood check && blood lint && blood build -o frame)
+(cd comparison/blood-frame && blood test && blood check && blood lint && blood build -o frame)
 python -m tests.regression
 bash evidence/check-trailer-pairs.sh --live

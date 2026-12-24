@@ -24,7 +24,7 @@ def change(path,before,after):
 def builds(work,mode):
     cs=work/'cs'
     cs.mkdir()
-    src=ROOT/'direct/csharp'
+    src=ROOT/'src/csharp'
     for f in [ROOT/'global.json',src/'Direct.csproj',*src.glob('*.cs')]:
         shutil.copy(f,cs)
     change(cs/'Server.cs','ranges.Select(3)',f'ranges.Select({N})')
@@ -35,7 +35,7 @@ def builds(work,mode):
 
     blood=work/'blood'
     blood.mkdir()
-    for f in (ROOT/'direct/blood').glob('[!.]*.blood'):
+    for f in (ROOT/'src/blood').glob('[!.]*.blood'):
         shutil.copy(f,blood)
     change(blood/'request.blood','range_plan(value, 3,',f'range_plan(value, {N},')
     change(blood/'ranges.blood',r'b"ok\n"',f'b"{TEXT}"')
@@ -47,7 +47,7 @@ def builds(work,mode):
     subprocess.run(['blood','build','-o','wire'],cwd=blood,check=True)
     yield [str(blood/'wire'),'serve'],18095,'Blood'
 
-    shutil.copytree(ROOT/'rattle/src',work/'src')
+    shutil.copytree(ROOT/'src/rattle/src',work/'src')
     main=work/'src/main.rs'
     change(main,'ranges::select(&h.fields,3)',f'ranges::select(&h.fields,{N})')
     change(main,r'b"ok\n"',f'b"{TEXT}"')
@@ -58,7 +58,7 @@ def builds(work,mode):
     else:
         # A temporary package shares the already checked standard library with
         # the production target. Keep both the changed main and grant isolated.
-        project=ROOT/'rattle'
+        project=ROOT/'src/rattle'
         with tempfile.TemporaryDirectory(prefix='span_',dir=project) as stage:
             pkg=Path(stage)
             shutil.copytree(work/'src',pkg/'src')

@@ -76,7 +76,7 @@ clock reads, caller arguments, calendar libraries or actual writes end to end.
 
 The [wire oracle](../tests/server/validator_checks.py) exercises all three direct listeners.
 The [clock experiment](../evidence/check-century.py) rebuilds isolated copies.
-The [compatibility day test](../rattle/compat_tests.rs) enumerates all days from
+The [compatibility day test](../src/rattle/compat_tests.rs) enumerates all days from
 1970 to 9999 at 12:34:56, comparing formatted and parsed results against a
 forward counter. This is finite testing with rustc. Native Rattle remains open.
 See [results](../evidence/validators.log). Reproduce from the project root with
@@ -84,7 +84,7 @@ See [results](../evidence/validators.log). Reproduce from the project root with
 
 ```sh
 source env.sh
-bash direct/prove.sh
+bash verification/prove.sh
 bash evidence/check-antt.sh
 python -m tests.server.validator_checks
 python evidence/check-century.py compat

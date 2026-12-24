@@ -31,7 +31,7 @@ response through its API. Our handoff command closes instead.
   nothing about an ordinary call to Head. We added [OrdinaryIL](../lean/OrdinaryIL.lean)
   for the latter. Given normal return from the status parser it checks
   that the Release C# code stores and reloads the same status and throws
-  at this guard exactly on 101. [Reflection](../direct/ordinary_path.py)
+  at this guard exactly on 101. [Reflection](../verification/ordinary_path.py)
   supplies the instruction boundaries and tokens. Correct parsing,
   dispatch to this method, exception handling and socket closure remain
   assumptions or live checks.
@@ -86,7 +86,7 @@ This second screen is also incomplete. A description can omit the
 handshake, use other terminology or discuss a product without naming HTTP.
 
 The [fresh Release build](intent-compiled.log) ran the prefix of
-`direct/prove.sh` through the empty-stream control in an isolated copy.
+`verification/prove.sh` through the empty-stream control in an isolated copy.
 All 443 staged inputs retained their original digests. The [full AnTT
 log](antt-intent.log) records 185 declarations without holes and 28
 rejected changes. The [walkthrough check](walkthrough.log) exercises the

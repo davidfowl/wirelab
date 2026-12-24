@@ -5,8 +5,8 @@ import subprocess
 from contextlib import contextmanager
 from tests.interop import DLL, RATTLE
 
-DIRECT_CLIENTS = [["dotnet","direct/csharp/bin/Release/net11.0/Direct.dll"],["direct/blood/wire"],[RATTLE]]
-CLIENTS = [["dotnet", DLL], ["blood-http/wire"]] + DIRECT_CLIENTS
+DIRECT_CLIENTS = [["dotnet","src/csharp/bin/Release/net11.0/Direct.dll"],["src/blood/wire"],[RATTLE]]
+CLIENTS = [["dotnet", DLL], ["comparison/blood-http/wire"]] + DIRECT_CLIENTS
 ADDR = ("127.0.0.1",18093)
 BINARY = b"\x00\xff\r\n\x80"
 OK = b"HTTP/1.1 200 OK\r\n"

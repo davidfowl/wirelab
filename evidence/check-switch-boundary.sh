@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run in the isolated direct/prove.sh Lean build with its generated inputs.
+# Run in the isolated verification/prove.sh Lean build with its generated inputs.
 set -euo pipefail
 lean SwitchBoundary.lean
 sed 's/then some r.2 else none/then some r.2 else some []/' SwitchBoundary.lean > EmptyOwner.lean

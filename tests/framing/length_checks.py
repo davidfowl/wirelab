@@ -74,6 +74,6 @@ def check_lengths(port):
 
 if __name__ == "__main__":
     from tests.interop import DLL, RATTLE, server
-    for cmd,port in [(["dotnet",DLL],18090),(["blood-http/wire"],18091),([RATTLE],18092)]:
+    for cmd,port in [(["dotnet",DLL],18090),(["comparison/blood-http/wire"],18091),([RATTLE],18092)]:
         with server(cmd,port):
             check_lengths(port)

@@ -1,7 +1,7 @@
 """Project the local grant-to-upload_reply operand path in emitted Blood IR."""
 from pathlib import Path
 import hashlib,re,sys
-from direct.blood_grant import definitions
+from verification.blood_grant import definitions
 
 def project(folder):
     modules={p:p.read_text() for p in Path(folder).glob('*.ll')}

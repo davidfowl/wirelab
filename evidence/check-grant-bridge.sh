@@ -2,9 +2,9 @@
 # Run inside the temporary Lean build after BudgetGateIL is compiled.
 set -euo pipefail
 project=$(cd "$(dirname "$0")/.." && pwd)
-src="$project/rattle/grant/src/lib.rt"
+src="$project/src/rattle/grant/src/lib.rt"
 translate() {
-    python "$project/direct/grant_contract.py" "$1" GrantSpec.lean
+    python "$project/verification/grant_contract.py" "$1" GrantSpec.lean
     lean -o GrantSpec.olean GrantSpec.lean
 }
 translate "$src"

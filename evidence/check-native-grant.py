@@ -8,7 +8,7 @@ import hashlib,os,subprocess,tempfile,sys
 ROOT=Path(__file__).resolve().parents[1]
 TOOL=ROOT.parent/'.tools/rattle/rattle/build/rattle'
 CRATE='reset' if '--reset' in sys.argv else 'chain' if '--chain' in sys.argv else 'framing' if '--framing' in sys.argv else 'lines' if '--lines' in sys.argv else 'grant'
-PACKAGE=ROOT/'rattle'/CRATE
+PACKAGE=ROOT/'src/rattle'/CRATE
 SOURCE=PACKAGE/'src/lib.rt'
 PROOFS=PACKAGE/'proofs/Lib.antt'
 def digest(p):
@@ -96,5 +96,5 @@ def run(work,base):
         for g in goals: print(g.split(' where ')[0])
 
 args=[a for a in sys.argv[1:] if a not in ("--lines","--framing","--chain","--reset")]
-base=Path(args[0]).resolve() if args else (ROOT/'rattle/bazel-out').resolve().parent
+base=Path(args[0]).resolve() if args else (ROOT/'src/rattle/bazel-out').resolve().parent
 with tempfile.TemporaryDirectory(dir=ROOT.parent/'scratch') as tmp: run(Path(tmp),base)

@@ -5,10 +5,10 @@ import os,shutil,subprocess,sys,tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from direct.close_path import extract
+from verification.close_path import extract
 from tests.client.notice_checks import ADDR,upload
 
-CS=ROOT/'direct/csharp'
+CS=ROOT/'src/csharp'
 DLL=Path('bin/Release/net11.0/Direct.dll')
 
 def change(file,original,replacement):
@@ -19,7 +19,7 @@ def change(file,original,replacement):
 def build(work,mode):
     for src in [ROOT/'global.json',CS/'Direct.csproj',*CS.glob('*.cs')]:
         shutil.copy(src,work)
-    change(work/'Response.cs','status<200 && negotiation.Closing','status<200 && negotiation.Nominated')
+    change(work/'Response.cs','status < 200 && negotiation.Closing','status < 200 && negotiation.Nominated')
     subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
     def gate(project):
         return subprocess.check_output(['dotnet',str(project/DLL),'gate-cil'])
@@ -55,18 +55,18 @@ end CloseIL
     print('Identical gate snapshots. Lean rejected reading Nominated in place of Closing.')
     blood=work/'blood'
     blood.mkdir()
-    for f in (ROOT/'direct/blood').glob('[!.]*.blood'): shutil.copy(f,blood)
+    for f in (ROOT/'src/blood').glob('[!.]*.blood'): shutil.copy(f,blood)
     change(blood/'head.blood','if status < 200 && msg.close { return 0 }','')
     subprocess.run(['blood','build','-o','changed'],cwd=blood,check=True)
     if mode=='compat':
-        shutil.copytree(ROOT/'rattle/src',work/'src')
+        shutil.copytree(ROOT/'src/rattle/src',work/'src')
         change(work/'src/message.rs','if response_to.is_some() && status < 200 && close { return None; }','')
         subprocess.run(['rustc','--edition=2024','-A','dead_code','src/main.rs','-o','changed'],cwd=work,check=True)
 
 def exercise(work,mode):
     pairs=[('C#',['dotnet',str(CS/DLL)],['dotnet',str(work/DLL)]),
-           ('Blood',[str(ROOT/'direct/blood/wire')],[str(work/'blood/changed')])]
-    if mode=='compat': pairs.append(('Rust compatibility',[str(ROOT/'rattle/compat')],[str(work/'changed')]))
+           ('Blood',[str(ROOT/'src/blood/wire')],[str(work/'blood/changed')])]
+    if mode=='compat': pairs.append(('Rust compatibility',[str(ROOT/'src/rattle/compat')],[str(work/'changed')]))
     with create_server(ADDR) as listener:
         listener.settimeout(7)
         for label,original,changed in pairs:
