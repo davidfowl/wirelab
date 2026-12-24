@@ -1,7 +1,9 @@
 //! One ordinary HTTP/1.1 exchange at a time on an owned transport.
 use crate::{message, phase, target, Fields, Response};
+#[cfg(not(feature = "contracts"))]
+use crate::outbound;
 use std::io::{self, BufReader, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::time::Duration;
 
 pub struct ClientOptions {
@@ -88,12 +90,7 @@ impl ClientConnection {
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
         let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
         reader.get_mut().write_all(&head)?;
-        reader.get_mut().write_all(request.body)?;
-        let mut phase = phase::Phase::new(&mut reader, self.options.read_timeout);
-        let result = receive(&mut phase, request.method, self.options.max_interim);
-        let Some((response, close)) = result else {
-            return Err(if phase.timed_out { io::ErrorKind::TimedOut } else { io::ErrorKind::InvalidData }.into());
-        };
+        let (response, close) = exchange(&mut reader, request, &self.options)?;
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
         if !close && reader.buffer().is_empty() { self.reader = Some(reader); }
@@ -101,7 +98,53 @@ impl ClientConnection {
     }
 }
 
-fn receive(reader: &mut phase::Phase<'_>, method: &str, mut remaining: usize) -> Option<(Response, bool)> {
+// Give a small body one nonblocking write. Only a short send needs a
+// second worker. Resume at the exact offset accepted by the kernel.
+fn exchange(reader: &mut BufReader<TcpStream>, request: &ClientRequest<'_>, options: &ClientOptions)
+    -> io::Result<(Response, bool)>
+{
+    let socket = reader.get_mut();
+    let body = request.body;
+    let mut offset = 0;
+    if !body.is_empty() {
+        socket.set_nonblocking(true)?;
+        offset = match socket.write(body) {
+            Ok(n) => n,
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => 0,
+            Err(e) => return Err(e),
+        };
+        socket.set_nonblocking(false)?;
+    }
+    if offset == body.len() {
+        return read_response(reader, request.method, options, None);
+    }
+
+    let writer = socket.try_clone()?;
+    std::thread::scope(|scope| {
+        let sending = std::thread::Builder::new().spawn_scoped(scope, || {
+            (&writer).write_all(&body[offset..])
+        })?;
+        let reply = read_response(reader, request.method, options, Some(&writer));
+        if reply.is_err() { let _ = writer.shutdown(Shutdown::Write); }
+        // A borrowed upload cannot outlive send, even on a parser failure.
+        let sent = sending.join().map_err(|_| io::ErrorKind::Other)?;
+        let (response, close) = reply?;
+        if outbound::stop_upload(response.status, true) == 0 { sent?; }
+        Ok((response, close))
+    })
+}
+
+fn read_response(reader: &mut BufReader<TcpStream>, method: &str, options: &ClientOptions,
+                 writer: Option<&TcpStream>) -> io::Result<(Response, bool)> {
+    let mut phase = phase::Phase::new(reader, options.read_timeout);
+    if let Some(reply) = receive(&mut phase, method, options.max_interim, writer) {
+        return Ok(reply);
+    }
+    Err(if phase.timed_out { io::ErrorKind::TimedOut } else { io::ErrorKind::InvalidData }.into())
+}
+
+fn receive(reader: &mut phase::Phase<'_>, method: &str, mut remaining: usize,
+           writer: Option<&TcpStream>) -> Option<(Response, bool)> {
     let mut line = Vec::new();
     loop {
         if !message::line(reader, &mut line, message::LINE_WIRE)? { return None; }
@@ -112,7 +155,13 @@ fn receive(reader: &mut phase::Phase<'_>, method: &str, mut remaining: usize) ->
             remaining = remaining.checked_sub(1)?;
             continue;
         }
+        // RFC 9112 §9.5. The peer can wait for our FIN before releasing
+        // the error body. This profile retires every concurrent 4xx/5xx.
+        let refused = outbound::stop_upload(h.status, writer.is_some()) == 1;
+        if refused {
+            if let Some(socket) = writer { let _ = socket.shutdown(Shutdown::Write); }
+        }
         let (body, trailers) = message::read_sections(reader, &h)?;
-        return Some((Response { status: h.status, headers: h.fields, body, trailers }, h.close));
+        return Some((Response { status: h.status, headers: h.fields, body, trailers }, h.close || refused));
     }
 }

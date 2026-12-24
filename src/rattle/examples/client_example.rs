@@ -15,7 +15,11 @@ fn run() -> io::Result<()> {
         let target = if mode == "paths" { args.next().ok_or(io::ErrorKind::InvalidInput)? }
                      else { format!("/{index}") };
         let mut request = ClientRequest::new(&method, &target);
-        if method == "POST" { request.body = b"a\x00\xff\r\n"; }
+        let payload;
+        if mode == "duplex" && method == "POST" {
+            payload = (0..8 * 1024 * 1024).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+            request.body = &payload;
+        } else if method == "POST" { request.body = b"a\x00\xff\r\n"; }
         if mode == "sections" {
             request.headers.push(("X-Test".to_owned(), b"one".to_vec()));
             request.headers.push(("X-Test".to_owned(), b"two".to_vec()));
@@ -33,6 +37,9 @@ fn run() -> io::Result<()> {
         }
         writeln!(output, "{} {}", result.status, result.body.len())?;
         output.write_all(&result.body)?;
+        if mode == "duplex" {
+            writeln!(output, "{}", if client.can_send() { "ready" } else { "closed" })?;
+        }
         output.flush()?;
     }
     Ok(())

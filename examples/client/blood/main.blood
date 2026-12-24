@@ -29,7 +29,9 @@ pub fn main() -> u8 fails { std.sys.IoError } {
                 i += 1
             }
             let req = wire.ClientRequest { method: move method, target: move target }
-            if req.method == "POST" { req.body.push_bytes(b"a\x00\xff\r\n") }
+            if args[1] == "duplex" && req.method == "POST" {
+                for j in 0..8388608 { req.body.push_byte((j % 251).to_u8()) }
+            } else if req.method == "POST" { req.body.push_bytes(b"a\x00\xff\r\n") }
             if args[1] == "sections" {
                 for value in ["one", "two"] {
                     let f = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
@@ -45,6 +47,10 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             }
             std.sys.Stdio.write_out("${res.status} ${res.body.len()}\n")?
             std.sys.Stdio.write_out(res.body.view_of())?
+            if args[1] == "duplex" {
+                let ready = wire.ClientConnection.can_send(client)
+                std.sys.Stdio.write_out(if ready { "ready\n" } else { "closed\n" })?
+            }
         }
         0
     }

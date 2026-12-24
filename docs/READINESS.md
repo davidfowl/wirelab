@@ -53,7 +53,7 @@ between the implementation and the [protocol obligations](COVERAGE.md).
 | Standalone fixture listeners | Four asynchronous workers with phase deadlines | Four workers, nonblocking socket operations, absolute deadlines | Eight blocking workers, [head and body read deadlines](../spec/TEARDOWN.md), per-operation write timeouts |
 | Principal integration work | Broader target and response grammar, handoff cancellation, proof of IO loop | General client, origin keys and transfer decoders, proof of wire code | Full proof links, bounded overall deadlines and cancellation |
 
-[Public clients](../examples/client) write a complete buffered request before reading. They lack simultaneous receive during upload, streaming, handoff, pipelining and automatic recovery. A [portable proof adapter](../conformance/ClientAdapter.lean) covers event-level reuse. Verification of the real readers, writers and transport ownership remains open.
+[Public clients](../examples/client) now [monitor replies during a pending body write](../evidence/DUPLEX.md#public-client-connections). They lack streaming producers, handoff, pipelining and automatic recovery. Resource costs under many simultaneous blocked uploads and behavior on general transports remain unqualified. A [portable proof adapter](../conformance/ClientAdapter.lean) covers event-level reuse. Verification of the real readers, writers and transport ownership remains open.
 
 All three direct clients and servers now expose separate ordered trailers
 in the [loopback fixture](../spec/TRAILERS.md). The sender only generates

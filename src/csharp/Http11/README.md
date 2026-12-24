@@ -1,6 +1,6 @@
 # Http11 for .NET 11
 
-For a [client application](../../../examples/client#c-on-net-11), pass an already connected duplex stream to [ClientConnection](../ClientConnection.cs). It owns the stream. Await `SendAsync` with a `ClientRequest` to receive a complete `ClientResponse` with separate headers and trailers.
+For a [client application](../../../examples/client#c-on-net-11), pass an already connected duplex stream to [ClientConnection](../ClientConnection.cs). It owns the stream. For uploads the transport must support a concurrent read and write and honor cancellation. See [half-close behavior](../../../examples/client#when-the-origin-answers-during-an-upload). Await `SendAsync` with a `ClientRequest` to receive a complete `ClientResponse` with separate headers and trailers.
 
 Reference [Http11.csproj](Http11.csproj) as in the [example](../../../examples/csharp/Example.csproj). Use [HttpServer.ListenAsync](../HttpServer.cs) to start a TCP listener or ServeConnectionAsync to serve a duplex stream. The caller owns the stream and closes it after the task finishes.
 

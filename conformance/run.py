@@ -235,12 +235,70 @@ def client(case, listener, command):
         yield label
 
 
+def upload_bytes(reader, limit, offset=0, *, paced=False):
+    # A prime period makes most shifted or repeated transport blocks visible.
+    period = bytes(range(251))
+    block = period * 263
+    while offset < limit:
+        # Pace the withholding origin so a full upload cannot race through
+        # a single scheduling slice before the response reader runs.
+        if paced:
+            time.sleep(0.001)
+        data = reader.read1(min(8192 if paced else 65536, limit - offset))
+        if not data:
+            break
+        start = offset % len(period)
+        if data != block[start:start + len(data)]:
+            raise ValueError(f"wrong upload block starting at {offset}")
+        offset += len(data)
+    return offset
+
+
+def duplex(case, listener, command):
+    port = listener.getsockname()[1]
+    command = [str(port) if arg == "{port}" else arg for arg in command]
+    size = 8 * 1024 * 1024
+    prefix = 65536
+    with child(command + ["duplex", "POST"], port, stdout=subprocess.PIPE) as proc:
+        with listener.accept()[0] as peer, peer.makefile("rb") as reader:
+            peer.settimeout(TIMEOUT)
+            equal(line(reader), b"POST /1 HTTP/1.1", "request")
+            head = fields(reader)
+            equal(head.get(b"host"), [wire(f"{HOST}:{port}")], "Host")
+            equal(head.get(b"content-length"), [wire(str(size))], "length")
+            for key in (b"transfer-encoding", b"expect", b"connection"):
+                equal(head.get(key), None, "unexpected request field")
+            equal(upload_bytes(reader, prefix), prefix, "upload prefix")
+            peer.sendall(wire(case["before"]))
+            action = case["read"]
+            if action == "complete":
+                equal(upload_bytes(reader, size, prefix), size, "full upload")
+            elif action == "until-stop":
+                # Wait for FIN before releasing the body. The sender may have
+                # already queued a prefix. It must leave some content unsent.
+                if upload_bytes(reader, size, prefix, paced=True) == size:
+                    raise ValueError("sender finished the upload after refusal")
+            elif action != "stall":
+                raise ValueError("unknown origin read schedule")
+            if case.get("after"):
+                peer.sendall(wire(case["after"]))
+            if case.get("endInput"):
+                peer.shutdown(socket.SHUT_WR)
+            # For stall, do not read or close the peer until the client exits.
+            stdout, _ = proc.communicate(timeout=TIMEOUT)
+            equal(proc.returncode, case["exit"], "client exit")
+            equal(stdout, wire(case["stdout"]), "publication and reuse")
+            if action == "complete":
+                equal(reader.read(1), b"", "upload suffix")
+        yield action
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, help="server default ephemeral, client default 18093")
     parser.add_argument("--case", help="run one exact case ID")
     parser.add_argument("--vectors", type=Path, default=CASES)
-    parser.add_argument("profile", choices=("server", "storage", "stream", "admission", "client", "client-api"))
+    parser.add_argument("profile", choices=("server", "storage", "stream", "admission", "client", "client-api", "duplex"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     spec = json.loads(args.vectors.read_text())
@@ -249,16 +307,19 @@ def main():
              and (not args.case or c["id"] == args.case)]
     if not args.command or not cases or len({c["id"] for c in cases}) != len(cases):
         parser.error("provide an adapter command and select at least one unique case")
-    is_client = args.profile in ("client", "client-api")
+    is_client = args.profile in ("client", "client-api", "duplex")
     port = args.port if args.port is not None else (18093 if is_client else 0)
     context = socket.create_server((HOST, port)) if is_client else endpoint(args.command, port)
     with context as target:
         if is_client:
             target.settimeout(TIMEOUT)
+        if args.profile == "duplex":
+            target.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
         for case in cases:
             try:
                 if is_client:
-                    runs = list(client(case, target, args.command))
+                    observe = duplex if args.profile == "duplex" else client
+                    runs = list(observe(case, target, args.command))
                 else:
                     run = {"storage": storage, "admission": admission}.get(args.profile, server)
                     runs = list(run(case, target))

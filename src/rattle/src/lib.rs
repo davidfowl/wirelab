@@ -33,6 +33,10 @@ use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
 mod outbound {
+    pub fn stop_upload(status: usize, writing: bool) -> u8 {
+        (writing && status >= 400) as u8
+    }
+
     pub fn field_fits(name: usize, value: usize) -> u8 {
         let pair = super::message::LINE_WIRE - 4;
         (name != 0 && name <= pair && value <= pair - name) as u8

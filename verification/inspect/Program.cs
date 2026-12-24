@@ -36,6 +36,19 @@ if (args is ["capacity", var responseLibrary]) {
     return;
 }
 
+if (args is ["stop-upload", var clientLibrary])
+{
+    var type = Assembly.LoadFile(Path.GetFullPath(clientLibrary)).GetType("Wire", true)!;
+    var decision = type.GetMethod("StopUpload", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var uploadBody = decision.GetMethodBody()!;
+    if (decision.IsGenericMethod || uploadBody.ExceptionHandlingClauses.Count != 0 || uploadBody.LocalVariables.Count != 0 ||
+        !decision.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(bool)}) ||
+        decision.ReturnType != typeof(bool))
+        throw new InvalidDataException("Unexpected upload decision");
+    Console.WriteLine(Convert.ToHexString(uploadBody.GetILAsByteArray()!));
+    return;
+}
+
 if (args is ["stream-length" or "body-storage", var streamLibrary])
 {
     bool storage = args[0] == "body-storage";

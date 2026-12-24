@@ -174,3 +174,33 @@ For the [buffered client API](../examples/client), take one request and suspend 
 [ClientReuse.exactly](../lean/ClientReuse.lean) derives the first reusable point from the [general queue machine](../lean/Outstanding.lean). Any number of accepted informational replies followed by one persistent final reply is necessary and sufficient in this model. [ClientReuse.suffix](../lean/ClientReuse.lean) excludes every extra event before a new send. A configured limit turns the first excess informational response into a fault.
 
 The event boundary is an assumption. With GET and an empty chunked 205, the reader must consume the last chunk and trailers before reporting completion. With HEAD and a length, it must stop after the head. The [wire cases](../conformance/cases.json) exercise both decisions. The [deterministic C# stream](../tests/library/csharp/ClientChecks.cs) also supplies two replies in one read for one request. Bytes that have yet to reach the reader and races with a peer closing an idle connection remain outside the proof.
+
+## What if the upload is still running?
+
+The table above assumes a finished request. HTTP/1.1 also permits both directions to make progress at once. Once the request head is written, an error may arrive before the sender finishes. The following two waits would deadlock if the client waited for the error body before stopping the upload.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Origin
+    C->>S: POST with 8 MiB declared
+    C->>S: First 64 KiB
+    S-->>C: 103 Early Hints
+    Note over C: Keep writing
+    S-->>C: 413 with Content-Length 4
+    Note over S: Wait for end of input before sending content
+    C->>S: Stop writing and send FIN
+    S-->>C: full
+    Note over C: Join writer, deliver 413, retire connection
+```
+
+[RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) recommends monitoring for errors and stopping when the peer indicates refusal and closure. We adopt a conservative rule on the concurrent send path. Treat any valid 4xx or 5xx as a refusal even without an explicit close field. A 103 cannot terminate the request. An early 200 can start an echo and still require the entire upload. Ordinary final responses below 400 require a successful write. A partial response always fails.
+
+Two questions determine different outcomes once the writer has settled.
+
+| Outcome | Necessary and sufficient conditions for this profile |
+| --- | --- |
+| Can the application receive the final response? | The reply is valid and complete, and either the upload succeeded or we stopped on refusal. |
+| Can the client send again? | The reply is valid and complete, the upload succeeded, no refusal stopped the writer, the peer permits persistence and there is no unsolicited buffered suffix. |
+
+[UploadPolicy.delivery and reuse](../lean/UploadPolicy.lean) prove the corresponding event rules. The caller must report a truthful write result and classify close and read-ahead correctly. The [compiled checks and counterexamples](../evidence/DUPLEX.md#public-client-connections) separate the stop rule from the I/O actions around it.

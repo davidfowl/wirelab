@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using Http11;
 
@@ -47,20 +49,76 @@ sealed partial class Wire
         if (output.Count > Limits.SectionBytes) throw new InvalidDataException("Request head too large");
     }
 
+    static bool StopUpload(int status, bool writing) => writing && status >= 400;
+
     internal async Task<(ClientResponse Response, bool Reusable)> ExchangeAsync(ClientRequest request, int remaining)
     {
         await transport.WriteAsync(output.Written, token);
-        if (!request.Body.IsEmpty) await transport.WriteAsync(request.Body, token);
-        await transport.FlushAsync(token);
+        if (request.Body.IsEmpty)
+        {
+            await transport.FlushAsync(token);
+            return await ReadClientReplyAsync(request.Method, remaining, null);
+        }
+
+        using var upload = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var writer = WriteClientBodyAsync(request.Body, upload.Token);
+        if (writer.IsCompleted)
+        {
+            await writer;
+            return await ReadClientReplyAsync(request.Method, remaining, null);
+        }
+
+        // Keep read and write cancellation separate. A refusal can have a
+        // body, and the caller still owns the upload buffer until we join.
+        bool abandon = true;
+        try
+        {
+            var reply = await ReadClientReplyAsync(request.Method, remaining, upload);
+            abandon = StopUpload(reply.Response.StatusCode, true);
+            return reply;
+        }
+        finally
+        {
+            if (abandon && !writer.IsCompleted) upload.Cancel();
+            try { await writer; }
+            catch (Exception e) when (abandon && e is IOException or OperationCanceledException or ObjectDisposedException)
+            {
+                // A refusal or read failure takes precedence over an abandoned
+                // send. No successful upload can escape a failed write.
+            }
+        }
+    }
+
+    async Task WriteClientBodyAsync(ReadOnlyMemory<byte> body, CancellationToken cancellation)
+    {
+        await transport.WriteAsync(body, cancellation);
+        await transport.FlushAsync(cancellation);
+    }
+
+    async Task<(ClientResponse Response, bool Reusable)> ReadClientReplyAsync(
+        string method, int remaining, CancellationTokenSource? upload)
+    {
         responseFields = [];
         while (true)
         {
             // RFC 9112 §9.2. Keep the method outstanding across every 1xx.
-            var (status, mode, size, close) = await Head(request.Method == "HEAD");
+            var (status, mode, size, close) = await Head(method == "HEAD");
             if (status < 200)
             {
                 if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
                 continue;
+            }
+            // RFC 9112 §9.5. Stop at the error head. The peer may wait for
+            // FIN before sending content. A general Stream has no half-close.
+            if (StopUpload(status, upload != null))
+            {
+                close = true;
+                upload!.Cancel();
+                if (transport is NetworkStream network)
+                {
+                    try { network.Socket.Shutdown(SocketShutdown.Send); }
+                    catch (SocketException) { } // The peer may have closed.
+                }
             }
             using var stage = new BodyBuffer();
             var trailers = await Pump(mode, size, stage);

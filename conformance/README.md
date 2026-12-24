@@ -2,7 +2,7 @@
 
 Take one rule from the specification, make it observable at the application boundary, and run it against your own implementation. The [wire cases](cases.json) need Python 3.10+ and a loopback TCP adapter. The [Lean contracts](../lean/StreamLength.lean) and [TLA+ model](../tla/Reuse.tla) run separately. None of these steps imports the project's server or client code.
 
-This is a starter suite. It checks sixteen behaviors across six profiles. It does not certify general HTTP conformance or establish production readiness.
+This is a starter suite. It checks twenty-one behaviors across seven profiles. It does not certify general HTTP conformance or establish production readiness.
 
 ## 1. Choose a profile
 
@@ -16,6 +16,7 @@ python conformance/run.py stream -- ./my-streaming-server
 python conformance/run.py admission -- ./my-buffered-server
 python conformance/run.py client -- ./my-client
 python conformance/run.py --port 0 client-api -- ./my-client '{port}'
+python conformance/run.py --port 0 duplex -- ./my-client '{port}'
 ```
 
 The runner appends arguments, launches the adapter directly without a shell and confines the test traffic to IPv4 loopback. Only run adapters you trust. Output is one JSON object per case. A failed observation reports the case ID and exits nonzero. Capture stderr separately for adapter diagnostics. To isolate a failure, run
@@ -84,6 +85,22 @@ Run `client-api` against the same executable for **six additional schedules**. D
 
 In `sections` mode, precede the normal stdout record with the final header section, then the trailer section. For each, write every field in order as lowercase name, colon, value stripped of leading and trailing SP and HTAB, then CR LF. Finish **each** section with an empty CR LF line. Keep repeated names separate. The 103 field must disappear, both final X-Note fields must survive and the trailing X-Note must stay in the second section. [cases.json](cases.json) gives the complete octet strings.
 
+### Uploads with simultaneous responses
+
+The `duplex` profile calls the same adapter with `duplex POST`. Send one ordinary POST to /1 with Host, Content-Length and 8 MiB of content. Octet `i` is `i mod 251`, counting from zero. Omit Expect, Connection and Transfer-Encoding. Use the library's ordinary send API. After its normal stdout response record, append `ready\n` or `closed\n` based on the library's permission to send again. A failed exchange must exit 1 with empty stdout.
+
+Each of **five schedules** starts by reading the head and verifying 65,536 request bytes. The origin then sends the literal `before` bytes in [cases.json](cases.json).
+
+| Schedule | What happens next | What the client must do |
+| --- | --- | --- |
+| stall | A complete 413 is available. The origin stops reading and keeps the socket open. | Return that response and retire the connection within the harness timeout. |
+| stop | A 103 and a 413 head arrive. The origin withholds `full` until it sees FIN. | Stop the upload on the error head, receive the four bytes and retire the connection. |
+| short | The origin waits for FIN, sends only `ful` and closes its write side. | Report failure without publishing a partial response. |
+| hint | After 103 the origin reads the remaining upload and sends 200. | Finish the upload and allow reuse. |
+| early-ok | A 200 head and a chunk arrive before the origin finishes reading. It withholds the final chunk until the upload completes. | Finish both messages and allow reuse. |
+
+The observer requests an 8 KiB receive buffer. For the two FIN checks it reads at most 8 KiB per millisecond and requires a strict prefix. This gives the reader a chance to run before the origin drains the upload. Exact queued byte counts depend on scheduling and OS buffers. A host that can queue the entire upload cannot demonstrate this precondition. The stalled case avoids a race with the origin draining the body. Also test a deterministic suspended writer, including cancellation and a write failure after a successful response. Verify that every send waits for the last use of caller memory.
+
 ## 2. Connect each rule to evidence
 
 | Case | Source and observable invariant | Reusable evidence and its boundary |
@@ -96,6 +113,7 @@ In `sections` mode, precede the normal stdout record with the final header secti
 | client.reset-reuse, client-api.nonempty-reset | [RFC 9110 §15.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-15.3.6) prohibits content on 205. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) still determines the end of the response. | These cases distinguish empty framing from forbidden content. The event model assumes this classification. |
 | client-api.sections | [RFC 9110 §§5.3 and 6.5.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1) govern field order and trailer handling. | Separate sections are a local API choice. The observer checks the recorded order, including duplicates. |
 | client.close-delimited, client-api.close | [RFC 9112 §§9.3 and 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) govern persistence and closure. A delivered reply can still end the connection. | [ClientReuse.exactly](../lean/ClientReuse.lean) characterizes reuse after one outstanding request. |
+| duplex.stall, duplex.stop, duplex.short, duplex.hint, duplex.early-ok | [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) recommends monitoring for errors. Stopping on every concurrent 4xx and 5xx is a stricter local policy. | [UploadPolicy](../lean/UploadPolicy.lean) separates delivery from reuse. [Duplex](../tla/Duplex.tla) checks bounded interleavings. The early 200 case goes beyond this model. |
 | admission.overlap, admission.release | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits an immediate final response. [§15.6.4](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) describes temporary overload. Exact charging is local policy. | [BodyBudget.fits](../lean/BodyBudget.lean) assumes atomic debits and one release per live charge. [Admission](../tla/Admission.tla) tests what happens if a caller breaks those assumptions. |
 
 ## 3. Connect an implementation to a proof
@@ -104,6 +122,7 @@ In `sections` mode, precede the normal stdout record with the final header secti
 python conformance/check.py --lean
 python conformance/check.py --adapter conformance/Adapter.lean
 python conformance/check.py --client-adapter conformance/ClientAdapter.lean
+python conformance/check.py --upload-adapter conformance/UploadAdapter.lean
 python conformance/check.py --tlc /path/to/tla2tools.jar
 ```
 
@@ -115,9 +134,11 @@ For a client, replace the state, initial state, transition and reuse query in [C
 
 Start each trace after taking one request. Classify a permitted informational reply as `info`, a complete persistent response as `final`, a complete closing one as `peerClose`, and failure including an exceeded interim limit as `fault`. A buffered unsolicited suffix is another event. A switch is outside this profile. Prove or test that the parser emits these events at the right boundaries and that the send path obeys the result. A successful model check alone says nothing about bytes still in a socket or a race with a second caller.
 
+For uploads, replace [UploadCandidate.stop](UploadAdapter.lean). Prove its agreement with the two error classes for every validated status from 100 through 599, with and without a concurrent writer. Change `≥ 400` to `> 400`. The boundary at 400 must break the proof even though the socket examples use 413. The checker derives a no-further-writes result for the [Duplex transition model](../lean/Duplex.lean). The model assumes classified events and a write that honors the stop. A stopped upload may return a fully framed refusal. It cannot authorize reuse.
+
 The TLC command needs Java and the jar pinned by SHA-256 in [check.py](check.py). The [configuration](../tla/Reuse.cfg) covers a producer, forwarder and consumer with zero through four abstract input events. Weak fairness applies to work as a whole. The normal model must finish with no deadlock or invariant failure. Three altered models finish early, reuse after one data event or ignore close. The checker requires the corresponding invariant failures. No network timing or unbounded queue behavior follows.
 
-[Admission.cfg](../tla/Admission.cfg) checks three peers with charges 2, 3 and 2 against capacity 4. Weak fairness applies to the finite set of work as a whole, including completion or failure. The normal model visits 469 states. The controls use an old balance, free capacity before output completes or leak it on abort. Drop the accounting invariant and the leaking model passes in 712 states. An upper bound alone permits a server to exhaust its own capacity. Neither model proves the synchronization or cleanup of a compiled implementation.
+[Admission.cfg](../tla/Admission.cfg) checks three peers with charges 2, 3 and 2 against capacity 4. Weak fairness applies to the finite set of work as a whole, including completion or failure. The normal model visits 469 states. The controls use an old balance, free capacity before output completes or leak it on abort. Drop the accounting invariant and the leaking model passes in 712 states. An upper bound alone permits a server to exhaust its own capacity. [Duplex.cfg](../tla/Duplex.cfg) uses four upload units and a one-unit window. Weak fairness applies to work as a whole. TLC checks progress and safety over 80 states. A serial writer deadlocks before seeing the 413. A late writer sees it and deadlocks waiting for content. Two more controls stop on a hint or publish truncated input. The [Lean progress argument](../lean/Duplex.lean) covers arbitrary positive windows and finite upload sizes given continued work. These models assume an acting peer and exclude transport cancellation and the synchronization of a compiled implementation.
 
 ## 4. Add a rule without changing the candidate
 

@@ -1,6 +1,6 @@
 # HTTP/1.1 in Blood
 
-The [client API](connection.blood) accepts an owned descriptor and sends one `ClientRequest` at a time. See the [client application](../../examples/client#blood) for effects, cleanup and response ownership.
+The [client API](connection.blood) accepts an owned descriptor and sends one `ClientRequest` at a time. It requires a Tasks provider to read responses during blocked uploads. See the [client application](../../examples/client#blood) for effects, cleanup and response ownership.
 
 The [handler API](application.blood) defines `Request`, `Response` and `Handler`. The [listener](listener.blood) exports `ServerOptions` and `listen`. Start with the [example application](../../examples/blood).
 

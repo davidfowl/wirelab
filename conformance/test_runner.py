@@ -3,13 +3,23 @@ import io
 import json
 import unittest
 
-from run import CASES, equal, observe_request, reply, wire
+from run import CASES, equal, observe_request, reply, upload_bytes, wire
 
 
 class ObserverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
+
+    def test_partial_uploads(self):
+        payload = bytes(range(251)) * 300
+        reader = io.BytesIO(payload)
+        prefix = upload_bytes(reader, 65536)
+        self.assertEqual(prefix, 65536)
+        self.assertEqual(upload_bytes(reader, len(payload), prefix), len(payload))
+        self.assertEqual(upload_bytes(io.BytesIO(payload[:-1]), len(payload)), len(payload) - 1)
+        with self.assertRaisesRegex(ValueError, "65536"):
+            upload_bytes(io.BytesIO(payload[:65536] + payload[:100]), len(payload))
 
     def test_post_observation(self):
         case = self.cases["client-api.sections"]

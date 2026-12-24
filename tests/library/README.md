@@ -25,7 +25,7 @@ python -m tests.library.clients
 dotnet run --project tests/library/csharp -c Release -- client
 ```
 
-[clients.py](clients.py) verifies both Rattle binaries against their verdicts. Each client must reject six invalid requests without sending a byte. Each of nine pairs then runs GET, HEAD, binary POST, GET and a missing resource on one connection. The exact response record checks for lost bytes, a HEAD body and accidental route sharing. The [C# stream checks](csharp/ClientChecks.cs) force read-ahead, a pending operation, concurrent access, preflight failure and cancellation. For an independently scripted origin, run the [portable client profiles](../../conformance#client-adapter).
+[clients.py](clients.py) verifies both Rattle binaries against their verdicts. Each client must reject six invalid requests without sending a byte. Each of nine pairs then runs GET, HEAD, binary POST, GET and a missing resource on one connection. The exact response record checks for lost bytes, a HEAD body and accidental route sharing. The [C# stream checks](csharp/ClientChecks.cs) force read-ahead, a pending operation, concurrent access, preflight failure and cancellation. [ClientUploadChecks](csharp/ClientUploadChecks.cs) suspends the write while delivering a complete reply one byte at a time or in one block. It tests both sides of the 400 cutoff and holds the request buffer beyond cancellation. For an independently scripted origin, run the [portable client profiles](../../conformance#client-adapter) including [blocked uploads](../../conformance#uploads-with-simultaneous-responses).
 
 ## Fixture isolation
 

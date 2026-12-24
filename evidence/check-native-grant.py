@@ -82,7 +82,20 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted omitting the 205 length under the weakened contract', digest(out))
+        clause = '    ensures { writing ≡ true → 400 ≤ status → result ≡ 1 }\n'
+        body = 'if writing && status >= 400 { 1 } else { 0 }'
+        if source.count(clause) != 1 or source.count(body) != 1:
+            raise ValueError("missing positive stop obligation")
+        weak.write_text(source.replace(clause, '').replace(body, '0'))
+        out = work / 'never_stop.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted a never-stop client under the weakened contract', digest(out))
         controls=[
+            ('miss_first_error','writing && status >= 400','writing && status > 400',
+             ['writing ≡ true → 400 ≤ status → result ≡ 1']),
+            ('stop_on_success','writing && status >= 400','writing && status >= 200',
+             ['status < 400 → result ≡ 0']),
             ('ignore_te_nomination','plan == 3 && nominated && willing','plan == 3 && willing',
              ['nominated ≡ false → result ≡ 0']),
             ('send_on_length_only','plan == 3 && nominated','plan >= 2 && nominated',

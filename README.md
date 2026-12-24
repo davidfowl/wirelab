@@ -1,6 +1,6 @@
 # HTTP/1.1
 
-Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. C# handlers can also [stream responses asynchronously](src/csharp/Http11#streaming-a-response). All three expose [client connections](examples/client) for sequential buffered exchanges. Separate protocol fixtures exercise pipelining and handoff.
+Three HTTP/1.1 libraries built from scratch over TCP. Each can serve [independent connections concurrently](spec/CONNECTIONS.md) and keeps requests on one connection in order. All three buffer incoming requests. C# handlers can also [stream responses asynchronously](src/csharp/Http11#streaming-a-response). All three expose [client connections](examples/client) for sequential buffered exchanges and [read replies during pending body writes](evidence/DUPLEX.md#public-client-connections). Separate protocol fixtures exercise pipelining and handoff.
 
 [How we specify HTTP/1.1](spec) · [What the proofs establish](spec/PROOFS.md) · [CVE ledger](evidence/CASES.md) · [Production comparisons](comparison/boundary) · [CPU and memory](bench/LIBRARY.md) · [Open requirements](docs/COVERAGE.md)
 

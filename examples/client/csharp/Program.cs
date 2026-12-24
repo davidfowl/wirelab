@@ -15,7 +15,13 @@ try
         string method = args[i];
         if (args[1] == "paths" && i + 1 == args.Length) return 2;
         string target = args[1] == "paths" ? args[++i] : $"/{i - 1}";
-        var request = new ClientRequest(method, target, method == "POST" ? new byte[] { 97, 0, 255, 13, 10 } : default);
+        byte[] body = method == "POST" ? [97, 0, 255, 13, 10] : [];
+        if (args[1] == "duplex" && method == "POST")
+        {
+            body = new byte[8 * 1024 * 1024];
+            for (int j = 0; j < body.Length; j++) body[j] = (byte)(j % 251);
+        }
+        var request = new ClientRequest(method, target, body);
         if (sections)
         {
             request.Headers.Add(new("X-Test", "one"));
@@ -33,6 +39,7 @@ try
         }
         await output.WriteAsync(Encoding.ASCII.GetBytes($"{response.StatusCode} {response.Body.Length}\n"));
         await output.WriteAsync(response.Body);
+        if (args[1] == "duplex") Console.WriteLine(client.CanSend ? "ready" : "closed");
     }
     return 0;
 }

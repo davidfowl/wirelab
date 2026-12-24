@@ -76,19 +76,56 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
     tx.len() <= MAX_SECTION_BYTES
 }
 
-pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let ms = client.options.exchange_timeout_ms
     let tx = std.bytes.Bytes.new()
     if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req) { return .None }
     client.ready = false
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
-    transmit_pair(client.peer, tx.view_of(), req.body, until)?
+    let sent = transmit_head(client.peer, tx.view_of(), req.body, until)?
+    let ready = false
+    let result = client_exchange(client.peer, req, sent, client.options.max_interim, until, mut ready)?
+    client.ready = ready
+    move result
+}
+
+priv fn stop_upload(status: u64, writing: bool) -> bool {
+    writing && status >= 400
+}
+
+priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, limit: u64, until: u64, mut ready: bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let head = req.method == "HEAD"
+    if sent == req.body.len() {
+        return client_reply(peer, head, false, limit, until, mut ready)?
+    }
+    scope {
+        let writer = fork { try transmit_from(peer, req.body, sent, until) }
+        let read = try client_reply(peer, head, true, limit, until, mut ready)
+        let reply = match read {
+            .Err(e) => {
+                std.sys.Net.shutdown_write(peer) ?? ()
+                std.tasks.Task.join_ok(move writer)
+                fail e
+            },
+            .Ok(res) => move res,
+        }
+        if reply is .None { std.sys.Net.shutdown_write(peer) ?? () }
+        let written = std.tasks.Task.join_ok(move writer)
+        let .Some(res) = move reply else { return .None }
+        if !stop_upload(res.status.to_u64(), true) {
+            if written is .Err(err) { fail err }
+        }
+        return .Some(move res)
+    }
+}
+
+priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, limit: u64, until: u64, mut ready: bool) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
-    let remaining = client.options.max_interim
+    let remaining = limit
     loop {
         let msg = Incoming { capture: true, collect_reply: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-        let status = response_head(client.peer, mut rx, mut msg, req.method == "HEAD", until)?
+        let status = response_head(peer, mut rx, mut msg, head, until)?
         if status == 0 { return .None }
         // RFC 9112 §9.2. Discard interim fields but keep the same method.
         if status < 200 {
@@ -96,11 +133,15 @@ pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -
             remaining -= 1
             continue
         }
+        // RFC 9112 §9.5. A 413 may withhold content until our FIN.
+        // Retire the connection even without an explicit close field.
+        let refused = stop_upload(status, writing)
+        if refused { std.sys.Net.shutdown_write(peer) ?? () }
         let body = std.bytes.Bytes.new()
-        if body_in(client.peer, mut rx, mut msg, mut body, until)? != 0 || !may_publish(status, body.len()) { return .None }
+        if body_in(peer, mut rx, mut msg, mut body, until)? != 0 || !may_publish(status, body.len()) { return .None }
         // RFC 9110 §6.5.1. Keep trailers separate. Read-ahead belongs to
         // no outstanding request, so retire the connection if any remains.
-        client.ready = !msg.close && rx.len() == 0
+        ready = !refused && !msg.close && rx.len() == 0
         return .Some(Response {
             status: status.to_u16(),
             headers: std.mem.replace<Vec<Field>>(mut msg.reply_headers, []),

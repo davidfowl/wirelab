@@ -58,6 +58,13 @@ priv fn transmit_from(peer: std.os.Fd, buf: std.bytes.Bytes, start: u64, until: 
 // the head is complete, resume at the body offset under the same deadline.
 // Net.send_vectored2 suppresses SIGPIPE just like Net.send_from.
 priv fn transmit_pair(peer: std.os.Fd, head: [u8], body: std.bytes.Bytes, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let sent = transmit_head(peer, head, body, until)?
+    transmit_from(peer, body, sent, until)?
+}
+
+// Return exactly the number of content bytes already accepted alongside
+// the head. A client can start its response reader before any blocked tail.
+priv fn transmit_head(peer: std.os.Fd, head: [u8], body: std.bytes.Bytes, until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let pos: u64 = 0
     while pos < head.len {
         if std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
@@ -72,7 +79,7 @@ priv fn transmit_pair(peer: std.os.Fd, head: [u8], body: std.bytes.Bytes, until:
             },
         }
     }
-    transmit_from(peer, body, pos - head.len, until)?
+    pos - head.len
 }
 
 // RFC 9112 section 9.6. Finish output first. Late input is discarded

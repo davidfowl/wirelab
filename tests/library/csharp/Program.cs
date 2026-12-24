@@ -3,6 +3,7 @@ using Http11;
 if (args is ["client"])
 {
     await ClientChecks.Check();
+    await ClientUploadChecks.Check();
     return;
 }
 

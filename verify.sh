@@ -112,6 +112,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
+  python evidence/check-upload-decision.py
   python evidence/check-stream-length.py
   python evidence/check-body-storage.py
   dotnet build bench/csharp -c Release
@@ -131,7 +132,7 @@ if [[ ${1:-native} == native ]]; then
   python conformance/run.py client -- dotnet src/csharp/bin/Release/net11.0/Direct.dll
   python conformance/run.py client -- src/blood/wire
   python conformance/run.py client -- "$RATTLE_EXE"
-  for profile in client client-api; do
+  for profile in client client-api duplex; do
     python conformance/run.py --port 0 "$profile" -- dotnet examples/client/csharp/bin/Release/net11.0/ClientExample.dll '{port}'
     python conformance/run.py --port 0 "$profile" -- examples/client/blood/client '{port}'
     python conformance/run.py --port 0 "$profile" -- src/rattle/bazel-bin/client_example '{port}'

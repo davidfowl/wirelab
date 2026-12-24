@@ -86,3 +86,14 @@ pub fn trailers(plan: u8, nominated: bool, willing: bool, supplied: bool) -> u8
 {
     if plan == 3 && nominated && willing && supplied { 1 } else { 0 }
 }
+
+// RFC 9112 §9.5. Local client policy after starting a concurrent send.
+// Do not confuse a successful streaming response with refusal.
+#[total]
+pub fn stop_upload(status: usize, writing: bool) -> u8
+    ensures { writing ≡ false → result ≡ 0 }
+    ensures { status < 400 → result ≡ 0 }
+    ensures { writing ≡ true → 400 ≤ status → result ≡ 1 }
+{
+    if writing && status >= 400 { 1 } else { 0 }
+}

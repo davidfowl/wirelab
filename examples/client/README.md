@@ -40,7 +40,7 @@ let .Some(res) = wire.ClientConnection.send(mut client, req)? else { return 1 }
 std.sys.Stdio.write_out(res.body.view_of())?
 ```
 
-[send](../../src/blood/connection.blood) propagates I/O failures and returns `.None` on rejection. A failed exchange leaves the connection unusable. The shared body reader currently requires the Stdio capability even when the response goes only to memory.
+[send](../../src/blood/connection.blood) propagates I/O failures and returns `.None` on rejection. A failed exchange leaves the connection unusable. Use a Tasks provider such as `std.tasks.PoolTasks` for concurrent sends. The shared body reader currently requires the Stdio capability even when the response goes only to memory.
 
 ## Native Rattle
 
@@ -68,14 +68,22 @@ Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes loc
 | Timing | C# and Blood default to 30 seconds per exchange with cooperative enforcement. Rattle defaults to a 30-second read phase and a 30-second socket write timeout per operation. Connection establishment belongs to the caller. |
 | Completion | A 103 preserves the method. A 205 must finish framing and decode to zero bytes. A close-delimited reply ends at EOF. A buffered suffix without an outstanding request prevents reuse. The reader cannot account for unseen bytes still in the kernel. |
 
-These clients finish writing before reading. An origin that answers early and stops reading can stall an upload until timeout. Streaming, early-final handling, Expect, pipelining, CONNECT and Upgrade are outside this public API. Some have separate [protocol fixtures](../../src#protocol-fixtures). The public connection performs no DNS selection, TLS negotiation or pooling.
+### When the origin answers during an upload
+
+The library starts reading while a body write is pending. A 103 or an early 200 lets the upload continue. On a 4xx or 5xx in this concurrent path, the library stops transmitting, finishes reading the response and retires the connection. Even an error must be fully framed to reach the caller. If the body went out immediately, ordinary response persistence rules apply. See the [decision and experiment](../../evidence/DUPLEX.md#public-client-connections).
+
+- C# requires a stream that supports one read and one write concurrently and honors cancellation. A NetworkStream can half-close the TCP socket. With a general stream, cancellation alone cannot signal FIN. A peer waiting for FIN can still exhaust the deadline.
+- Blood needs the Tasks effect and a task provider. Its first vectored send can include content. A scoped writer resumes at the first unsent byte.
+- Rattle tries one nonblocking body write. A short send requires a cloned socket descriptor and one scoped writer thread until the exchange finishes.
+
+The request head must be written before this monitoring starts. Content is still buffered at both API boundaries. Streaming producers, Expect, pipelining, CONNECT and Upgrade are outside this public API. Some have separate [protocol fixtures](../../src#protocol-fixtures). The public connection performs no DNS selection, TLS negotiation or pooling.
 
 ## Repeat the checks
 
 Build all three server and client examples, then run `python -m tests.library.clients` for [nine pairs](../../tests/library/clients.py). Use the [portable kit](../../conformance#client-library-adapter) to test a fourth implementation against an independent origin.
 
 ```sh
-for profile in client client-api; do
+for profile in client client-api duplex; do
   python conformance/run.py --port 0 "$profile" -- dotnet examples/client/csharp/bin/Release/net11.0/ClientExample.dll '{port}'
   python conformance/run.py --port 0 "$profile" -- examples/client/blood/client '{port}'
   python conformance/run.py --port 0 "$profile" -- src/rattle/bazel-bin/client_example '{port}'
