@@ -73,6 +73,12 @@ The public result describes **connection slots**. A normal drain can include an 
 
 The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
 
+## How can a timed-out writer miss the stop budget?
+
+[The .NET 11 trace](../tests/server/shutdown/README.md#did-socket-disposal-consume-the-missing-time) follows a paused reader by TCP port from the end of the pending transport write through session exit, disposal, worker release, join and the client's stop observation. A producer continuation can run concurrently with buffer cleanup. A late report alone can make a timely listener look late. A separate delayed-release control shows how the same symptom can occur before the listener returns.
+
+The [Lean classifier](../lean/StopPhases.lean) identifies the first marker strictly past the budget. This diagnostic uses the 1,000 ms grace plus the original 1,000 ms scheduling allowance. A report at exactly 2,000 ms passes the observation check. That is separate from the rule that an exchange must finish **before** grace expires to count as drained. The two earlier timing misses remain recorded. The 36 ordinary trials with the extra markers passed. These observations cannot establish a worst-case bound.
+
 ## Can a failed upload count as drained?
 
 Yes. The host reports whether its workers retired within grace. The handler reports whether a particular message completed. [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) requires treating an unfinished message as incomplete. Our local policy suppresses the handler's success response on either timeout. The timing and silent close are policy choices.

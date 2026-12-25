@@ -3,6 +3,7 @@ import argparse
 from functools import partial
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,7 +18,8 @@ sys.path.insert(0, str(ROOT / "conformance"))
 import shutdown
 
 LATE = "shutdown exceeded grace and scheduling allowance"
-NS = 1_000_000
+NS_PER_MS = 1_000_000
+DELAY_MS = int(shutdown.STOP_SLACK * 1000) + 200
 WORKER = ("session_done", "dispose_start", "dispose_end", "released", "exited")
 # Callback delivery, the producer's ReportAsync and the client's draining
 # observation are concurrent. None is an ordered step in the join path.
@@ -71,11 +73,11 @@ def timeline(raw):
     start = raw["sent"]
     # Keep integer nanoseconds until after the deadline comparison. The
     # portable test starts its own clock slightly before our send marker.
-    limit = grace * NS + round(shutdown.STOP_SLACK * 1_000_000_000)
+    limit = grace * NS_PER_MS + round(shutdown.STOP_SLACK * 1_000_000_000)
     elapsed = {k: t - start for k, t in trace.items()}
     late = next((k for k in PATH if elapsed[k] > limit), None)
-    times = {k: round(n / NS, 3) for k, n in elapsed.items()}
-    return dict(grace_ms=grace, limit_ms=limit // NS, first_late=late,
+    times = {k: round(n / NS_PER_MS, 3) for k, n in elapsed.items()}
+    return dict(grace_ms=grace, limit_ms=limit // NS_PER_MS, first_late=late,
                 due_ms=[round(times[k] + grace, 3) for k in ("arm", "armed")],
                 writer=writer, ms=times)
 
@@ -127,16 +129,29 @@ def check(row):
     if any(row[key] != value for key, value in timeline(row["raw"]).items()):
         raise ValueError("summary disagrees with trace")
     error = row["portable"].get("error")
-    if error is not None and not error.startswith(LATE):
-        raise ValueError("unexpected failure")
+    if error is not None:
+        match = re.fullmatch(rf"{LATE} of (\d+) ms \(draining after \d+\.\d ms, stopped after (\d+\.\d) ms\)", error)
+        if (not match or int(match[1]) != row["limit_ms"] or "restart" in row["portable"]
+                or float(match[2]) < max(row["limit_ms"], row["ms"]["observed"] - 0.051)):
+            raise ValueError("unexpected failure")
     if row["delay_ms"]:
-        end = {"report": "reporting", "release": "released"}[row["delay_at"]]
-        if not error or row["first_late"] != end:
+        begin, end = {"report": ("ready", "reporting"), "release": ("dispose_end", "released")}[row["delay_at"]]
+        # A delay label by itself is insufficient. Allow the same early
+        # timer tolerance as the portable expiration check.
+        duration = row["ms"][end] - row["ms"][begin]
+        if (not error or row["first_late"] != end or row["delay_ms"] != DELAY_MS
+                or duration < DELAY_MS - 50):
             raise ValueError(f"control did not isolate delay ending at {end}")
     elif error:
         return False
-    elif row["first_late"] or row["portable"].get("restart") is not True:
-        raise ValueError("expected timely stop and restart")
+    else:
+        # The portable stopwatch encloses the trace interval. Its stop
+        # time is rounded to tenths of a millisecond.
+        stop = row["portable"].get("stop_ms")
+        minimum = max(row["grace_ms"] - 50, row["ms"]["observed"] - 0.051)
+        if (row["first_late"] or row["portable"].get("restart") is not True
+                or not isinstance(stop, (int, float)) or not minimum <= stop <= row["limit_ms"]):
+            raise ValueError("expected timely stop and restart")
     return True
 
 
@@ -150,7 +165,7 @@ def prove(rows, work):
         stamps, _, _ = recorded(raw)
         times = [stamps[k] - raw["sent"] for k in PATH]
         index = PATH.index(row["first_late"]) if row["first_late"] else len(PATH)
-        replay.append(f"example : Cut {times} {row['limit_ms'] * NS} {index} := by rw [← agreement]; decide")
+        replay.append(f"example : Cut {times} {row['limit_ms'] * NS_PER_MS} {index} := by rw [← agreement]; decide")
     (work / "Replay.lean").write_text("\n".join(replay) + "\n")
     for name in ("StopPhases", "Replay"):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"], cwd=work,
@@ -174,9 +189,8 @@ def main():
             rows = [json.loads(line) for path in args.replay for line in path.read_text().splitlines()]
         else:
             app = build(work)
-            delay = int(shutdown.STOP_SLACK * 1000) + 200
             rows = []
-            for duration, stage in [(0, "report")] * args.runs + [(delay, "release"), (delay, "report")]:
+            for duration, stage in [(0, "report")] * args.runs + [(DELAY_MS, "release"), (DELAY_MS, "report")]:
                 rows.append(trial(app, duration, stage))
                 print(json.dumps(rows[-1]), flush=True)
         outcomes = [check(row) for row in rows]

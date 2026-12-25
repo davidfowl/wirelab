@@ -21,6 +21,8 @@ python evidence/check-head-timeline.py
 bash evidence/check-chunk-stream.sh
 lean lean/VectoredWrite.lean
 lean lean/ListenerDrain.lean
+python -m unittest tests.server.shutdown.test_writer
+python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 bash evidence/check-expect.sh
 bash evidence/check-outstanding.sh
 python -u tla/check.py
