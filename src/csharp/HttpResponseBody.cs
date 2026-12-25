@@ -228,6 +228,11 @@ public sealed class HttpResponseBody
                 buffer.Dispose();
             }
         }
+        // A normal producer return with a write still in flight broke the
+        // contract before the drain. A later transport failure cannot change
+        // that outcome. Earlier exceptions propagate through the finally.
+        if (pending != null)
+            throw new ApplicationFailure("Response producer abandoned a write");
         if (failed || remaining > 0)
             throw broken ? new IOException("Incomplete streaming response") : new ApplicationFailure("Incomplete streaming response");
     }
