@@ -201,6 +201,34 @@ A local write can finish before a proxy has anything to forward. The [TLA+ model
 
 The [runner](../tests/server/upgrade/check_model.py) checks both the failure kind and the relevant trace state. The bounds are one POST, two fixed content units or those units followed by a zero chunk, one trailer and the final blank line. The model starts with a matching offer already at the server. The proxy forwards both responses. No timeouts, disconnects, flow-control limits or second HTTP requests are modeled here. Weak fairness of the combined work action suffices because every step advances a bounded counter or publishes once. Only the terminal state permits a self-loop in the explicit transition relation. These are bounded model results. The real TCP peer connects directly to the server.
 
+### Can both peers wait after the server writes 100?
+
+Yes, if the transport buffers the grant. [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) allows a client to wait before sending the upload. For a qualifying HTTP/1.1 request, an origin must send a final response it can determine from the head or send 100 immediately. It may omit 100 if it has already received some or all of the content. A local write can succeed while the bytes remain in a user-space buffer.
+
+| Step | Server | Transport | Client |
+|---|---|---|---|
+| 1 | Admits the POST | Delivers the request head | Waits for 100 |
+| 2 | Writes the grant | Holds 25 bytes | Still waiting |
+| 3 without flush | Requests the body | Has no input | Still waiting |
+| 3 with flush | Releases the grant, then requests the body | Can forward 100 | Can send the body |
+
+This is the missing-grant trace from the [proxy model](#what-can-a-proxy-observe), replayed directly with a [buffering Rattle transport](../src/rattle/checks/server_handoff.rs). At [14821be](https://github.com/davidfowl/http11/blob/14821be/src/rattle/README.md#supplying-a-transport), the public contract required ordinary writes to become visible immediately. The scripted peer deliberately steps outside that assumption. Linked to that library, the new native check stops at the read with `read before flushing "HTTP/1.1 100 Continue\r\n\r\n"`. No timing threshold is needed.
+
+[Go's reader](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1077-L1092) sends and flushes the grant on the first body read. Its [expectation test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2134-L2179) withholds the upload. Go also [finishes the chunk writer and flushes the connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1803-L1814) [before reuse](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L2255-L2268). This comparison is from source review.
+
+[Rattle](../src/rattle/src/lib.rs) sends 100 on admission. Our local transport policy checks a flush before reading the body and after completing every final response, including a rejection. Each flush spends the remainder of that response's [write budget](TEARDOWN.md). A failure or late return ends the exchange. The grant has its own budget. A successful flush means the transport released its buffer. It cannot establish receipt at a peer.
+
+The test withholds the next request until the preceding final response is visible. It covers a buffered reply, fixed and chunked producers, trailers, HEAD, a closing reply and a separate rejection. A second handler uses the streaming request API, drains a chunked upload and writes two chunks. It requires one grant flush and one final flush. The clock contract checks arithmetic. Correct placement of these calls remains a test obligation. Rattle still restricts Upgrade to bodyless GET.
+
+To replay the comparison, build the new test against both versions in separate checkouts with the same [toolchain layout](../scripts/setup-toolchains.sh). For the old library, start at `14821be` and take only `src/rattle/checks/server_handoff.rs` from `cedc962`. For the new library use `cedc962` throughout. Use [21ea88f](https://github.com/davidfowl/http11/commit/21ea88f) for the additional streaming request case.
+
+```sh
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
+src/rattle/bazel-bin/handler_checks --server-write-budget
+```
+
 ### How could the proof pass with a missing flush?
 
 [Lean](../lean/ServerHandoffIL.lean) interprets the same 26 bytes of Release CIL in the standalone and library builds. `ServerHandoffIL.complete` checks all 256 combinations of eight Boolean inputs without axioms. It proves the helper returns the specified answer, including the cases that must succeed. [The ownership theorem](../lean/ServerHandoff.lean) composes that result with arbitrary lists of classified offers and a segmented, well-formed field block. It gives the owner exactly the early suffix followed by subsequent bytes if eligibility, acceptance, write and flush all succeed.
@@ -210,7 +238,7 @@ The [runner](../tests/server/upgrade/check_model.py) checks both the failure kin
 | Ignore Connection nomination | An offer alone changed the compiled answer from false to true. | A callback ran for a GET with only `Upgrade: ChAt/Ab`. |
 | Remove the flush | The eligibility instructions stayed identical. The ownership theorem still assumes accurate completion events. | At entry the callback saw zero flushed bytes, even though the complete 200 head was in the write buffer. |
 
-Run [the experiment](../evidence/check-server-handoff.py) after building the Release [test programs](../tests/library#public-server-handoff). The proof trusts the extractor, the CIL interpretation and the classified inputs. It does not establish that the caller passed the right arguments or waited for the right operations. The [lifetime checks](../tests/library/csharp/ServerHandoffLifetime.cs) exercise cancellation and revocation. The [switch model](../tla/Switch.tla) studies client ownership. Neither verifies live server transport scheduling. Blood still needs a public server adapter.
+Run [the experiment](../evidence/check-server-handoff.py) after building the Release [test programs](../tests/library#public-server-handoff). The proof trusts the extractor, the CIL interpretation and the classified inputs. It does not establish that the caller passed the right arguments or waited for the right operations. The [lifetime checks](../tests/library/csharp/ServerHandoffLifetime.cs) exercise cancellation and revocation. The [switch model](../tla/Switch.tla) studies client ownership. Neither verifies live server transport scheduling. The [Blood server checks](#can-a-server-select-an-unoffered-protocol) cover its own adapter.
 
 ### Which decisions can a new server test on the wire?
 

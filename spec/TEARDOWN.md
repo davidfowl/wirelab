@@ -201,13 +201,13 @@ Imagine a server with a 10 ms write budget. It spends 3 ms on the head and 4 ms 
 | 7 ms | 2 ms | Success after cancellation | No |
 | 7 ms | 1 ms | Failed after a prefix | No, regardless of remaining time |
 
-The budget starts at the first write of an ordinary final response. The head, any streaming producer, body and terminal framing share it. A short write, a retry and a new chunk each consume time. None can renew it. Handler preparation and a [protocol switch](HANDOFF.md) have separate rules.
+The budget starts at the first write of an ordinary final response. The head, any streaming producer, body, terminal framing and final flush share it. A short write, a retry and a new chunk each consume time. None can renew it. Handler preparation and a [protocol switch](HANDOFF.md) have separate rules.
 
 | Public server | Implementation and regression test |
 | --- | --- |
 | [C#](../src/csharp/HttpResponseBody.cs) | A cancellation timer wakes cooperative I/O. The writer checks both elapsed time and cancellation around each write. [32 cases](../tests/library/csharp/ResponseDeadlineChecks.cs) let a transport return normally after cancellation or deadline expiry. The 100 Continue write uses the body budget. |
 | [Blood](../src/blood/application.blood) | One deadline includes the host flush. [23 cases](../tests/library/blood/response_writes.blood) use a virtual clock, exact expiry, short writes and cuts around a borrowed 4 KiB body. The body need not fit in the reusable head buffer. The CRLF and zero chunk precede the trailer section and do not consume its field budget. |
-| [Native Rattle](../src/rattle/src/lib.rs) | Each blocking wait is capped at the remaining time. A successful return gets another check. [11 cases](../src/rattle/checks/server_handoff.rs) include a successful interrupted retry and ten late completions. Both Rattle and Blood give 100 Continue a separate budget. |
+| [Native Rattle](../src/rattle/src/lib.rs) | Each blocking wait is capped at the remaining time. A successful return gets another check. [18 cases](../src/rattle/checks/server_handoff.rs) include one interrupted retry, 13 late completions and four flush failures. A [buffered peer](HANDOFF.md#can-both-peers-wait-after-the-server-writes-100) requires a visible response before it releases more input. Both Rattle and Blood give 100 Continue a separate budget. |
 
 [Lean](../lean/PhaseClock.lean) proves `finishWrite_iff` for any finite list of elapsed gaps, positive limit and last elapsed interval. Time permits reuse exactly when total elapsed time is strictly below the limit and cancellation is absent. The [Rattle contract bridge](../lean/ClockBridge.lean) checks the remaining-time calculation. Neither proves that a program samples every completion or that the kernel wakes a blocked thread. A custom transport must honor its timeout. A synchronous callback can still stall a worker.
 
