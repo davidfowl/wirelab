@@ -50,7 +50,10 @@ def measure(port, offset_ms, row):
             select.select([peer], [], [], max(0, remaining))
             if not select.select([peer], [], [], 0)[0]:
                 # Readability can change between this check and the send.
-                row["send_offset_ms"] = round((monotonic_ns() - due) / 1e6, 3)
+                send = monotonic_ns()
+                row["send_offset_ms"] = round((send - due) / 1e6, 3)
+                if offset_ms < 0:
+                    assert send < due, "client missed the predeadline control"
                 peer.sendall(GET)
                 if peer.recv(1, socket.MSG_PEEK):
                     response(reader, 200, HELLO)
@@ -76,6 +79,8 @@ def trial(language, index, offset_ms):
     row = dict(server=language, trial=index, idle_ms=HEADER_SECONDS * 1000, target_offset_ms=offset_ms)
     try:
         measure(EXAMPLES[language][1], offset_ms, row)
+        if offset_ms is not None and offset_ms < 0:
+            assert row["result"] == "second reply", f"predeadline GET got {row['result']}"
     except (AssertionError, OSError) as exc:
         row.update(result="error", error=repr(exc))
     return row
@@ -84,7 +89,7 @@ def trial(language, index, offset_ms):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=4, help="passive trials per server")
-    parser.add_argument("--reuse", action="store_true", help="also attempt a GET at +20, +60 and +100 ms")
+    parser.add_argument("--reuse", action="store_true", help="also attempt a GET at -2000, +20, +60 and +100 ms")
     args = parser.parse_args()
     if args.runs < 1 or not __debug__:
         parser.error("require assertions and at least one passive trial")
@@ -92,7 +97,8 @@ def main():
     failed = False
     offsets = [None] * args.runs
     if args.reuse:
-        offsets.extend([20, 60, 100])
+        # A server that simply drops every reused request must fail too.
+        offsets.extend([-2000, 20, 60, 100])
     with ExitStack() as stack, ThreadPoolExecutor(max_workers=len(EXAMPLES)) as pool:
         for cmd, port in EXAMPLES.values():
             stack.enter_context(server([*cmd, str(port)], port))
