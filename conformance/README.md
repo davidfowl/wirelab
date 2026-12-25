@@ -50,13 +50,14 @@ python conformance/run.py --case shutdown.mixed.expire shutdown -- ./my-lifecycl
 python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean --shutdown-action conformance/ShutdownAction.lean
 ```
 
-Start with an empty listener. Once the adapter can stop and restart it, exercise a busy listener. The twenty schedules share the same control protocol.
+Start with an empty listener. Once the adapter can stop and restart it, exercise a busy listener. The 24 schedules share the same control protocol.
 
 | Cases | State at stop | Expected outcome |
 |---|---|---|
 | `shutdown.empty.finish` | No connections | Drain immediately and restart. |
 | `held`, `stream`, `continue`, `write` | Two clients complete a probe. One stays idle, one starts a partial next head. A third pauses in the named phase. | Close the first two. Let the third finish on release or cancel it on expiry. |
 | `read`, `trailers` | Same two waiting clients. The handler consumed a byte and needs the rest of the body or trailer section. | Finish on release, cancel at grace expiry, or fail under an earlier body deadline while the host drains normally. |
+| `olderFixed`, `olderTrailers` | Three POST /pull requests. Age the first by half its body budget before the other two enter. | Only the oldest reader hits its body deadline. Finish both younger readers or leave one waiting until grace expires. |
 | `shutdown.full.finish` and `shutdown.full.expire` | Three clients each receive the first chunk. | Release all producers together or expire all three under a single deadline. |
 | `shutdown.writers.finish` | Three 16 MiB writes are pending. | Read 3, 2, 1 in sequence. Each must complete independently. |
 | `shutdown.writers.expire` | Same three pending writes. | Read nothing until all three writes have been interrupted and the host has stopped. |
@@ -85,6 +86,21 @@ For `read` and `trailers` the observer requires `complete 0` or `complete 1` res
 A newly serialized final head signals closure. An already committed head stays unchanged. An expired stream must end without a zero chunk. For the fixed write, the observer keeps the receive window small, waits for the shutdown report before reading on expiry and requires a nonempty proper prefix. A platform that buffers the entire write cannot establish this precondition. The timing checks allow 50 ms for early timer granularity and one second for scheduling after the deadline. These are test tolerances. For expiry, the observer watches all paused non-writing peers together for early completion. It relies on the adapter to witness a pending fixed write because the peer already has readable data.
 
 On Linux, optionally run `python conformance/shutdown.py --sockets -- ./my-lifecycle-adapter`. This samples socket descriptors in the adapter process at readiness, at the pause and after the stopped report. For nonempty runs it requires three additional distinct sockets at the pause and checks that all three disappear before restart. Use a single process without other socket activity. For the numbered writers it also records server send queues in ID order from `/proc/net/tcp` just before stop and after draining starts. Each queue must be nonempty at both samples. The mixed case checks the first queue again after the other two clients finish. These observations do not establish continuous blockage. This diagnostic excludes pollers and other non-socket resources.
+
+#### Can one expired upload cancel its neighbors?
+
+Run one of the four simultaneous-reader schedules against your existing streaming shutdown adapter. It needs three independent readers and one control channel. Flush each event as one complete line.
+
+```sh
+python conformance/run.py --case shutdown.olderFixed.expire shutdown -- ./my-lifecycle-adapter
+```
+
+All three readers have a 2,400 ms body limit. Reader 1 consumes a byte and the test waits 1,200 ms. Another byte arrives without completing its message. Readers 2 and 3 now consume their first bytes. The host stops admission and starts one 1,800 ms grace period. In `olderFixed` the three bodies are fixed, chunked with trailers, fixed. In `olderTrailers` those roles reverse.
+
+- In `.finish`, reader 2 finishes before the first timeout. Reader 1 fails and closes without a response. Reader 3 then finishes. Expect `stopped Drained 0`.
+- In `.expire`, reader 1 fails while the other two are still live. Reader 2 then finishes. Reader 3 makes partial progress and fails at the original grace deadline. Expect `stopped TimedOut 0`.
+
+Each successful exchange needs its own `complete` event, 200 response, `Connection: close` and EOF. Each failure needs `failed` and silent EOF on that socket. Timings in the report are relative to sending stop. Treat an inconclusive timing observation as a failed qualification run. The [Lean rule](../lean/ReaderDeadlines.lean) applies to any number of live readers under its clock assumptions. [TLC](../tla/ReaderDeadlines.tla) checks the three-reader model with discrete time.
 
 #### Can a timeout hide a stalled writer?
 
@@ -168,7 +184,7 @@ python conformance/suite.py conformance/project.json --require client \
     --require-server-handoff-for ".NET 11" --require-server-handoff-for Blood --require-server-handoff-for "Native Rattle" > coverage.json
 ```
 
-The server-only run covers 370 network schedules per public library, plus 48 reader and 3,486 handoff schedules. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, [switch failures](#fail-a-client-switch), upload, download, request reader, handoff, [close policy](#scope-the-close-exception), [tunnel](#choose-a-connect-destination), [forward proxy](#choose-a-forward-proxy-destination) and deterministic input checks. In the full run, six client EOF vectors alone generate 798 schedules. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
+The server-only run covers 374 network schedules per public library, plus 48 reader and 3,486 handoff schedules. Separate adapters add pipeline, pipeline write, TCP pressure, pipeline handoff, [switch failures](#fail-a-client-switch), upload, download, request reader, handoff, [close policy](#scope-the-close-exception), [tunnel](#choose-a-connect-destination), [forward proxy](#choose-a-forward-proxy-destination) and deterministic input checks. In the full run, six client EOF vectors alone generate 798 schedules. Compare the obligations as well as the schedule counts. Three separate direct fixtures cover ten client schedules each. Keep those results separate when evaluating library coverage.
 
 ### Server adapter
 
