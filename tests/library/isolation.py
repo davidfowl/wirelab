@@ -10,10 +10,11 @@ from time import monotonic
 from comparison.boundary.run import PORTS, programs, receive
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
+from tests.library.idle_slots import SLOTS as CAPACITY, idle
 
 TIMEOUT = 6
 WINDOW = 1
-CAPACITY = {"csharp": 128, "blood": 8, "rattle": 8}
+QUIET = 0.25
 CLOSE = b"Connection: close\r\n"
 FINAL = request(b"GET", b"/", CLOSE)
 
@@ -28,32 +29,64 @@ def finish(reader, data=HELLO):
     assert reader.read(1) == b""
 
 
-def probe(address, idle, full=False):
+def wait_for_reply(peer, reader, start):
+    peer.settimeout(WINDOW)
+    finish(reader)
+    elapsed = monotonic() - start
+    assert elapsed < WINDOW, f"waiter took {elapsed:.3f} s"
+
+
+def probe(address, count):
     with ExitStack() as stack:
         held = []
-        for _ in range(idle):
+        for _ in range(count):
             peer, reader = connect(stack, address)
             peer.sendall(request(b"GET", b"/"))
             assert response(reader, 200, HELLO).get("Connection", "").lower() != "close"
             held.append((peer, reader))
+        start = monotonic()
         other, result = connect(stack, address)
         other.sendall(FINAL)
-        if full:
-            # The OS can queue a TCP handshake. Only an HTTP reply counts.
-            assert not select.select([other], [], [], 0.1)[0], "exceeded connection limit"
-            first, reader = held.pop()
-            first.sendall(FINAL)
-            finish(reader)
-            first.shutdown(socket.SHUT_WR)
-        start = monotonic()
-        other.settimeout(WINDOW)
-        finish(result)
-        assert monotonic() - start < WINDOW, (address, idle)
-        # Prove the first clients were still alive and reusable.
+        wait_for_reply(other, result, start)
+        # Below capacity, no idle connection may be retired to make room.
         for peer, reader in held:
             peer.sendall(FINAL)
             finish(reader)
             peer.shutdown(socket.SHUT_WR)
+
+
+class OverCapacity(AssertionError):
+    """The extra client received a complete reply before a slot was released."""
+
+
+def capacity(address, limit):
+    # A TCP handshake can sit in the backlog. A 100 confirms admission,
+    # and withholding the body keeps this connection ineligible for idle retirement.
+    upload = request(b"POST", b"/echo", b"Content-Length: 1\r\nExpect: 100-continue\r\n")
+    with ExitStack() as stack:
+        held = []
+        for _ in range(limit):
+            peer, reader = connect(stack, address)
+            peer.sendall(upload)
+            receive(reader, 100, b"")
+            held.append((peer, reader))
+
+        other, result = connect(stack, address)
+        other.sendall(FINAL)
+        if select.select([other], [], [], QUIET)[0]:
+            finish(result)  # EOF, reset or a wrong reply must fail the control too.
+            raise OverCapacity(f"served connection {limit + 1} during {limit} uploads")
+
+        start = monotonic()
+        for index, (peer, reader) in enumerate(held):
+            peer.sendall(b"x")
+            response(reader, 200, b"x")
+            peer.sendall(FINAL)
+            finish(reader)
+            peer.shutdown(socket.SHUT_WR)
+            if index == 0:
+                # The remaining uploads must still be live when the waiter finishes.
+                wait_for_reply(other, result, start)
 
 
 def shared(address):
@@ -97,13 +130,19 @@ def main():
     for name, (cmd, port) in EXAMPLES.items():
         address = ("127.0.0.1", port)
         limit = CAPACITY[name]
-        with server(cmd + [str(port)], port):
-            for held in (1, 4, limit - 1):
-                for _ in range(3):
+        for held in (1, 4, limit - 1):
+            for _ in range(3):
+                # Teardown still owns a slot after a client observes EOF.
+                # Do not carry a previous trial's closing peers into this one.
+                with server(cmd + [str(port)], port):
                     probe(address, held)
-                print(name, held, "idle, 3 complete independent replies before release")
-            probe(address, limit, full=True)
-            print(name, "recovered after releasing one of", limit, "connections")
+            print(name, held, "idle, 3 complete independent replies before release")
+        with server(cmd + [str(port)], port):
+            capacity(address, limit)
+            print(name, "waited for release of one of", limit, "active uploads")
+        with server(cmd + [str(port)], port):
+            idle(port, limit, False)
+            print(name, "replaced older idle connections at capacity", limit)
     with TemporaryDirectory() as work:
         for name, cmd in programs(Path(work), args.go_origin, args.nginx).items():
             with server(cmd, PORTS[name]):

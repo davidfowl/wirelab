@@ -132,4 +132,14 @@ To split a larger issue, claim it first so that two agents do not create the sam
 | Parent issue checklists | Read the body again just before you edit it. Tick an item only when its evidence is on `main`. |
 | Sources pinned by hash | Run `python evidence/case_index.py --check` before you commit. |
 
-Agents on one machine need separate checkouts. Tests use fixed ports and some measure time, so run the server gate alone.
+### Server checks before pushing
+
+Agents on one machine need separate checkouts. Tests use fixed ports and some measure time, so run the server gate alone. For server changes, rebuild the [public adapters](tests/library) and [three stores](tests/library#independent-connections) for the revision under test. Run these together even when skipping the client tests in `verify.sh`.
+
+```sh
+python -m tests.library.isolation
+python -m tests.library.isolation_control
+python conformance/suite.py conformance/project.json --servers-only ".NET 11" Blood "Native Rattle" > ../scratch/servers.json
+```
+
+The first two checks exercise our default slot counts, idle replacement and a deliberately higher-limit build. The portable suite allows other servers to choose different limits. Report failures and any skipped checks in the issue.
