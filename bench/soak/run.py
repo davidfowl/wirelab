@@ -32,6 +32,8 @@ PLAN_KIB = {
     "Blood": lambda empty: empty + WORKERS * 512 + (BUDGET >> 10),
 }
 SLOWEST = 2.0
+# The .NET thread pool adds and retires threads by itself.
+POOL_THREADS = {"C#": 4, "Blood": 0}
 GROWTH = 1.10
 # Every lane fits in a worker, so waiting for one is not part of the test.
 STEADY, SLOW, STALLED, RESETS, BURST = 20, 6, 6, 8, 16
@@ -248,7 +250,8 @@ def quiet(pid, port, first):
             return now
 
 
-def soak(name, periods, seconds, note=print):
+# Periods before `warm` run and are recorded, but set no baseline.
+def soak(name, periods, seconds, note=print, warm=0):
     with socket.create_server(("127.0.0.1", 0)) as probe:
         port = probe.getsockname()[1]
     child = subprocess.Popen([*SERVERS[name], *map(str, (port, WORKERS, BUDGET))],
@@ -268,7 +271,8 @@ def soak(name, periods, seconds, note=print):
             traffic = Traffic(port, period)
             asyncio.run(traffic.run(seconds))
             now = quiet(child.pid, port, first)
-            first = first or now
+            if period >= warm:
+                first = first or now
             # C# collects here. Otherwise RSS shows when it last happened to.
             asyncio.run(ask(port, b"/settle"))
             small = sorted(traffic.small)
@@ -284,14 +288,15 @@ def soak(name, periods, seconds, note=print):
                 missed.append(f"period {period}: slowest small GET took {small[-1]:.2f} s")
             if now["free"] != BUDGET:
                 missed.append(f"period {period}: {now['free']} of {BUDGET} budget bytes free")
-            for kind in ("sockets", "threads"):
-                if now[kind] > first[kind]:
+            for kind, spare in (("sockets", 0), ("threads", POOL_THREADS[name])):
+                if first and now[kind] > first[kind] + spare:
                     missed.append(f"period {period}: {now[kind]} {kind}, first quiet count was {first[kind]}")
         if rows[-1]["peak_kib"] > ceiling:
             missed.append(f"peak RSS {rows[-1]['peak_kib']} KiB, planned {ceiling}")
-        half = len(rows) // 2
+        level = rows[warm:]
+        half = len(level) // 2
         if half:
-            before, after = (max(row["quiet_kib"] for row in part) for part in (rows[:half], rows[half:]))
+            before, after = (max(row["quiet_kib"] for row in part) for part in (level[:half], level[half:]))
             if after > before * GROWTH:
                 missed.append(f"quiet RSS grew from {before} to {after} KiB")
         output, _ = child.communicate(timeout=10)

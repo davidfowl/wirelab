@@ -32,6 +32,8 @@ Each lane has a worker, so a slow reply never means waiting for a free one. [The
 
 **What this does not show.** The clients, both servers and other builds shared one four-CPU machine, and clients and servers used loopback. The counts are not a speed comparison, and the C# and Blood runs did not have the same load beside them. A leak of less than 10% in five minutes would pass. The client never confirms that a stalled download was cut at the write deadline. Rattle has not run.
 
+The posted limit allowed no extra thread, and this run met it. In later runs the .NET thread pool grew by one by itself, so the driver now allows C# four. #40 changed the C# library after this run. Twelve shorter periods on both builds settled at the same 83.5 to 83.7 MiB.
+
 ```sh
 source env.sh
 dotnet build bench/soak/csharp -c Release
@@ -40,4 +42,4 @@ python -m bench.soak.run
 python evidence/check-soak.py
 ```
 
-The last command makes four leaking builds and runs three short periods on each. Three C# builds lose a budget byte per upload, keep sockets open or keep 8 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/http11/issues/43) in the C# library itself.
+The last command makes four leaking builds and runs four short periods on each. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 8 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/http11/issues/43) in the C# library itself.

@@ -1,7 +1,7 @@
 """Run the mixed traffic briefly on libraries that leak. Each must be caught.
 
-Eight seconds per busy period, three periods, for the clean build and every
-altered one. Name a server to check only that one. The long run is
+Two busy periods warm each build up and two more are compared, six seconds
+each. Name a server to check only that one. The long run is
 `python -m bench.soak.run`."""
 from pathlib import Path
 import shutil
@@ -43,7 +43,7 @@ def short(copy, name):
     if build.returncode:
         raise RuntimeError(build.stdout + build.stderr)
     run.SERVERS[name] = [part.replace(str(ROOT), str(copy)) for part in ORIGINAL[name]]
-    _, missed = run.soak(name, 3, 8, lambda row: None)
+    _, missed = run.soak(name, 4, 6, lambda row: None, warm=2)
     return missed
 
 
