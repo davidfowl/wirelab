@@ -422,6 +422,10 @@ One three-byte upload must raise the peak of bytes held by handlers from zero to
 
 `python evidence/check-retained-body.py` sends 16 MiB on each of 8 and then 40 connections, one upload at a time, and leaves them open. Each connection may keep at most 1 MiB. It then removes the reservation from a temporary copy, which must break the limit. The recorded run kept 205 KiB with it and 15,581 KiB without. Linux and glibc only.
 
+## C# slots after an unexpected error
+
+`python evidence/check-slot-loss.py` gives a server four slots and a 12 MiB heap, then sends ten bursts of four 4 MiB uploads. After each burst four clients must get an answer while all four stay connected. The run must cause more errors than there are slots. Two altered builds lose slots and must be caught. One lets the error end the slot, and the other lets a failing error callback do it.
+
 ## Blood worker threads
 
 `python evidence/check-blood-threads.py` lowers the real process limit. With 64 processes allowed, ten workers must start and serve ten open connections at once, and eleven must be refused. The same holds for 36 and 37 under a limit of 200, and for the default of eight under 52 and 48. The graceful listener must also act on a stop while every worker is busy. Two altered builds accept eleven workers and must be caught. Linux only.

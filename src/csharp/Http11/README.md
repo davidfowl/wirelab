@@ -113,6 +113,16 @@ Each exchange counts once, for its first cause. An exchange starts when the serv
 
 [Checks and altered builds](../../../tests/library#how-did-each-exchange-end)
 
+### What if the server itself fails on a connection?
+
+Some errors belong to neither the peer nor your handler. The likely one is `OutOfMemoryException`, which .NET throws when a large upload does not fit under its heap limit. The listener closes that connection, calls `ServerOptions.ConnectionError` and keeps serving. Such an exchange counts as `TransportFailed`. Set the callback in production, because nothing else reports these errors.
+
+```csharp
+var options = new ServerOptions { ConnectionError = error => Console.Error.WriteLine(error) };
+```
+
+The callback can run on several threads at once. If it throws, the listener ignores that. `ServeConnectionAsync` throws to its caller as before. [Check](../../../tests/library#c-slots-after-an-unexpected-error)
+
 ## Writing a response
 
 When you know the byte count, [HttpResponse.Write](../Messages.cs) gives your callback a span in the final output buffer. Return the number of bytes written. For example, a handler can format an identifier directly into a response.

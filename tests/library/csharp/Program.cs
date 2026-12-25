@@ -60,6 +60,12 @@ if (args is ["--stop-window", "before" or "after"])
     return;
 }
 
+if (args is ["slots", var slotPort, var slots])
+{
+    await SlotProbe.Listen(int.Parse(slotPort), int.Parse(slots));
+    return;
+}
+
 if (args is ["body-budget"])
 {
     await BodyBudgetChecks.Check();

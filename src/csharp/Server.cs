@@ -57,12 +57,24 @@ sealed partial class Wire
                 {
                     return;
                 }
-                catch (SocketException)
+                catch (Exception ex) when (ex is SocketException or OutOfMemoryException)
                 {
                     try { await Task.Delay(settings.AcceptRetryDelay, accepting); }
                     catch (OperationCanceledException) when (accepting.IsCancellationRequested) { return; }
                     continue;
                 }
+                // An error that escaped here would end the slot, not only the
+                // connection, and nobody would hear of it before shutdown.
+                try { await Serve(accepted); }
+                catch (Exception ex)
+                {
+                    try { settings.ConnectionError?.Invoke(ex); }
+                    catch (Exception) { }
+                }
+            }
+
+            async Task Serve(TcpClient accepted)
+            {
                 using var socket = accepted;
                 try
                 {
