@@ -149,7 +149,7 @@ The [listener policy](../../spec/CONNECTIONS.md) counts accepted connections thr
 | All slots idle after a GET | No retirement before a waiter arrives. After at least 100 ms idle, prefer the longest waits. The [idle check](idle_slots.py) staggers the youngest peer, requires it to survive and reuses every survivor. One waiter costs at least one connection and at most an eighth at these defaults. |
 | All slots serving uploads | Each peer receives 100 Continue and withholds its one body byte. The next GET must stay unanswered for 250 ms. Once the first uploader resumes, its echo, closing GET and the waiting client's complete response must finish within one second. Only then may the remaining uploads resume. |
 
-The [control](isolation_control.py) sets the C# example to 129 slots in a temporary build and keeps the test's expectation at 128. Only a complete extra reply counts as detecting excess service. A timeout, reset or failed build fails the control. The 250 ms observation can miss a server that admits the extra request but delays its reply.
+The [control](isolation_control.py) sets the C# example to 129 slots in a temporary build and keeps the test's expectation at 128. Only a complete extra reply with every original upload still usable counts as detecting excess service. A timeout, reset or failed build fails the control. The 250 ms observation can miss a server that admits the extra request but delays its reply.
 
 The store check holds one upload after 100 Continue until another connection completes a PUT. Both must read each other's updates. To include production engines, build the [comparison programs](../../comparison/boundary) and run
 

@@ -73,9 +73,9 @@ def capacity(address, limit):
 
         other, result = connect(stack, address)
         other.sendall(FINAL)
-        if select.select([other], [], [], QUIET)[0]:
+        early = bool(select.select([other], [], [], QUIET)[0])
+        if early:
             finish(result)  # EOF, reset or a wrong reply must fail the control too.
-            raise OverCapacity(f"served connection {limit + 1} during {limit} uploads")
 
         start = monotonic()
         for index, (peer, reader) in enumerate(held):
@@ -84,9 +84,14 @@ def capacity(address, limit):
             peer.sendall(FINAL)
             finish(reader)
             peer.shutdown(socket.SHUT_WR)
-            if index == 0:
+            if index == 0 and not early:
                 # The remaining uploads must still be live when the waiter finishes.
                 wait_for_reply(other, result, start)
+
+        # A lost holder also frees a slot. Only diagnose excess service if
+        # every original upload could still finish and reuse its connection.
+        if early:
+            raise OverCapacity(f"served connection {limit + 1} during {limit} uploads")
 
 
 def shared(address):
