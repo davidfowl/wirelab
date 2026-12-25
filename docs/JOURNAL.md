@@ -2785,3 +2785,7 @@ The [C# stop observer](../tests/server/shutdown) measures the host and the clien
 In seven pairs with and without a competing task on one CPU, one unaltered schedule missed at 2,230.5 ms. The adapter observed the interrupted write at 1,278.573 ms. The listener resumed after awaiting its slots at 2,184.836 ms. stop128 reviewed these observations. They bracket a 906.263 ms interval that can include work and scheduling. A slow report alone cannot explain this run.
 
 The next four pairs all passed. Their slowest stop ran without the competitor. [#128](https://github.com/davidfowl/http11/issues/128) stays open. Neither result attributes the original 2,221.9 ms miss or establishes a scheduling bound.
+
+## 266 · The documented command passed. The simpler command failed.
+
+We exercised both workloads with `--fill`. A final smoke test ran only the default one. Its argument check rejected `False` as an integer smaller than one, so the driver exited before launching any listener. The [option checks](../bench/live/test_options.py) now exercise both modes and reject invalid numeric settings. We reran both commands on all three hosts. All nine process runs passed, with 48 subscriptions receiving complete event streams on requested stop. The separate 33-second experiment still fails.

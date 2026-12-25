@@ -189,7 +189,7 @@ def exercise(name, args, fill):
         return result
 
 
-def main():
+def parse_options(argv=None):
     if not __debug__:
         raise RuntimeError("run without -O")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -198,11 +198,16 @@ def main():
     for name, default in (("slots", 8), ("streams", 4), ("events", 4), ("event-ms", 1000),
                           ("poll-ms", 500), ("grace-ms", 2000)):
         parser.add_argument("--" + name, type=int, default=default)
-    args = parser.parse_args()
-    if any(n < 1 for n in vars(args).values() if isinstance(n, int)) or args.events < 2:
+    args = parser.parse_args(argv)
+    if min(args.slots, args.streams, args.event_ms, args.poll_ms, args.grace_ms) < 1 or args.events < 2:
         parser.error("use positive settings and at least two events")
     if args.slots < args.streams + 4:
         parser.error("leave four slots for the stalled, departing, polling and posting clients")
+    return args
+
+
+def main():
+    args = parse_options()
     for name in args.hosts:
         print(json.dumps(exercise(name, args, False)), flush=True)
         if args.fill:
