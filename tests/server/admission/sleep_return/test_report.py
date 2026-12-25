@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from .report import HERE, kind, validate, waits
+from .report import HERE, kind, metadata, validate, waits
 
 
 class Timing(unittest.TestCase):
@@ -48,3 +48,18 @@ class Timing(unittest.TestCase):
                 row["kinds"]["native"] += row["kinds"].pop("after")
             with self.assertRaises(ValueError):
                 validate(row, row["name"])
+
+    def test_hidden_long_python_sleep(self):
+        rows = (HERE / "first.jsonl").read_text().splitlines()
+        row = next(r for r in map(json.loads, rows) if r["name"] == "3-ordinary-python")
+        validate(row, row["name"])
+        row["long"] = 0
+        with self.assertRaisesRegex(ValueError, "missed sleep"):
+            validate(row, row["name"])
+
+    def test_missing_helper(self):
+        settings = json.loads((HERE / "first.json").read_text())
+        metadata(settings)
+        del settings["builds"]["sleep_return.so"]
+        with self.assertRaisesRegex(ValueError, "build identity"):
+            metadata(settings)

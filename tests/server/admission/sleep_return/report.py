@@ -3,6 +3,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +15,17 @@ from .run import schedule
 
 HERE = Path(__file__).resolve().parent
 LIMIT = 100_000_000
+
+
+def metadata(settings):
+    client, server = settings["client"], settings["other"]
+    if client == server or any(type(cpu) is not int or cpu < 0 for cpu in (client, server)):
+        raise ValueError("wrong affinity")
+    hashes = settings["builds"]
+    if (set(hashes) != {"Example.dll", "Http11.dll", "idle_slots.py", "Meter.dll", "sleep_return.so"} or
+            any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in hashes.values())):
+        raise ValueError("missing or invalid build identity")
+    return {key: value for key, value in hashes.items() if key != "Meter.dll"}
 
 
 def kind(sample):
@@ -71,6 +83,19 @@ def validate(row, name):
     count = row["replies"] + row["failed"] - 2 * progress.SLOTS
     if (row["sleeps"] != count or not 0 <= row["long"] <= row["pauses_at_least_100ms"] <= count):
         raise ValueError("wrong sleep count")
+    retained = [m["sleep"][1] - m["sleep"][0] for m in row["misses"] if "sleep" in m]
+    observed = sum(t >= LIMIT for t in retained)
+    if (not observed <= row["long"] <= count - len(retained) + observed or
+            any(round(t / progress.MS, 3) > row["sleep_ms"]["100"] for t in retained)):
+        raise ValueError("missed sleep contradicts totals")
+    # Percentiles use nearest rank, rounded to microseconds. A displayed
+    # 100.000 ms value alone cannot distinguish the exact boundary.
+    for q in (50, 99, 100):
+        rank = (count * q + 99) // 100
+        value = row["sleep_ms"][str(q)]
+        if (value < 30 or (value > 100 and rank <= count - row["long"]) or
+                (value < 100 and rank > count - row["long"])):
+            raise ValueError("sleep percentile contradicts counts")
     if name.endswith("python"):
         if "kinds" in row or "longest" in row or any("native" in m for m in row["misses"]):
             raise ValueError("markers in baseline")
@@ -125,8 +150,7 @@ def prove(samples):
 
 def replay(root):
     settings = json.loads((root / "builds.json").read_text())
-    if settings["client"] == settings["other"]:
-        raise ValueError("wrong affinity")
+    metadata(settings)
     losses, samples = [], []
     for name, case, arm in schedule():
         folder = root / name

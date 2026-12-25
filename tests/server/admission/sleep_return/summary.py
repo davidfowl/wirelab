@@ -4,7 +4,7 @@ import json
 from statistics import median
 
 from .run import schedule
-from .report import HERE, kind, prove, validate
+from .report import HERE, kind, metadata, prove, validate
 
 
 def report(rows):
@@ -35,6 +35,10 @@ def report(rows):
 
 
 if __name__ == "__main__":
-    for label in ("first", "repeat"):
+    labels = ("first", "repeat")
+    builds = [metadata(json.loads((HERE / (label + ".json")).read_text())) for label in labels]
+    if builds[0] != builds[1]:
+        raise ValueError("inconsistent application, library, helper or driver hashes")
+    for label in labels:
         print(label)
         report([json.loads(line) for line in (HERE / (label + ".jsonl")).read_text().splitlines()])
