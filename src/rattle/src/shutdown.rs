@@ -47,6 +47,18 @@ struct Peer {
 }
 
 impl State {
+    // The grace period measures connection retirement. An acceptor with
+    // no client is still joined, but has no exchange to cancel (#82).
+    fn retire(&mut self, index: usize) {
+        if self.slots[index].take().is_some()
+            && self.stopped.as_ref().is_some_and(|budget| budget.remaining() == 0)
+        {
+            // A late last worker can take the lock before the monitor.
+            // Preserve the result even when it leaves no occupied slots.
+            self.expired = true;
+        }
+    }
+
     fn interrupt(&self) {
         for peer in self.slots.iter().flatten() {
             let how = match outbound::shutdown_action(peer.active, self.expired) {
@@ -242,7 +254,7 @@ impl Worker<'_> {
                     if admitted {
                         let _ = server.drive(socket, buffer, handler, Some(self), Some(&shared.door.slot(self.index)));
                         let mut state = shared.state.lock().unwrap();
-                        state.slots[self.index] = None;
+                        state.retire(self.index);
                         shared.door.clear(self.index);
                     }
                     shared.door.leave();
@@ -268,7 +280,7 @@ impl Drop for Worker<'_> {
     fn drop(&mut self) {
         let shared = &self.control.shared;
         let mut state = shared.state.lock().unwrap();
-        state.slots[self.index] = None;
+        state.retire(self.index);
         state.workers -= 1;
         shared.changed.notify_all();
     }
@@ -311,7 +323,7 @@ impl GracefulServer {
         let shared = &self.control.shared;
         let state = shared.state.lock().unwrap();
         let mut state = shared.changed.wait_while(state, |s| s.stopped.is_none() && s.workers != 0).unwrap();
-        while state.workers != 0 {
+        while state.slots.iter().any(|slot| slot.is_some()) {
             let left = Duration::from_nanos(state.stopped.as_ref().unwrap().remaining());
             if left.is_zero() {
                 state.expired = true;
@@ -322,7 +334,7 @@ impl GracefulServer {
             }
             state = shared.changed.wait_timeout(state, left).unwrap().0;
         }
-        ShutdownResult::Drained
+        if state.expired { ShutdownResult::TimedOut } else { ShutdownResult::Drained }
     }
 }
 

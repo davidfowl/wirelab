@@ -4,8 +4,8 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 import json
 import os
-from runpy import run_path
 from pathlib import Path
+from runpy import run_path
 import select
 import shutil
 import socket
@@ -43,10 +43,12 @@ class Probe:
     native: bool = False
     stream: bool = False
 
-    def argv(self, fd, label, expire=False):
+    def argv(self, fd, label, expire=False, empty=False):
         args = [*self.command, str(fd), label]
         if expire:
             args.append("expire")
+        if empty:
+            args.append("empty")
         if self.stream:
             args.append("stream")
         return args
@@ -66,10 +68,10 @@ def check_listener(listener):
 
 
 class Worker:
-    def __init__(self, stack, listener, probe, label, *, expire=False):
+    def __init__(self, stack, listener, probe, label, *, expire=False, empty=False):
         fd = listener.fileno()
         self.label, self.listener, self.probe = label, listener, probe
-        self.child = subprocess.Popen(probe.argv(fd, label, expire), pass_fds=[fd], bufsize=0,
+        self.child = subprocess.Popen(probe.argv(fd, label, expire, empty), pass_fds=[fd], bufsize=0,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         stack.callback(self.close)
         self.expect(b"ready\n")
@@ -217,6 +219,37 @@ def rollout(commands, *, overlap, drop=False):
         supervisor_accept(stack, listener)
 
 
+def idle_listener(probe):
+    # No connection was ever offered. Even a one-nanosecond grace cannot
+    # expire an exchange here. Serving still joins every waiting acceptor.
+    with ExitStack() as stack:
+        listener = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
+        listener.setblocking(False)
+        old = Worker(stack, listener, probe, "A", empty=True)
+        time.sleep(.025)
+        old.stop()
+        old.joined()
+        supervisor_accept(stack, listener)
+
+
+def idle_replacement(probe):
+    # Preserve the single-slot pressure policy for an adopted listener.
+    # This schedule needs the opposite branch to the warm POST in admitted().
+    with ExitStack() as stack:
+        listener = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
+        listener.setblocking(False)
+        address = listener.getsockname()
+        old = Worker(stack, listener, probe, "A")
+        idle = connect(stack, address, KEEP)
+        receive(idle, b"A", persistent=True)
+        receive(connect(stack, address, GET), b"A")
+        if idle.recv(1):
+            raise ValueError("unexpected response on a displaced connection")
+        old.stop()
+        old.joined()
+        supervisor_accept(stack, listener)
+
+
 def expire_upload(probe):
     # Separate the two ownership boundaries. Expiry interrupts the admitted
     # POST, but a queued GET still belongs to the supervisor.
@@ -357,6 +390,9 @@ if __name__ == "__main__":
         for left, first in apps.items():
             if first.native:
                 reject_blocking(first)
+                idle_listener(first)
+                idle_replacement(first)
+                print(f"{left}: empty listener drained and an idle peer yielded its slot", flush=True)
                 expire_upload(first)
                 print(f"{left}: blocking listener rejected, expired POST closed, queued GET preserved", flush=True)
             for right, second in apps.items():

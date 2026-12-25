@@ -16,10 +16,12 @@ fn main() -> io::Result<()> {
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let mut expire = false;
+    let mut empty = false;
     let mut stream = false;
     for flag in args {
         match flag.as_str() {
-            "expire" if !expire => expire = true,
+            "expire" if !expire && !empty => expire = true,
+            "empty" if !empty && !expire => empty = true,
             "stream" if !stream => stream = true,
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         }
@@ -30,7 +32,9 @@ fn main() -> io::Result<()> {
     // this child. Never change the shared file flags or shut down the socket.
     let listener = unsafe { TcpListener::from_raw_fd(fd) };
     let options = ServerOptions { workers: 1, ..ServerOptions::default() };
-    let grace = if expire { Duration::from_millis(150) } else { Duration::from_secs(5) };
+    let grace = if empty { Duration::from_nanos(1) }
+        else if expire { Duration::from_millis(150) }
+        else { Duration::from_secs(5) };
     let server = GracefulServer::from_listener(listener, options, grace)?;
     let control = server.shutdown_handle();
 
