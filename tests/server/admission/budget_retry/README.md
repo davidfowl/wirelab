@@ -50,3 +50,11 @@ Each 100 is followed by the expected body at the handler, a final 200 with body 
 ## Independent replay
 
 Reviewer `replay151` rebuilt 6b51708 in a separate checkout. All ten rows matched byte for byte, including hashes. Five unit tests, Lean and TLC reproduced. Replay rejected 841 changed wire values and 38 deleted events. Consistently swapping the retry and stale library hashes escaped replay. The separate file comparison above catches that swap when the original is trusted. The IL inspector was added after that review.
+
+At [8ece3e1](https://github.com/davidfowl/http11/commit/8ece3e1), reviewer
+`review139` independently reproduced the five replay tests, Lean, all ten
+TLC outcomes and the IL check. The inspector matched 46 bytes and rejected
+immediate refusal at `IL_001E`. It would miss a caller bypassing the method
+or a change to `Return`. In a separate integration run, `fixture139`
+rebuilt the three variants and matched all ten TCP rows byte for byte,
+including both assembly hashes per row.

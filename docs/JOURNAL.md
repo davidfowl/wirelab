@@ -2939,3 +2939,16 @@ We retained both captures, including all 262,144 measured requests. The reporter
 The [busy-client test](../tests/library/idle_slots.py) submits 128 jobs and then sleeps for 200 ms before submitting the waiter. The first clients can make progress while the pool starts the others. Measured from the last initial reply, the waiter started 231–605 ms later with threads and 201–208 ms later with a [single event loop](../tests/server/admission/drivers). The same server binary saw different workloads.
 
 Of 141 whole-request client pauses lasting at least 100 ms, 106 ended before the waiter started. Only 34 overlapped the waiter for at least 100 ms. Both lost replies followed shorter pauses. The first threaded capture lost two replies, the repeat lost none and both event-loop captures completed. We kept the threaded gate and added the event loop as a comparison. Neither driver can locate the server's idle mark from client timestamps alone.
+
+## 287 · Can a request fit and still get a 503?
+
+[Two uploads](../tests/server/admission/budget_retry) raced for a shared C# body budget.
+After three bytes were reserved, the two-byte upload got 503 with one byte
+left and 100 Continue with two or three left. Giving up after one lost
+comparison passed all 18 older checks but refused both fitting uploads.
+Overwriting the balance instead lost the winner's charge at every capacity.
+
+TLC found a second loss when the winner returned its bytes before the retry.
+The TCP replay reached the third attempt and restored all five bytes. Lean
+covers finite interference. The [IL check](../tests/server/admission/budget_retry/il)
+covers the reservation loop. Neither gives a time bound under continuing arrivals.
