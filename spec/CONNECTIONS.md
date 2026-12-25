@@ -173,6 +173,8 @@ It was not a leak. The Blood runtime raises an allocator setting so that freed b
 
 These are medians of five short loopback runs on a shared machine. The kernel must supply fresh pages for each large body. The library cannot do this for a response body that the handler builds in memory. A worker keeps up to its largest one, so [stream](../src/blood/README.md) large responses. Setting `MALLOC_MMAP_THRESHOLD_=131072` for the process returns those too.
 
+The reservation is address space, so it counts against `ulimit -v` and against a host with strict overcommit (`vm.overcommit_memory=2`), 34 MiB for each large upload in progress. We have not tested either setting.
+
 ### What if the handler outlives its deadline?
 
 A C# deadline ends the exchange. It cannot stop the handler. Suppose a handler ignores its cancellation token and waits forever with a 16 MiB body. The server used to close the connection and return the charge while the handler still held the bytes. Repeated requests could fill memory with the budget reading as free.

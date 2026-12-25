@@ -2124,3 +2124,11 @@ The 20 extra bytes per request in [entry 176](#176--which-of-the-two-checks-matt
 The first fix passed the server gate and broke the [client dispatch proof](../lean/DispatchIL.lean). Passing a default token moved two compiler locals the proof recognizes by number. We kept an explicit constructor for callers that need defaults. The proof passed unchanged and all 630 allocation measurements repeated exactly.
 
 The [two-holder rule](#177--who-still-holds-the-upload) costs another 152 bytes per nonempty buffered request, even if the handler returns immediately. That cost survives reuse. [The follow-up](https://github.com/davidfowl/http11/issues/40) has to preserve the late-handler and producer checks. The [release criteria](READINESS.md#production-exit-criteria) also ask what the process retains after load falls. An allocation counter cannot answer that question.
+
+## 181 · Where did the returned bytes go?
+
+Thirty-two Blood connections each sent 16 MiB, one after another. The body budget returned to full every time. The process ended at 552 MiB and kept it.
+
+Nothing had leaked. The runtime tells the allocator to keep freed blocks up to 32 MiB with the thread that used them. Asking the allocator to trim only got us to 343 MiB, because it never trims the top of a worker thread's heap.
+
+So the library now makes a large body too big to keep. Past 256 KiB it [reserves 34 MiB of address space](../spec/CONNECTIONS.md#does-returning-the-charge-return-the-memory), and only pages with data in them use memory. The same uploads end near 10 MiB. A 1 MiB upload costs about twice the CPU. [The check](../evidence/check-retained-body.py) removes the reservation and must see the memory stay.
