@@ -254,7 +254,10 @@ sealed partial class Wire
         do
         {
             token.ThrowIfCancellationRequested();
-            CheckBodyClock();
+            // Fixed bytes already in the input buffer cannot require a
+            // transport wait. Keep the publication check below even then
+            // (#33). A chunk boundary can still require a framing read.
+            if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
             int count = await PayloadAvailable();
             // A successful refill can race cancellation (#19). Sample before
             // copying into caller memory or exposing the trailer boundary.

@@ -1,0 +1,9 @@
+build,width,requests,data_pulls,end_pulls,transport_reads,starts,elapsed
+candidate,0,16,0,0,144,16,16
+candidate,8192,16,144,16,144,16,304
+candidate,1024,16,1040,16,144,16,1200
+candidate,256,16,4112,16,144,16,4272
+parent,0,16,0,0,144,16,16
+parent,8192,16,144,16,144,16,320
+parent,1024,16,1040,16,144,16,2112
+parent,256,16,4112,16,144,16,8256

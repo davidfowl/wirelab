@@ -14,6 +14,25 @@ FIELD = "Wire::System.Threading.CancellationToken <token>P"
 THROW = "System.Threading.CancellationToken::Void ThrowIfCancellationRequested()"
 
 
+CLOCK = "Wire::Void CheckBodyClock()"
+
+
+def pre_wait(rows, raw, pc, payload):
+    # Resolve receiver, fields and branch destinations here. Lean interprets
+    # the extracted constant and both relative branches, including equality.
+    for offset, symbol in ((0, "Wire::Mode payloadMode"), (9, "Wire::Int32 pos"),
+                           (15, "Wire::Int32 end"), (23, CLOCK)):
+        op = "call" if symbol == CLOCK else "ldfld"
+        if (rows[pc + offset]["name"] != "ldloc.1" or rows[pc + offset + 1]["name"] != op
+                or rows[pc + offset + 1]["symbol"] != symbol):
+            raise ValueError("Unexpected pre-wait operand " + symbol)
+    if (rows[pc + 7]["targets"] != [pc + 23] or rows[pc + 21]["targets"] != [pc + 29]
+            or rows[pc + 29]["name"] != "ldloc.1" or payload != pc + 30):
+        raise ValueError("Unexpected branch to clock or payload")
+    return dict(branches=list(raw[pc+6:pc+9] + raw[pc+21:pc+23]),
+                clockMethod=list(raw[pc+25:pc+29]))
+
+
 def extract(dll, pull):
     args = ["ReadRequestAsync"] if pull else []  # Default inspector target is Wire.Session.
     data = json.loads(subprocess.check_output(["dotnet", INSPECT, *args, dll]))
@@ -45,22 +64,29 @@ def extract(dll, pull):
         [pc] = rows[pc]["targets"]
     # The guard, if present, precedes the count test or body-mode selection.
     limit = pc + 11 if rows[pc + 1]["name"] == "ldflda" else pc
-    if (rows[limit]["name"] != "ldloc.1" or rows[limit + 1]["name"] != "call" or
-            rows[limit + 1]["symbol"] != "Wire::Void CheckBodyClock()" or
-            rows[limit + 6]["name"] != ("ldloc.3" if pull else "ldarg.0")):
-        raise ValueError("Expected a clock sample before the read result is used")
-    return list(raw[pc:limit]), field, method
+    extra = {}
+    if pull:
+        extra = pre_wait(rows, raw, rows[call]["end"], start)
+        # Also extract the empty slice of the deliberately unguarded build.
+        after = limit if rows[limit]["name"] == "ldloc.3" else limit + 6
+        if rows[after]["name"] != "ldloc.3":
+            raise ValueError("Expected the count test")
+        extra["postClock"] = list(raw[limit:after])
+    elif (rows[limit]["name"] != "ldloc.1" or rows[limit + 1]["name"] != "call" or
+          rows[limit + 1]["symbol"] != CLOCK or rows[limit + 6]["name"] != "ldarg.0"):
+        raise ValueError("Expected a clock sample before the buffered dispatch")
+    return list(raw[pc:limit]), field, method, extra
 
 
 def prove(work, dll, removed):
-    buffered, field, method = extract(dll, False)
-    pull, other_field, other_method = extract(dll, True)
+    buffered, field, method, _ = extract(dll, False)
+    pull, other_field, other_method, extra = extract(dll, True)
     if (field, method) != (other_field, other_method):
         raise ValueError("Inconsistent token operands")
     print("Http11.dll", hashlib.sha256(dll.read_bytes()).hexdigest())
     comparison = subprocess.check_output(["dotnet", INSPECT, "body-budget", dll], text=True)
     values = dict(buffered=buffered, pull=pull, tokenField=field, throwMethod=method,
-                  comparison=list(bytes.fromhex(comparison)))
+                  comparison=list(bytes.fromhex(comparison)), **extra)
     (work / "CompletionBytes.lean").write_text("namespace CompletionBytes\n" + "".join(
         f"def {key} : List Nat := {value}\n" for key, value in values.items()) + "end CompletionBytes\n")
     subprocess.run(["lean", "-o", "CompletionBytes.olean", "CompletionBytes.lean"], cwd=work, check=True)
@@ -72,6 +98,13 @@ def prove(work, dll, removed):
         if proof.returncode or "sorryAx" in proof.stdout or "'ReadCompletion.exactPrefix'" not in proof.stdout:
             raise RuntimeError(proof.stdout + proof.stderr)
         print(proof.stdout.strip())
+    elif removed in ("empty", "publish"):
+        name = "skipOnlyBuffered" if removed == "empty" else "publication"
+        altered = values["branches"] == [0x17, 0x33, 14, 0x31, 6] if removed == "empty" else not values["postClock"]
+        if (not altered or failed or proof.returncode != 1 or
+                not any(f"'ReadCompletion.{name}'" in line and "sorryAx" in line
+                        for line in proof.stdout.splitlines())):
+            raise RuntimeError(proof.stdout + proof.stderr)
     elif removed == "strict":
         inclusive = [2, 3, 0xfe, 2, 0x16, 0xfe, 1, 0x2a]
         if (values["comparison"] != inclusive or failed or proof.returncode != 1 or
@@ -120,29 +153,45 @@ def clock_cases(work, original):
             raise ValueError("Missing clock site " + old)
         original = original.replace(old, new)
 
+    clock_entry = entry.read_text()
+    publication = "CheckBodyClock();\n            if (count == 0) return 0;"
+    if original.count(publication) != 1 or original.count("pos >= end) CheckBodyClock();") != 1:
+        raise ValueError("Expected the two pull clock sites")
     for variant, source in (
         ("original", original),
         ("strict", original.replace("=> elapsed < limit;", "=> elapsed <= limit;")),
         ("ignore", original.replace(f"({now} - bodyStart)", "0L")),
+        ("entry", original),
+        ("empty", original.replace("pos >= end) CheckBodyClock();", "pos > end) CheckBodyClock();")),
+        ("publish", original.replace(publication, "if (count == 0) return 0;")),
     ):
+        at_entry = variant in ("entry", "empty", "publish")
+        entry.write_text(clock_entry.replace("CheckClock();", "CheckEntry();") if at_entry else clock_entry)
         (work / "src/csharp/Server.cs").write_text(source)
         subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release", "-v:q",
                         "--disable-build-servers"], cwd=work, check=True, timeout=180)
-        if variant == "strict":
-            prove(work, (work / CHECKS).with_name("Http11.dll"), "strict")
+        if variant in ("strict", "empty", "publish"):
+            prove(work, (work / CHECKS).with_name("Http11.dll"), variant)
         result = subprocess.run(["dotnet", CHECKS, "request-deadline"], cwd=work, text=True,
                                 capture_output=True, timeout=45)
-        if variant == "original":
-            if result.returncode or "45 request clock schedules passed" not in result.stdout:
+        if variant in ("original", "entry"):
+            passed = "18 pull entry schedules passed" if at_entry else "45 request clock schedules passed"
+            if result.returncode or passed not in result.stdout:
                 raise RuntimeError(result.stdout + result.stderr)
             print(result.stdout.strip())
             continue
         offsets = [0] if variant == "strict" else [0, 1]
-        expected = [f"{cut} pull={pull} budget={budget} offset={offset} Connection ignored cancellation"
-                    for cut in ("fixed", "chunk", "trailers")
-                    for pull, budget in ((False, "Body"), (False, "Handler"), (True, "Body"),
-                                         (True, "Handler"), (True, "Tie"))
-                    for offset in offsets]
+        if at_entry:
+            ready = variant == "publish"
+            message = "Published expired buffered bytes" if ready else "Started expired transport read"
+            expected = [f"ready={ready} budget={budget} offset={offset} {message}"
+                        for budget in ("Body", "Handler", "Tie") for offset in offsets]
+        else:
+            expected = [f"{cut} pull={pull} budget={budget} offset={offset} Connection ignored cancellation"
+                        for cut in ("fixed", "chunk", "trailers")
+                        for pull, budget in ((False, "Body"), (False, "Handler"), (True, "Body"),
+                                             (True, "Handler"), (True, "Tie"))
+                        for offset in offsets]
         if result.returncode != 1 or result.stderr.splitlines() != expected:
             raise RuntimeError(result.stdout + result.stderr)
         print(f"{variant} control failed exactly {len(expected)} schedules at offsets {offsets}.")
