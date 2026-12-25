@@ -1,15 +1,15 @@
 """Check event-stream budgets against one stalled and one reading client on Linux."""
 import argparse
 from contextlib import contextmanager
-from http.client import HTTPResponse, IncompleteRead
 import json
 import socket
 import sys
 from time import monotonic, sleep
 
 from bench.library import process_clock
-from bench.live.__main__ import HOSTS, check_event, launch, port, sample
+from bench.live.__main__ import HOSTS, launch, port, sample
 from bench.live.deadline import TIMEOUT
+from bench.live.stream import COMMENT, Events
 from bench.pressure import queued
 from comparison.boundary.run import receive
 from tests.library.consumers import request
@@ -20,7 +20,6 @@ PERIOD_MS = 100
 COUNT = 316
 LONG_MS = 45000
 SHORT_MS = 3000
-COMMENT = b":" + b"x" * 32768 + b"\n"
 UPDATE = request(b"POST", b"/message", b"Content-Length: 1\r\n") + b"x"
 
 
@@ -54,20 +53,12 @@ def stalled(address):
         peer.connect(address)
         start = monotonic()
         peer.sendall(request(b"GET", b"/events/padded"))
-        with HTTPResponse(peer) as stream:
-            stream.begin()
-            assert stream.status == 200 and stream.chunked
-            first = COMMENT + b"data: 0\n\n"
-            assert stream.read(len(first)) == first
+        with peer.makefile("rb") as reader:
+            stream = Events(reader, padded=True)
+            stream.event()
             yield peer, start
-            # A cancelled writer cannot turn an incomplete response into
-            # success by adding the last chunk (RFC 9112 §§7.1, 8).
-            try:
-                while stream.read(len(COMMENT)):
-                    pass
-            except (IncompleteRead, ConnectionResetError):
-                return
-            raise AssertionError("stalled response ended with a last chunk")
+            # Cancellation must leave an interrupted prefix, never a last chunk.
+            stream.interrupted()
 
 
 def expiry(name):
@@ -101,16 +92,14 @@ def finite(name, quick):
         result = dict(host=name, mode="quick" if quick else "long", period_ms=period,
                       write_ms=write, events=COUNT, before=sample(server.pid))
         with stalled(address) as (slow, _):
-            with socket.create_connection(address, TIMEOUT) as fast, HTTPResponse(fast) as stream:
+            with socket.create_connection(address, TIMEOUT) as fast, fast.makefile("rb") as reader:
                 sent = monotonic()
                 fast.sendall(request(b"GET", b"/events"))
-                stream.begin()
-                assert stream.status == 200 and stream.chunked
-                assert stream.headers.get_content_type() == "text/event-stream"
-                check_event(stream, 0)
+                stream = Events(reader)
+                stream.event()
                 first = monotonic()
                 for number in range(1, COUNT):
-                    check_event(stream, number)
+                    stream.event()
                     if number == COUNT // 2:
                         result["middle"] = sample(server.pid)
                         result["middle_queue"] = queued(slow)
@@ -119,10 +108,11 @@ def finite(name, quick):
                 if not quick:
                     assert elapsed > 30, result
                 # A terminal chunk is required before we ask for another reply.
-                assert stream.read(1) == b"", "extra event"
+                stream.finish()
                 result["terminal_ms"] = round((monotonic() - sent) * 1000, 2)
                 assert result["terminal_ms"] < write, result
-                post(fast)
+                fast.sendall(UPDATE)
+                receive(reader, 204, b"")
             with socket.create_connection(address, TIMEOUT) as fresh:
                 post(fresh)
             result["end_queue"] = queued(slow)
