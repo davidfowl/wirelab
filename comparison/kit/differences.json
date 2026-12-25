@@ -609,22 +609,109 @@
   ]
  },
  {
-  "id": "stop-partial-head-reset",
+  "id": "stop-partial-head-complete",
   "servers": [
    "Kestrel"
   ],
   "kind": "stricter",
   "profile": "shutdown",
   "verdict": "decision",
-  "schedule": "shutdown\\.((held|stream|continue|write)\\.(finish|expire)|(read|trailers)\\.(finish|expire|deadline))",
+  "schedule": "shutdown\\.(held|stream|continue|read|trailers)\\.finish",
   "observed": "^Connection reset while waiting for partial head EOF$",
   "rfc": [
    "9112#9.6"
   ],
-  "why": "The idle peer closed cleanly. The peer partway through its next request head saw a reset where the kit requires orderly EOF. The script stopped before releasing the active request, so its eventual outcome is unknown.",
+  "why": "The partial next head reset before release in the strict run. In a separate run that released on draining, the active response finished and the host reached the grace deadline.",
   "source": [
    "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L129-L146"
-  ]
+  ],
+  "followUp": {
+   "peers": {
+    "idle": "eof",
+    "partialHead": "reset",
+    "active": "complete"
+   },
+   "controlError": "host control expected b'stopped Drained 0', got b'stopped TimedOut 0'"
+  }
+ },
+ {
+  "id": "stop-partial-head-expired",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.((held|stream|continue|read|trailers)\\.expire|(read|trailers)\\.deadline)",
+  "observed": "^Connection reset while waiting for partial head EOF$",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The strict run stopped at the partial head reset. The follow-up also saw a reset on the active socket where the kit required orderly EOF. The absolute request deadline belongs to the adapter.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L129-L146"
+  ],
+  "followUp": {
+   "peers": {
+    "idle": "eof",
+    "partialHead": "reset",
+    "active": "failed"
+   },
+   "activeError": "Connection reset while waiting for {phase} response EOF"
+  }
+ },
+ {
+  "id": "stop-partial-head-write-finished",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.write\\.finish",
+  "observed": "^Connection reset while waiting for partial head EOF$",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The partial next head reset in the strict run. With release on draining, the active peer read all 16 MiB. The host reported grace expiry and the handler reported write completion.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L129-L146"
+  ],
+  "followUp": {
+   "peers": {
+    "idle": "eof",
+    "partialHead": "reset",
+    "active": "complete"
+   },
+   "controlError": "host control expected b'stopped Drained 0', got b'stopped TimedOut 0 write=completed'"
+  }
+ },
+ {
+  "id": "stop-partial-head-write-expired",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.write\\.expire",
+  "observed": "^Connection reset while waiting for partial head EOF$",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The strict run stopped at the partial head reset. The writer reported success at host expiry. Reading the paused socket after stop ended in a reset. Write completion alone cannot establish delivery.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L129-L146"
+  ],
+  "followUp": {
+   "peers": {
+    "idle": "eof",
+    "partialHead": "reset",
+    "active": "failed"
+   },
+   "controlError": "host control expected b'stopped TimedOut 0', got b'stopped TimedOut 0 write=completed'",
+   "activeError": "[Errno 104] Connection reset by peer"
+  }
  },
  {
   "id": "stop-expired-stream-reset",

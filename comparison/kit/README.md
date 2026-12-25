@@ -94,6 +94,18 @@ The strict run cannot answer whether the handler would have finished. We now run
 
 The original verdict stays in `observed`. The [second run](../../conformance#when-a-waiting-connection-hides-the-active-reply) has its own `followUp` record. The [controls](../../conformance/test_runner.py) distinguish a complete four-byte body from a three-byte prefix after the same reset. The comparison rejects an explanation if a previously recorded follow-up disappears or changes.
 
+#### What happened on the active connection?
+
+Kestrel 11.0.1 had 14 strict partial-head resets. In all 14 [follow-ups](results/kestrel.json), the idle connection closed cleanly and the partial-head connection reset. The active connection tells a different part of the story.
+
+| Follow-up | Count | What the active client saw | What the fixture reported |
+|---|---:|---|---|
+| Release on draining | 6 | All six responses completed, including the 16 MiB write. | The host reached its grace deadline in every case. |
+| Wait through expiry or a body deadline, excluding the paused writer | 7 | The active connection reset where the profile required orderly EOF. | The active check stopped before verifying the final host report. |
+| Keep the writer paused through expiry | 1 | Reading the queued response after stop ended in a reset. | The handler's write completed and the host timed out. |
+
+A successful write, a complete response at the client and a clean host shutdown are three distinct observations. The [fixture](kestrel/Shutdown.cs) now reports write completion even when the host reaches its grace deadline. A reset alone cannot establish how many bytes arrived. The 14 follow-ups add evidence to the original rows and leave the 410-schedule denominator unchanged.
+
 ## What the kit asks that these servers cannot give
 
 | Gap | What we did | What the kit could do |

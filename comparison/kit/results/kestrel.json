@@ -1762,6 +1762,7 @@
    "expected": "400, closed",
    "observed": "no reply, closed",
    "detail": "expected CRLF line, got b''",
+   "reset": true,
    "difference": "silent-eof"
   },
   {
@@ -1859,6 +1860,7 @@
    "expected": "400, closed",
    "observed": "no reply, closed",
    "detail": "expected CRLF line, got b''",
+   "reset": true,
    "difference": "silent-eof"
   },
   {
@@ -2168,7 +2170,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "complete"
+    },
+    "controlError": "host control expected b'stopped Drained 0', got b'stopped TimedOut 0'"
+   },
+   "difference": "stop-partial-head-complete"
   },
   {
    "profile": "shutdown",
@@ -2176,7 +2186,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "failed"
+    },
+    "activeError": "Connection reset while waiting for held response EOF"
+   },
+   "difference": "stop-partial-head-expired"
   },
   {
    "profile": "shutdown",
@@ -2184,7 +2202,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "complete"
+    },
+    "controlError": "host control expected b'stopped Drained 0', got b'stopped TimedOut 0'"
+   },
+   "difference": "stop-partial-head-complete"
   },
   {
    "profile": "shutdown",
@@ -2192,7 +2218,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "failed"
+    },
+    "activeError": "Connection reset while waiting for stream response EOF"
+   },
+   "difference": "stop-partial-head-expired"
   },
   {
    "profile": "shutdown",
@@ -2200,7 +2234,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "complete"
+    },
+    "controlError": "host control expected b'stopped Drained 0', got b'stopped TimedOut 0'"
+   },
+   "difference": "stop-partial-head-complete"
   },
   {
    "profile": "shutdown",
@@ -2208,7 +2250,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "failed"
+    },
+    "activeError": "Connection reset while waiting for continue response EOF"
+   },
+   "difference": "stop-partial-head-expired"
   },
   {
    "profile": "shutdown",
@@ -2216,7 +2266,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "complete"
+    },
+    "controlError": "host control expected b'stopped Drained 0', got b'stopped TimedOut 0'"
+   },
+   "difference": "stop-partial-head-complete"
   },
   {
    "profile": "shutdown",
@@ -2224,7 +2282,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "failed"
+    },
+    "activeError": "Connection reset while waiting for read response EOF"
+   },
+   "difference": "stop-partial-head-expired"
   },
   {
    "profile": "shutdown",
@@ -2232,7 +2298,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "failed"
+    },
+    "activeError": "Connection reset while waiting for read response EOF"
+   },
+   "difference": "stop-partial-head-expired"
   },
   {
    "profile": "shutdown",
@@ -2240,7 +2314,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "complete"
+    },
+    "controlError": "host control expected b'stopped Drained 0', got b'stopped TimedOut 0'"
+   },
+   "difference": "stop-partial-head-complete"
   },
   {
    "profile": "shutdown",
@@ -2248,7 +2330,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "failed"
+    },
+    "activeError": "Connection reset while waiting for trailers response EOF"
+   },
+   "difference": "stop-partial-head-expired"
   },
   {
    "profile": "shutdown",
@@ -2256,7 +2346,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "failed"
+    },
+    "activeError": "Connection reset while waiting for trailers response EOF"
+   },
+   "difference": "stop-partial-head-expired"
   },
   {
    "profile": "shutdown",
@@ -2264,7 +2362,15 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "complete"
+    },
+    "controlError": "host control expected b'stopped Drained 0', got b'stopped TimedOut 0 write=completed'"
+   },
+   "difference": "stop-partial-head-write-finished"
   },
   {
    "profile": "shutdown",
@@ -2272,7 +2378,16 @@
    "verdict": "decision",
    "expected": "as the profile",
    "observed": "Connection reset while waiting for partial head EOF",
-   "difference": "stop-partial-head-reset"
+   "followUp": {
+    "peers": {
+     "idle": "eof",
+     "partialHead": "reset",
+     "active": "failed"
+    },
+    "activeError": "[Errno 104] Connection reset by peer",
+    "controlError": "host control expected b'stopped TimedOut 0', got b'stopped TimedOut 0 write=completed'"
+   },
+   "difference": "stop-partial-head-write-expired"
   },
   {
    "profile": "shutdown",
