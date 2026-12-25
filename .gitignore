@@ -33,3 +33,7 @@ src/blood/wire
 /comparison/proxies/blood/proxied
 /proxies.csv
 /interrupted.csv
+
+# BenchmarkDotNet generated measurements and logs
+BenchmarkDotNet.Artifacts/
+/bench/dotnet/.bdn/
