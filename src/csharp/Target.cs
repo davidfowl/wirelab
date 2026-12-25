@@ -43,6 +43,11 @@ sealed partial class Wire {
             end=authority.IndexOf(':');
             if (end<0) end=authority.Length;
             if (end==0 || !Component(authority.AsSpan(0,end),false)) return false;
+            // No label of a host name may be empty: no leading dot and no two dots in a
+            // row. One trailing dot is the usual way to end a full name and stays.
+            // RFC 3986 allows empty labels. nginx refuses `..` because a host often
+            // becomes part of a path or a lookup key, and we refuse a leading dot too (#107).
+            if (authority[0]=='.' || authority.AsSpan(0,end).Contains("..",StringComparison.Ordinal)) return false;
         }
         if (end==authority.Length) return !requirePort;
         if (authority[end++]!=':') return false;

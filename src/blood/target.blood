@@ -77,6 +77,16 @@ priv fn valid_host(d: [u8], require_port: bool) -> bool {
     } else {
         while i < d.len && d[i] != 58 { i += 1 }
         if i == 0 || !component(d[0..i], false) { return false }
+        // No label of a host name may be empty: no leading dot and no two dots in a
+        // row. One trailing dot is the usual way to end a full name and stays.
+        // RFC 3986 allows empty labels. nginx refuses `..` because a host often
+        // becomes part of a path or a lookup key, and we refuse a leading dot too (#107).
+        if d[0] == 46 { return false }
+        let j: u64 = 1
+        while j < i {
+            if d[j] == 46 && d[j-1] == 46 { return false }
+            j += 1
+        }
     }
     if i == d.len { return !require_port }
     if d[i] != 58 { return false }
