@@ -3056,3 +3056,25 @@ BenchmarkDotNet measured 1,712 and 1,208 bytes per failed exchange in
 both pairs. We can reproduce the allocation saving. We have no reliable
 speed ranking. The writer remains experimental and the successful
 small-response comparison stays open.
+
+## 297 · Which host still owns the bytes?
+
+[Two hosts sharing four bytes](../tests/server/admission/shared_refund)
+exposed two mistakes that passed narrower checks. Resetting the Blood
+budget on stop let a three-byte upload start with only one or two bytes
+free. Returning a .NET producer's charge after its write ended let another
+two bytes through while four were still held. Reversing the release order
+hid that mistake. TLC also missed both early refunds when checking only
+eventual recovery and a single refund.
+
+The .NET budget checker now alters the handler and the continuation after
+Early Hints separately. The budget suite missed a dropped continuation.
+The Early Hints suite caught it. Two new Blood captures matched each other
+and the earlier observations, with a different adapter hash from the earlier
+run. Native Rattle remains unverified for this schedule.
+
+## 298 · Which requirement of the RFC has no test?
+
+We had tests for past bugs and for what other servers taught us. Nobody could say which sentence of RFC 9112 had none. So we took every sentence with MUST, SHOULD or MAY from the published text, 267 in all, and asked who it binds. [118 bind our servers](../evidence/RFC9112.md). A public test holds 102 of them, three have only a fixture test, eight are deliberate exceptions and five are gaps with an issue. The largest gap was plain: a target too long for the request line gets 400 where the RFC says 414 ([#133](https://github.com/davidfowl/http11/issues/133)).
+
+[The new test](../tests/library/rfc9112.py) sends 110 requests to each server for the rows that had no public test, and all three gave the same answers. We then gave C# three faults: it took `http/1.1` in lower case, read `closed` as `close`, and skipped 17 empty list elements where the bound is 16. The two older request tests passed that build. The new one failed on exactly those three rows. [A checker](../evidence/check-rfc9112.py) refuses the list when a cited test is renamed. It cannot tell whether a test is a good test of its sentence.
