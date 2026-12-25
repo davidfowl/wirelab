@@ -46,6 +46,8 @@ QUIET_SECONDS = 0.15
 
 ECHO = [(200, BODY), (200, HELLO)]
 BAD = [(400, None)]
+# Well formed, but past the size or line limit of a field section (#109).
+OVER = [(431, None)]
 
 
 def post(fields, body=b"", target=b"/echo"):
@@ -146,9 +148,9 @@ CASES = [
     ("CVE-2023-46589", "a trailer line of 8192 bytes", trailer(b"X:" + b"a" * 8190 + b"\r\n"), ECHO),
     ("CVE-2023-46589", "a trailer line of 8193 bytes", trailer(b"X:" + b"a" * 8191 + b"\r\n"), BAD),
     ("CVE-2023-46589", "100 trailer lines", trailer(b"X:\r\n" * 100), ECHO),
-    ("CVE-2023-46589", "101 trailer lines", trailer(b"X:\r\n" * 101), BAD),
+    ("CVE-2023-46589", "101 trailer lines", trailer(b"X:\r\n" * 101), OVER),
     ("CVE-2023-46589", "a trailer section of 65536 bytes", trailer(fill(65536)), ECHO),
-    ("CVE-2023-46589", "a trailer section of 65537 bytes", trailer(fill(65537)), BAD),
+    ("CVE-2023-46589", "a trailer section of 65537 bytes", trailer(fill(65537)), OVER),
     ("CVE-2023-46589", "a request hidden in an oversized trailer",
      trailer(b"X:" + b"a" * 8191 + b"\r\n\r\nGET /" + MARK + b" HTTP/1.1\r\nHost: x\r\n"), BAD),
     ("CVE-2023-46589", "a trailer line with no colon", trailer(b"Bad trailer\r\n"), BAD),
@@ -225,10 +227,7 @@ for cut in [i + 1 for i, byte in enumerate(WIRE) if byte == 13]:
 # Rows where one public server answers differently from the table, with the issue that
 # tracks it. The row then requires the recorded answer, so the entry must go when the
 # server changes. Each of these servers gives its own fixture's answer.
-DIFFERENCES = {
-    "101 trailer lines": {"blood": 431, "issue": 109},
-    "a trailer section of 65537 bytes": {"blood": 431, "issue": 109},
-}
+DIFFERENCES = {}
 assert all(any(what == row[1] for row in CASES) for what in DIFFERENCES)
 
 # CVE-2011-3192 and CVE-2017-7529 are in NOT_SHOWN. These rows check the reason given

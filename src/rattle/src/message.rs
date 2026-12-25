@@ -94,11 +94,18 @@ pub fn number(s: &[u8], base: usize) -> Option<usize> {
     Some(n)
 }
 
-fn fields<R: BufRead>(reader: &mut R, mut budget: usize) -> Option<Vec<(String, Vec<u8>)>> {
+// `over` reports a section that is well formed but past a limit: more than
+// 64 KiB, or more than 100 lines. The servers answer that with 431, as C#
+// and Blood do. A single line past 8 KiB stays a 400 (#109).
+fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool) -> Option<Vec<(String, Vec<u8>)>> {
     let mut result = Vec::new();
     let mut raw = Vec::new();
     loop {
-        if !line(reader, &mut raw, budget)? {
+        if !line(reader, &mut raw, LINE_WIRE)? {
+            return None;
+        }
+        if raw.len() + 2 > budget {
+            *over = true;
             return None;
         }
         budget -= raw.len() + 2;
@@ -106,6 +113,7 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize) -> Option<Vec<(String, 
             return Some(result);
         }
         if result.len() >= MAX_FIELDS {
+            *over = true;
             return None;
         }
         let colon = raw.iter().position(|&c| c == b':')?;
@@ -172,6 +180,18 @@ pub fn read_head_with_upgrade<R: BufRead>(
     response_to: Option<&str>,
     supported: Option<Protocol<'_>>,
 ) -> Option<Head> {
+    read_head_reporting(reader, start, response_to, supported, &mut false)
+}
+
+/// As read_head_with_upgrade. `over` is set when the fields were refused
+/// only for their number or total size.
+pub fn read_head_reporting<R: BufRead>(
+    reader: &mut R,
+    start: &[u8],
+    response_to: Option<&str>,
+    supported: Option<Protocol<'_>>,
+    over: &mut bool,
+) -> Option<Head> {
     let mut parts = start.splitn(3, |&c| c == b' ');
     let first = std::str::from_utf8(parts.next()?).ok()?;
     let second = std::str::from_utf8(parts.next()?).ok()?;
@@ -211,7 +231,7 @@ pub fn read_head_with_upgrade<R: BufRead>(
             return None;
         }
     }
-    let mut headers = fields(reader, SECTION.checked_sub(start.len()+2)?)?;
+    let mut headers = fields(reader, SECTION.checked_sub(start.len()+2)?, over)?;
     let mut host = None;
     let mut canonical: Option<&[u8]> = None;
     let mut preferences = crate::codings::Chain::new();
@@ -389,12 +409,14 @@ pub(super) struct Chunks {
     remaining: usize,
     after_data: bool,
     pub(super) too_large: bool,
+    // The trailer section was past its size or line limit.
+    pub(super) over_fields: bool,
 }
 
 impl Chunks {
     pub(super) fn new(limit: usize) -> Self {
         Self { raw: Vec::new(), overhead: CHUNK_OVERHEAD, remaining: limit,
-               after_data: false, too_large: false }
+               after_data: false, too_large: false, over_fields: false }
     }
 
     pub(super) fn next<R: BufRead>(&mut self, reader: &mut R) -> Option<usize> {
@@ -418,8 +440,8 @@ impl Chunks {
 
 // A zero chunk starts the trailer section. Its blank line must precede
 // reuse even with no fields (RFC 9112 §7.1, CVE-2023-46589).
-pub(super) fn read_trailers<R: BufRead>(reader: &mut R) -> Option<Trailers> {
-    let trailers = fields(reader, SECTION)?;
+pub(super) fn read_trailers<R: BufRead>(reader: &mut R, over: &mut bool) -> Option<Trailers> {
+    let trailers = fields(reader, SECTION, over)?;
     for (name, _) in &trailers {
         if matches!(name.as_str(),
             "host" | "content-length" | "transfer-encoding" | "connection"
@@ -436,6 +458,12 @@ pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> 
 }
 
 pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize) -> Option<Trailers> {
+    pump_reporting(r, h, out, limit, &mut false)
+}
+
+/// As pump_bounded. `over` is set when the trailer section was refused
+/// only for its number of lines or total size.
+pub fn pump_reporting<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize, over: &mut bool) -> Option<Trailers> {
     if h.unsupported || h.too_large || (h.mode == Mode::Fixed && h.size > limit) { return None; }
     match h.mode {
         Mode::Empty | Mode::Switch => {}
@@ -453,7 +481,7 @@ pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mu
             let mut chunks = Chunks::new(limit);
             loop {
                 let count = chunks.next(r)?;
-                if count == 0 { return read_trailers(r); }
+                if count == 0 { return read_trailers(r, over); }
                 forward(r, out, count)?;
             }
         }

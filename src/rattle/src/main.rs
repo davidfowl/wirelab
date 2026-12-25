@@ -135,8 +135,10 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
             let response = format!("{head}Connection: close\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\n{body}");
             return stream.get_mut().write_all(response.as_bytes()).ok();
         }
-        let Some(h) = message::read_head_with_upgrade(&mut head, &line, None, Some(handoff::PROTOCOL)) else {
+        let mut over = false;
+        let Some(h) = message::read_head_reporting(&mut head, &line, None, Some(handoff::PROTOCOL), &mut over) else {
             if head.timed_out { return None; }
+            if over { return crate::date::reject(stream.get_mut(), "431 Request Header Fields Too Large"); }
             return crate::date::reject(stream.get_mut(), "400 Bad Request");
         };
         if h.too_large {
@@ -196,13 +198,15 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
         }
         let mut body = Vec::new();
         let mut payload = Phase::new(stream, Duration::from_secs(phase::BODY_SECONDS));
+        let mut over = false;
         let pumped = if routing==0 && h.method=="POST" && (path=="/echo" || path=="/trailers") {
-            message::pump(&mut payload, &h, &mut body)
+            message::pump_reporting(&mut payload, &h, &mut body, message::MAX_BODY, &mut over)
         } else {
-            message::pump(&mut payload, &h, &mut std::io::sink())
+            message::pump_reporting(&mut payload, &h, &mut std::io::sink(), message::MAX_BODY, &mut over)
         };
         let Some(trailers) = pumped else {
             if payload.timed_out { return None; }
+            if over { return crate::date::reject(stream.get_mut(), "431 Request Header Fields Too Large"); }
             return crate::date::reject(stream.get_mut(), "400 Bad Request");
         };
         let close = h.close || index + 1 == MAX_REQUESTS;

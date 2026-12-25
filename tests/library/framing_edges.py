@@ -23,6 +23,15 @@ def chunked(size_line, rest=b"01234\r\n0\r\n\r\n"):
     return post(b"Transfer-Encoding: chunked\r\n", size_line + b"\r\n" + rest)
 
 
+def head(lines=0, size=0):
+    """A GET whose head has this many field lines, or this many bytes in all."""
+    start = b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"
+    if lines:
+        return start + b"X:\r\n" * (lines - 2) + b"\r\n"
+    rest = size - len(start) - 2 - 8 * 8000
+    return start + (b"X:" + b"a" * 7996 + b"\r\n") * 8 + b"X:" + b"a" * (rest - 4) + b"\r\n\r\n"
+
+
 # (what, CVE that prompted it, request bytes, status, echoed body or None)
 CASES = [
     # A space inside the number once made "1 0" count as 10 (CVE-2018-7159).
@@ -84,6 +93,13 @@ CASES = [
     ("a field name of one letter", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nX: 1\r\n\r\n", 200, b"Hello World!"),
     ("a field with no name", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\n: 1\r\n\r\n", 400, None),
     ("HTTP/1.0 spelled in lower case", "RFC 9112 §2.3", b"GET / http/1.0\r\n\r\n", 400, None),
+    # A head past 100 field lines or 64 KiB gets 431 from all three servers.
+    # One line past 8 KiB is a 400. Found by the public CVE test (#109).
+    ("100 field lines", "RFC 6585 §5", head(lines=100), 200, b"Hello World!"),
+    ("101 field lines", "RFC 6585 §5", head(lines=101), 431, None),
+    ("a head of 65536 bytes", "RFC 6585 §5", head(size=65536), 200, b"Hello World!"),
+    ("a head of 65537 bytes", "RFC 6585 §5", head(size=65537), 431, None),
+    ("one field line of 8193 bytes", "RFC 6585 §5", b"GET / HTTP/1.1\r\nHost: x\r\nX:" + b"a" * 8191 + b"\r\n\r\n", 400, None),
     # An error reply must not repeat what the client sent
     # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).
     ("control byte in the target", "CVE-2007-6203", b"GET /<" + MARK + b">\x01 HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),

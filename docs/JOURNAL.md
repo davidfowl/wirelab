@@ -2601,3 +2601,9 @@ Blood still sent chunks to an HTTP/1.0 client when a handler streamed without a 
 An HTTP/1.0 request never uses the expectation state, because we ignore its `Expect`. So the [server's own loop](../src/blood/server.blood) marks such a request there with a value no `Expect` field can produce, and the [reply path](../src/blood/application.blood) takes the chunk framing back out of the head it has just encoded. It is a narrower fit than a new field, and the comments say why. The proofs pass unchanged, and the [test](../tests/library/legacy.py) no longer lists any library as an exception.
 
 Fault injection also paid for itself in a small way. A hexadecimal branch in a C# number parser survived every change we made to it. Every caller passes base 10. The branch is gone.
+
+## 242 · Which code says too many fields?
+
+Sending the CVE cases to the public servers showed that the three did not agree on a status. A header or trailer section past 100 lines or 64 KiB got 431 from Blood, 400 from Rattle, and from C# 431 for a head and 400 for trailers. All three refused and closed, so nothing unsafe followed. The fixture test accepted either code, which is why it never showed.
+
+All three now send 431 for those four cases and 400 for one line past 8 KiB. The [fixture test](../tests/framing/section_checks.py) requires 431, and that stricter check at once found a fourth place, Rattle's protocol fixture, that the first fix had missed. The [public tests](../tests/library/framing_edges.py) pin each limit from both sides: 100 lines and 65,536 bytes are served, one more is refused.

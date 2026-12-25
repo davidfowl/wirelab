@@ -715,7 +715,8 @@ impl ServerProtocol {
             if message::unsupported_major(&line) {
                 return self.reject(reader.get_mut(), "505 HTTP Version Not Supported");
             }
-            let Some(h) = message::read_head_with_upgrade(&mut head, &line, None, supported) else {
+            let mut over = false;
+            let Some(h) = message::read_head_reporting(&mut head, &line, None, supported, &mut over) else {
                 if worker.is_some_and(|slot| slot.stopping()) {
                     exchange.outcome = ExchangeOutcome::Cancelled;
                     return None;
@@ -724,6 +725,8 @@ impl ServerProtocol {
                     exchange.outcome = failure;
                     return None;
                 }
+                // RFC 6585 §5. Too many fields, or too many bytes of them.
+                if over { return self.reject(reader.get_mut(), "431 Request Header Fields Too Large"); }
                 return self.reject(reader.get_mut(), "400 Bad Request");
             };
             let limit = self.options.max_body_bytes;

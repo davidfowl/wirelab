@@ -32,6 +32,7 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
     pub(super) fn failure(&self) -> Option<&'static str> {
         if !self.failed { None }
         else if self.chunks.too_large { Some("413 Content Too Large") }
+        else if self.chunks.over_fields { Some("431 Request Header Fields Too Large") }
         else { Some("400 Bad Request") }
     }
 
@@ -44,7 +45,7 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
         if self.left == 0 {
             self.left = self.chunks.next(&mut self.source).ok_or(io::ErrorKind::InvalidData)?;
             if self.left == 0 {
-                let fields = message::read_trailers(&mut self.source).ok_or(io::ErrorKind::InvalidData)?;
+                let fields = message::read_trailers(&mut self.source, &mut self.chunks.over_fields).ok_or(io::ErrorKind::InvalidData)?;
                 self.trailers = Some(fields);
                 self.failed = false;
                 return Ok(0);
