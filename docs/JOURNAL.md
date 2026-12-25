@@ -2608,7 +2608,45 @@ Sending the CVE cases to the public servers showed that the three did not agree 
 
 All three now send 431 for those four cases and 400 for one line past 8 KiB. The [fixture test](../tests/framing/section_checks.py) requires 431, and that stricter check at once found a fourth place, Rattle's protocol fixture, that the first fix had missed. The [public tests](../tests/library/framing_edges.py) pin each limit from both sides: 100 lines and 65,536 bytes are served, one more is refused.
 
-## 243 · What do the three disagree on?
+## 243 · When does an idle read end?
+
+A follow-up GET got no reply. We had no timestamps. A [late client and a premature close](../tests/library/README.md#why-did-the-next-get-have-no-reply) can both see EOF, but their traces order send and shutdown differently. A third case reads a timely GET and returns to the server after the deadline. The original observation cannot tell us which happened.
+
+While tracing the wait we found a separate Rattle bug. The idle check discarded the result of filling the buffer. Bytes stayed buffered, but EOF and errors disappeared. The parser tried a second read and could serve a GET after a terminal error. The listener now ends that exchange and retries only interruptions within the same deadline. The [native check](../evidence/REFILL.md#does-the-listener-use-the-checked-read) connects the successful read decision to the deadline theorem. Scripts test the error paths.
+
+The [production server comparison](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) also changed how we judge a deadline. A faster refusal can hide a lost upload. Compare the same required work and report which replies reached the client.
+
+## 244 · Two callbacks, zero hints
+
+[Blood sent two 103s to an HTTP/1.0 client](https://github.com/davidfowl/http11/issues/110). Suppressing the entire hint loop would also lose the page. Its second callback builds the final response. We separated the number of proposals an application may make from the number of sections a client can receive. The former still needs a limit even when the latter is zero.
+
+The [admission proof](../lean/BloodEarlyHints.lean) now distinguishes refusal, suppression and transmission. Giving the caller the wrong client version leaves the checked branch intact. The [altered native build](../tests/server/hints/clock.py) sends both forbidden hints. The previous library also failed the [new TCP test](../tests/server/hints/run.py) on its first status line. The fixed version passed 21 TCP exchanges and 202 virtual schedules. Comparing the same path in C# exposed a [different problem](https://github.com/davidfowl/http11/issues/113). Suppressing output there also skipped the callback budget.
+
+## 245 · A correct response can hide an extra callback
+
+The same legacy GET that found Blood sending a 103 passed on C#. With one slot, the old C# loop ran both continuations and sent a 200. It had skipped the entire budget check along with the hint. Now both protocols use [one loop](../src/csharp/Application.cs) and skip only the write and flush for a legacy peer. The second proposal at a one-slot limit ends in a closing 500.
+
+[The test](../tests/library/csharp/EarlyHintsChecks.cs) now supplies the application's own clock through ServerOptions. We can leave timers pending and still distinguish one tick early from equality. We can also fire the write timer while a continuation holds a three-byte request. The connection ends without writing the late reply, and the reservation returns only after the continuation finishes. [Restoring the old loop or restarting the final deadline](../evidence/check-early-hints.py) fails the corresponding check.
+
+## 246 · A full listener with nobody waiting
+
+Filling every slot is only half of [the test](../spec/SIMULATION.md). One poll passes with no queued client. The idle peer must stay. Then a client arrives and the next poll must make room for it while an admitted upload keeps its slot. Checking only the new GET would let a server that retires idle peers on every poll pass.
+
+The first switch and hint schedules sometimes waited for a flush that had already written every byte. The scripted stream inherited a flush that queued work on the real thread pool. Giving the simulated flush an explicit completion made it possible to count what reached each callback. We ran 5,000 seeds each for interim replies, duplex and switches twice with identical coverage counts. A separate 10,000 listener schedules admitted 45,002 peers. The four altered listeners and seven altered exchanges each failed the intended rule. These tests control the order of selected events on one thread. They leave real thread races and kernel behavior to separate checks.
+
+## 247 · Which operation failed?
+
+A buffered upload once reported a transport failure when we expected a body timeout. We had recorded only the final outcome. Even an error number and a timestamp would have left a question open. At the deadline, failing to set a socket timeout and failing to read can produce the same error. Our [policy](../spec/TEARDOWN.md#is-a-socket-error-enough-to-identify-a-body-timeout) gives them different outcomes.
+
+Lean proved why the operation matters. The [native test](../tests/library/rattle/README.md#which-upload-operation-failed) now captures it before the reader can replace the original error. Applying the deadline only to successful reads passed the native proof stages and failed 24 of 72 schedules. We kept the server behavior unchanged. The original observation still has no trace.
+
+## 248 · Can a Rattle handler send a hint before its reply?
+
+It can now. `Response::early_hints(link, next)` writes a 103 with that Link, flushes it and calls `next` for another hint or the final response. The rules are the ones C# and Blood already had: only Link fields, the whole hint checked before any byte goes out, at most 16 interim replies per request with a 100 Continue counted, one write budget from the first hint to the last flush, and nothing but the final reply for an HTTP/1.0 client. [One observer](../tests/library/early_hints.py) now runs against all three libraries, and [six altered Rattle builds](../evidence/check-rattle-hints.py) fail it.
+
+Pointing that observer at HTTP/1.0 found Blood sending both 103s to such a client. [#110](https://github.com/davidfowl/http11/issues/110) recorded it, and Blood and then C# changed their rule while this work was open: a dropped hint still spends a slot. Rattle follows the newer rule, and all three now give the same bytes apart from the date. Not done for Rattle: no Lean model of its hint loop, no virtual clock (the budget case waits in real time), and the altered builds use rustc, so only the unaltered build has a native verdict.
+
+## 249 · What do the three disagree on?
 
 Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies, with h11 and llhttp as outside opinions. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The outside opinions found the larger thing. All three servers took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. Go, nginx and h11 do not, and that spelling is a known disguise for smuggling.
 

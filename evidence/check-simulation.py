@@ -2,6 +2,7 @@
 
 Each altered build must fail with the message its change should cause.
 .NET timers count whole milliseconds, so a change of one tick alters nothing."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
@@ -28,9 +29,9 @@ CHANGES = {
     "report a byte after the end of an upload": ("src/csharp/HttpRequestBody.cs", "        if (IsComplete) return 0;\n",
         "        if (IsComplete) return 1;\n", "read the wrong bytes"),
     "never wake a reader that waits for the upload to end": ("src/csharp/HttpRequestBody.cs", "            pending?.TrySetResult();\n", "", "still open eight minutes"),
-    "send Early Hints to HTTP/1.0": (APPLICATION, "            while (legacyPeer && response.AfterHints != null) response = await response.AfterHints(token);\n", "",
+    "send Early Hints to HTTP/1.0": (APPLICATION, "if (!legacyPeer)", "if (true)",
         "hints for HTTP/1.0"),
-    "never send Early Hints": (APPLICATION, "                    SerializeHints(response);\n", "", "hints for HTTP/1.1"),
+    "never send Early Hints": (APPLICATION, "                        SerializeHints(response);\n", "", "hints for HTTP/1.1"),
     "never time a handler": (APPLICATION, "                lifetime.CancelAfter(options.HandlerTimeout);\n", "", "was cancelled after"),
     "never time a write": ("src/csharp/HttpResponseBody.cs", "        lifetime.CancelAfter(limit);\n", "", "a blocked reply was abandoned after"),
     "answer a request line before its fields arrive": (SERVER, "                var line = await RequestLine(true);\n",
@@ -39,40 +40,71 @@ CHANGES = {
 }
 
 
+HANDOFF = "src/csharp/ServerHandoff.cs"
+EXCHANGES = {
+    "unchanged exchanges": None,
+    "omit the grant": (SERVER, '                    await Write("HTTP/1.1 100 Continue\\r\\n\\r\\n");\n', "",
+        "missing or premature 100"),
+    "forget the slot spent on Continue": (APPLICATION,
+        "int remaining = options.MaxInterim - (continued ? 1 : 0);", "int remaining = options.MaxInterim;",
+        "wrong 103 sequence"),
+    "lose the request behind an upload": (SERVER, "if (close) return;", "if (close || expect) return;",
+        "lost pipeline successor"),
+    "finish duplex with unread input": (APPLICATION,
+        '            if (!input.IsComplete) throw new ApplicationFailure("Duplex producer left request content unread");\n',
+        "", "duplex terminal before upload completion"),
+    "close a successful tunnel": (HANDOFF, "if (handoff.Tunnel) output.Start(200, false);",
+        "if (handoff.Tunnel) output.Start(200, true);", "CONNECT switching head"),
+    "name a different protocol": (HANDOFF, 'output.Field("Upgrade", request.UpgradeProtocol!, 0);',
+        'output.Field("Upgrade", "other", 0);', "Upgrade switching head"),
+    "drop read-ahead on switch": (HANDOFF, "input.AsMemory(pos, end - pos)", "ReadOnlyMemory<byte>.Empty",
+        "handoff lost bytes"),
+}
+
+
 def run(change):
-    edit = CHANGES[change]
+    exchange = change in EXCHANGES
+    edit = EXCHANGES[change] if exchange else CHANGES[change]
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "http11"
         for part in ("src/csharp", "tests/library/csharp"):
             shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("bin", "obj"))
+        shutil.copy(ROOT / "global.json", copy)
         for part in ROOT.glob("Directory.*"):
             shutil.copy(part, copy)
         if edit:
             file, old, new, _ = edit
             text = (copy / file).read_text()
-            assert text.count(old) == 1, f"{change}: the original text moved"
+            if text.count(old) != 1:
+                raise ValueError(f"{change}: the original text moved")
             (copy / file).write_text(text.replace(old, new))
         build = subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers"],
                                cwd=copy / "tests/library/csharp", text=True, capture_output=True, timeout=300)
         if build.returncode:
             raise RuntimeError(build.stdout + build.stderr)
         checks = str(copy / "tests/library/csharp/bin/Release/net11.0/Checks.dll")
-        done = subprocess.run(["dotnet", checks, "simulation", "500"], text=True, capture_output=True, timeout=120)
-        if done.returncode == 0:
-            first = done.stdout
-            done = subprocess.run(["dotnet", checks, "schedule", "5000"], text=True, capture_output=True, timeout=120)
-            done.stdout = first + done.stdout
-        if done.returncode == 0:
-            first = done.stdout
-            done = subprocess.run(["dotnet", checks, "stream-schedule", "5000"], text=True, capture_output=True, timeout=120)
-            done.stdout = first + done.stdout
+        suites = [("exchange-schedule", 500)] if exchange else [
+            ("simulation", 500), ("schedule", 5000), ("stream-schedule", 5000)]
+        reports = []
+        for suite, count in suites:
+            done = subprocess.run(["dotnet", checks, suite, str(count)], text=True, capture_output=True, timeout=120)
+            reports.append(done.stdout)
+            if done.returncode:
+                break
     if not edit:
-        assert done.returncode == 0, done.stderr
-        return done.stdout.strip()
-    assert done.returncode == 1 and edit[3] in done.stderr, f"{change}: {done.returncode} {done.stderr} {done.stdout}"
+        if done.returncode:
+            raise AssertionError(done.stderr)
+        return "".join(reports).strip()
+    if done.returncode != 1 or edit[3] not in done.stderr:
+        raise AssertionError(f"{change}: {done.returncode} {done.stderr} {done.stdout}")
     return f"caught {change}: {done.stderr.strip().splitlines()[0][:200]}"
 
 
-with ThreadPoolExecutor(2) as pool:
-    for line in pool.map(run, CHANGES):
-        print(line, flush=True)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exchanges-only", action="store_true", help="limit this run to the exchange schedules")
+    args = parser.parse_args()
+    changes = EXCHANGES if args.exchanges_only else CHANGES | EXCHANGES
+    with ThreadPoolExecutor(2) as pool:
+        for line in pool.map(run, changes):
+            print(line, flush=True)

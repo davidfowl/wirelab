@@ -1,0 +1,109 @@
+using System.Net;
+using System.Net.Sockets;
+
+namespace Simulation;
+
+// The test build aliases only the transport types. Slot accounting, idle
+// selection, the parser, drain and shutdown still run in the server sources.
+public sealed class ScriptedSocket : IDisposable
+{
+    readonly Queue<ScriptedSocket> backlog = [];
+    readonly Queue<TaskCompletionSource<ScriptedSocket>> pending = [];
+    internal readonly ScriptedStream Stream = new();
+    internal bool FailNextAccept;
+    internal int Attempts, Accepts, Disposals, Retirements, Fin;
+    internal int Queued => backlog.Count;
+
+    // Metadata checked by RequireListener and the accepted socket setup.
+    public SocketType SocketType => SocketType.Stream;
+    public ProtocolType ProtocolType => ProtocolType.Tcp;
+    public bool Blocking { get; set; }
+    public bool NoDelay { get; set; }
+    public object GetSocketOption(SocketOptionLevel level, SocketOptionName name) =>
+        level == SocketOptionLevel.Socket && name == SocketOptionName.AcceptConnection ? 1 : 0;
+
+    internal ScriptedSocket Connect()
+    {
+        ObjectDisposedException.ThrowIf(Disposals != 0, this);
+        var peer = new ScriptedSocket();
+        while (pending.TryDequeue(out var accept))
+            if (accept.TrySetResult(peer)) return peer;
+        backlog.Enqueue(peer);
+        return peer;
+    }
+
+    public async ValueTask<ScriptedSocket> AcceptAsync(CancellationToken token)
+    {
+        Attempts++;
+        token.ThrowIfCancellationRequested();
+        if (FailNextAccept)
+        {
+            FailNextAccept = false;
+            throw new SocketException((int)SocketError.ConnectionAborted);
+        }
+        if (!backlog.TryDequeue(out var peer))
+        {
+            var next = new TaskCompletionSource<ScriptedSocket>();
+            pending.Enqueue(next);
+            using var cancel = token.UnsafeRegister(static (state, ct) =>
+                ((TaskCompletionSource<ScriptedSocket>)state!).TrySetCanceled(ct), next);
+            peer = await next.Task;
+        }
+        Accepts++;
+        return peer;
+    }
+
+    public bool Poll(int microseconds, SelectMode mode) =>
+        mode == SelectMode.SelectRead && microseconds == 0 ? Queued > 0 : throw new NotSupportedException();
+
+    public void Shutdown(SocketShutdown how)
+    {
+        if (how == SocketShutdown.Receive)
+        {
+            Retirements++;
+            Stream.End();
+        }
+        else if (how == SocketShutdown.Send) Fin++;
+        else throw new NotSupportedException();
+    }
+
+    public ValueTask<int> ReceiveAsync(Memory<byte> buffer, SocketFlags flags, CancellationToken token) =>
+        Stream.ReadAsync(buffer, token);
+
+    public void Dispose() => Disposals++;
+}
+
+sealed class ScriptedNetworkStream(ScriptedSocket socket, bool ownsSocket) : Stream
+{
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token) =>
+        socket.Stream.ReadAsync(buffer, token);
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token) =>
+        socket.Stream.WriteAsync(buffer, token);
+    public override Task FlushAsync(CancellationToken token) => socket.Stream.FlushAsync(token);
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && ownsSocket) socket.Dispose();
+        base.Dispose(disposing);
+    }
+    public override bool CanRead => true;
+    public override bool CanWrite => true;
+    public override bool CanSeek => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Flush() => throw new NotSupportedException();
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+}
+
+// The bound listener and the borrowed listener share the same backlog model.
+sealed class ScriptedListener : IDisposable
+{
+    internal static ScriptedSocket? Bound;
+    public ScriptedListener(IPAddress address, int port) => Bound = Server;
+    public ScriptedSocket Server { get; } = new();
+    public void Start(int backlog) { }
+    public void Stop() => Server.Dispose();
+    public void Dispose() { if (Server.Disposals == 0) Stop(); }
+}

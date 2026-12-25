@@ -15,6 +15,7 @@ case "${1:-native}" in
   *) exit 2 ;;
 esac
 python evidence/check-rattle-startup.py
+python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh
@@ -78,7 +79,9 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-rattle-read.py
+  python -u evidence/check-rattle-errors.py
   python -u evidence/check-refill.py
+  python -u verification/head_refill.py
   python -u evidence/check-native-grant.py --outbound
   src/rattle/bazel-bin/handler_checks --upload-upgrade
   python -u -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks
@@ -130,6 +133,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
+  python -u tests/server/simulation/listener.py --controls
   python -u evidence/check-simulation.py
   python -u evidence/check-request-deadline.py
   python -u evidence/check-read-publication.py
@@ -151,6 +156,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.hints.run tests/server/hints/blood/hints
   python -u tests/server/hints/clock.py
   python -u -m tests.server.hints.ir
+  python -u -m tests.library.early_hints blood rattle
+  python -u evidence/check-rattle-hints.py
   dotnet run --project tests/server/duplex -c Release
   dotnet build verification/inspect -c Release
   python -u verification/duplex_response.py
@@ -246,6 +253,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.startup
   python -m unittest tests.library.test_rattle_startup
   python -u -m tests.library.rattle_startup
+  python -u -m tests.library.head_timeline
   python -u -m tests.library.consumers
   python -u -m tests.library.separation
   python -u -m tests.library.isolation

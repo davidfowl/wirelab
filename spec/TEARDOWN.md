@@ -332,6 +332,15 @@ The application can act on that one extra byte. A test that only waits for the s
 
 **Which sample does the binary use?** We [traced the compiled reader](../evidence/REFILL.md) from each clock call to the branch that tests its result. In both native versions of `Phase::fill_buf`, every modeled successful refill uses the second observation to decide whether to return success. Lean rejects a change that keeps both calls but reloads the first value. This checks the return decision under the stated ABI and clock assumptions. The handler test above checks which bytes actually arrive.
 
+### Is a socket error enough to identify a body timeout?
+
+Suppose the body has 300 ms to arrive. The first two bytes of a four-byte upload arrived with the headers. The next operation fails with Linux `EAGAIN` at 300 ms. Which outcome should the server report?
+
+* **Setting the socket timeout failed.** Rattle reports `TransportFailed`. No read took place.
+* **The read failed.** Rattle checks the phase clock at completion. It reports `BodyTimeout` at equality. One nanosecond earlier it would report `TransportFailed`.
+
+This is a local choice under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). It applies after a live pre-check, with no forced shutdown. [Lean](../lean/ClockBridge.lean) proves that a classifier given just the error number and elapsed time cannot satisfy both rules (`operationMatters`). Given a result satisfying the translated Rattle clock contract, `failureAgreement` relates the modeled rule to debiting the gaps between successive events for any positive 64-bit budget. The operation and the timing of the sample are inputs to the proof. The [native experiment](../tests/library/rattle/README.md#which-upload-operation-failed) exercises those choices in the reader.
+
 ### What did the reference implementations contribute?
 
 These are source observations at the [pinned revisions](../evidence/sources.lock). The four engines use different timeout policies.

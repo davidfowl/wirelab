@@ -53,8 +53,11 @@ impl wire.Handler for App {
         // both observations, including a prior 100 outside the hint count.
         let post = std.bytes.eq(req.method.view_of(), b"POST")
         if post { assert std.bytes.eq(req.body.view_of(), b"abc") }
+        // RFC 9110 §15.2. An HTTP/1.0 client gets neither 100 nor 103.
+        // The callback index still advances, with no intervening flush.
         let grants: u64 = if post { 1 } else { 0 }
-        assert app.flushes.load(std.sync.Ordering.SeqCst) == grants + sent
+        let expected: u64 = if app.mode == "legacy" { 0 } else { grants + sent }
+        assert app.flushes.load(std.sync.Ordering.SeqCst) == expected
         let previous = app.callbacks.fetch_add(1, std.sync.Ordering.SeqCst)
         assert previous + 1 == sent && sent <= 2
         assert res.status == 200 && res.headers.len() == 0 && res.body.len() == 0

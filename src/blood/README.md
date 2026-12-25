@@ -47,7 +47,7 @@ impl wire.Handler for Page {
 }
 ```
 
-The callback runs after a complete flush. `sent` starts at one for each request. A prior 100 Continue counts toward `ServerOptions.max_interim` (1 through 16, default 16) but never advances `sent`. The original handler owns any streaming request reader. The callback receives the same request and can select a buffered or streaming final response. Hints cannot be used with CONNECT or a protocol switch.
+For HTTP/1.1 the callback runs after a complete flush. For an HTTP/1.0 request the server skips the 103 and runs the callback to obtain the final reply. `sent` counts proposals starting at one for each request, including suppressed hints. A prior 100 Continue counts toward `ServerOptions.max_interim` (1 through 16, default 16) but never advances `sent`. The original handler owns any streaming request reader. The callback receives the same request and can select a buffered or streaming final response. Hints cannot be used with CONNECT or a protocol switch.
 
 The worker waits for socket readiness. Callback work is cooperative. One `write_timeout_ms` budget covers the first hint through the last flush. A false return requests a closing 500 if time remains. An uncertain write stops output. Use only with clients and intermediaries that handle 103. [Rules, example exchange and checks](../../spec/EARLY-HINTS.md).
 

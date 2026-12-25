@@ -51,6 +51,7 @@ rattle_binary(
         "checks/body_budget.rs",
         "checks/eof.rs",
         "checks/handoff.rs",
+        "checks/hints.rs",
         "checks/outcomes.rs",
         "checks/pipeline.rs",
         "checks/request_body.rs",

@@ -69,7 +69,8 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     internal Func<CancellationToken, ValueTask<HttpResponse>>? AfterHints =>
         source as Func<CancellationToken, ValueTask<HttpResponse>>;
 
-    /// <summary>Send a 103 with a Link field. The server flushes this head before invoking next.
+    /// <summary>Send a 103 with a Link field. For HTTP/1.1 the server flushes this head before invoking next.
+    /// HTTP/1.0 suppresses the head but still invokes next and consumes one interim slot.
     /// Add other Link fields to Headers if needed. Return another hint or a final response from next.
     /// All hints, continuations and the final response share one write deadline.</summary>
     public static HttpResponse EarlyHints(string link, Func<CancellationToken, ValueTask<HttpResponse>> next)

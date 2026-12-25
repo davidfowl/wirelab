@@ -366,12 +366,16 @@ DOTNET_TieredCompilation=0 dotnet tests/library/csharp/bin/Release/net11.0/Check
 
 The [C# origin](../../spec/EARLY-HINTS.md) sends two 103s before the final status. The TCP test holds back work on the next response until the preceding head arrives.
 
+The same test takes library names. With `csharp blood rattle` it runs the gated GET, HEAD and POST exchange and an HTTP/1.0 request against each, and requires the same bytes from all three apart from the date. For Blood and Rattle it also runs the [fault cases](../server/hints/run.py) over a socket: bad or oversized hints, the count limit, a failed flush, HTTP/1.0 with two slots and with one, and for Rattle reuse and the shared write budget. The closing 500 differs only in its reason phrase, which Blood leaves empty. Build `tests/server/hints/blood/hints` and `src/rattle/bazel-bin/handler_checks` first. `RUST_CHECKS=/path/to/handler` with the name `rust` runs a rustc build of the Rattle host. [check-rattle-hints.py](../../evidence/check-rattle-hints.py) checks that the test fails on six altered Rattle builds.
+
 ```sh
 source env.sh
 dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll early-hints
 python -m tests.library.early_hints
 python evidence/check-early-hints.py
+python -m tests.library.early_hints blood rattle
+python evidence/check-rattle-hints.py
 lean lean/EarlyHints.lean
 ```
 
@@ -590,3 +594,57 @@ In an isolated run the 124 schedules and five transport checks passed. Both
 modes also passed ten repetitions of the idle case followed by a fresh GET.
 We reused the three-fault control above. The separate [busy-client and
 pressure observations](https://github.com/davidfowl/http11/issues/103) remain open.
+
+## Why did the next GET have no reply?
+
+An idle connection times out. The client opens a fresh connection, sends a GET
+and expects 200. In [#100](https://github.com/davidfowl/http11/issues/100)
+the client saw EOF instead. No clock samples or server outcomes survive from
+that run. A later success cannot explain it.
+
+The [Linux x86-64 trace](head_timeline.py) matches the client's local port
+to an accept in one worker. It stops at write shutdown because later reads
+discard data during teardown. This also avoids confusing the idle socket
+with a second socket that reused its descriptor.
+
+| What happened? | What distinguishes it? |
+|---|---|
+| Prompt GET after idle EOF | A new accept, a complete GET, a write and one completion. The client checks the 200 and its body. |
+| Early retirement control | A deliberate 30 ms budget closes the connection before the client sends within the normal 300 ms window. |
+| Delayed client | The 300 ms idle timeout elapses before the GET is sent. No request began. |
+| Late read return | The client sent promptly. We delay the worker's return from a successful read. It reports a header timeout without sending a response. |
+| Failed write | The server read the GET and attempted a response. The write returned EPIPE. |
+| Failed idle read | A completed request followed by EIO must not start a second handler. |
+| Interrupted idle read | Retry with less time remaining. The second GET succeeds. |
+| Stalled upload | The same incomplete four-byte upload produces a body timeout at expiry or a transport failure if the host returns EAGAIN early. |
+
+The tracer prints milliseconds relative to accept completion. The client
+can send before accept. It uses wall-clock timestamps and the requested
+socket timeout to check ordering. System calls are timestamped at entry,
+with accept and read errors adjusted by the recorded duration. The FIN
+marker means the server requested write shutdown. It cannot date a packet
+on the wire. The actual server uses a monotonic clock. The observer does
+not directly see the post-read sample. [Proof and limitations](../../evidence/REFILL.md#does-the-listener-use-the-checked-read).
+
+```sh
+source env.sh
+python evidence/check-head-timeline.py
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+python -m tests.library.head_timeline --json /tmp/http11-head-timeline.json
+python verification/head_refill.py
+```
+
+The [scripted tests](rattle/first_byte.rs) use a Rust compatibility build
+with a real listener slot on fresh and reused sessions. They check the
+unread input, handler calls, replies and all ten outcome counters. Three
+temporary builds discard a terminal result, retain a stale interruption or
+stop retrying interruptions. Each must fail its own named tests.
+
+All 18 native schedules passed at `8d14aa5` with handler SHA-256
+`e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`.
+In buffered mode the body timer was armed at 1.45 ms. EAGAIN at 312.76 ms
+led to BodyTimeout at 315.03 ms. In the controlled early return the timer
+was armed at 5.56 ms. EAGAIN at 6.30 ms led to TransportFailed at 6.57 ms.
+These are two possible outcomes for the same partial upload. An earlier
+[unexpected TransportFailed at `e73c938`](https://github.com/davidfowl/http11/issues/111)
+has no timing or error trace to identify the cause.

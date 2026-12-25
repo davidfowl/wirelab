@@ -218,8 +218,8 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
 pub trait Handler {
     fn handle(app: Self, req: Request, mut res: Response);
 
-    /// Called after a complete 103 flush. sent counts hints for this request,
-    /// excluding 100 Continue. Supply another hint or a final reply. Return
+    /// Called after a 103 flush or suppression for HTTP/1.0. sent counts
+    /// proposals, excluding 100 Continue. Supply a hint or final reply. Return
     /// false to fail the exchange. All callbacks share the write deadline.
     fn after_hints(_app: Self, _req: Request, _sent: u64, mut _res: Response) -> bool { false }
 
@@ -373,7 +373,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 hint_until = .Some(until)
                 begin_phase(mut exchange, .ResponseTimeout, until)
                 let allowed = if continued { options.max_interim - 1 } else { options.max_interim }
-                if req.connect || res.duplex_mode || !send_hints(peer, app, req.request, mut res, mut tx, allowed, until, flush)? {
+                let legacy = req.invitation == LEGACY_PEER
+                if req.connect || res.duplex_mode ||
+                    !send_hints(peer, app, req.request, mut res, mut tx, allowed, until, legacy, flush)? {
                     status = 500
                 }
             }

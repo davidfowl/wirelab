@@ -37,14 +37,16 @@ def free_port():
 
 
 class Server:
-    def __init__(self, command, workers=1, grace=5000, **short):
+    def __init__(self, command, workers=1, grace=5000, *, header_ms=None, diagnostics=None, **short):
         limits = [SHORT if name in short else LONG for name in ("header", "body", "write", "handoff")]
+        if header_ms is not None:
+            limits[0] = header_ms
         self.header_ms = limits[0]
         for _ in range(5):
             self.port = free_port()
             self.child = subprocess.Popen(
                 [*command, *map(str, (self.port, workers, grace, 3 * SHORT, *limits))],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostics, text=True, bufsize=1)
             self.lines, self.seen = queue.Queue(), Counter()
             threading.Thread(target=self.collect, args=(self.child.stdout, self.lines), daemon=True).start()
             # Another process can take the port before the adapter binds it.
