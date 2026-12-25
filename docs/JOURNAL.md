@@ -2437,3 +2437,9 @@ In [twenty native Rattle swaps](../bench/rollout/README.md#what-happened-on-nati
 The observer also needed a stronger rule. Matching zero handler calls to zero replies would let an initial process that served no ordinary traffic pass. The [replay](../bench/rollout/rattle/test_accounting.py) now requires actual work before the first swap, excludes the queued readiness marker from that check, and counts the last in-flight reply before comparing both generations. A timeout while connecting counts as an error but no longer inflates the refusal count.
 
 Each Rattle process owned its port. The [inherited-listener check](../spec/ACTIVATION.md) needs a separate guarantee. A request queued while the old process is gone must receive its reply on the same socket from the replacement. That remains open for native Rattle.
+
+## 220 · Which Go and Node.js CVEs do we already test for?
+
+We [listed 40 published records](../evidence/cves/go.md) for Go net/http, the Node.js server and llhttp. 37 apply to a server with no proxy, HTTP/2 or TLS. Most parser records land on a test we already had. One test sends every byte value in a field name. Another breaks every line ending. Between them they answer most of the header and delimiter records. Three records do not apply: cookie counting, a JavaScript prototype crash and a reentrant parser call.
+
+Five rows have no test, and four issues now track them. They sit at the edge of the parser: a space inside a `Content-Length`, trailing white space on a framing field, CR LF in a field that a handler writes, and an idle connection while slots are free. Go's source names no CVE ids, so those ids are from memory and the file says so. We read the fixes at the pinned commits and ran none of the upstream tests.
