@@ -2178,3 +2178,17 @@ One pending task per connection was enough. Dropping the handler wrapper saved 1
 At [66fa798](https://github.com/davidfowl/http11/commit/66fa798) we removed the C# check after a response write. A cancelled HEAD reached the next handler. By [791fba7](https://github.com/davidfowl/http11/commit/791fba7) a separate cancellation check before dispatch hid the difference. Both builds passed all 32 tests.
 
 We kept the preloaded successor and [checked the exchange outcome too](../evidence/check-response-deadline.py). The altered server reported the cancelled HEAD as completed. The correct one reported cancellation. A test about the first response had been relying on what happened to the second request.
+
+## 188 · When must a refund be visible?
+
+Three clients held nine bytes of a twelve-byte upload budget. We made the fourth upload fail after the server had read its three bytes. Every new request then saw three bytes free. Did the host see the same balance when the server reported the failure?
+
+In one [altered C# build](../evidence/check-slot-loss.py), the reporter saw zero. Moving the refund until just after the callback left the next request and final balance unchanged. In another build the host heard twice about one failure. A counter of completed requests caught neither mistake.
+
+We added the observation at the callback to [the model](../tla/README.md#can-a-reporter-cost-a-listener-slot) and the [listener check](../tests/library/README.md#c-slots-after-an-unexpected-error). Deleting that observation lets the late refund pass TLC. The unmodified cleanup path passed eight injected failures with a reporter that returned and eight with one that threw. The probe injects faults in temporary copies before dispatch. A handler still using the body after cancellation has a [different lifetime](../spec/CONNECTIONS.md#what-if-the-handler-outlives-its-deadline).
+
+## 189 · Four connections, three workers
+
+All four TCP connections opened. Only three clients received 100 Continue. The fourth waited until another upload finished. We had deliberately retired one worker after its first connection in [temporary Blood and native Rattle builds](../spec/WORKER-RECOVERY.md). One successful health check would have missed the change.
+
+The original listeners served four simultaneous uploads again after all four response producers failed partway through their replies. A fatal application assertion or panic ended the whole process. The test parent restarted it on the same port and checked all four slots. This shows recovery after a restart. It leaves open what happens to connections queued during replacement.
