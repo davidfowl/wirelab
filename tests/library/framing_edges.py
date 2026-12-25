@@ -53,6 +53,15 @@ CASES = [
     ("space after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5 \r\n", BODY), 200, BODY),
     ("tab after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5\t\r\n", BODY), 200, BODY),
     ("space after chunked", "CVE-2019-15606", post(b"Transfer-Encoding: chunked \r\n", b"5\r\n01234\r\n0\r\n\r\n"), 200, BODY),
+    # An empty list element in Transfer-Encoding. The differential fuzzer found
+    # all three servers accepting these (#88). Go, nginx and h11 refuse them.
+    ("a comma after chunked", "RFC 9112 §6.1", post(b"Transfer-Encoding: chunked,\r\n", b"5\r\n01234\r\n0\r\n\r\n"), 400, None),
+    ("a comma before chunked", "RFC 9112 §6.1", post(b"Transfer-Encoding: ,chunked\r\n", b"5\r\n01234\r\n0\r\n\r\n"), 400, None),
+    ("an empty Transfer-Encoding line before chunked", "RFC 9112 §6.1",
+     post(b"Transfer-Encoding:\r\nTransfer-Encoding: chunked\r\n", b"5\r\n01234\r\n0\r\n\r\n"), 400, None),
+    ("an empty Transfer-Encoding line after chunked", "RFC 9112 §6.1",
+     post(b"Transfer-Encoding: chunked\r\nTransfer-Encoding: \r\n", b"5\r\n01234\r\n0\r\n\r\n"), 400, None),
+    ("CHUNKED in capitals", "RFC 9112 §7", post(b"Transfer-Encoding: CHUNKED\r\n", b"5\r\n01234\r\n0\r\n\r\n"), 200, BODY),
     ("vertical tab after chunked", "CVE-2019-15606", post(b"Transfer-Encoding: chunked\x0b\r\n", b"5\r\n01234\r\n0\r\n\r\n"), 400, None),
     ("space before the colon", "CVE-2019-15606", post(b"Content-Length : 5\r\n", BODY), 400, None),
     ("chunked with a length", "CVE-2019-15606", post(b"Transfer-Encoding: chunked\r\nContent-Length: 5\r\n", b"5\r\n01234\r\n0\r\n\r\n"), 400, None),

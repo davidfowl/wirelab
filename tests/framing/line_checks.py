@@ -6,8 +6,9 @@ from tests.direct_checks import POST, TE, NEXT, DIRECT, server
 from tests.client.client_pipeline import process,peer,result
 from tests.client.responses import ADDR, DIRECT_CLIENTS, OK, request
 
-# Keep a quoted extension and a payload containing CRLF in the positive case.
-LINES=[b'3;x="a,b"',b'a\r\n',b'0;fin',b'X-Test: ok',b'']
+# Keep a payload containing CRLF in the positive case. No chunk extension:
+# a server refuses those (spec/FRAMING.md). extension_checks covers the clients.
+LINES=[b'3',b'a\r\n',b'0',b'X-Test: ok',b'']
 END=b'\r\n'
 def body(ends):
     return b''.join(x+y for x,y in zip(LINES,ends))

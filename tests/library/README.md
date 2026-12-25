@@ -156,6 +156,8 @@ Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and em
 
 Run `python -m tests.library.cve_public` to send the [CVE regressions that only ran on the fixtures](../../evidence/CVE-MATRIX.md) to the public examples: line endings, chunk delimiters, folded lines, trailer limits, coding lists and unused bodies. `python evidence/check-cve-public.py` requires eleven altered C# servers to fail it. The module lists the records it cannot show and one [recorded difference](https://github.com/davidfowl/http11/issues/109).
 
+Run `python -m tests.fuzz.differential --seed 1 --cases 4000` to send generated and damaged requests to all three servers and compare every reply. [The fuzzer's notes](../fuzz/README.md) say what it compares and what it has found. `python evidence/check-fuzz.py` requires it to catch seven altered C# parsers within that budget.
+
 Run `python -m tests.library.response_injection` to check that a handler [cannot split a response](../../spec/RESPONSE-FIELDS.md#can-a-handler-split-a-response) with a control byte in a field. `python evidence/check-response-injection.py` removes the check from each library and requires the test to fail.
 
 Run `python -m tests.library.idle_slots` to check that a new client gets in when [idle clients hold every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). `python evidence/check-idle-slots.py` rebuilds C# and Blood with five faults each, and Rattle with four using rustc. Both 10 ms variants must fail the [early retirement check](../../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon).

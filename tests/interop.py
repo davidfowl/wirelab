@@ -106,7 +106,7 @@ def check(port, chunks):
     with socket.create_connection(("127.0.0.1",port), timeout=8) as sock:
         sock.sendall(b"POST /echo HTTP/1.1\r\n" + host +
                      b"Transfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n"
-                     b"3;part=a\r\na\x00b\r\n1\r\n\xff\r\n0\r\nX-End: yes\r\n\r\n" + get)
+                     b"3\r\na\x00b\r\n1\r\n\xff\r\n0\r\nX-End: yes\r\n\r\n" + get)
         with sock.makefile("rb") as stream:
             for body in [b"a\0b\xff", b"ok\n"]:
                 status = stream.readline()

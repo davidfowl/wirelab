@@ -63,6 +63,11 @@ def chunked(body, target=b"/echo"):
     return post(TE, body, target)
 
 
+def extension(line):
+    """One chunk whose size line carries this extension."""
+    return chunked(b"5" + line + b"\r\n01234\r\n0\r\n\r\n")
+
+
 def trailer(lines):
     return chunked(b"5\r\n01234\r\n0\r\n" + lines + b"\r\n")
 
@@ -108,7 +113,7 @@ CASES = [
     ("CVE-2025-22871", "CR CR LF after a chunk size", chunked(b"5\r\r\n01234\r\n0\r\n\r\n"), BAD),
     ("CVE-2025-22871", "CR then a letter after a chunk size", [chunked(b"5\r!")], BAD),
     ("CVE-2025-22871", "NUL LF after a chunk size", chunked(b"5\0\n01234\r\n0\r\n\r\n"), BAD),
-    ("CVE-2025-22871", "a chunk extension with a quoted comma", chunked(b'5;x="a,b"\r\n01234\r\n0;fin\r\n\r\n'), ECHO),
+    ("CVE-2025-22871", "a chunk extension with a quoted comma", chunked(b'5;x="a,b"\r\n01234\r\n0;fin\r\n\r\n'), BAD),
 
     # CVE-2025-43859. h11 skipped any two bytes after chunk data. Both must be CR LF, also
     # when the data itself ends in CR LF. The server must refuse without waiting for more.
@@ -161,7 +166,8 @@ CASES = [
     # member counts. chunked must come once and last. A coding we cannot decode before it
     # gets 501. Fixture: tests/framing/transfer_checks.py.
     ("CVE-2022-32213", "chunked in mixed case", coded(b"cHuNkEd"), ECHO),
-    ("CVE-2022-32213", "empty list members around chunked", coded(b", chunked ,"), ECHO),
+    # Refused since the differential fuzzer showed that Go, nginx and h11 refuse it (#88).
+    ("CVE-2022-32213", "empty list members around chunked", coded(b", chunked ,"), BAD),
     ("CVE-2022-32213", "chunked is not the last coding", coded(b"chunked, gzip"), BAD),
     ("CVE-2022-32213", "chunked, identity", coded(b"chunked, identity"), BAD),
     ("CVE-2022-32213", "a coding we cannot decode before chunked", coded(b"gzip, chunked"), [(501, None)]),
@@ -185,9 +191,9 @@ CASES = [
     ("CVE-2024-1135", "chunked on two lines", coded(b"chunked", b"chunked"), BAD),
     ("CVE-2024-1135", "chunked on two lines in different case", coded(b"Chunked", b"cHUNKED"), BAD),
     ("CVE-2024-1135", "chunked, then gzip on a second line", coded(b"chunked", b"gzip"), BAD),
-    ("CVE-2024-1135", "gzip, then chunked on a second line", coded(b"gzip", b"chunked"), [(501, None)]),
+    ("CVE-2024-1135", "gzip, then chunked on a second line", coded(b"gzip", b"chunked"), BAD),
     ("CVE-2024-1135", "chunked, gzip, chunked on three lines", coded(b"chunked", b"gzip", b"chunked"), BAD),
-    ("CVE-2024-1135", "an empty line value, then chunked", coded(b"", b"chunked"), ECHO),
+    ("CVE-2024-1135", "an empty line value, then chunked", coded(b"", b"chunked"), BAD),
     ("CVE-2024-1135", "a second Transfer-Encoding spelled in lower case",
      post(b"Transfer-Encoding: chunked\r\ntransfer-encoding: identity\r\n", CHUNKS), BAD),
     ("CVE-2024-1135", "a length between two Transfer-Encoding lines",
@@ -199,7 +205,7 @@ CASES = [
     # Fixture: tests/server/drain_checks.py.
     ("CVE-2022-22720", "an unused body with a length", post(b"Content-Length: 3\r\n", b"abc", b"/missing"), [(404, MISSING), (200, HELLO)]),
     ("CVE-2022-22720", "an unused chunked body with a trailer",
-     chunked(b"3;x=y\r\nabc\r\n0\r\nX-Test: ok\r\n\r\n", b"/missing"), [(404, MISSING), (200, HELLO)]),
+     chunked(b"3\r\nabc\r\n0\r\nX-Test: ok\r\n\r\n", b"/missing"), [(404, MISSING), (200, HELLO)]),
     ("CVE-2022-22720", "an unused body with a wrong byte after chunk data", chunked(b"3\r\nabcX", b"/missing"), BAD),
     ("CVE-2022-22720", "an unused body with a broken trailer", chunked(b"3\r\nabc\r\n0\r\nBad trailer\r\n\r\n", b"/missing"), BAD),
     ("CVE-2022-22720", "an unused body with a bad chunk size", chunked(b"z\r\nabc\r\n0\r\n\r\n", b"/missing"), BAD),
@@ -210,12 +216,35 @@ CASES = [
     ("CVE-2022-22720", "an unused body cut inside a chunk", [chunked(b"3\r\nab", b"/missing"), EOF], BAD),
     ("CVE-2022-22720", "an unused body cut before its last chunk", [chunked(b"3\r\nabc\r\n", b"/missing"), EOF], BAD),
     ("CVE-2022-22720", "an unused body cut inside its trailer", [chunked(b"3\r\nabc\r\n0\r\nX-Test: ok\r\n", b"/missing"), EOF], BAD),
+    # CVE-2025-55315. The advisory says only "request smuggling". The pinned Kestrel
+    # has the fix behind a switch: it used to skip a chunk extension up to the next
+    # line end, and now parses it strictly or refuses it. These are the inputs of its
+    # own tests, RejectsInvalidChunkExtensions and AllowsValidChunkExtensions in
+    # test/InMemory.FunctionalTests/ChunkedRequestTests.cs. We read them and did not
+    # run Kestrel. By default Kestrel now refuses every extension, also a well-formed
+    # one, and so do we. Its second list passes there only with a compatibility switch.
+    *[("CVE-2025-55315", f"chunk extension {line!r} is refused", extension(line), BAD)
+      for line in (b";\rxx", b";\nxx", b"; ", b";;;", b" ;", b";a,", b";a\n", b";a\r", b";hello world")],
+    *[("CVE-2025-55315", f"well-formed chunk extension {line!r} is refused too", extension(line), BAD)
+      for line in (b";a=b;b=c", b"; a=b", b";novalue", b";a;b", b";novalue;a=b", b";a=b;novalue", b';a=""',
+                   b';a="hello world"', b';a="a\\"b"', b" ;a=b")],
+    ("CVE-2025-55315", "a lone LF ends an extension in a first write", [HEAD + TE + b"\r\n1;\n", b"t"], BAD),
+
+    # CVE-2026-88092. The advisory names no cause, and we could not find one. The
+    # pinned Kestrel has one more smuggling fix behind a switch: it closes after a
+    # request with both a length and chunked, where it used to keep the connection
+    # (CloseConnectionAfterProcessingContentLengthPlusChunkedRequest in the same file).
+    # Tying that fix to this record is our reading. We refuse such a request outright.
+    ("CVE-2026-88092", "chunked with a length and keep-alive",
+     post(TE + b"Connection: keep-alive\r\nContent-Length: 7\r\n", CHUNKS), BAD),
+    ("CVE-2026-88092", "a length, then chunked", post(b"Content-Length: 5\r\n" + TE, CHUNKS), BAD),
+    ("CVE-2026-88092", "a zero length with chunked", post(b"Content-Length: 0\r\n" + TE, CHUNKS), BAD),
 ]
 
 # CVE-2023-30589, continued. Stop a write right after each CR of a valid request. The
 # server must wait. A byte that is not LF then gets a 400. The real LF gets the echo.
 # The CR inside the chunk data is data, so only the echo row uses that one.
-WIRE = chunked(b'3;x="a,b"\r\na\r\n\r\n0;fin\r\nX-Test: ok\r\n\r\n')
+WIRE = chunked(b'3\r\na\r\n\r\n0\r\nX-Test: ok\r\n\r\n')
 DATA_CR = WIRE.index(b"a\r\n\r\n") + 2
 for cut in [i + 1 for i, byte in enumerate(WIRE) if byte == 13]:
     place = f"after CR at byte {cut}"

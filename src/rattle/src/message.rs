@@ -236,6 +236,7 @@ pub fn read_head_reporting<R: BufRead>(
     let mut canonical: Option<&[u8]> = None;
     let mut preferences = crate::codings::Chain::new();
     let mut coding = crate::codings::Chain::new();
+    let mut coded = false;
     let mut close = false;
     let mut empty_options = 0;
     let mut empty_protocols = 0;
@@ -285,6 +286,17 @@ pub fn read_head_reporting<R: BufRead>(
             "transfer-encoding" => {
                 // RFC 9112 §6.1. HTTP/1.0 has no transfer codings.
                 if legacy { return None; }
+                // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
+                // empty element is refused. `chunked,` and an extra empty line are
+                // known disguises for smuggling, and Go, nginx and h11 refuse them
+                // too. Found by the differential fuzzer (#88).
+                if response_to.is_none() && value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
+                    return None;
+                }
+                // One Transfer-Encoding line only, as in Go and nginx. Codings spread
+                // over several lines are a way to show two servers two framings (#88).
+                if response_to.is_none() && coded { return None; }
+                coded = true;
                 coding.push(value)?
             }
             "expect" if response_to.is_none() && !legacy => expectations.push(value)?,
@@ -409,6 +421,12 @@ pub(super) struct Chunks {
     remaining: usize,
     after_data: bool,
     pub(super) too_large: bool,
+    // A server refuses every chunk extension. RFC 9112 §7.1.1 says to
+    // ignore those it does not know, and no client we know sends one.
+    // Kestrel refuses them by default since its smuggling fix
+    // (CVE-2025-55315), and we have no old clients to keep working (#74).
+    // Our client still reads them in a response.
+    pub(super) plain: bool,
     // The trailer section was past its size or line limit.
     pub(super) over_fields: bool,
 }
@@ -416,7 +434,7 @@ pub(super) struct Chunks {
 impl Chunks {
     pub(super) fn new(limit: usize) -> Self {
         Self { raw: Vec::new(), overhead: CHUNK_OVERHEAD, remaining: limit,
-               after_data: false, too_large: false, over_fields: false }
+               after_data: false, too_large: false, plain: false, over_fields: false }
     }
 
     pub(super) fn next<R: BufRead>(&mut self, reader: &mut R) -> Option<usize> {
@@ -424,6 +442,7 @@ impl Chunks {
         // requires a separate CRLF exactly here. Accept zero line bytes.
         if self.after_data && !line(reader, &mut self.raw, 2)? { return None; }
         if !line(reader, &mut self.raw, LINE_WIRE)? { return None; }
+        if self.plain && !self.raw.iter().all(u8::is_ascii_hexdigit) { return None; }
         // RFC 9112 §7.1.1, CVE-2024-22019. Count the size line and both
         // delimiters separately from the decoded byte budget.
         self.overhead = self.overhead.checked_sub(self.raw.len() + 4)?;
@@ -458,12 +477,16 @@ pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> 
 }
 
 pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize) -> Option<Trailers> {
-    pump_reporting(r, h, out, limit, &mut false)
+    pump_as(r, h, out, limit, &mut false, false)
 }
 
-/// As pump_bounded. `over` is set when the trailer section was refused
-/// only for its number of lines or total size.
+/// The server's pump. `over` is set when the trailer section was refused
+/// only for its number of lines or total size. Chunk extensions are refused.
 pub fn pump_reporting<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize, over: &mut bool) -> Option<Trailers> {
+    pump_as(r, h, out, limit, over, true)
+}
+
+fn pump_as<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize, over: &mut bool, server: bool) -> Option<Trailers> {
     if h.unsupported || h.too_large || (h.mode == Mode::Fixed && h.size > limit) { return None; }
     match h.mode {
         Mode::Empty | Mode::Switch => {}
@@ -479,6 +502,7 @@ pub fn pump_reporting<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &
         }
         Mode::Chunks => {
             let mut chunks = Chunks::new(limit);
+            chunks.plain = server;
             loop {
                 let count = chunks.next(r)?;
                 if count == 0 { return read_trailers(r, over); }

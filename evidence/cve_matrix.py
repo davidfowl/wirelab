@@ -35,6 +35,12 @@ LIBRARY = {
     **dict.fromkeys(("line", "pending-cr", "payload", "fold", "trailers", "chain", "duplicates", "drain"),
                     ["tests/library/cve_public.py"]),
 }
+# Records the index gives no rule. The pinned Kestrel source and its tests supplied
+# one for each (#74). The test file says how sure each attribution is.
+BY_RECORD = {
+    "CVE-2025-55315": ["tests/library/cve_public.py"],
+    "CVE-2026-88092": ["tests/library/cve_public.py"],
+}
 # Server rules the public servers cannot show. The fixture test stays the only one.
 NO_PUBLIC = dict.fromkeys(
     ("range-quota", "range-number"),
@@ -78,7 +84,7 @@ def plan():
         tests = [row["regression"]] if row["regression"] else []
         tests += [t for t in (row.get("library_regression"),
                               (row["component_proof"] or {}).get("library_regression")) if t]
-        tests += LIBRARY.get(rule, [])
+        tests += LIBRARY.get(rule, []) + BY_RECORD.get(uid, [])
         tracked[uid] = dict(source=row["source_markdown"], tests=tests, unshown=NO_PUBLIC.get(rule),
                             reason=OTHER_ROLE.get(rule) or (None if tests else "the index names no rule or test"))
     wider = {}

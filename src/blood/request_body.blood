@@ -26,6 +26,20 @@ priv fn require_time(until: u64) needs { std.sys.Clock } fails { std.sys.IoError
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
 }
 
+// Whether a chunk size line is hex digits and nothing else.
+// A server refuses every chunk extension. RFC 9112 §7.1.1 says to
+// ignore those it does not know, and no client we know sends one.
+// Kestrel refuses them by default since its smuggling fix
+// (CVE-2025-55315), and we have no old clients to keep working (#74).
+// Our client still reads extensions in a response, so only the server's
+// readers ask this.
+priv fn plain_size(line: [u8]) -> bool {
+    for c in line {
+        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)) { return false }
+    }
+    true
+}
+
 // Shared by buffered and incremental input. RFC 9112 §7.1.1,
 // CVE-2024-22019. Charge size lines and delimiters to their own budget.
 priv fn next_chunk(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut scratch: std.bytes.Bytes, mut overhead: u64, until: u64) -> Option<u64> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
@@ -61,6 +75,7 @@ priv fn read_part(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCur
             // chunk, including when the handler switches to draining.
             if cursor.after_data && bounded_line(peer, mut rx, mut cursor.scratch, until, 0, .None)? != 0 { return .Failed }
             let .Some(n) = next_chunk(peer, mut rx, mut cursor.scratch, mut cursor.overhead, until)? else { return .Failed }
+            if !plain_size(cursor.scratch.view_of()) { return .Failed }
             if n == 0 {
                 // Never expose fields from a partial trailer section.
                 let tail = Incoming { capture: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }

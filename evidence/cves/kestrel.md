@@ -60,6 +60,8 @@ These are named so the next reader does not search for them again. All ids are f
 
 No new gap. The rows that apply map to tests we already have: the `Host` checks, the byte-by-byte chunk extension test, the chunk delimiter test and the close and deadline tests.
 
+**Since this screen (#74):** the pinned Kestrel source shows the fix for CVE-2025-55315. It refuses every chunk extension unless a switch is set, and parses them strictly with it. All three of our servers now refuse every extension too, and [cve_public.py](../../tests/library/cve_public.py) sends the 19 inputs of Kestrel's own tests. For CVE-2026-88092 we found no stated cause. The pinned source has one more smuggling fix behind a switch, closing after a request with both a length and `chunked`, and we tied that rule to the record as our reading. We refuse such a request. What follows was written before that.
+
 Two things remain open, and neither is a missing test. The causes of CVE-2025-55315 and CVE-2026-88092 are still unconfirmed. Someone with access to the Microsoft advisories and the aspnetcore commit history should check my recollection of the first and find the cause of the second. Until then the ledger rows should stay as they are.
 
 The pinned Kestrel now refuses all chunk extensions by default, and we accept valid ones. That is a difference in policy to decide on, not a bug.

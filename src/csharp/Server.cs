@@ -182,6 +182,8 @@ sealed partial class Wire
     Mode payloadMode;
     int payloadLeft, payloadBudget, chunkBudget;
     bool afterChunk;
+    // Set once this side has read a request head. A client never sets it.
+    bool servingRequest;
     Trailer[]? payloadEnd;
 
     void BeginPayload(Mode mode, int size)
@@ -212,6 +214,14 @@ sealed partial class Wire
             // RFC 9112 §7.1.1, CVE-2024-22019 (evidence/METADATA.md).
             chunkBudget -= line.Length + 4;
             if (chunkBudget < 0) throw new InvalidDataException();
+            // A server refuses every chunk extension. RFC 9112 §7.1.1 says to
+            // ignore those it does not know, and no client we know sends one.
+            // Kestrel refuses them by default since its smuggling fix
+            // (CVE-2025-55315), and we have no old clients to keep working (#74).
+            // Our client still reads them in a response.
+            if (servingRequest)
+                foreach (byte digit in line.Span)
+                    if (!char.IsAsciiHexDigit((char)digit)) throw new InvalidDataException();
             payloadLeft = Chunk(line.Span);
             if (payloadLeft == 0)
             {
@@ -442,7 +452,7 @@ sealed partial class Wire
                 used = Quota.Debit(used);
                 List<HttpField>? headers = app.CaptureHeaders ? [] : null;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
-                bool authorization = false, proxyAuthorization = false;
+                bool authorization = false, proxyAuthorization = false, coded = false;
                 var chain = new TransferChain();
                 var preferences = new TransferChain();
                 for (int count = 0; ; count++)
@@ -494,12 +504,23 @@ sealed partial class Wire
                             // RFC 9112 §6.1. HTTP/1.0 has no transfer codings. Treat the
                             // framing as faulty.
                             if (legacy) throw new InvalidDataException();
+                            // One Transfer-Encoding line only, as in Go and nginx. Codings spread
+                            // over several lines are a way to show two servers two framings (#88).
+                            if (coded) throw new InvalidDataException();
+                            coded = true;
+                            // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
+                            // empty element is refused. `chunked,` and an extra empty line are
+                            // known disguises for smuggling, and Go, nginx and h11 refuse them
+                            // too. Found by the differential fuzzer (#88).
+                            foreach (var element in value.Split(','))
+                                if (element.AsSpan().Trim(" \t").IsEmpty) throw new InvalidDataException();
                             chain.Push(value);
                             break;
                     }
                 }
                 close |= negotiation.Closing;
                 var coding = chain.Finish();
+                servingRequest = true;
                 var mode = Policy.Select(Role.Request, coding, length < 0 ? Length.Absent : Length.Valid);
                 // HTTP/1.0 did not require Host.
                 if (host == null)

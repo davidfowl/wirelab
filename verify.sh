@@ -254,6 +254,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.cve_public
   python -u -m tests.library.legacy
   python -u -m tests.library.response_injection
+  python -u -m tests.fuzz.differential --seed 1 --cases 4000
+  python -u evidence/check-fuzz.py
   python -u evidence/check-response-injection.py
   python -u evidence/check-framing-edges.py
   python -u evidence/check-cve-public.py

@@ -468,3 +468,12 @@ Both callers receive 200 and the bytes `ok`. Only the second exchange accounts f
 | Failed read, cancellation, invalid framing or expired exchange | Fail and retire | No further processing |
 
 Neither a late 100 nor a duplicate starts a second writer. Each still uses a slot. A 417 goes to the application with no automatic retry. These rules depend on what the reader has observed. Bytes in flight can cross the timeout. See the [proof boundary and controls](../evidence/EXPECT.md#waiting-in-the-public-clients) and [thirteen portable schedules](../conformance#waiting-for-100-continue).
+
+## What about a client that stalls halfway through a request?
+
+The idle rule above only closes a connection that has sent nothing of its next request. A client that sends half a head and stops keeps its slot until the head deadline, 10 s. We decided not to close such a connection early for a waiting client ([#77](https://github.com/davidfowl/http11/issues/77)).
+
+- **The time is already short.** nginx waits 60 s for a head and Apache 20 to 40 s. Cutting ours short would gain a waiting client a few seconds.
+- **It can hurt honest clients.** A client on a slow link that is halfway through its head looks the same as an attacker.
+
+What remains exposed: one address can still open every slot and stall on each. C# holds 16,384 connections, Blood and Rattle 1,024. The defense is a limit per client address, which nginx and Apache deployments use and we do not have yet ([#112](https://github.com/davidfowl/http11/issues/112)).

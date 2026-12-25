@@ -17,7 +17,9 @@ pub struct RequestBody<'a, T = TcpStream> {
 impl<'a, T: TimedRead> RequestBody<'a, T> {
     pub(super) fn new(source: Phase<'a, T>, head: &message::Head, limit: usize) -> Self {
         let length = if head.mode == Mode::Chunks { None } else { Some(head.size) };
-        Self { source, length, left: length.unwrap_or(0), chunks: message::Chunks::new(limit),
+        let mut chunks = message::Chunks::new(limit);
+        chunks.plain = true;
+        Self { source, length, left: length.unwrap_or(0), chunks,
             trailers: if length == Some(0) { Some(Vec::new()) } else { None }, failed: false }
     }
 

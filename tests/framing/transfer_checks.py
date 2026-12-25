@@ -25,15 +25,19 @@ def sequences():
                 for cut,token in zip(cuts,tokens[1:]):
                     if cut: lines.append(token)
                     else: lines[-1]+=b' ,\t'+token
-                yield fields(lines),status
+                # One Transfer-Encoding line only (spec/FRAMING.md).
+                yield fields(lines),status if len(lines)==1 else 400
     for value in [b'',b', ,',b'chunked;x=1',b'x;=x,chunked',b'x;a,chunked',
                   b'x;a=,chunked',b'x;a="unterminated,chunked',b'x;a="a"b,chunked',
                   b'x;a="trailing\\',b'chunked gzip',b','*17+CHUNK]:
         yield fields([value]),400
-    yield fields([b','*8, b','*7+CHUNK]),200
-    yield fields([b','*8, b','*8+CHUNK]),400
+    # Empty list elements are refused, on one line or two.
+    yield fields([b','*8, b','*7+CHUNK]),400
+    yield fields([b','+CHUNK]),400
+    yield fields([CHUNK+b','],),400
     yield fields([EXT,CHUNK])+b'Content-Length: 0\r\n',400
-    yield fields([b'custom;param=""',CHUNK]),501
+    yield fields([b'custom;param=""',CHUNK]),400
+    yield fields([b'custom;param="", '+CHUNK]),501
 
 def listener(port):
     for count,(headers,status) in enumerate(sequences(),1):

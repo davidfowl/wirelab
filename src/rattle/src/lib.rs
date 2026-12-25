@@ -713,7 +713,13 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "400 Bad Request");
             }
             if message::unsupported_major(&line) {
-                return self.reject(reader.get_mut(), "505 HTTP Version Not Supported");
+                // RFC 9110 §15.6.6. Say why, as C# and the fixtures do. The
+                // differential fuzzer found this reply empty here (#88).
+                let head = date::start("505 HTTP Version Not Supported")?;
+                let body = if line.starts_with(b"HEAD ") { "" } else { "HTTP/1.1 required\n" };
+                let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
+                output.write_all(format!("{head}Connection: close\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\n{body}").as_bytes()).ok()?;
+                return output.flush().ok();
             }
             let mut over = false;
             let Some(h) = message::read_head_reporting(&mut head, &line, None, supported, &mut over) else {

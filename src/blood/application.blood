@@ -441,7 +441,12 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         if status != 0 {
             settle(app, mut exchange, refusal(exchange, status))
             reply_start(mut tx, status, true)
-            tx.push_str("Content-Length: 0\r\n\r\n")
+            if status == 505 {
+                // RFC 9110 §15.6.6. Say why, as C# and the fixtures do. The
+                // differential fuzzer found this reply empty here (#88).
+                tx.push_str("Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n")
+                if !req.head_only { tx.push_str("HTTP/1.1 required\n") }
+            } else { tx.push_str("Content-Length: 0\r\n\r\n") }
             let until = hint_until ?? deadline(options.write_timeout_ms)
             transmit(peer, tx, until)?
             finish_write(until, flush)?

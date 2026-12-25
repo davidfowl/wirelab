@@ -57,13 +57,15 @@ def servers():
             splits=0
             for last in (False,True):
                 for ext in cases():
-                    ok=bool(GRAMMAR.fullmatch(ext))
+                    # A server refuses every extension, also one the grammar
+                    # allows (spec/FRAMING.md). Only our clients read them.
+                    ok=ext==b''
                     check(port,ext,last,ok)
                     count[ok]+=1
-                for i in range(len(body(COMPLEX,last))+1):
-                    check(port,COMPLEX,last,True,i)
+                for i in range(len(body(b'',last))+1):
+                    check(port,b'',last,True,i)
                     splits+=1
-            print(port,count[1],'valid extensions retained payload and next response,',count[0],'invalid closed,',splits,'split schedules')
+            print(port,count[1],'plain size lines retained payload and next response,',count[0],'extensions refused and closed,',splits,'split schedules')
 
 def clients():
     with socket.create_server(ADDR) as listener:

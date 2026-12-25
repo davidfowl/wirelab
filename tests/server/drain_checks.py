@@ -5,7 +5,7 @@ from tests.direct_checks import DIRECT, NEXT, TE, server
 
 START=b'POST /unused HTTP/1.1\r\nHost: local.test\r\n'
 FIXED=b'Content-Length: 3\r\n\r\nabc'
-CHUNKS=TE+b'3;x=y\r\nabc\r\n0\r\nX-Test: ok\r\n\r\n'
+CHUNKS=TE+b'3\r\nabc\r\n0\r\nX-Test: ok\r\n\r\n'
 
 def check(port):
     for body in [FIXED, CHUNKS]:

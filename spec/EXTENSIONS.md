@@ -1,5 +1,7 @@
 # When does a chunk extension end?
 
+**Servers no longer accept them.** Since December 2026 all three servers refuse every chunk extension in a request ([framing rules](FRAMING.md#what-about-values-that-almost-parse)). The grammar and proofs below still govern our clients, which read extensions in a response, and the shared size-line parser.
+
 [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1)
 allows extensions on every chunk, including the last one. Ignore
 unrecognized extensions after parsing their syntax. The direct readers

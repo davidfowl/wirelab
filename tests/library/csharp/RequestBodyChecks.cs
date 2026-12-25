@@ -9,7 +9,7 @@ sealed class RequestBodyChecks(byte[] bytes, int width) : TestConnection(bytes, 
     const string Post = "POST / HTTP/1.1\r\nHost: test\r\n";
     const string Chunked = Post + "Transfer-Encoding: chunked\r\n\r\n";
     const string Fixed = Post + "Content-Length: 3\r\n\r\n";
-    const string Chunks = "1;x=y\r\na\r\n2\r\nbc\r\n0\r\nX-End: yes\r\n\r\n";
+    const string Chunks = "1\r\na\r\n2\r\nbc\r\n0\r\nX-End: yes\r\n\r\n";
     const string Next = "GET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
 
     static void Require(bool ok)

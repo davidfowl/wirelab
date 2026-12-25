@@ -76,7 +76,7 @@ def observe(command, case):
                 if case.expect:
                     response(reader, 100)
                 expect_event(proc, "head")
-                sock.sendall(b"1;x=y\r\na" if case.chunked else b"a")
+                sock.sendall(b"1\r\na" if case.chunked else b"a")
                 expect_event(proc, "first")
                 if case.action == "stop":
                     # The client waits for the final response. Draining here would stall.

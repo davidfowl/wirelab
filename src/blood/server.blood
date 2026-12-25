@@ -33,6 +33,7 @@ priv fn bounded_line(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut dst: std.byte
 
 // A value of Incoming.invitation that no Expect field can produce.
 priv const LEGACY_PEER: u64 = 3
+priv const SERVER_PEER: u64 = 4
 
 // For an HTTP/1.0 request: 1 for a field we refuse, 2 for one we ignore.
 priv fn legacy_field(line: [u8]) -> u64 {
@@ -44,6 +45,27 @@ priv fn legacy_field(line: [u8]) -> u64 {
     0
 }
 
+// Whether this line is a Transfer-Encoding field with an empty list element.
+// RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
+// empty element is refused. `chunked,` and an extra empty line are
+// known disguises for smuggling, and Go, nginx and h11 refuse them
+// too. Found by the differential fuzzer (#88).
+priv fn empty_coding(line: [u8]) -> bool {
+    let i: u64 = 0
+    while i < line.len && line[i] != 58 { i += 1 }
+    if !same(line[0..i], "transfer-encoding") { return false }
+    let seen = false
+    i += 1
+    while i < line.len {
+        if line[i] == 44 {
+            if !seen { return true }
+            seen = false
+        } else if line[i] != 32 && line[i] != 9 { seen = true }
+        i += 1
+    }
+    !seen
+}
+
 // Which once-only request field this line holds, as a bit, or 0.
 priv fn once_bit(line: [u8]) -> u64 {
     let i: u64 = 0
@@ -52,6 +74,8 @@ priv fn once_bit(line: [u8]) -> u64 {
     if same(name, "content-length") { return 1 }
     if same(name, "authorization") { return 2 }
     if same(name, "proxy-authorization") { return 4 }
+    // One Transfer-Encoding line only, as in Go and nginx (#88).
+    if same(name, "transfer-encoding") { return 8 }
     0
 }
 
@@ -107,7 +131,9 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
             // request record cannot grow, because the IR proofs pin code
             // that builds it. An HTTP/1.0 request ignores Expect, so the
             // expectation state is free to carry this (#108).
-            if legacy { req.invitation = LEGACY_PEER }
+            // Every other request is marked as read by a server, for the
+            // body reader below, which our client shares.
+            req.invitation = if legacy { LEGACY_PEER } else { SERVER_PEER }
             req.chunked = mode == .Chunks
             return 0
         }
@@ -115,6 +141,7 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
             // RFC 9110 §8.6 lets a server accept equal lengths in a list or
             // on two lines. nginx and Go refuse any repeat, and so do we. Two
             // sets of credentials are refused too: one value, one reader (#104).
+            if empty_coding(buf.view_of()) { return 400 }
             let single = once_bit(buf.view_of())
             if single != 0 {
                 if once / single % 2 == 1 { return 400 }
@@ -162,6 +189,8 @@ priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
             left = rx.len()
         } else if req.chunked {
             let .Some(n) = next_chunk(peer, mut rx, mut scratch, mut overhead, until)? else { return 400 }
+            // This reader also serves our client, which takes extensions.
+            if req.invitation != 0 && !plain_size(scratch.view_of()) { return 400 }
             // The zero chunk starts the trailer section (RFC 9112 §7.1). Require
             // its final blank line before reuse, even with no fields. CVE-2023-46589,
             // spec/TRAILERS.md. A trailer error ends this exchange.
