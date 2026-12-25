@@ -1,0 +1,13 @@
+using System.Runtime;
+
+// Snapshot counters outside the original timed block. The process-wide
+// totals may overlap each other and the thread's work.
+readonly record struct Interval(int Gen0, int Gen1, int Gen2, long Pause, long Methods, long Jit)
+{
+    public static Interval Read() => new(
+        GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2),
+        GC.GetTotalPauseDuration().Ticks, JitInfo.GetCompiledMethodCount(), JitInfo.GetCompilationTime().Ticks);
+
+    public string Since(Interval start) =>
+        $"{Gen0-start.Gen0},{Gen1-start.Gen1},{Gen2-start.Gen2},{Pause-start.Pause},{Methods-start.Methods},{Jit-start.Jit}";
+}

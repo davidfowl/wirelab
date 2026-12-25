@@ -53,7 +53,7 @@ def prepare_probe(folder):
                             '    else RequestProbe.Run();'))
 
 
-def build(work):
+def build(work, prepare=prepare_probe):
     for name, revision in REVISIONS.items():
         root = work / name
         root.mkdir()
@@ -63,7 +63,7 @@ def build(work):
         archive = subprocess.check_output(["git", "archive", revision, *paths], cwd=ROOT)
         subprocess.run(["tar", "-x", "-C", root], input=archive, check=True)
         if name == "base":
-            prepare_probe(root / PROBE)
+            prepare(root / PROBE)
         project = PROBE if name == "base" else Path("src/csharp/Http11")
         subprocess.run(["dotnet", "build", project, "-c", "Release", "-v:q", "--disable-build-servers"],
                        cwd=root, check=True, timeout=180)
@@ -85,7 +85,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def execute(work, label, tier, batch, listing=None):
+def launch(work, label, tier, batch, listing=None):
     output = work / ("signal" if label == "repeat" else label) / "out"
     env = dict(os.environ, REUSE=str(batch))
     for key in ("DOTNET_TieredCompilation", "COMPlus_TieredCompilation"):
@@ -96,7 +96,11 @@ def execute(work, label, tier, batch, listing=None):
         env.update(DOTNET_JitDisasm="*MoveNext*", DOTNET_JitStdOutFile=str(listing))
     data = subprocess.check_output(["dotnet", "AllocationProbe.dll", "--request-bodies"],
                                    cwd=output, env=env, text=True, timeout=120)
-    rows = list(csv.DictReader(io.StringIO(data)))
+    return list(csv.DictReader(io.StringIO(data)))
+
+
+def execute(work, label, tier, batch, listing=None):
+    rows = launch(work, label, tier, batch, listing)
     expected = {(str(t), mode) for t in range(1, 6) for mode in ("reader", "buffered")}
     if len(rows) != 10 or {(r["trial"], r["mode"]) for r in rows} != expected:
         raise ValueError("Expected five trials for each handler")
