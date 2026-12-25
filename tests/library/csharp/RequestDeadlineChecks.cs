@@ -11,7 +11,7 @@ static class RequestDeadlineChecks
 
     // The second read owns its destination until released. Return normal bytes
     // even after cancellation, including a complete pipelined successor.
-    sealed class Peer(string prefix, string suffix) : TestConnection(Encoding.ASCII.GetBytes(prefix))
+    sealed class Peer(string prefix, string suffix, bool inline = false) : TestConnection(Encoding.ASCII.GetBytes(prefix))
     {
         public readonly TaskCompletionSource Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource<Task> Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -23,6 +23,7 @@ static class RequestDeadlineChecks
         {
             if (++Reads == 1) return Read(bytes.Span);
             if (Reads != 2) throw new InvalidDataException("Unexpected transport read");
+            if (inline) return Encoding.ASCII.GetBytes(suffix + Next, bytes.Span);
             Pending.SetResult();
             var server = await Release.Task;
             int count = Encoding.ASCII.GetBytes(suffix + Next, bytes.Span);
@@ -167,6 +168,80 @@ static class RequestDeadlineChecks
                                 : (outcome == ExchangeOutcome.Completed ? 2 : 0);
             Require(metrics[outcome] == wanted, $"Expected {wanted} {outcome}, got {metrics[outcome]}");
         }
+    }
+
+    // Give the application one byte before moving the clock. In one case
+    // the next pull can finish inline from read-ahead. In the other, even
+    // starting the second transport read at expiry would be a mistake.
+    static async Task Entry(bool ready, Budget budget, int offset)
+    {
+        const string prefix = Head + "Content-Length: 3\r\n\r\na";
+        using var peer = new Peer(ready ? prefix + "bc" + Next : prefix, "bc", inline: true);
+        var metrics = new ServerMetrics();
+        var options = new ServerOptions
+        {
+            Metrics = metrics,
+            BodyTimeout = TimeSpan.FromSeconds(budget == Budget.Handler ? 7 : 3),
+            HandlerTimeout = TimeSpan.FromSeconds(budget == Budget.Body ? 7 : 3)
+        };
+        var calls = new List<string>();
+        byte[] dst = "????"u8.ToArray();
+        bool stopped = false, completed = false, cancelled = false;
+        const long origin = 127;
+        AppContext.SetData(Clock, origin);
+
+        async ValueTask<HttpResponse> Pull(HttpRequest request, HttpRequestBody body, CancellationToken token)
+        {
+            calls.Add(request.Target);
+            if (request.Target == "/next") return new HttpResponse(204);
+            Require(await body.ReadAsync(dst.AsMemory(0, 1)) == 1 && dst[0] == 'a', "Missing first byte");
+            AppContext.SetData(Clock, origin + 3 * TimeSpan.TicksPerSecond + offset);
+            try
+            {
+                Require(await body.ReadAsync(dst.AsMemory(1)) == 2, "Wrong remaining count");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { stopped = true; }
+            completed = body.IsComplete;
+            return new HttpResponse(200);
+        }
+
+        try { await HttpServer.ServeConnectionAsync(peer, options, Pull); }
+        catch (OperationCanceledException) { cancelled = true; }
+        if (offset >= 0)
+        {
+            Require(peer.Reads == 1, "Started expired transport read");
+            Require(dst.AsSpan().SequenceEqual("a???"u8), "Published expired buffered bytes");
+            Require(stopped && cancelled && !completed, "Missing expiry at pull");
+            Require(calls is ["/first"] && peer.Writes == 0, "Reused expired connection");
+            var cause = budget == Budget.Handler ? ExchangeOutcome.HandlerTimeout : ExchangeOutcome.BodyTimeout;
+            Require(metrics[cause] == 1, "Wrong timeout cause");
+        }
+        else
+        {
+            Require(peer.Reads == (ready ? 1 : 2), "Wrong refill count");
+            Require(!stopped && !cancelled && completed && dst.AsSpan().SequenceEqual("abc?"u8), "Lost timely data");
+            Require(calls is ["/first", "/next"] && metrics[ExchangeOutcome.Completed] == 2,
+                "Missing successor");
+            var replies = peer.Output.Split("HTTP/1.1 ");
+            Require(replies.Length == 3 && replies[1].StartsWith("200 OK\r\n") && replies[2].StartsWith("204 "),
+                "Wrong response order");
+        }
+    }
+
+    public static async Task CheckEntry()
+    {
+        var failures = new List<string>();
+        int count = 0;
+        foreach (bool ready in new[] { false, true })
+        foreach (var budget in new[] { Budget.Body, Budget.Handler, Budget.Tie })
+        foreach (int offset in new[] { -1, 0, 1 })
+        {
+            try { await Entry(ready, budget, offset).WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (Exception e) { failures.Add($"ready={ready} budget={budget} offset={offset} {e.Message}"); }
+            count++;
+        }
+        if (failures.Count != 0) throw new InvalidDataException(string.Join(Environment.NewLine, failures));
+        Console.WriteLine($"{count} pull entry schedules passed");
     }
 
     public static async Task CheckClock()

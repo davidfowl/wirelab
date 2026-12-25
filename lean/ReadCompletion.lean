@@ -31,6 +31,37 @@ def timely (elapsed limit : Int) : List Nat → Option Bool
 theorem deadline (elapsed limit : Int) :
     timely elapsed limit comparison = some (decide (elapsed < limit)) := by rfl
 
+-- The extractor resolves the field loads and validates both targets.
+-- Keep the constant, branch instructions and displacements from the CIL.
+-- Mode.Fixed is 1. blt.s skips the pre-wait check only for unread input.
+-- ble.s is the altered build that also skips it on an empty buffer.
+def preWait (mode pos stop : Int) : List Nat → Option Bool
+  | [0x17, 0x33, 14, 0x32, 6] => some (decide (mode ≠ 1 ∨ pos ≥ stop))
+  | [0x17, 0x33, 14, 0x31, 6] => some (decide (mode ≠ 1 ∨ pos > stop))
+  | _ => none
+
+theorem skipOnlyBuffered (mode pos stop : Int) :
+    preWait mode pos stop branches = some false ↔ mode = 1 ∧ pos < stop := by
+  simp [preWait, branches]
+
+-- Normal continuation right after the token guard. Match the same
+-- CheckBodyClock method as at entry, before testing the byte count.
+def checksTime : List Nat → Bool
+  | [0x07, 0x28, a,b,c,d] => decide ([a,b,c,d] = clockMethod)
+  | _ => false
+
+theorem publication : checksTime postClock = true := by rfl
+
+-- Compare the old two-sample decision and the one-sample decision at
+-- the same publication instant. This requires a monotone clock and
+-- unchanged limit. We do not infer elapsed time from a handler's work.
+theorem bufferedDecision (first last limit : Int) (mono : first ≤ last) :
+    (timely first limit comparison = some true ∧ timely last limit comparison = some true) ↔
+    (checksTime postClock = true ∧ timely last limit comparison = some true) := by
+  rw [deadline, deadline, publication]
+  simp
+  omega
+
 -- The public reader shares the smaller budget. An entire final gap
 -- counts even when the last read returns normally without a timer signal.
 theorem completion (prior : List Nat) (last body handler : Nat) (cancelled : Bool) :
@@ -87,4 +118,7 @@ example : permits false [] = some true ∧ permits true [] = some true := by dec
 #print axioms deadline
 #print axioms completion
 #print axioms exactPrefix
+#print axioms skipOnlyBuffered
+#print axioms publication
+#print axioms bufferedDecision
 end ReadCompletion
