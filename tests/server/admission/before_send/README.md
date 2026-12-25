@@ -1,0 +1,33 @@
+# Could the client already see EOF before sending?
+
+[Issue #150](https://github.com/davidfowl/http11/issues/150) follows [the idle interval experiment](../busy_gap). The ordinary .NET 11 example exposes no timestamp for a worker's retirement decision. A client can still observe whether its socket has reached EOF before it starts the next GET.
+
+## Reproduce on Linux
+
+Choose two different CPUs in the current affinity mask and a fresh output directory. Build before entering the network namespace. If namespaces are unavailable, run each command separately with exclusive access to port 18096.
+
+```sh
+source env.sh
+dotnet build examples/csharp -c Release
+python -m unittest tests.server.admission.before_send.test_run
+python tools/netns.py python -m tests.server.admission.before_send.control
+python tools/netns.py python -m tests.server.admission.before_send.run --keep ../scratch/paired --cpus 1 3
+python -m tests.server.admission.before_send.run --replay ../scratch/paired > paired.jsonl
+python tools/netns.py python -m tests.library.idle_slots csharp
+python -m tests.server.admission.busy_gap.report
+```
+
+The [control](control.py) leaves the first response unread, fills the other 127 slots, then admits another client within the original one-second idle limit. On c02c0ac admission took 92.41 ms. The oldest client verified its 200, paused, saw EOF with MSG_PEEK, sent the GET anyway 30.196 ms after verification and received EOF. This demonstrates an observable ordering. The earlier worker decision and the arrival time of the FIN remain unmeasured.
+
+## Does the observation change the workload?
+
+Each block uses the ordinary server with the same process meter. Run plain and observed whole GETs with separate CPUs and then a shared CPU. Reverse the order in the next block. All 128 clients issue an initial GET and 40 follow-ups. The first follow-up is immediate. The others request 30 ms sleeps. A waiter starts after 200 ms. The one-second limit for idle admission does not apply while clients are busy.
+
+| Server revision | Incumbent replies | Waiter replies | Waiter range (ms) | Peeks | Longest peek (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [a40e526](results/a40e526.jsonl) | 41,984 | 8 | 1,000.609–1,035.900 | 20,480 | 55.636 |
+| [c02c0ac](results/c02c0ac.jsonl) | 41,984 | 8 | 997.770–1,047.823 | 20,480 | 16.304 |
+
+All peeks would have blocked. On a40e526 the longest observation fell inside a 91.808 ms pause. This window includes scheduling. The observer can perturb timing. Client process CPU includes the driver, while server counters include the runtime and meter. Aggregate worker wait cannot attribute a delay to a specific socket. These samples do not explain the six historical failures or close [#4](https://github.com/davidfowl/http11/issues/4).
+
+The client temporarily switches to nonblocking mode and restores its timeout. A pending read leaves open the possibility of a close before the send. A socket error may be consumed by the probe. Data, errors and EOF are reported separately and make the observed workload fail. The [replay](run.py) checks each sample between the preceding sleep (or first reply) and the attempt. It rejects EOF followed by a verified reply. This assumes one outstanding GET and no unsolicited responses. The published summaries and hashes identify launches. Full validation needs the raw capture directory.
