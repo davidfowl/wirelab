@@ -1,0 +1,54 @@
+namespace ceiling
+
+struct App {
+    entered: std.sync.Atomic<u64>,
+    release: std.sync.WaitFlag,
+}
+
+// Hold every exchange open once its request is complete. `/respond` first
+// sends the largest response head, so its buffer is held as well.
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        let path = req.path.view_of()
+        if std.bytes.eq(path, b"/entered") {
+            let count = app.entered.load(std.sync.Ordering.SeqCst)
+            res.body.push_str("$count")
+        } else if std.bytes.eq(path, b"/upload") {
+            let size = req.body.len()
+            res.body.push_str("$size")
+        } else if std.bytes.eq(path, b"/large") {
+            res.body.resize(1048576, 98)
+        } else if std.bytes.eq(path, b"/respond") {
+            for i in 0..90 {
+                let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                field.name.push_str("X-Pad")
+                for j in 0..700 { field.value.push_byte(114) }
+                res.headers.push(move field)
+            }
+            res.stream = .Some(wire.Stream {})
+        } else {
+            let _ = app.entered.fetch_add(1, std.sync.Ordering.SeqCst)
+            let _ = app.release.wait_cancel(.None)
+        }
+    }
+
+    fn produce(app: App, _req: wire.Request, write: [u8] -> bool) -> bool {
+        if !write(b"a") { return false }
+        let _ = app.entered.fetch_add(1, std.sync.Ordering.SeqCst)
+        app.release.wait_cancel(.None)
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 2 && args.len() != 3 { return 2 }
+        let hour: u64 = 3600000
+        let app = App { entered: std.sync.Atomic.new<u64>(0), release: std.sync.WaitFlag.new() }
+        wire.listen(wire.ServerOptions {
+            port: std.num.parse_u16(args[0]) ?? 0, workers: std.num.parse_u16(args[1]) ?? 0, backlog: 1024,
+            max_body_bytes: if args.len() == 3 { std.num.parse_u64(args[2]) ?? 0 } else { 1 }, header_timeout_ms: hour, body_timeout_ms: hour, write_timeout_ms: hour,
+        }, app)?
+        0
+    }
+}

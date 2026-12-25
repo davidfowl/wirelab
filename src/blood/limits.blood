@@ -6,6 +6,11 @@ priv const MAX_FIELDS: u64 = 100
 priv const MAX_LINE_BYTES: u64 = 8192
 priv const MAX_SECTION_BYTES: u64 = 65536
 priv const MAX_BODY_BYTES: u64 = 16777216
+// The runtime keeps freed blocks up to 32 MiB in the heap of the thread that
+// used them. A larger block is mapped and goes back when it is dropped. Only
+// the pages we write take memory. See spec/CONNECTIONS.md.
+priv const LARGE_BODY_BYTES: u64 = 262144
+priv const MAPPED_BODY_BYTES: u64 = 35651584
 priv const MAX_CHUNK_OVERHEAD: u64 = 1048576
 priv const MAX_WORKERS: u64 = 1024
 priv const MAX_TIMEOUT_MS: u64 = 2147483647
