@@ -142,7 +142,7 @@ sequenceDiagram
 
 | Public entry | Charge and release | Boundary |
 | --- | --- | --- |
-| [C# ListenAsync](../src/csharp/HttpServer.cs) | [Compare-exchange](../src/csharp/RequestBodyBudget.cs) and scoped disposal in [Session](../src/csharp/Server.cs) | `MaxBufferedBodyBytes` is shared per listener. Separate `ServeConnectionAsync` calls have separate counters. One `BodyBudget` can span any number of listeners and calls. |
+| [C# ListenAsync](../src/csharp/HttpServer.cs) | [Compare-exchange](../src/csharp/RequestBodyBudget.cs) and release or transfer of the reservation in [Session](../src/csharp/Server.cs) | `MaxBufferedBodyBytes` is shared per listener. Separate `ServeConnectionAsync` calls have separate counters. One `BodyBudget` can span any number of listeners and calls. |
 | [Blood listen](../src/blood/listener.blood) | Shared weighted semaphore and [deferred return](../src/blood/application.blood) | `max_buffered_body_bytes` spans scoped workers. A `RequestBodyBudget` spans every listener and protocol started through it. |
 | [Rattle Server](../src/rattle/src/lib.rs) | Atomic checked subtraction and a guard released on drop | `max_buffered_body_bytes` spans calls using that Server, including `serve_connection`. |
 
@@ -179,7 +179,9 @@ The reservation is address space, so it counts against `ulimit -v` and against a
 
 A C# deadline ends the exchange. It cannot stop the handler. Suppose a handler ignores its cancellation token and waits forever with a 16 MiB body. The server used to close the connection and return the charge while the handler still held the bytes. Repeated requests could fill memory with the budget reading as free.
 
-A charge now has two holders. The exchange holds it until the last write. The application holds it while a handler or response producer is running. The budget gets the bytes back when both have let go.
+The exchange holds the charge through the last write. The application needs it while a handler or response producer is running. The budget gets the bytes back when both finish. This is a local resource policy.
+
+The C# server uses one slot per connection. A producer can only start after its handler returns. When either suspends, the server records the original task. A cancelled wait can finish first. In that case [cleanup](../src/csharp/Server.cs) hands the refund to a [continuation](../src/csharp/ServerApplication.cs) that observes the task, including a late fault. An inline call skips the slot. This [saves 152 managed bytes](../bench/csharp/request_cost/hosted/README.md#what-does-the-handler-wrapper-cost) per nonempty buffered request in the inline probe.
 
 | Moment | Connection | Budget |
 |---|---|---|
@@ -188,6 +190,10 @@ A charge now has two holders. The exchange holds it until the last write. The ap
 | The handler never returns | Closed | Charged for the life of the process |
 
 The last row is deliberate. A leaking handler now causes 503 for new uploads instead of unlimited memory use, and requests without a body still run. Monitor the free bytes and fix the handler. A body that the application stores after its handler returns is outside this rule, because the server cannot see it.
+
+**Why a correct counter can still refund too early.** Give a handler three bytes out of four. After cancellation, one byte should remain free. Returning all three is a valid counter operation and still satisfies conservation. [Lean](../lean/BodyBudget.lean) exhibits that case in `Lifetime.counterAlone`. The separate `Lifetime.refunds` theorem counts refunds over any finite history of serial operations on one reservation. The count is zero while the exchange or an observed pending task owns the bytes, and exactly one after both finish.
+
+Run `python conformance/check.py --lean`. Crediting the bytes at cleanup while a task runs, or losing the deferred refund, breaks the lifetime proof. Conservation survives both changes. The model assumes cleanup follows the final transport operation and settlement means the original task's completion was observed. It cannot prove that the C# code follows those steps, that a handler eventually returns or that the scheduler runs a continuation. [The implementation checks](../tests/library/README.md#one-request-body-budget-for-several-c-servers) test both orders of completion. With overlapping handlers the single slot would be insufficient.
 
 Kestrel avoids the question by [awaiting the application](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L700) without a handler deadline. This is from reading its source. Blood and Rattle call the handler on the connection's own worker, so the exchange cannot end first.
 

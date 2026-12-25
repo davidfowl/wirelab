@@ -50,6 +50,30 @@ def check_exact_fit(work):
     print("Keeping an empty slice preserved the bytes. Lean rejected the cursor at drained.")
 
 
+def check_lifetime(work):
+    """Keep the ledger arithmetic intact and change only when the refund occurs."""
+    model = (work / "BodyBudget.lean").read_text()
+    controls = {
+        "Early": (".cleanup => (.continuation, n)", ".cleanup => (.returned, n+1)"),
+        "Lost": ("(.continuation, n), .settle => (.returned, n+1)",
+                 "(.continuation, n), .settle => (.returned, n)"),
+    }
+    for name, (old, new) in controls.items():
+        if model.count(old) != 1:
+            raise RuntimeError(f"Missing {name} refund transition")
+        changed = work / f"{name}Refund.lean"
+        changed.write_text(model.replace(old, new))
+        result = subprocess.run(["lean", changed.name], cwd=work, text=True, timeout=240,
+                                env=dict(os.environ, LEAN_PATH=str(work)),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        claims = dict(re.findall(r"'BodyBudget\.([\w.]+)' depends on axioms: \[(.*?)\]", result.stdout))
+        if (result.returncode != 1 or result.stdout.count("error:") != 1
+                or "sorryAx" not in claims.get("Lifetime.refunds", "")
+                or "conserved" not in claims or "sorryAx" in claims["conserved"]):
+            raise RuntimeError(f"Unexpected {name} refund result\n" + result.stdout)
+        print(f"{name} refund broke lifetime but preserved the abstract counter proof.")
+
+
 def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, action, handoff, server_handoff, upgrade):
     def compile_module(name):
         result = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"],
@@ -131,6 +155,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
         shutil.copyfile(ROOT / "lean" / (name + ".lean"), work / (name + ".lean"))
         compile_module(name)
     check_exact_fit(work)
+    check_lifetime(work)
     shutil.copyfile(upgrade, work / "UpgradeAdapter.lean")
     compile_module("UpgradeAdapter")
     shutil.copyfile(HERE / "UpgradeControl.lean", work / "UpgradeControl.lean")
