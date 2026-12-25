@@ -1,7 +1,9 @@
 """Controls for the native short-receive experiment. No tracer required."""
+from contextlib import contextmanager
 import unittest
+from unittest.mock import patch
 
-from bench.idle_fin.gap_trace import GET, LAST, Inconclusive, check_short, requests
+from bench.idle_fin.gap_trace import GET, LAST, Inconclusive, check_short, measure, requests
 from tests.library.head_timeline import Event
 
 ARM = Event(0, "armed", 100_000)
@@ -53,6 +55,20 @@ class GapTrace(unittest.TestCase):
             replay(initial=RETRY, fallback=DIRECT)
         with self.assertRaisesRegex(Inconclusive, "prompt"):
             replay(sent=150)
+
+    def test_wire_timeout_is_distinct_from_missing_shutdown_trace(self):
+        @contextmanager
+        def missing_shutdown(*args, **kwargs):
+            yield ("127.0.0.1", 1), "synthetic"
+            raise TimeoutError("missing worker shutdown trace")
+
+        with patch("bench.idle_fin.gap_trace.trace", missing_shutdown), \
+                patch("bench.idle_fin.gap_trace.exercise", return_value=(1, [])) as client:
+            with self.assertRaises(Inconclusive):
+                measure(None, 1)
+            client.side_effect = TimeoutError("missing response")
+            with self.assertRaises(TimeoutError):
+                measure(None, 1)
 
     def test_trace_loss_is_inconclusive(self):
         good = fixture(DIRECT, RETRY)

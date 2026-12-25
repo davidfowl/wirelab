@@ -2873,3 +2873,11 @@ Polling first added 64 polls to 64 serial GETs. Trying one short receive first r
 [Lean](../lean/IdlePoll.lean) checks how the waits share one deadline. The [compiled reader check](../evidence/REFILL.md#can-a-short-receive-extend-the-head-deadline) still rejected a reader using its old clock sample after a read. Neither check predicts the proxy's choice of socket.
 
 Two broader checks remain open. [#139](https://github.com/davidfowl/http11/issues/139) still received 400 where the test expected 501. Under build load a C# client waited 1,015.849 ms against the 1,000 ms admission target. On a separate retry it took 14 ms to admit the new client after a reply, then busy client 70 saw EOF on follow-up 9. Its next send started 83.68 ms after the previous reply and 172.48 ms after the previous send. We lack the server timestamps to attribute this failure. [#4](https://github.com/davidfowl/http11/issues/4) stays open.
+
+## 278 · Does waiting once save work?
+
+We tried a short receive to avoid a poll on prompt requests. [Six persistent connections](../bench/idle_fin/results/gaps) showed the cost of getting that prediction wrong. At a 300 ms gap, separate CPUs, median switches per GET rose from 1.50 to 2.50. In a separate trace the short wait saved one call on each of 12 requests and cost two extra on each of nine. That makes six more calls overall. The crossover depends on how often clients pause.
+
+A reviewer then fed the counter a trace with the same events in the wrong order. The totals still agreed. The [ordered check](../bench/idle_fin/gap_trace.py) now checks the first timer and the path to each successful read. Delaying one nominal 100 ms send until 115.49 ms moved it onto the fallback path. The target time alone cannot tell us what the worker did.
+
+We kept the current policy with a budget of one short expiry per empty head. The mixed workload still costs more switches. Sustained CPU and latency remain open under [#9](https://github.com/davidfowl/http11/issues/9). The [direct checks](../bench/idle_fin/results/gaps/reuse.jsonl) also recorded another C# reset at idle expiry. The repeat passed without establishing the cause.

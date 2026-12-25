@@ -124,3 +124,7 @@ taskset -c 2 python -m bench.idle_fin.run --before "$original" --after "$prompt"
 # Repeat with the same CPU for both processes.
 taskset -c 2 python -m bench.idle_fin.run --before "$original" --after "$prompt" --server-cpu 2 --pairs 8 --batches 96
 ```
+
+## When does the extra wake matter?
+
+[Mixed gaps, the wait budget and raw results](results/gaps) compare the three native builds across 6,048 verified replies. At 110, 160 and 300 ms between requests we saw about one additional context switch per GET. The [ordered trace check](gap_trace.py) also catches two implementations with the same number of calls in a different order.

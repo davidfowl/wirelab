@@ -50,7 +50,7 @@ def requests(events, count):
         if event.name not in {"poll", "ready", "armed", "EAGAIN", "read"}:
             raise Inconclusive(f"unexpected event {event}")
         if event.name == "read":
-            path = events[start:index+1]
+            path = events[start:index + 1]
             names = [e.name for e in path]
             if names.count("poll") != names.count("ready"):
                 raise Inconclusive("unpaired readiness event")
@@ -91,8 +91,17 @@ def check_short(paths, rows):
 def measure(binary, cycles, check=False):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        with trace(binary, root, clients=1) as (address, digest):
-            port, rows = exercise(address, cycles)
+        complete = False
+        try:
+            with trace(binary, root, clients=1) as (address, digest):
+                port, rows = exercise(address, cycles)
+                complete = True
+        except TimeoutError as error:
+            # Once the client verified EOF, the only remaining wait is
+            # for strace to flush the shutdown records.
+            if complete:
+                raise Inconclusive(str(error)) from error
+            raise
         try:
             events = list(connection(root, port))
         except AssertionError as error:
