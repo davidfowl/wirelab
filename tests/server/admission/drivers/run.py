@@ -77,6 +77,27 @@ def capture(root, client, server):
             os.sched_setaffinity(0, original)
 
 
+def long_pauses(clients, waiter):
+    """Client-visible overlap only. The waiter may already have been accepted."""
+    start, end = waiter["start"], waiter["received"]
+    threshold = idle_slots.IDLE_MS * progress.MS
+    counts = dict(before=0, after=0, partial=0, at_least_100ms=0)
+    for peer in clients:
+        # Exclude setup and the final sleep, as in busy_progress.summarize.
+        for a, b in zip(peer["replies"][1:], peer["sends"][2:]):
+            if b - a < threshold:
+                continue
+            if b <= start:
+                counts["before"] += 1
+            elif a >= end:
+                counts["after"] += 1
+            elif min(b, end) - max(a, start) >= threshold:
+                counts["at_least_100ms"] += 1
+            else:
+                counts["partial"] += 1
+    return counts
+
+
 def timing(trace):
     # The first follow-up is unslept. Submitting 128 jobs may delay the
     # waiter differently from creating 128 tasks on a single event loop.
@@ -109,6 +130,11 @@ def replay(root):
             # trial returns early on a waiter error. Retain counters anyway.
             progress.check_window(trace)
             result["server"] = trace["metrics"]
+        else:
+            counts = long_pauses(trace["clients"], trace["waiter"])
+            if sum(counts.values()) != result["pauses_at_least_100ms"]:
+                raise ValueError("inconsistent pause count")
+            result["overlap"] = counts
         result.update(timing(trace), throttles=trace["throttles"])
         print(json.dumps(dict(name=name, **result)), flush=True)
         if result["failed"] or result["waiter_error"] is not None or "exception" in result or "inconclusive" in result:

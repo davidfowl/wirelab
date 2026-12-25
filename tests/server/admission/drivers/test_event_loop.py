@@ -18,9 +18,10 @@ class EventLoop(TestCase):
     def serve(self, peer, expected, bad_reply):
         with peer, peer.makefile("rb") as reader:
             peer.settimeout(5)
+            fault_at = 0 if len(expected) == 1 else 1  # Waiter or first follow-up.
             for number, data in enumerate(expected):
                 self.assertEqual(reader.read(len(data)), data)
-                if bad_reply is not None and number == min(1, len(expected) - 1):
+                if bad_reply is not None and number == fault_at:
                     peer.sendall(bad_reply)
                     peer.shutdown(socket.SHUT_WR)
                     break
