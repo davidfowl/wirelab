@@ -1,6 +1,6 @@
 # What changes when we add a proxy?
 
-For listener lifecycle checks, see [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready) [per-slot recovery](Recovery.tla) and [listener activation](#who-serves-the-queued-request-during-a-restart). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.
+For listener lifecycle checks, see [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready), [per-slot recovery](Recovery.tla) and [listener activation](#who-serves-the-queued-request-during-a-restart). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.
 
 The [close policy model](ClosePolicy.tla) covers a second question. Can enabling compatibility change Upgrade or let a client skip a closing 103? The [experiment](../spec/CONNECT.md#can-a-connect-setting-change-an-upgrade) maps four counterexamples to the same scripted transport used by all three clients. It runs with the portable suite.
 
