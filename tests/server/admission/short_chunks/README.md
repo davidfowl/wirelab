@@ -42,12 +42,18 @@ lean "$dir/Residual.lean"
 python -m "$pkg.model"
 work=$(mktemp -d)
 for name in csharp blood; do
-    python -m "$pkg.run" "$name" --replay "$dir/$name.jsonl"
+    capture="$dir/$name.jsonl"
+    if [ "$name" = csharp ]; then capture="$dir/csharp-refresh.jsonl"; fi
+    python -m "$pkg.run" "$name" --replay "$capture"
     python -m "$pkg.run" "$name" --keep "$work/$name.jsonl"
-    diff -u "$dir/$name.jsonl" "$work/$name.jsonl"
+    diff -u "$capture" "$work/$name.jsonl"
 done
 # Requires the pinned native compiler
 python -m "$pkg.run" rattle --keep "$work/rattle.jsonl"
 ```
 
 Reviewer `replay151` independently rebuilt 7060a62. Blood and C# captures including hashes matched byte for byte. Three unit tests and five Lean theorems passed. Replay rejected 112 altered observations but accepted a consistent swap of baseline and mutant hashes. Use the file comparison above to catch this substitution. The TLC model was added after that review.
+
+### Rechecking the idle cancellation change
+
+After merging 6cb6bce into this branch at aea44ea, [the refreshed .NET capture](csharp-refresh.jsonl) retained every decision and both response endings. Both library hashes changed with the reader. The consumer hash also changed across revisions, remaining identical within each pair. The refreshed Blood capture matched byte for byte. The checked native sources and adapter inputs were unchanged from 7060a62. These cases have no idle retirement during the pause and cannot qualify #157 under busy-client load.

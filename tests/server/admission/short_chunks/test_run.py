@@ -48,3 +48,11 @@ class Histories(unittest.TestCase):
                     path.write_text("".join(json.dumps(r) + "\n" for r in records))
                     with self.assertRaises(ValueError):
                         replay(name, path)
+
+    def test_reader_refresh(self):
+        current = HERE / "csharp-refresh.jsonl"
+        with redirect_stdout(StringIO()):
+            replay("csharp", current)
+        for old, new in zip(pair("csharp"), pair("csharp-refresh"), strict=True):
+            self.assertEqual(old["rows"], new["rows"])
+            self.assertNotEqual(old["hashes"]["Http11.dll"], new["hashes"]["Http11.dll"])
