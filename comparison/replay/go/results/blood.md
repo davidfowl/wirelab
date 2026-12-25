@@ -1,8 +1,8 @@
 # go cases replayed against blood
 
-Run on 2026-12-25 13:09 UTC at commit `67f84b9df365f37a23b3fe8912a065c8d5380e44` with `examples/blood/hello 19097`.
+Run on 2026-12-25 17:52 UTC at commit `de0dd5f4a78eeb5676e4164dfab243332ce2f016` with `examples/blood/hello 18097`.
 
-202 cases: 149 agree, 42 differ, 11 unknown. A differ is a difference to explain, not yet a bug.
+202 cases: 148 agree, 43 differ, 11 unknown. A differ is a difference to explain, not yet a bug.
 
 | Case | Kind | Upstream expects | Ours | Verdict |
 |---|---|---|---|---|
@@ -176,7 +176,7 @@ Run on 2026-12-25 13:09 UTC at commit `67f84b9df365f37a23b3fe8912a065c8d5380e44`
 | [TestChunkInvalidInputs/extra LF in chunk size [adapted: wrapped]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L291-L292) | framing | rejected true | HTTP/1.1 400 , closed | agree |
 | [TestChunkInvalidInputs/bare LF in chunk data [adapted: wrapped]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L294-L295) | framing | rejected true | HTTP/1.1 400 , closed | agree |
 | [TestChunkInvalidInputs/bare LF in chunk extension [adapted: wrapped]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L297-L298) | framing | rejected true | HTTP/1.1 400 , closed | agree |
-| [TestChunkReadingIgnoresExtensions [adapted: wrapped]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L176-L180) | framing | status 200, rejected false | HTTP/1.1 200 OK, closed | agree |
+| [TestChunkReadingIgnoresExtensions [adapted: wrapped]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L176-L180) | framing | status 200, rejected false | HTTP/1.1 400 , closed | differ (status: 200 vs 400; rejected: false vs true) |
 | [TestParseHexUint/'x' [adapted: wrapped]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L148) | framing | rejected true | HTTP/1.1 400 , closed | agree |
 | [TestParseHexUint/'0000000000000000' [adapted: wrapped]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L149) | framing | status 200, rejected false | HTTP/1.1 200 OK, closed | agree |
 | [TestParseHexUint/'0000000000000001' [adapted: wrapped]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L150) | framing | status 200, rejected false | HTTP/1.1 200 OK, closed | agree |

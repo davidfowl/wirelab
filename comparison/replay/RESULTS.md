@@ -6,10 +6,10 @@ We took the raw requests from Go's `net/http` tests and from nginx-tests at the 
 
 | Suite | Cases | Agree | Differ | Not comparable | Same answer from C#, Blood and Rattle |
 |---|---:|---:|---:|---:|---|
-| [Go](go/cases.json) | 202 | 149 | 42 | 11 | 202 of 202 |
-| [nginx-tests](nginx/cases.json) | 383 | 259 | 118 | 6 | 383 of 383 |
+| [Go](go/cases.json) | 202 | 148 | 43 | 11 | 202 of 202 |
+| [nginx-tests](nginx/cases.json) | 383 | 263 | 114 | 6 | 383 of 383 |
 
-Per-case tables are in `go/results/` and `nginx/results/`. These numbers are from the third run on 25 December 2026, after the three gaps below were fixed. The first run had 149 and 193 in agreement, the second 148 and 200.
+Per-case tables are in `go/results/` and `nginx/results/`. These numbers are from the fourth run on 25 December 2026, after all four gaps below were fixed and chunk extensions were refused. The third run had 149 and 259 in agreement. The first run had 149 and 193 in agreement, the second 148 and 200.
 
 **Our three servers gave the same status and the same close on all 585 requests.**
 
@@ -17,12 +17,12 @@ No difference is a framing hole. Where the two lengths of a request disagree, or
 
 ## Differences that are gaps
 
-The first run found three. All three are fixed. The third run found one more.
+The first run found three and the third run one more. All four are fixed.
 
 | What | Cases in the first run | Issue |
 |---|---:|---|
 | **Fixed.** Every HTTP/1.0 request got 400. Go, nginx and Kestrel serve them. All three servers now [serve one request and close](../../spec/START-LINES.md#http10-clients). | 82 nginx, 5 Go | [#106](https://github.com/davidfowl/http11/issues/106) |
-| **Open.** A `Host` with empty labels, such as `.` or `..example.com`, is served. nginx refuses it. This was hidden while HTTP/1.0 was refused. | 8 nginx | [#107](https://github.com/davidfowl/http11/issues/107) |
+| A `Host` with empty labels, such as `.` or `..example.com`, was served. nginx refuses it. This was hidden while HTTP/1.0 was refused. Now refused, and a leading dot too, which nginx accepts. | 8 nginx, 4 of them with CRLF | [#107](https://github.com/davidfowl/http11/issues/107) |
 | **Fixed.** A CRLF after a request body got its own 400, which a client could take for its next reply. Go's test client sends one. All three servers now skip exactly one. | 2 Go | [#105](https://github.com/davidfowl/http11/issues/105) |
 | **Fixed for the fields that decide framing and identity.** A repeated `Content-Length` with equal values was accepted, and so was a repeated `Authorization`. All three servers now refuse both. | 6 nginx, 1 Go | [#104](https://github.com/davidfowl/http11/issues/104) |
 
@@ -39,6 +39,7 @@ The first run found three. All three are fixed. The third run found one more.
 | A `#` in a request target gets 400. nginx drops the fragment and serves it. | 8 nginx | A fragment is never sent to a server. |
 | `Transfer-Encoding` together with `Content-Length` gets 400. Go accepts it and drops the length. | 6 Go | The RFC allows either. This is the classic smuggling input. |
 | No `Host` on an HTTP/1.1 request, an unbracketed IPv6 `Host`, or one with a zone gets 400. Go accepts them. | 4 Go | [RFC 9112 §3.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2) requires a valid `Host`. |
+| A chunk extension in a request gets 400. Go skips it. | 1 Go | Kestrel refuses every extension by default since its smuggling fix, and we have no old clients to keep working. See [the framing rules](../../spec/FRAMING.md#what-about-values-that-almost-parse). |
 | An empty `Host` value gets 400. Go accepts it. | 1 Go | Stricter than the grammar, which allows an empty host. No client we know of sends one. |
 | A length too long to count gets 413. Go answers 400. | 2 Go | We treat it as a size, as we do for chunk sizes. |
 | A header line of 2 MiB gets 400. Go answers 431. | 1 Go | 431 would say more. Not changed. |

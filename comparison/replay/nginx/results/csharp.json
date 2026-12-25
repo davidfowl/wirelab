@@ -4,18 +4,18 @@
  "command": [
   "dotnet",
   "examples/csharp/bin/Release/net11.0/Example.dll",
-  "19106"
+  "18096"
  ],
- "port": 19106,
+ "port": 18096,
  "cases": "comparison/replay/nginx/cases.json",
- "commit": "67f84b9df365f37a23b3fe8912a065c8d5380e44",
- "date": "2026-12-25 13:09 UTC",
+ "commit": "de0dd5f4a78eeb5676e4164dfab243332ce2f016",
+ "date": "2026-12-25 17:53 UTC",
  "timeout": 5.0,
  "idle": 1.0,
  "restarts": 0,
  "totals": {
-  "agree": 259,
-  "differ": 118,
+  "agree": 263,
+  "differ": 114,
   "unknown": 6
  },
  "results": [
@@ -13246,17 +13246,17 @@
    "name": "http_host.t: empty domain w/ ending dot (host header) [adapted: CRLF]",
    "kind": "host",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_host.t#L113-L114",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -13271,12 +13271,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -13285,8 +13285,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 148,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -13362,17 +13362,17 @@
    "name": "http_host.t: empty domain w/ ending dot (absolute request) [adapted: CRLF]",
    "kind": "host",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_host.t#L118-L119",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -13387,12 +13387,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -13401,8 +13401,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 148,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -14625,17 +14625,17 @@
    "name": "http_host.t: domain w/ double dot (host header) [adapted: CRLF]",
    "kind": "host",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_host.t#L184-L185",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -14650,12 +14650,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -14664,8 +14664,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 148,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -14683,17 +14683,17 @@
    "name": "http_host.t: domain w/ double dot (absolute request) [adapted: CRLF]",
    "kind": "host",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_host.t#L186-L187",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -14708,12 +14708,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -14722,8 +14722,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 148,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,

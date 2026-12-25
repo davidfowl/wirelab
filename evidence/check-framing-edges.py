@@ -14,6 +14,9 @@ from tests.library.consumers import EXAMPLES
 
 SERVER = "src/csharp/Server.cs"
 CHANGES = {
+    "accept an empty host label": ("src/csharp/Target.cs",
+        "            if (authority[0]=='.' || authority.AsSpan(0,end).Contains(\"..\",StringComparison.Ordinal)) return false;\n", "",
+        "Host: .: status 200"),
     "ignore spaces inside Content-Length": (SERVER, "length = Count(value);",
         "length = Count(value.Replace(\" \", \"\"));", "space inside Content-Length: status 200"),
     "let a chunk size wrap at 32 bits": (SERVER,

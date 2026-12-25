@@ -57,6 +57,12 @@ The [shared observer](../conformance#choose-a-forward-proxy-destination) reads t
 
 [Lean](../lean/Forward.lean) proves recovery of a delimiter-free authority and a slash-prefixed path or absent resource for arbitrary byte lists. It assumes the authority validator and method classification have already done their jobs. The [native contract](../evidence/check-native-grant.py) covers the plan code. The .NET check reads the library's actual selector CIL and recognizes its immediate arguments. It trusts reflection, the property getter and the field writer. Blood has exact wire tests here. None of these results proves all paths through an entire serializer or the behavior of a deployed proxy.
 
+## Can a host name have an empty label?
+
+No. A registered name with a leading dot or two dots in a row gets 400, in the `Host` field and in an absolute-form target. That refuses `.`, `..example.com`, `a..b` and `.example.com`. One trailing dot stays (`example.com.`), since that is how a full name is written.
+
+[RFC 3986 §3.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2) allows empty labels. nginx refuses [two dots in a row](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2386-L2391), and a host that is empty once a trailing dot is removed, because a host name often becomes part of a file path or a lookup key. It accepts a single leading dot. We have no old clients to keep working, so we refuse that too. Go checks only the characters. The [public test](../tests/library/framing_edges.py) pins nine refused and four accepted forms on all three servers. IP literals in brackets are not names and are unaffected.
+
 ## What the comparison sources taught us
 
 Paths use the revisions in [sources.lock](../evidence/sources.lock).

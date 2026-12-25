@@ -109,6 +109,14 @@ CASES = [
     ("a head of 65536 bytes", "RFC 6585 §5", head(size=65536), 200, b"Hello World!"),
     ("a head of 65537 bytes", "RFC 6585 §5", head(size=65537), 431, None),
     ("one field line of 8193 bytes", "RFC 6585 §5", b"GET / HTTP/1.1\r\nHost: x\r\nX:" + b"a" * 8191 + b"\r\n\r\n", 400, None),
+    # No label of a host name may be empty. nginx refuses two dots in a row
+    # (http_host.t). We refuse a leading dot too, and keep one trailing dot (#107).
+    *[(f"Host: {host.decode()}", "nginx http_host.t", b"GET / HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n", 400, None)
+      for host in (b".", b"..examp-LE.com", b"a..b", b".example.com", b"example.com..", b"a..b:80")],
+    *[(f"target {target.decode()}", "nginx http_host.t", b"GET " + target + b" HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", 400, None)
+      for target in (b"http://./", b"http://com.exa-m.45..:/", b"http://.x/")],
+    *[(f"Host: {host.decode()}", "RFC 3986 §3.2.2", b"GET / HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n", 200, b"Hello World!")
+      for host in (b"example.com.", b"a.b.c:8080", b"x.", b"1.2.3.4")],
     # An error reply must not repeat what the client sent
     # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).
     ("control byte in the target", "CVE-2007-6203", b"GET /<" + MARK + b">\x01 HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
