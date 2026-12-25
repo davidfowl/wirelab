@@ -1,0 +1,71 @@
+"""Run the mixed traffic briefly on libraries that leak. Each must be caught.
+
+Eight seconds per busy period, three periods, for the clean build and every
+altered one. The long run is `python -m bench.soak.run`."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from bench.soak import run
+
+SOCKET = "using var socket = accepted;"
+FIELD = "    static bool Token(char c) =>"
+LEAKED = "    static readonly System.Collections.Generic.List<object> Leaked = new();\n" + FIELD
+# File and its replacements, then the limit each change must miss.
+CHANGES = {
+    "C#": {
+        "lose one byte of each charge": ("src/csharp/ServerApplication.cs", [("== 0) budget.Return(bytes);", "== 0) budget.Return(bytes - 1);")],
+                                         "budget bytes free"),
+        "keep every socket open": ("src/csharp/Server.cs", [(SOCKET, "var socket = accepted; lock (Leaked) Leaked.Add(accepted);"), (FIELD, LEAKED)],
+                                   "sockets, first quiet count was"),
+        "keep 8 KiB per connection": ("src/csharp/Server.cs", [(SOCKET, SOCKET + " lock (Leaked) Leaked.Add(GC.AllocateArray<byte>(8192, true));"), (FIELD, LEAKED)],
+                                       "quiet RSS grew"),
+    },
+    "Blood": {
+        "lose one byte of each charge": ("src/blood/application.blood", [("budget.release(charge)", "budget.release(charge - 1)")],
+                                         "budget bytes free"),
+    },
+}
+BUILD = {
+    "C#": ("bench/soak/csharp", ["dotnet", "build", "-c", "Release", "--disable-build-servers", "--verbosity", "quiet"]),
+    "Blood": ("bench/soak/blood", ["blood", "build", "-o", "soak"]),
+}
+
+
+def short(copy, name):
+    folder, command = BUILD[name]
+    build = subprocess.run(command, cwd=copy / folder, text=True, capture_output=True, timeout=300)
+    if build.returncode:
+        raise RuntimeError(build.stdout + build.stderr)
+    run.SERVERS[name] = [part.replace(str(ROOT), str(copy)) for part in ORIGINAL[name]]
+    _, missed = run.soak(name, 3, 8, lambda row: None)
+    return missed
+
+
+ORIGINAL = dict(run.SERVERS)
+with tempfile.TemporaryDirectory() as tmp:
+    copy = Path(tmp) / "http11"
+    for part in ("src/csharp", "src/blood", "bench/soak"):
+        shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("bin", "obj"))
+    shutil.copy(ROOT / "global.json", copy)
+    (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "bench/soak/blood"] }\n')
+    for name, changes in CHANGES.items():
+        if missed := short(copy, name):
+            raise RuntimeError(f"{name}: {missed}")
+        print(f"{name}: every limit held", flush=True)
+        for change, (file, edits, limit) in changes.items():
+            source = altered = (copy / file).read_text()
+            for old, new in edits:
+                if altered.count(old) != 1:
+                    raise RuntimeError(f"cannot apply: {change}")
+                altered = altered.replace(old, new)
+            (copy / file).write_text(altered)
+            missed = short(copy, name)
+            (copy / file).write_text(source)
+            if not any(limit in miss for miss in missed):
+                raise RuntimeError(f"not caught: {name}, {change}: {missed}")
+            print(f"caught: {name}, {change}", flush=True)

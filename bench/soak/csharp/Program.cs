@@ -1,0 +1,40 @@
+using System.Runtime.InteropServices;
+using Http11;
+
+// port, workers, budget. Prints "stopped" once a drain on stdin EOF ends.
+int port = int.Parse(args[0]), workers = int.Parse(args[1]);
+var budget = new RequestBodyBudget(long.Parse(args[2]));
+using var stop = new CancellationTokenSource();
+var brief = TimeSpan.FromSeconds(2);
+var options = new ServerOptions
+{
+    Port = port, MaxConnections = workers, Backlog = 1024, MaxBodyBytes = 4 << 20, BodyBudget = budget,
+    HeaderTimeout = brief, BodyTimeout = brief, HandlerTimeout = brief, WriteTimeout = brief, ShutdownTimeout = brief
+};
+var serving = HttpServer.ListenGracefullyAsync(options, async (request, token) =>
+{
+    await Task.CompletedTask;
+    if (request.Path == "/free") return HttpResponse.Text(budget.Available.ToString());
+    if (request.Path == "/settle") GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+    if (request.Path == "/sum")
+    {
+        uint sum = 0;
+        foreach (byte b in request.Body.Span) sum = sum * 31 + b;
+        return HttpResponse.Text($"{request.Body.Length} {sum}");
+    }
+    // Byte i of a download is i modulo 251, so a gap or repeat shows.
+    if (request.Path.StartsWith("/bytes/") && int.TryParse(request.Path.AsSpan(7), out int size))
+        return HttpResponse.Stream(async (body, _) =>
+        {
+            for (int at = 0; at < size;)
+            {
+                int start = at, take = Math.Min(16384, size - at);
+                await body.WriteAsync(take, span => { for (int i = 0; i < span.Length; i++) span[i] = (byte)((start + i) % 251); return span.Length; });
+                at += take;
+            }
+        }, size);
+    return HttpResponse.Text(request.QueryString);
+}, stop.Token);
+_ = Task.Run(() => { Console.In.ReadToEnd(); stop.Cancel(); });
+await serving;
+Console.WriteLine("stopped");

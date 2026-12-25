@@ -2178,3 +2178,17 @@ One pending task per connection was enough. Dropping the handler wrapper saved 1
 At [66fa798](https://github.com/davidfowl/http11/commit/66fa798) we removed the C# check after a response write. A cancelled HEAD reached the next handler. By [791fba7](https://github.com/davidfowl/http11/commit/791fba7) a separate cancellation check before dispatch hid the difference. Both builds passed all 32 tests.
 
 We kept the preloaded successor and [checked the exchange outcome too](../evidence/check-response-deadline.py). The altered server reported the cancelled HEAD as completed. The correct one reported cancellation. A test about the first response had been relying on what happened to the second request.
+
+## 188 · How much memory does a server need?
+
+We filled every limit on 160 connections and divided. C# needed 512 KiB of heap for each, so we added that to the body budget and called it a plan.
+
+Then we sent [a mix of good, slow and broken clients](../bench/soak). C# reached 263 MiB where the plan said 107. Nothing had leaked. The collector was in no hurry to pick up dead objects, and a test that holds everything in use can't show that. With a heap limit it stayed inside [the corrected rule](../spec/CONNECTIONS.md#how-much-memory-does-a-server-need) for ten minutes. We changed that rule before the long run and said so on [the issue](https://github.com/davidfowl/http11/issues/42).
+
+## 189 · Did every reply survive the upgrade?
+
+[Twenty times](../bench/rollout) we stopped a server under load and started a different build on the same port. Each build counted how often its handler ran, and the clients counted complete replies. The numbers matched for C# and Blood.
+
+Our first run said C# had lost four. The clients were still reading 8 MiB replies from their socket buffers when we compared. Smaller replies had the opposite problem. They fit in those buffers, so a Blood server with no grace period lost none and our control passed.
+
+We designed this test before reading the pinned servers. They showed what it was missing. nginx, Go and Kestrel can start from a port that is already open. Ours cannot, so new connections are refused during every swap. That is now [#48](https://github.com/davidfowl/http11/issues/48).
