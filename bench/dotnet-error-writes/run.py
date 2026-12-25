@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
 
 from variant import HERE, prepare, replace
 
@@ -86,9 +87,24 @@ def measure(apps, out):
         shutil.copy(report, out / f"{name}.json")
 
 
+def repeat(apps, out):
+    # One fresh process per arm. Reverse both orderings independently.
+    with (out / "repeat.jsonl").open("x") as file:
+        for pair in range(1, 9):
+            for tiered in ((1, 0) if pair % 2 else (0, 1)):
+                for key in (("stock", "utf8") if pair % 4 in (1, 0) else ("utf8", "stock")):
+                    result = invoke(apps[key], "sample", text=True, stdout=subprocess.PIPE, check=True,
+                                    env=dict(os.environ, DOTNET_TieredCompilation=str(tiered)))
+                    print(json.dumps(dict(pair=pair, tiered=tiered, build=key,
+                                          samples=list(map(json.loads, result.stdout.splitlines())))),
+                          file=file, flush=True)
+            print("Finished pair", pair, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, help="new output directory for two paired measurements")
+    parser.add_argument("--repeat", type=Path, help="new directory for eight CPU pairs per tiering mode")
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--proof", action="store_true")
     args = parser.parse_args()
@@ -106,8 +122,11 @@ def main():
             args.out.mkdir()
             (args.out / "builds.json").write_text(json.dumps(hashes, indent=2) + "\n")
             measure(apps, args.out)
+        if args.repeat:
+            args.repeat.mkdir()
+            (args.repeat / "builds.json").write_text(json.dumps(hashes, indent=2) + "\n")
+            repeat(apps, args.repeat)
         if args.proof:
-            import sys
             subprocess.run([sys.executable, str(HERE / "check_eof.py"),
                             *(a.with_name("Http11.dll") for a in apps.values())], check=True)
         if args.controls:
