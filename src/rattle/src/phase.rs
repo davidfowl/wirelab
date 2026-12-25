@@ -233,6 +233,12 @@ impl Door {
         }
     }
 
+    // A supervisor-owned listener may have been readable for a while.
+    // The eligible idle peer can have resumed in the meantime (#55, #82).
+    pub(super) fn may_accept(&self) -> bool {
+        self.taken.load(ORDER) < self.limit as u64 || self.crowded()
+    }
+
     fn crowded(&self) -> bool {
         if self.taken.load(ORDER) < self.limit as u64 { return false; }
         let now = self.now();

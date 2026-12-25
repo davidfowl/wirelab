@@ -22,7 +22,8 @@ def prepare(work, base):
                        "outbound", "declaration"):
         (work / OUT / dependency).symlink_to((base / OUT / dependency).resolve(strict=True))
     (work / "external").symlink_to((base / "external").resolve(strict=True))
-    shutil.copytree(PROJECT / "src", work / "src")
+    for source in ("src", "proofs"):
+        shutil.copytree(PROJECT / source, work / source)
 
 def build(work, graph):
     targets = {t["id"]: t["label"] for t in graph["targets"]}

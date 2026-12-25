@@ -37,6 +37,8 @@ For a negative control the driver changes just the test copy of each graceful li
 
 [The exchange](../src/rattle/src/lib.rs) propagates a producer error before finishing the response. Dropping the reservation returns the debit. A panic has different semantics. The pinned [panic implementation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/panic.rt#L71-L77) cannot catch an unwind. [The runtime](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/rt.rt#L31-L49) reports the panic and aborts. [Linux thread creation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/runtime/src/thread.rt#L27-L29) places all workers in one thread group. The test checks the observed Linux x64 signal separately from the presence of a panic diagnostic.
 
+The [idle-slot change](https://github.com/davidfowl/http11/commit/025878a) added a slot argument to the call into the server and made the old source mutation stop matching. The control now retires worker zero **after it returns its slot**. Retiring earlier could also leak the slot and give us a second explanation for the missing grant. At [7e32914](https://github.com/davidfowl/http11/commit/7e32914) the native worker restart and both four-grant waves passed. In the altered build only three grants arrived before the first client finished. The fourth arrived on release. The spare worker can replace an idle connection, but every admitted upload in this test is busy.
+
 ## Reproduce
 
 From the project root with the [pinned tools](../scripts/setup-toolchains.sh) installed, run the two checks separately.

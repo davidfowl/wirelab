@@ -13,7 +13,7 @@ PROJECT=ROOT/'src/rattle'
 def query(project):
     return json.loads(subprocess.check_output([
         'bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch',
-        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :client_example + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //upgrade:upgrade + //reset:reset + //clock:clock'],cwd=project))
+        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :activation + :store + :client_example + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //upgrade:upgrade + //reset:reset + //clock:clock'],cwd=project))
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -57,6 +57,8 @@ def audit(graph,project):
         require(args[1:4]==[name,'--crate-name','wire'],'Wrong crate or step')
         require(not {'--axiom','--unproved','--trial'}.intersection(args),'Unexpected proof option')
     sources={p.relative_to(project).as_posix() for p in (project/'src').rglob('*') if p.suffix in ('.rs','.rt') and p!=project/'src/lib.rs'}
+    sources.remove('src/shutdown/linux.rs')
+    require('src/shutdown/linux.rs' not in inputs(theorem),'Compatibility listener included')
     args=theorem['arguments']
     require(('--feature','wire/contracts') in zip(args,args[1:]),'Missing native feature')
     for crate,compat in [('clock',None),('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs'),('upgrade','src/upgrade_table.rs')]:
@@ -101,11 +103,14 @@ def audit(graph,project):
         require(not {'--axiom', '--unproved', '--trial'}.intersection(step['arguments']),
                 'Unexpected proof option for declaration')
     library = stage('//:http11', 'Theorem')
+    require("proofs/Lib.antt" in inputs(library), "Missing native listener proof")
     require({'src/lib.rs', 'src/phase.rs', 'src/connection.rs', 'src/shutdown.rs', 'src/server_handoff.rs'} <= inputs(library), 'Missing shared library reader')
     require('src/message.rs' in inputs(library) and 'src/upgrade_table.rs' not in inputs(library),
             'Expected the native Upgrade reader')
+    require('src/shutdown/linux.rs' not in inputs(library),'Compatibility listener included in library')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
+                         ('activation', 'checks/activation.rs'),
                          ('client_example', 'examples/client_example.rs'), ('handler_checks', 'checks/handler.rs')):
         example = stage('//:' + name, 'Theorem')
         linked = stage('//:' + name, 'Verdict')
@@ -149,6 +154,7 @@ def main():
         work=Path(tmp)/'rattle'
         work.mkdir()
         shutil.copytree(PROJECT/'src',work/'src')
+        shutil.copytree(PROJECT/'proofs',work/'proofs')
         shutil.copytree(PROJECT/'examples',work/'examples')
         shutil.copytree(PROJECT/'checks',work/'checks')
         for crate in ('grant','lines','framing','chain','upgrade','reset','clock','outbound','declaration'): shutil.copytree(PROJECT/crate,work/crate)

@@ -215,6 +215,36 @@ std::thread::scope(|scope| {
 
 Supply the signal source and handler. The result distinguishes `Drained` from `TimedOut`. Repeated stop calls share one deadline. Blocking application code must cooperate with cancellation, for example through a cloned handle's `is_cancelled()` or `wait_cancelled()`. Budget one additional descriptor for the listener and one for every occupied slot. See the [runnable adapter](checks/shutdown.rs) and [shutdown rules](../../spec/SHUTDOWN.md).
 
+### Serving a socket opened by a supervisor
+
+On Linux x86-64, let the host bind and listen once. Set nonblocking mode **before** cloning the listener. Keep the original alive while the server drains. Give each generation one dedicated duplicate.
+
+```rust
+use http11::{GracefulServer, ServerOptions};
+use std::net::TcpListener;
+use std::time::Duration;
+
+let host = TcpListener::bind(address)?;
+host.set_nonblocking(true)?;
+let server = GracefulServer::from_listener(
+    host.try_clone()?, ServerOptions::default(), Duration::from_secs(5),
+)?;
+let stop = server.shutdown_handle();
+let outcome = std::thread::scope(|scope| {
+    scope.spawn(move || {
+        wait_for_stop_signal();
+        stop.stop().expect("stop accepting");
+    });
+    server.serve(handler)
+})?;
+```
+
+Use the signal thread shown above, or follow the [process adapter](checks/activation.rs). Both `serve` and `serve_streaming` use the same startup barrier and stop gate. The constructor validates the options and rejects a blocking handle. The caller must supply a listening TCP socket and keep it nonblocking. The kernel shares status flags across duplicates. The adapter assumes the supervisor passed a valid descriptor with unique ownership in the child.
+
+One worker at a time waits for connections. It polls outside the admission lock and checks both capacity and stop again before a nonblocking accept. It can take up to one 10 ms poll plus scheduling time to observe stop. The server joins every worker. An empty acceptor has no connection to drain. The grace interval covers occupied slots, including teardown, and does not limit total join latency.
+
+After stop, a replacement can accept the clients still in the kernel queue. The old process retains responsibility for sockets it already accepted. A successful handshake alone says nothing about whether a reply will arrive. See the [handover schedule and proof boundaries](../../spec/ACTIVATION.md).
+
 ## Protocol fixture
 
 The [native build](BUILD.bazel) compiles Rattle’s Rust dialect with the `contracts` feature. The `.rs` files contain the socket and protocol implementation. The `.rt` files define the verified components. A separate rustc compatibility build skips native verification.

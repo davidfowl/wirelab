@@ -155,7 +155,9 @@ def rattle(work, altered, base, graph):
     shutil.copy(FIXTURES / "handler.rs", work / "checks")
     if altered:
         path = work / "src/shutdown.rs"
-        site = "let _ = server.drive(socket, buffer, handler, Some(self));"
+        # Release the slot first. Retiring earlier would strand the door
+        # and measure a leaked reservation as well as a lost worker.
+        site = "shared.door.leave();"
         path.write_text(replace(path.read_text(), site, site + "\n                    if self.index == 0 { return; }"))
     return build(work, graph)
 

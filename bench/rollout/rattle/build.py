@@ -1,4 +1,4 @@
-"""Build the same rollout probe against two revisions of the native Rattle library."""
+"""Build the rollout probe against two revisions of the native Rattle library."""
 from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
@@ -18,7 +18,7 @@ SHARED = ("clock", "reset", "chain", "upgrade", "lines", "framing", "declaration
 LIBRARY = ("Interface", "Bodies", "Contracts", "Theorem", "Typing")
 
 
-def native(graph, base, work, destination):
+def native(graph, base, work, destination, *, before_activation=False):
     # Only outbound and the main library changed since the old revision.
     # The standard library and unchanged contract dependencies come from
     # a native build of :hello. Keep their output directories read-only.
@@ -28,7 +28,14 @@ def native(graph, base, work, destination):
         (out / name).symlink_to((base / OUT / name).resolve(strict=True))
     (work / "external").symlink_to((base / "external").resolve(strict=True))
     # Reuse the proved public example target, never the example executable.
-    shutil.copyfile(HERE / "rollout.rs", work / "examples/hello.rs")
+    if before_activation:
+        # The original public API cannot compile the additional constructor.
+        probe = subprocess.check_output(
+            ["git", "show", "d32eb5e5af07196156039cb37a548524b8586fe6:bench/rollout/rattle/rollout.rs"],
+            cwd=ROOT)
+        (work / "examples/hello.rs").write_bytes(probe)
+    else:
+        shutil.copyfile(HERE / "rollout.rs", work / "examples/hello.rs")
     targets = {t["id"]: t["label"] for t in graph["targets"]}
     for name, stages in (("outbound", LIBRARY), ("http11", LIBRARY),
                          ("hello", ("Bodies", "Theorem", "Verdict"))):
@@ -37,6 +44,14 @@ def native(graph, base, work, destination):
             [action] = [a for a in graph["actions"] if targets[a["targetId"]] == label
                         and a["mnemonic"] == "Rattle" + stage]
             args = action["arguments"]
+            if before_activation and name == "http11" and stage == "Theorem":
+                # 4d43be2 predates both the listener syscalls and their proof.
+                # Reproduce that revision's action. Still require Theorem and
+                # Typing, and never substitute current sources into the old tree.
+                index = args.index("Lib.antt=proofs/Lib.antt")
+                if args[index - 1] != "--antt" or (work / "proofs/Lib.antt").exists():
+                    raise ValueError("Unexpected proof inputs for the historic listener")
+                args = args[:index - 1] + args[index + 1:]
             if args[:4] != [str(COMPILER), stage.lower(), "--crate-name", name]:
                 raise ValueError(f"Unexpected {name} {stage} tool")
             if {"--axiom", "--unproved", "--trial"}.intersection(args):
@@ -78,5 +93,7 @@ def pair(work, old, *, graph=None, base=None):
                     files.extractall(root, filter="data")
             else:
                 shutil.copytree(PROJECT, root / "src/rattle", ignore=shutil.ignore_patterns("bazel-*"))
-            commands[key] = native(graph, base, root / "src/rattle", work / ("rollout-" + key))
+            before_activation = key == "o" and old == "4d43be2d2766796c89c485bdbdd07d8684040d64"
+            commands[key] = native(graph, base, root / "src/rattle", work / ("rollout-" + key),
+                                   before_activation=before_activation)
     return commands

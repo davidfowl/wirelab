@@ -26,23 +26,23 @@ Each reply carries the name of the build that sent it. Each process prints how o
 
 The [listener contract](../../spec/ACTIVATION.md) separates queued connections from accepted ones. The supervisor keeps the same kernel socket open. After the old process exits, it queues one additional GET before starting the replacement. It checks the version, length, body and EOF on that original connection. A TCP handshake alone would pass with no worker present.
 
-| Twenty swaps per library on Linux | C# | Blood |
-|---|---:|---:|
-| Ordinary client connections | 511 | 508 |
-| Connection errors | 0 | 0 |
-| First requests without a reply | 0 | 0 |
-| Queued marker GETs answered by the expected replacement | 20/20 | 20/20 |
-| Complete replies from older / current build | 11,343 / 10,942 | 9,321 / 10,042 |
-| Wrong or partial replies, handler-count mismatches, expired drains | 0 | 0 |
-| Median from process exit to first ordinary reply | 246.75 ms | 85.4 ms |
-| Unanswered GET / POST attempts on reused sockets during swaps | 392 / 88 | 385 / 90 |
-| Median unanswered attempts per swap | 24 | 24 |
+| Twenty swaps per library on Linux | C# | Blood | Native Rattle |
+|---|---:|---:| ---: |
+| Ordinary client connections | 511 | 508 | 507 |
+| Connection errors | 0 | 0 | 0 |
+| First requests without a reply | 0 | 0 | 0 |
+| Queued marker GETs answered by the expected replacement | 20/20 | 20/20 | 20/20 |
+| Complete replies from older / current build | 11,343 / 10,942 | 9,321 / 10,042 | 10,950 / 9,428 |
+| Wrong or partial replies, handler-count mismatches, expired drains | 0 | 0 | 0 |
+| Median from process exit to first ordinary reply | 246.75 ms | 85.4 ms | 81.0 ms |
+| Unanswered GET / POST attempts on reused sockets during swaps | 392 / 88 | 385 / 90 | 381 / 96 |
+| Median unanswered attempts per swap | 24 | 24 | 24 |
 
-[Raw samples](inherited.csv) from the [dfe14d0 runner](https://github.com/davidfowl/http11/tree/dfe14d0/bench/rollout) on shared hardware. Each row records one swap. Reply and connection counts are cumulative. Replies include the initial marker and one per swap. Ordinary connection counts exclude the markers. The `gap_connections` counter records ordinary attempts begun after process exit and before the marker reply. The two unanswered columns count attempts during each swap. `fresh_unanswered` separately tracks all missing first replies. The runner also fails on connection errors outside the swap window.
+[C# and Blood samples](inherited.csv) from the [dfe14d0 runner](https://github.com/davidfowl/http11/tree/dfe14d0/bench/rollout) on shared hardware. [Rattle samples](rattle-inherited.csv) use a [different pair of revisions](#native-rattle-with-a-supervisor-owned-listener). Each row records one swap. Reply and connection counts are cumulative. Replies include the initial marker and one per swap. Ordinary connection counts exclude the markers. The `gap_connections` counter records ordinary attempts begun after process exit and before the marker reply. The two unanswered columns count attempts during each swap. `fresh_unanswered` separately tracks all missing first replies. The runner also fails on connection errors outside the swap window.
 
-**Version boundary.** The [old revision](https://github.com/davidfowl/http11/tree/4d43be2/src) predates the new API. The bind-only run uses it unchanged with the original adapter. In inherited mode [the builder](run.py) copies the listener layer from [04abc43](https://github.com/davidfowl/http11/tree/04abc43/src) into a temporary checkout of the old library. That includes C# HttpServer, ServerOptions and the listener methods before `Token` in Server.cs, plus Blood listener.blood and shutdown.blood. Both versions thus share listener fixes including worker and slot handling. The request and response implementations still differ. This tests rolling between two builds that support activation. An unmodified old release cannot inherit a socket.
+**C# and Blood version boundary.** The [old revision](https://github.com/davidfowl/http11/tree/4d43be2/src) predates the new API. The bind-only run uses it unchanged with the original adapter. In inherited mode [the builder](run.py) copies the listener layer from [04abc43](https://github.com/davidfowl/http11/tree/04abc43/src) into a temporary checkout of the old library. That includes C# HttpServer, ServerOptions and the listener methods before `Token` in Server.cs, plus Blood listener.blood and shutdown.blood. Both versions thus share listener fixes including worker and slot handling. The request and response implementations still differ. This tests rolling between two builds that support activation. An unmodified old release cannot inherit a socket.
 
-**Zero observed refusals still allowed a wait of 1,449.6 ms** for the first ordinary C# reply after one exit. A client with a shorter deadline could time out. A finite backlog, a failed supervisor or a slower replacement can still lose new work. In these runs we found no discrepancy between handler and reply totals. Those totals cannot rule out compensating errors or prove exactly-once execution. The two runs are separate experiments on a shared machine. Do not compare their throughput.
+**Zero observed refusals still allowed a wait of 1,449.6 ms** for the first ordinary C# reply after one exit. A client with a shorter deadline could time out. A finite backlog, a failed supervisor or a slower replacement can still lose new work. In these runs we found no discrepancy between handler and reply totals. Those totals cannot rule out compensating errors or prove exactly-once execution. These runs are separate experiments on a shared machine. Do not compare their throughput.
 
 ## What happened on native Rattle?
 
@@ -74,7 +74,20 @@ The [builder](rattle/build.py) uses the native Rattle compiler and the audited a
 
 **After the [idle-worker change](https://github.com/davidfowl/http11/commit/6c61205)** we rebuilt the library, [sample applications](../../examples/apps) and probe using cached unchanged dependencies. Both apps passed their shared checks. A separate upgrade and rollback between 4d43be2 and 6c61205 recorded 862 older and 1,188 newer handler calls with matching reply counts. All three processes drained. There were 183 refusals and 48 unanswered attempts (37 GET, 11 POST). **One of the 48 was the first request on a new connection.** A handshake can succeed just as the process releases the port. We did not trace that socket or establish a cause. This shorter run cannot attribute the difference to the worker change. The process-owned test records these losses. The inherited test additionally requires a queued request to survive the gap.
 
-**Still open.** Rattle needs a listener supplied by the supervisor that keeps queued connections alive when a worker process stops. The driver rejects `--inherited` with Rattle pending [listener support](https://github.com/davidfowl/http11/issues/82) and [its rollout test](https://github.com/davidfowl/http11/issues/81).
+### Native Rattle with a supervisor-owned listener
+
+The [first inherited listener](https://github.com/davidfowl/http11/commit/f591d22) and the [grace accounting fix](https://github.com/davidfowl/http11/commit/7e32914) both support activation without a backport. With 24 ordinary clients we alternated ten upgrades and ten rollbacks. All 21 processes reported a clean drain. The [last row](rattle-inherited.csv) includes the final stop. It records 20,378 handler calls and as many complete replies. Subtract 11 older and 10 newer readiness markers to get 20,357 ordinary replies.
+
+Only the marker is deliberately sent before launching each replacement. Of the 507 ordinary connections, 49 began after the previous process exited and before the marker reply arrived. Some could have started after the replacement was already accepting. The first ordinary reply arrived between 18.0 and 460.4 ms after exit.
+
+**A client still lacks an answer to 96 POSTs.** All 477 unanswered attempts were on reused connections. Suppose a client submits a job and sees EOF. The listener can preserve a queued connection, but it cannot tell that client whether a worker created the job. Before retrying, the client needs evidence that the operation is safe to repeat or that it never took effect ([RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2)). Aggregate counts cannot answer that question for an individual request.
+
+The [runner at 7257213](https://github.com/davidfowl/http11/tree/7257213/bench/rollout) counts through client completion. A [deterministic test](rattle/test_accounting.py) exposed a stale final count when a gap connection finished after the last readiness check. The runner now samples again after joining the clients. For this run we supplied two prebuilt native commands to `roll`. Both used the [same probe](https://github.com/davidfowl/http11/blob/d4cd325/bench/rollout/rattle/rollout.rs) and audited `:hello` actions, rebuilding each HTTP library and reusing unchanged dependencies including outbound. Each published executable matched its native verdict. The command below rebuilds outbound and uses the current checkout for the newer library.
+
+| Native rollout executable | SHA-256 |
+|---|---|
+| f591d22 | `49dbce4cea1f40596c0a0ac3295727e71245288fcdacf027e6509a5106635479` |
+| 7e32914 | `a4733e1d25613d0abd1c268d4fdc320e5756f3e34b6a55b8a31496ca32658646` |
 
 ## Reproduce
 
@@ -96,4 +109,5 @@ source env.sh
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :hello)
 python -m unittest bench.rollout.rattle.test_accounting
 python -m bench.rollout.run --servers Rattle --swaps 20 --csv ../scratch/rattle.csv
+python -m bench.rollout.run --servers Rattle --inherited --swaps 20 --csv ../scratch/rattle-inherited.csv
 ```
