@@ -73,7 +73,7 @@ Pass a nonempty destination. Read sequentially until zero, or call `await body.D
 
 The streaming handler and its reads share the shorter of BodyTimeout and HandlerTimeout, starting before any 100 Continue. A cancellation token cannot preempt synchronous application work. The server enforces MaxBodyBytes and its framing limits. It does not reserve MaxBufferedBodyBytes for this path. The application must bound any retained data and handle incomplete input before publishing side effects.
 
-If the host cancels while a request-body read is pending, the server waits for the transport to release its buffer. It [checks cancellation again](../../../spec/TEARDOWN.md#what-if-a-cancelled-read-returns-bytes) before dispatching a buffered request or returning newly read bytes or trailers. The server also [checks elapsed time](../../../spec/TEARDOWN.md#can-the-last-byte-be-too-late-before-the-timer-fires) before publishing a successful result. Equality with the deadline counts as expiry, even if the timer callback is pending. A cancelled pull cannot be retried. Previously delivered bytes remain visible. A transport that never returns can delay shutdown.
+If the host cancels while a request-body read is pending, the server waits for the transport to release its buffer. It [checks cancellation again](../../../spec/TEARDOWN.md#what-if-a-cancelled-read-returns-bytes) before dispatching a buffered request or returning newly read bytes or trailers. The server also [checks elapsed time](../../../spec/TEARDOWN.md#can-the-last-byte-be-too-late-before-the-timer-fires) before publishing a successful result. Equality with the deadline counts as expiry, even if the timer callback is pending. A cancelled pull cannot be retried. Previously delivered bytes remain visible. Cancellation [after the final read check](../../../spec/READ-PUBLICATION.md) can leave a successful count even when the server suppresses the reply. A transport that never returns can delay shutdown.
 
 [Why an early return closes](../../../spec/REQUEST-END.md) · [Compare allocation and CPU](../../../bench/csharp#reading-a-request-body)
 
@@ -157,6 +157,19 @@ The callback runs synchronously after header validation and before the first res
 * `Write` and `Text` require a known length and buffer the response. They cannot stream an unbounded result. Do not retain the destination. An asynchronous transport keeps its lease until the write finishes, including during cancellation.
 
 [What the tests and measurements establish](../../../bench/WRITERS.md)
+
+## Sending Early Hints
+
+For clients and intermediaries known to handle HTTP/1.1 informational responses, the handler can send a preload Link before preparing the final response.
+
+```csharp
+static HttpResponse Page(Func<CancellationToken, ValueTask<HttpResponse>> render) =>
+    HttpResponse.EarlyHints("</style.css>; rel=preload; as=style", render);
+```
+
+The server writes and flushes the 103 before invoking `render`. Return another `HttpResponse.EarlyHints` to send a later section, or return the final response. For several links in the same section add `new HttpField("Link", value)` to its Headers. Each section owns its own fields. Repeat links in the final response if needed.
+
+`MaxInterim` accepts 1 through 16 and defaults to 16. Any 100 Continue uses one slot. `WriteTimeout` starts with the first hint and covers all later callbacks and writes. Finish using the upload reader before returning a hint. Keep CONNECT and protocol switches separate. See [ordering, failures and limits](../../../spec/EARLY-HINTS.md).
 
 ## Accepting a protocol switch
 

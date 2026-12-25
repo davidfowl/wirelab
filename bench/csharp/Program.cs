@@ -3,6 +3,12 @@ using System.Diagnostics;
 using System.Text;
 using Http11;
 
+if (args is ["--upload-reads"])
+{
+    UploadReadProbe.Run();
+    return;
+}
+
 if (args is ["--suspended-reads"])
 {
     SuspendedReadProbe.Run();

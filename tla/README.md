@@ -627,3 +627,23 @@ A tick represents 300 ms in the [socket checks](../spec/READER-DEADLINES.md). Th
 The first fault has no effect with a single pending reader. In the three-reader expire schedule it prevents reader 2's reply and ends reader 3 early. Remove only `Independent` and the changed model passes in 170 distinct states. It terminates on time and reports a drain before the deadline, even though it cancelled both healthy peers.
 
 Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The pinned TLC run generated 268 states, 200 distinct, for the unmodified model. These bounds describe the schedules above. They do not establish a general bound on how many simultaneous readers a server can support.
+
+## Can cancellation undo a read that already has permission?
+
+[ReadPublication](ReadPublication.tla) separates three decisions in the C# streaming server. The [reader](../src/csharp/Server.cs) samples cancellation before accessing the destination. A successful sample authorizes that read, even if obtaining the span triggers cancellation. The [response path](../src/csharp/Application.cs) still has to decide whether the handler may answer and whether the next request can run.
+
+The [controlled replay](../tests/library/csharp/ReadPublicationChecks.cs) starts a POST followed by a queued GET. For the fixed body, consume `a` first. The next read has `bc` ready and a destination containing `???`. In the `Destination` schedule, `GetSpan` cancels the host before returning the span. The caller should see `bc?`, a count of two and a complete request. The handler tries to answer, but there must be no response write or successor call. Both inline and delayed transport completion can reach this point.
+
+| Cut | What one authorized read publishes |
+|---|---|
+| Fixed body | Last two bytes and complete framing |
+| Chunk data | Last two bytes with trailers still hidden. The live control checks that state before draining the chunk terminator, zero chunk and trailers. |
+| End of trailers | Zero bytes, verified completion and visible trailers without accessing the destination |
+
+**Counterexample.** TLC steps through `Sample → Access → Cancel → Publish`. The `revoke` control denies the fixed read at publication. It violates `StableGrant`. Remove only that obligation and the same control passes all remaining checks in 64 distinct states. Both versions stay silent on the wire. Observing the read result inside the handler distinguishes them.
+
+The other controls ignore cancellation seen at the sample (`Authorization`), report chunk data as the message end (`Boundary`), send a reply after cancellation (`Response`) or dispatch the successor despite cancellation (`Reuse`).
+
+**Bounds and assumptions.** The [configuration](ReadPublication.cfg) checks safety, deadlock and eventual termination. One handler makes one final read with at most one host cancellation through handler return. Cancellation before the read or during refill is represented by cancellation at the sample. The model also permits cancellation after a successful drain. Every work step advances the phase or completes the single drain. Weak fairness of work prevents indefinite pauses. Only a finished run explicitly idles.
+
+The model assumes timely transport completion, valid framing, a destination that returns normally and a handler that eventually finishes. It groups the response decision with handler return. Byte copying, timeouts, transport ownership and cancellation during a response write need separate evidence. Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the repository root. The unmodified model generated 87 states, 64 distinct.

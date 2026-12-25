@@ -1,6 +1,18 @@
 using Http11;
 using System.Net.Sockets;
 
+if (args is ["early-hints"])
+{
+    await EarlyHintsChecks.Check();
+    return;
+}
+
+if (args is ["--early-hints", var hintsPort])
+{
+    await EarlyHintsChecks.Listen(int.Parse(hintsPort));
+    return;
+}
+
 if (args is ["retirement"])
 {
     await RetirementChecks.Check();
@@ -213,6 +225,12 @@ if (args is ["client"])
     await HandoffProbe.Check();
     await ClientUploadChecks.Check();
     await SourceChecks.Check();
+    return;
+}
+
+if (args is ["read-publication"])
+{
+    await ReadPublicationChecks.Check();
     return;
 }
 

@@ -16,7 +16,7 @@ public sealed record ServerOptions
     public TimeSpan HeaderTimeout { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan BodyTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan HandlerTimeout { get; init; } = TimeSpan.FromSeconds(30);
-    /// One budget from the first final response write through the last,
+    /// One budget from the first hint or final response write through the last,
     /// including time spent producing streamed content and trailers.
     public TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan AcceptRetryDelay { get; init; } = TimeSpan.FromMilliseconds(100);
@@ -38,6 +38,8 @@ public sealed record ServerOptions
     /// <summary>One limit shared by every listener and connection given the
     /// same instance. Null gives each its own MaxBufferedBodyBytes.</summary>
     public RequestBodyBudget? BodyBudget { get; init; }
+    /// <summary>Maximum informational heads per request, including any 100 Continue.</summary>
+    public int MaxInterim { get; init; } = Limits.Interim;
     public int MaxRequests { get; init; } = Limits.Requests;
 
     /// <summary>Counts how exchanges end. Null records nothing.</summary>
@@ -68,6 +70,7 @@ public sealed record ServerOptions
             if (budget.Capacity < MaxBodyBytes) throw new ArgumentOutOfRangeException(nameof(BodyBudget));
         }
         else if (MaxBufferedBodyBytes < MaxBodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBufferedBodyBytes));
+        if (MaxInterim is < 1 or > Limits.Interim) throw new ArgumentOutOfRangeException(nameof(MaxInterim));
         if (MaxRequests is < 1 or > Limits.Requests) throw new ArgumentOutOfRangeException(nameof(MaxRequests));
         ValidateTimeout(HeaderTimeout);
         ValidateTimeout(BodyTimeout);
@@ -84,6 +87,7 @@ public sealed record ServerOptions
 // Shared parser ceilings. Changing these requires reviewing the proof bounds.
 internal static class Limits
 {
+    internal const int Interim = 16;
     internal const int Requests = 100;
     internal const int Fields = 100;
     internal const int SectionBytes = 64 * 1024;

@@ -15,13 +15,13 @@ ROOT = HERE.parent
 MODULES = ("Forward", "Handoff", "Relay", "EchoRelay", "HandoffReads", "Upgrade", "HandoffDecision", "ConnectPolicy", "ServerHandoff",
            "Sections", "RequestLineSplit", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "UpgradeMember", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "PhaseClock", "VectoredWrite", "PipelineWrite", "DelayedDelivery", "Retirement", "SwitchDeadline", "ClientPipeline", "ClientReuse", "ClientBoundary", "ReadEnd", "Download", "ClientWindow", "Duplex", "UploadPolicy",
-           "Expect", "ContinueWait", "SourceRead", "RequestEnd", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown", "ReadShutdown", "ReaderDeadlines")
+           "Expect", "ContinueWait", "SourceRead", "RequestEnd", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "EarlyHints")
 TLC = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Activation", "Dispatch", "Shutdown", "ReadShutdown", "ReaderDeadlines", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Activation", "Dispatch", "Shutdown", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "forward.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
@@ -81,7 +81,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Pressure", "VectoredWrite", "RequestLineSplit", "Forward", "Check", "ConnectPolicy", "EchoRelay", "SwitchDeadline", "Retirement", "DelayedDelivery", "PipelineWrite", "ClientPipeline", "ReadShutdown", "ReaderDeadlines", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
+        if name in ("Pressure", "VectoredWrite", "RequestLineSplit", "Forward", "Check", "ConnectPolicy", "EchoRelay", "SwitchDeadline", "Retirement", "DelayedDelivery", "PipelineWrite", "ClientPipeline", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "EarlyHints", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
             claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
@@ -100,6 +100,13 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                 claims = ("Forward.boundary", "Forward.roundtrip", "Forward.agreement", "Forward.distinct", "Forward.route")
             if name == "ReadShutdown":
                 claims = ("ReadShutdown.permitted", "ReadShutdown.renewed")
+            if name == "EarlyHints":
+                claims = tuple("EarlyHints." + theorem for theorem in
+                               ("interval", "excess", "allowance", "partialStops", "pipeline", "omission"))
+            if name == "ReadPublication":
+                claims = tuple("ReadPublication." + theorem for theorem in
+                               ("authorization", "copyExact", "published", "rejected", "responseIff",
+                                "stopped", "framing", "resampleFails"))
             if name == "ReaderDeadlines":
                 claims = tuple("ReaderDeadlines." + theorem for theorem in
                                ("cutoffs", "independent", "noRenewal", "terminal", "expiration",
@@ -559,9 +566,9 @@ def model(work, jar):
                                            "blame": "Accounting"})
     check_model(work, jar, "ReadShutdown", {"renew": None}, omit="OriginalBudget")
     check_reader_deadlines(work, jar)
+    check_read_publication(work, jar)
     check_model(work, jar, "Writers", {"serial": "Independent", "swap": "OwnWindow",
                 "cascade": "Grace", "renew": "OneBudget", "early": "Accounted"})
-    check_reader_deadlines(work, jar)
     check_model(work, jar, "Writers", {"serial": None}, omit="Independent")
 
     # A leaked reservation obeys the upper bound and can finish every peer.
@@ -595,6 +602,12 @@ def check_cascade_trace(output):
         if phase not in STAGGERED or case["phase"] != phase or case["expire"] is not True:
             raise RuntimeError("missing simultaneous read case " + label)
         print("ReaderDeadlines cascade maps to", label)
+
+
+def check_read_publication(work, jar):
+    check_model(work, jar, "ReadPublication", {"late": "Authorization", "revoke": "StableGrant",
+                "chunkEnd": "Boundary", "reply": "Response", "reuse": "Reuse"})
+    check_model(work, jar, "ReadPublication", {"revoke": None}, omit="StableGrant")
 
 
 def check_reader_deadlines(work, jar):
@@ -798,6 +811,16 @@ def check_model(work, jar, name, faults, omit=None):
                     or fault == "renew" and (plan != "deadline" or last["now"] != "2")):
                 raise RuntimeError("unexpected read shutdown trace " + str(last))
             print("ReadShutdown", fault, "maps to", label)
+        if name == "ReadPublication" and prop == "StableGrant":
+            states = [dict(re.findall(r"(\w+) = (.+)", state))
+                      for state in result.stdout.split("State ")[1:]]
+            # The caller cancels from GetSpan, before the read returns its count.
+            if ([s["phase"] for s in states] != ['"ready"', '"granted"', '"access"', '"access"', '"read"']
+                    or states[2]["cancelAt"] != '"none"' or states[3]["cancelAt"] != '"access"'
+                    or states[-1]["touched"] != "TRUE" or states[-1]["result"] != '"denied"'):
+                raise RuntimeError("Unexpected revoked grant trace " + str(states))
+            cut = {'"fixed"': "Fixed", '"chunk"': "Chunk"}[states[-1]["cut"]]
+            print("ReadPublication revoke maps to read-publication", cut, "inline and split Destination")
         if name == "ReaderDeadlines" and prop == "Independent":
             check_cascade_trace(result.stdout)
         if name == "Writers" and prop == "Independent":

@@ -50,13 +50,15 @@ sealed partial class Wire
 
     static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
 
-    internal async Task<bool> DispatchAsync(RequestHandler? handler, HttpRequest request, bool close, bool nominated, bool willing,
+    internal async Task<bool> DispatchAsync(RequestHandler? handler, HttpRequest request, bool close, bool nominated, bool willing, bool continued,
         CancellationTokenSource lifetime, StreamingRequestHandler? reader = null)
     {
         int headStart;
         BodyWrite placement;
         HttpResponse? streaming = null;
-        bool switching = false;
+        bool allowErrorResponse = true;
+        bool hintBudgetStarted = false;
+        ResponseDeadline deadline = default;
         bool chunked;
         ReadOnlyMemory<byte> data;
         try
@@ -97,12 +99,46 @@ sealed partial class Wire
                 // cannot establish where the next request starts.
                 close = CloseAfterRequest(close, body.IsComplete);
             }
+            if (response.AfterHints != null)
+            {
+                // RFC 9110 §15.2 and RFC 9112 §9.2. Hints do not retire the
+                // request. Count a preceding 100 against the same local limit.
+                if (request.Method == "CONNECT") throw new InvalidDataException();
+                phase = ExchangeOutcome.ResponseTimeout;
+                deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
+                hintBudgetStarted = true;
+                int remaining = options.MaxInterim - (continued ? 1 : 0);
+                while (response.AfterHints != null)
+                {
+                    if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
+                    SerializeHints(response);
+                    // A partial write or failed flush has no known message
+                    // boundary. Only a complete 103 permits another status.
+                    allowErrorResponse = false;
+                    await deadline.WriteAsync(transport, output.Written);
+                    await transport.FlushAsync(token);
+                    deadline.Check();
+                    output.Reset();
+                    allowErrorResponse = true;
+                    var operation = response.AfterHints(token);
+                    if (operation.IsCompletedSuccessfully) response = operation.Result;
+                    else
+                    {
+                        var task = operation.AsTask();
+                        PendingApplication = task;
+                        response = await task.WaitAsync(token);
+                        PendingApplication = null;
+                    }
+                    deadline.Check();
+                }
+                if (response.Handoff != null) throw new InvalidDataException();
+            }
             if (response.Handoff is { } handoff)
             {
                 PrepareHandoff(request, response, handoff);
                 // Past this point even a failed flush may have transferred bytes.
                 // A second HTTP status would corrupt the new protocol.
-                switching = true;
+                allowErrorResponse = false;
                 phase = ExchangeOutcome.HandoffTimeout;
                 lifetime.CancelAfter(options.HandoffTimeout);
                 await RunHandoffAsync(handoff.Handler, lifetime);
@@ -148,19 +184,21 @@ sealed partial class Wire
                 if (placement == BodyWrite.Combined) output.Append(data.Span);
             }
         }
-        catch (Exception error) when (!switching)
+        catch (Exception error) when (allowErrorResponse)
         {
             token.ThrowIfCancellationRequested();
-            // No part of the response has been committed.
+            // A complete 103 still permits one final error, under the same clock.
+            if (hintBudgetStarted) deadline.Check();
+            else lifetime.CancelAfter(options.WriteTimeout);
             Settle(HandlerFailure(error));
-            lifetime.CancelAfter(options.WriteTimeout);
             int status = error is HttpRequestBody.ReadFailure failure ? failure.Status : 500;
             await Write(Start(status, true) + "Content-Length: 0\r\n\r\n");
+            if (hintBudgetStarted) deadline.Check();
             return false;
         }
 
         phase = ExchangeOutcome.ResponseTimeout;
-        var deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
+        if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
         await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
         {
@@ -174,6 +212,23 @@ sealed partial class Wire
         output.Reset();
         Settle(ExchangeOutcome.Completed);
         return !close;
+    }
+
+    // RFC 8297 §2 permits repeated 103s. Our opt-in API sends only Link
+    // fields, never framing, trailers, or fields from an earlier section.
+    void SerializeHints(HttpResponse response)
+    {
+        if (response.StatusCode != 103 || !response.Body.IsEmpty || response.Trailers.Count != 0 ||
+            response.Headers.Count is 0 or > Limits.Fields) throw new InvalidDataException();
+        output.Append("HTTP/1.1 103 Early Hints\r\n"u8);
+        foreach (var (name, value) in response.Headers)
+        {
+            if (!string.Equals(name, "Link", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(value))
+                throw new InvalidDataException();
+            output.Field("Link", value, 0);
+        }
+        output.Append("\r\n"u8);
+        if (output.Count > Limits.SectionBytes) throw new InvalidDataException();
     }
 
     enum BodyWrite : byte { Omit, Combined, Separate }

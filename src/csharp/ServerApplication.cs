@@ -71,7 +71,7 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
         {
             UpgradeProtocol = head.UpgradeProtocol
         };
-        return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, lifetime);
+        return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, head.Continue, lifetime);
     }
 }
 
@@ -89,7 +89,7 @@ internal sealed class StreamingApplication(StreamingRequestHandler handler, Serv
         {
             UpgradeProtocol = head.UpgradeProtocol
         };
-        return wire.DispatchAsync(null, request, head.Close, head.Te, head.Willing, lifetime, handler);
+        return wire.DispatchAsync(null, request, head.Close, head.Te, head.Willing, head.Continue, lifetime, handler);
     }
 }
 

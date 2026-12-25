@@ -78,7 +78,7 @@ def extract(dll, pull):
     return list(raw[pc:limit]), field, method, extra
 
 
-def prove(work, dll, removed):
+def extract_guards(work, dll):
     buffered, field, method, _ = extract(dll, False)
     pull, other_field, other_method, extra = extract(dll, True)
     if (field, method) != (other_field, other_method):
@@ -90,6 +90,11 @@ def prove(work, dll, removed):
     (work / "CompletionBytes.lean").write_text("namespace CompletionBytes\n" + "".join(
         f"def {key} : List Nat := {value}\n" for key, value in values.items()) + "end CompletionBytes\n")
     subprocess.run(["lean", "-o", "CompletionBytes.olean", "CompletionBytes.lean"], cwd=work, check=True)
+    return values
+
+
+def prove(work, dll, removed):
+    values = extract_guards(work, dll)
     proof = subprocess.run(["lean", "ReadCompletion.lean"], cwd=work, env=dict(os.environ, LEAN_PATH=str(work)),
                            capture_output=True, text=True, timeout=60)
     failed = [name for name in ("buffered", "pull") if any(
@@ -197,8 +202,7 @@ def clock_cases(work, original):
         print(f"{variant} control failed exactly {len(expected)} schedules at offsets {offsets}.")
 
 
-with tempfile.TemporaryDirectory() as folder:
-    work = Path(folder)
+def main(work):
     shutil.copy(ROOT / "global.json", work)
     shutil.copy(ROOT / "lean/ReadCompletion.lean", work)
     for path in ("src/csharp", "tests/library/csharp"):
@@ -215,3 +219,8 @@ with tempfile.TemporaryDirectory() as folder:
         source.write_text(original.replace(site, anchor))
         check(work, name)
     clock_cases(work, original)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        main(Path(folder))
