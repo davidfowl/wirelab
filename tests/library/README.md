@@ -346,6 +346,8 @@ DOTNET_TieredCompilation=0 dotnet tests/library/csharp/bin/Release/net11.0/Check
 
 ## Request cancellation at completion
 
+Run `python evidence/check-read-publication.py` after building verification/inspect in Release to [cancel during destination access](../../spec/READ-PUBLICATION.md). The check compares the returned count with the bytes actually delivered. It also tries a build that rechecks cancellation after the copy.
+
 [RequestDeadlineChecks.cs](csharp/RequestDeadlineChecks.cs) pauses the second transport read, cancels the connection and then returns valid bytes. A pipelined successor is already in that same read. The handler cannot rely on another socket operation to detect cancellation.
 
 | Second read completes | Buffered handler | Handler pulling the body |

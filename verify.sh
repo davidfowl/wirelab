@@ -121,6 +121,7 @@ if [[ ${1:-native} == native ]]; then
   python -u tla/check-trailer-relay.py --replay
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   python -u evidence/check-request-deadline.py
+  python -u evidence/check-read-publication.py
   python -u evidence/check-response-deadline.py
   tests/library/blood/checks --response-writes
   python -u evidence/check-late-read.py
