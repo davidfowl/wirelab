@@ -34,6 +34,13 @@ def comparison(values):
     return ((clock + clock2 - signal - signal2) / 2, abs(signal - signal2), abs(clock - clock2))
 
 
+def extra_cost(cpu, pulls, width):
+    """Within-process width differences, per additional data pull, in ns."""
+    scale = 1000 / (pulls[width] - pulls[8192])
+    return [comparison([(cpu[g, b, width] - cpu[g, b, 8192]) * scale for b in BUILDS])
+            for g in range(1, GROUPS + 1)]
+
+
 def describe(label, groups):
     change, signal, clock = zip(*groups)
     above = sum(delta > max(a, b) for delta, a, b in groups)
@@ -62,16 +69,15 @@ def summarize(rows, pulls, tier, last):
     cpu = {k: median(v) for k, v in by_process.items()}
     for width in WIDTHS:
         pairs = [[cpu[g, name, width] for name in BUILDS] for g in range(1, GROUPS + 1)]
-        describe(f"{width:4} µs/request", [comparison(p) for p in pairs])
+        label = f"{width} B" if width else "buffered"
+        describe(f"{label} µs/request", [comparison(p) for p in pairs])
         for i, name in enumerate(("signal", "clock")):
             managed = allocations[name, width]
             print(f"  {name:6} CPU {median((p[i]+p[i+2])/2 for p in pairs):7.3f}"
                   f"  bytes/request {min(managed):g}–{max(managed):g}")
     for width in (256, 1024):
-        scale = 1000 / (pulls[width] - pulls[8192])
-        groups = [comparison([(cpu[g, b, width] - cpu[g, b, 8192]) * scale for b in BUILDS])
-                  for g in range(1, GROUPS + 1)]
-        describe(f"{width:4} ns/extra pull", groups)
+        groups = extra_cost(cpu, pulls, width)
+        describe(f"{width} B ns/extra pull", groups)
         if width == 256:
             print("  group      change  signal gap   clock gap")
             for g, (change, signal, clock) in enumerate(groups, 1):

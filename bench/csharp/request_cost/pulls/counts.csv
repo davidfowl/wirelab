@@ -1,0 +1,9 @@
+build,width,requests,data_pulls,end_pulls,transport_reads,starts,elapsed
+signal,0,16,0,0,144,0,0
+signal,8192,16,144,16,144,0,0
+signal,1024,16,1040,16,144,0,0
+signal,256,16,4112,16,144,0,0
+clock,0,16,0,0,144,16,16
+clock,8192,16,144,16,144,16,320
+clock,1024,16,1040,16,144,16,2112
+clock,256,16,4112,16,144,16,8256
