@@ -369,7 +369,7 @@ static class ListenerSchedules
 
     // #152. Hold queued GETs across watcher polls. With a prefilled backlog
     // each slot accepts synchronously in index order at the same clock stamp.
-    static void ReadableSweep(int slots, bool allReadable = false, bool warmFirst = false)
+    static void ReadableSweep(int slots, int silent = 1, bool warmFirst = false)
     {
         const int probes = 32;
         var clock = new ManualClock();
@@ -392,7 +392,8 @@ static class ListenerSchedules
         Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
             (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
         if (peers.Any(p => p.ReadAttempts != 1)) throw new InvalidDataException("missing pending reads");
-        var spare = warmFirst || allReadable ? peers[0] : peers[^1];
+        bool allReadable = silent == 0;
+        var spare = warmFirst || allReadable ? peers[0] : peers[^silent];
         if (warmFirst)
         {
             // A lower slot index can have a later stamp. Let it qualify
@@ -401,8 +402,8 @@ static class ListenerSchedules
             Step(() => spare.Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
             Advance(99);
         }
-        foreach (var peer in peers)
-            if (allReadable || peer != spare) peer.QueueInput("GET /held HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+        var readable = warmFirst ? peers.Skip(1) : peers.Take(slots - silent);
+        foreach (var peer in readable) peer.QueueInput("GET /held HTTP/1.1\r\nHost: a\r\n\r\n"u8);
         var waiting = listener.Connect();
         waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
         waiting.Stream.End();
@@ -428,8 +429,14 @@ static class ListenerSchedules
                 throw new InvalidDataException($"readable batch stranded waiter at {slots} slots");
             if (!expectAdmission && (listener.Queued != 1 || peers.Any(p => p.Retirements != 0)))
                 throw new InvalidDataException("fresh wait entered an unfinished sweep");
-            if (peers.Any(p => p.AvailabilityChecks != 1))
-                throw new InvalidDataException("skipped or repeated a peer during a sweep");
+            // With eight remaining silent peers only the first may be
+            // claimed. A full second-page budget would retire all eight.
+            if (silent > 1 && peers.Sum(p => p.Retirements) != 1)
+                throw new InvalidDataException("too many retirements on the second page");
+            int checkedPeers = slots - Math.Max(0, silent - 1);
+            for (int i = 0; i < slots; i++)
+                if (peers[i].AvailabilityChecks != (i < checkedPeers ? 1 : 0))
+                    throw new InvalidDataException("skipped or repeated a peer during a sweep");
         }
 
         Sweep(!allReadable);
@@ -440,6 +447,10 @@ static class ListenerSchedules
             foreach (var peer in peers) peer.AvailabilityChecks = 0;
             Sweep(true);
         }
+        // The remaining silent peers can now send their first requests.
+        if (silent > 1)
+            foreach (var peer in peers.Skip(slots - silent + 1))
+                peer.QueueInput("GET /held HTTP/1.1\r\nHost: a\r\n\r\n"u8);
         Step(() =>
         {
             foreach (var peer in peers.Where(p => p != spare))
@@ -471,10 +482,11 @@ static class ListenerSchedules
             DelayedBatch(8, 1, 1);
             ReadableSweep(32);
             ReadableSweep(33);
+            ReadableSweep(40, silent: 8);
             ReadableSweep(128);
             ReadableSweep(34, warmFirst: true);
-            ReadableSweep(33, allReadable: true);
-            ReadableSweep(64, allReadable: true);
+            ReadableSweep(33, silent: 0);
+            ReadableSweep(64, silent: 0);
             if (count >= 100 && (totals.Retired != count || totals.Drained == 0 || totals.Forced == 0 ||
                 totals.Retried == 0 || totals.Reused == 0 || totals.Borrowed == count))
                 throw new InvalidDataException("incomplete listener coverage");
