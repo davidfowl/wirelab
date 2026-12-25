@@ -355,7 +355,7 @@ The middle case violated our first-byte policy. RFC 9112 §9.5 sets no 100 ms mi
 
 Send just the `G` of a GET while the watcher is choosing an idle connection. Let the read complete. Pause the worker before it clears the idle stamp. On the [old listener](https://github.com/davidfowl/http11/blob/b6ae27d/src/csharp/IdleSlots.cs), the watcher could shut down receive at this point. The worker parsed `G`, read EOF and sent **400 before the client sent the suffix**. A test sending the entire GET in one write missed this failure.
 
-[The watcher](../src/csharp/IdleSlots.cs) now cancels the outstanding first read. [The worker](../src/csharp/Wire.cs) ends input only if that read reports idle cancellation. A positive result keeps the original connection token and head deadline for the remaining bytes. The request can finish even if the watcher selected its old stamp.
+[The watcher](../src/csharp/IdleSlots.cs) now cancels the outstanding first read. [The worker](../src/csharp/Wire.cs) checks the [receive queue once more](#what-if-input-arrives-during-idle-cancellation) if that read reports idle cancellation. A positive result keeps the original connection token and head deadline for the remaining bytes. The request can finish even if the watcher selected its old stamp.
 
 ```mermaid
 sequenceDiagram
@@ -476,6 +476,41 @@ python tests/server/simulation/listener.py --controls
 **Cost and limits.** The measured ordinary example ran the same 128 × 40 follow-ups used above. The active schedule completed all 5,248 incumbent replies. The original writes completed 5,221 with one miss and 26 subsequent requests never attempted. The server used 1.606 and 2.691 CPU seconds respectively, allocating 7,434,720 and 6,283,184 managed bytes. The extra clients waited 1,044.56 and 429.59 ms for complete replies. These are single runs of different workloads. The slot bookkeeping check still measured 208 bytes per first wait and zero over 10,000 warmed uncontested waits.
 
 A separate private run lost nine replies with the original writes. Six attempts began after send shutdown and two more after the retirement decision. One order was unresolved. No positive availability check was logged during that run. The controlled case establishes a specific fix. The original busy-client verdict remains a failure.
+
+### What if input arrives during idle cancellation?
+
+A watcher selects an idle connection. Its read is cancelled. Before the worker handles cancellation, the client sends the first byte of its next request. At [8353e96](https://github.com/davidfowl/http11/blob/8353e96/src/csharp/Wire.cs) the worker shut down receive without looking again. RFC 9112 §9.5 permits an idle close. Preserving bytes already waiting at this later point is a local C# policy.
+
+| Observation after the cancelled receive finishes | Worker obligation |
+|---|---|
+| Header timeout or server cancellation | Honor the original cancellation. |
+| No queued input | End receive and retain the selection until release. |
+| Input available | Issue one receive with the original header token. Keep the slot selected while the read is pending. |
+| Receive returns a positive count | Resume the slot and parse those bytes exactly once. Keep the original deadline for any suffix. |
+| Receive returns zero or fails | End input or unwind. Keep the slot selected until release. |
+
+Only the worker can perform this second check. The previous receive must have completed without consuming bytes. The watcher still probes at most 32 sockets per poll. A cancelled worker can separately sample its own socket once. A successful request can leave the waiter queued until another idle interval. There is no grace timer.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Reader
+    participant W as Watcher
+    W->>R: Cancel the selected idle read
+    R->>R: Receive reports cancellation
+    alt Byte already queued at final sample
+        C->>R: G
+        R->>R: Read G under the original deadline
+        C->>R: ET /next HTTP/1.1 and fields
+        R-->>C: 200
+    else Queue empty at final sample
+        R->>R: Commit to ending input
+        C->>R: GET may arrive here
+        R-->>C: EOF
+    end
+```
+
+The [TCP schedules and proofs](../tests/server/admission/recheck) distinguish these orders. A client send completion cannot tell them apart. Even a complete GET can still [arrive after the last empty sample](../tests/server/admission/cancel_window). A peer that has started a request can use the remaining header deadline. This rule supplies no wall-clock guarantee for a waiter.
 
 ### Can 32 readable peers hide a silent one?
 

@@ -8,6 +8,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 ALIASES = {"Server.cs": ("Socket", "NetworkStream", "TcpListener"),
+           "Wire.cs": ("NetworkStream",),
            "IdleSlots.cs": ("Socket",), "HttpServer.cs": ("Socket",)}
 TYPES = {"Socket": "ScriptedSocket", "NetworkStream": "ScriptedNetworkStream", "TcpListener": "ScriptedListener"}
 
@@ -78,7 +79,13 @@ CONTROLS = (
      "too many retirements on the second page"),
     ("IdleSlots.cs", "if (since == Slot.Retiring) return;", "",
      "repeated selection during reads: 30 retired, expected 16"),
-    ("Wire.cs", "            waiting = null;", "",
+    ("Wire.cs", "transport is NetworkStream { DataAvailable: true }", "token.IsCancellationRequested",
+     "lost queued bytes after idle cancellation"),
+    ("Wire.cs", "transport.ReadAsync(ReadWindow, token)", "transport.ReadAsync(ReadWindow, readToken)",
+     "lost queued bytes after idle cancellation"),
+    ("Wire.cs", "transport.ReadAsync(ReadWindow, token)", "transport.ReadAsync(ReadWindow, CancellationToken.None)",
+     "recovery ignored the original deadline or shutdown"),
+    ("Wire.cs", "waiting = null;", "",
      "repeated selection during drain: 30 retired, expected 16"),
     ("IdleSlots.cs", RELEASE, release_order(VACANCY, CLEAR), None),
     ("IdleSlots.cs", RELEASE, release_order(CLEAR, VACANCY),

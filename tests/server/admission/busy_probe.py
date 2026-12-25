@@ -65,7 +65,14 @@ var options = new ServerOptions"""),
             end = await transport.ReadAsync(ReadWindow, readToken);
             if (waiting is not null) await waiting.Trace.Read(end);
         }"""),
-        ("waiting.EndIdleRead();", 'waiting.Trace.Log("read_cancel"); waiting.EndIdleRead();'),
+        # #157. Log the additional receive separately from a completed idle
+        # read. Keep #151's shutdown marker after the last empty sample.
+        ("end = await transport.ReadAsync(ReadWindow, token);", """{
+                end = await transport.ReadAsync(ReadWindow, token);
+                retiring.Trace.Log("recheck_read", end);
+                if (end != 0) await retiring.Trace.Read(end);
+            }"""),
+        ("retiring.EndIdleRead();", '{ retiring.Trace.Log("read_cancel"); retiring.EndIdleRead(); }'),
         ("finally { waiting?.Resume(); }", 'finally { waiting?.Resume(); waiting?.Trace.Resumed(); }'),
     ])
     reply = "if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"

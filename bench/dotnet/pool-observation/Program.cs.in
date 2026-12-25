@@ -1,0 +1,97 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Http11;
+
+if (args.Length != 3 || args[0] is not ("whole" or "split") ||
+    !int.TryParse(args[1], out int connections) || connections < 1 ||
+    !int.TryParse(args[2], out int rounds) || rounds is < 1 or > 100)
+    throw new ArgumentException("Expected: whole|split connections requests-per-connection (1..100)");
+
+string schedule = args[0];
+int requests = checked(connections * rounds);
+int handlers = 0;
+var metrics = new ServerMetrics();
+var options = new ServerOptions { Metrics = metrics };
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+var token = deadline.Token;
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start(connections);
+var endpoint = (IPEndPoint)listener.LocalEndpoint;
+var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var clients = Enumerable.Range(0, connections).Select(Client).ToArray();
+var servers = new Task[connections];
+for (int i = 0; i < connections; i++)
+    servers[i] = Serve(await listener.AcceptTcpClientAsync(token));
+listener.Stop();
+
+// All sockets have been accepted. Exclude connection establishment and
+// server task teardown from the client interval. This is a workload check.
+var clock = Stopwatch.StartNew();
+start.SetResult();
+await Task.WhenAll(clients).WaitAsync(token);
+clock.Stop();
+await Task.WhenAll(servers).WaitAsync(token);
+if (handlers != requests) throw new InvalidDataException($"Expected {requests} handlers, got {handlers}");
+foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+{
+    if (metrics[outcome] != (outcome == ExchangeOutcome.Completed ? requests : 0))
+        throw new InvalidDataException($"Unexpected {outcome} count: {metrics[outcome]}");
+}
+Console.WriteLine(JsonSerializer.Serialize(new
+{
+    schedule, connections, requests, handlers, clientElapsedMs = clock.Elapsed.TotalMilliseconds,
+    stats = ReaderStats.Report()
+}));
+
+async Task Serve(TcpClient socket)
+{
+    using var owned = socket;
+    socket.NoDelay = true;
+    await HttpServer.ServeConnectionAsync(socket.GetStream(), options, (request, _) =>
+    {
+        if (request.Method != "GET" || request.Authority != "example.org" || !request.Body.IsEmpty)
+            throw new InvalidDataException("Unexpected request");
+        Interlocked.Increment(ref handlers);
+        return ValueTask.FromResult(new HttpResponse(200, Encoding.ASCII.GetBytes(request.Target)));
+    }, token);
+}
+
+async Task Client(int id)
+{
+    using var socket = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+    await socket.ConnectAsync(endpoint, token);
+    var stream = socket.GetStream();
+    var buffer = new byte[256];
+    await start.Task.WaitAsync(token);
+    for (int n = 0; n < rounds; n++)
+    {
+        string target = $"/{id}/{n}";
+        string close = n == rounds - 1 ? "Connection: close\r\n" : "";
+        string prefix = $"GET {target} HTTP/1.1\r\nHost: exam";
+        byte[] head = Encoding.ASCII.GetBytes(prefix + $"ple.org\r\n{close}\r\n");
+        if (schedule == "split")
+        {
+            await stream.WriteAsync(head.AsMemory(0, prefix.Length), token);
+            await Task.Delay(2, token);
+            await stream.WriteAsync(head.AsMemory(prefix.Length), token);
+        }
+        else await stream.WriteAsync(head, token);
+
+        const string status = "HTTP/1.1 200 OK\r\nDate: ";
+        string tail = $"\r\n{close}Content-Length: {target.Length}\r\n\r\n{target}";
+        int length = status.Length + 29 + tail.Length;
+        await stream.ReadExactlyAsync(buffer.AsMemory(0, length), token);
+        string reply = Encoding.ASCII.GetString(buffer, 0, length);
+        if (!reply.StartsWith(status, StringComparison.Ordinal) ||
+            !DateTime.TryParseExact(reply.AsSpan(status.Length, 29), "R", CultureInfo.InvariantCulture,
+                                    DateTimeStyles.None, out _) ||
+            !reply.EndsWith(tail, StringComparison.Ordinal))
+            throw new InvalidDataException($"Wrong response for {target}");
+    }
+    if (await stream.ReadAsync(buffer, token) != 0)
+        throw new InvalidDataException($"Extra bytes on connection {id}");
+}
