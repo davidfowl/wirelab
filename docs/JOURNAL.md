@@ -2497,3 +2497,11 @@ Consider `000aF;v=x`. A runtime parser can return the right size, 175, but still
 We changed the parser format to decimal and recompiled. The extension proof still passed. The format and whole-line checks failed. Two other controls changed the end column and the table stride separately. The [runtime probe](../verification/chunk/Parser.cs) also checked 530,699 spans on .NET 11.0.1. Lean assumes the runtime prefix contract and the reviewed meaning of the caller's instructions.
 
 The full proof script passed in a clean checkout at abd1e91, including the downstream request-loop controls. We separately checked the positive caller with warnings treated as errors and reran the [expanded controls](../evidence/check-chunk-caller.py). [Reproduction and scope](../spec/EXTENSIONS.md#where-does-the-size-stop)
+
+## 228 · Seven gaps, one difference and one decision
+
+The CVE screens left seven rows with no test. We sent [29 requests that almost parse](../tests/library/framing_edges.py) to all three servers before writing anything else. Every server refused every bad length and no error reply repeated a byte of the request. So six of the seven were missing tests, not bugs.
+
+The seventh was a difference. Rattle answered 400 to a chunk size above 16 MiB and the others answered 413. All three closed the connection, so nothing could be smuggled. Our rule is that the three servers agree, and [Rattle now reports the size as too large](../src/rattle/src/extensions.rs).
+
+The decision is about empty lines. The RFC says a server should ignore at least one before a request line, and nginx skips any number. All three of ours refuse them. We [kept that and wrote down the cost](../spec/FRAMING.md#why-refuse-an-empty-line-before-a-request). Our first altered build for it hung on a different request, so we replaced it with one that skips exactly one line.
