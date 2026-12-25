@@ -88,7 +88,7 @@ def correlate(client, rows):
     return t
 
 
-def run(app, case, folder):
+def run(app, case, folder, work):
     port = idle_slots.EXAMPLES["csharp"][1]
     env = dict(os.environ, HTTP11_TRACE_DELAY=case, HTTP11_TRACE_MS=str(DELAY_MS))
     client = {}
@@ -110,6 +110,9 @@ def run(app, case, folder):
     offsets = " ".join(f"{k}={(t[k]-t['start'])/1e6:.3f}" for k in MARKERS)
     print(f"{case} slot {t['slot']} port {t['port']} ms {offsets} pending={cut}", flush=True)
     if case == "normal" and miss is not None:
+        # Stop at the first real miss. Verify the evidence without starting
+        # another process or confusing the failed run with a passing control.
+        prove(work, [t])
         raise miss
     if cut != EXPECTED[case] or (miss is None) != (case == "normal"):
         raise AssertionError(f"{case}: expected {EXPECTED[case]}, got {cut}") from miss
@@ -138,19 +141,36 @@ def prove(work, traces):
     print(f"Lean checked {len(traces)} observed intervals", flush=True)
 
 
+def replay(summary):
+    stored = json.loads(summary.read_text())
+    client = {k: stored[k] for k in ("start", "connected", "sent", "received", "port")}
+    if any(type(n) is not int or n < 0 for n in client.values()):
+        raise ValueError("invalid client observation")
+    t = correlate(client, events(summary.with_suffix(".log").read_text()))
+    if stored != dict(t, pending=classify(t), limit=LIMIT):
+        raise ValueError("summary differs from trace or target changed")
+    print(f"{summary} pending={classify(t)} elapsed={t['received'] - t['start']} ns")
+    return t
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--keep", type=Path, help="new directory for raw logs and nanosecond summaries")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--replay", nargs="+", type=Path, help="check recorded JSON and sibling logs without servers")
+    mode.add_argument("--keep", type=Path, help="new directory for raw logs and nanosecond summaries")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
+        if args.replay:
+            prove(work, [replay(path) for path in args.replay])
+            raise SystemExit
         app = build(work)
         folder = args.keep or work / "observations"
         folder.mkdir()
         try:
-            prove(work, [run(app, case, folder) for case in EXPECTED])
+            prove(work, [run(app, case, folder, work) for case in EXPECTED])
         except Exception as error:
             if not args.keep:
                 folder = Path(tempfile.mkdtemp(prefix="admission-failure-"))

@@ -1,7 +1,10 @@
 """Negative controls for the admission observer. No sockets or timers needed."""
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from tests.library.admission_timeline import Event, classify, correlate, events
+from tests.library.admission_timeline import LIMIT, Event, classify, correlate, events, replay
 
 
 class AdmissionTimeline(unittest.TestCase):
@@ -49,3 +52,15 @@ trace 20 replied 7 9000"""))
                      for r in self.rows]]:
             with self.subTest(rows=bad), self.assertRaises(ValueError):
                 correlate(self.client, bad)
+
+    def test_replay_does_not_trust_the_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "record.json"
+            recorded = correlate(self.client, self.rows)
+            path.write_text(json.dumps(dict(recorded, pending="onTime", limit=LIMIT)))
+            path.with_suffix(".log").write_text("".join(
+                f"trace {r.ns} {r.name} {r.slot} {r.port}\n" for r in self.rows))
+            self.assertEqual(replay(path), recorded)
+            path.write_text(json.dumps(dict(recorded, release=15, pending="onTime", limit=LIMIT)))
+            with self.assertRaisesRegex(ValueError, "summary differs"):
+                replay(path)
