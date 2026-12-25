@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 
+from tests.server.duplex.blood.run import closing_exchange, listener
+
 SERVER = Path(__file__).resolve().parent / "bin/progress"
 TIMEOUT = 6
 POST = b"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 2\r\nConnection: close\r\n\r\n"
@@ -164,6 +166,13 @@ if __name__ == "__main__":
     if not __debug__ or args.trials < 0 or args.requests < 1:
         parser.error("enable assertions, use nonnegative trials and positive request counts")
     if not args.trials:
+        # The listener forks a writer for a and uses a standalone write for b.
+        with listener([SERVER]) as (proc, address):
+            for version in (b"1.0", b"1.1"):
+                closing_exchange(address, version)
+            control(address, "stop")
+            assert proc.wait(timeout=TIMEOUT) == 0 and proc.stdout.read() == b"drained 3 0\n"
+        print("Paired and standalone writes followed the framing of each closing response.")
         if sys.platform == "linux":
             capacity()
             print("Five duplex workers fit ten listener carriers. A sixth was refused.")

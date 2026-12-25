@@ -157,7 +157,7 @@ end Outbound
     def check_append(values, reject=None):
         declaration.emit(work / "DeclarationBytes.lean", *values)
         lean("DeclarationBytes")
-        lean("DeclarationAppend", "unique", "cilAgreement", "bloodAgreement", "fold", "readback",
+        lean("DeclarationAppend", "unique", "cilAgreement", "cilAtOffset", "bloodAgreement", "fold", "readback",
              reject=reject, namespace="DeclarationAppend")
 
     check_append(separators)

@@ -97,8 +97,6 @@ sealed partial class Wire
             Append(close ? "\r\nConnection: close\r\n"u8 : "\r\n"u8);
         }
 
-        public void Truncate(int length) => Count = length;
-
         public void Reset()
         {
             // Avoid retaining a large header block for an idle connection.

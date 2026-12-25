@@ -2,7 +2,7 @@
 
 [Upgrade after an upload](../spec/HANDOFF.md#what-can-a-proxy-observe) separates two flushes from proxy and client observation. [UploadUpgrade.tla](UploadUpgrade.tla) checks the 100 grant, the complete request boundary and publication after 101. Run `python tests/server/upgrade/check_model.py ../scratch/tla2tools.jar` for the baseline, three faulty servers and a weakened specification.
 
-For listener lifecycle checks, see [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready), [per-slot recovery](Recovery.tla) and [listener activation](#who-serves-the-queued-request-during-a-restart). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.
+For listener lifecycle checks, see [idle retirement](#how-many-idle-peers-can-one-arriving-client-displace), [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready), [per-slot recovery](Recovery.tla) and [listener activation](#who-serves-the-queued-request-during-a-restart). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.
 
 The [close policy model](ClosePolicy.tla) covers a second question. Can enabling compatibility change Upgrade or let a client skip a closing 103? The [experiment](../spec/CONNECT.md#can-a-connect-setting-change-an-upgrade) maps four counterexamples to the same scripted transport used by all three clients. It runs with the portable suite.
 
@@ -651,3 +651,60 @@ The other controls ignore cancellation seen at the sample (`Authorization`), rep
 **Bounds and assumptions.** The [configuration](ReadPublication.cfg) checks safety, deadlock and eventual termination. One handler makes one final read with at most one host cancellation through handler return. Cancellation before the read or during refill is represented by cancellation at the sample. The model also permits cancellation after a successful drain. Every work step advances the phase or completes the single drain. Weak fairness of work prevents indefinite pauses. Only a finished run explicitly idles.
 
 The model assumes timely transport completion, valid framing, a destination that returns normally and a handler that eventually finishes. It groups the response decision with handler return. Byte copying, timeouts, transport ownership and cancellation during a response write need separate evidence. Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the repository root. The unmodified model generated 87 states, 64 distinct.
+
+## How many idle peers can one arriving client displace?
+
+[IdleBatch](IdleBatch.tla) models the [C# watcher](../src/csharp/IdleSlots.cs)
+with 128 eligible idle peers and one client in the listen queue. One scan
+can choose 16 readers. If their workers have yet to release a slot at the
+next tick, the listener still looks full and the **same** client is still
+waiting. A per-scan limit alone permits another 14 choices from the 112
+remaining peers. That gives a possible schedule for [#145](https://github.com/davidfowl/http11/issues/145).
+There was no worker trace of the original 30 closures.
+
+The model counts original peers by state. A scan moves a batch from
+`idle` to `pending`. Each selected read can still return data and become
+`busy`, or observe cancellation and start `closing`. A slot becomes free
+only when its worker publishes a vacancy. The watcher defers another scan
+while pending or closing peers remain. If every read returned data, it may
+choose from the remaining idle peers. The [socket test](../tests/library/idle_slots.py)
+counts closures per arrival. The model also counts unresolved claims toward
+that limit since they could all still close.
+
+From the repository root, with the pinned TLC jar in `../scratch/tla2tools.jar`
+or `TLC_JAR`, run `python tla/check-idle-batch.py`. The [runner](check-idle-batch.py)
+checks the named failure and the counterexample's last state for each control.
+
+| Rule | TLC result |
+| --- | --- |
+| Defer while pending or closing | 22,840 distinct states. Peer counts balance, at most 16 can close, no deadlock and progress holds. |
+| Allow every tick to choose again | Two scans leave 30 pending before a single worker releases a slot. |
+| Forget closing workers | After 13 reads win and three close, the next scan can select 14 more. Up to 17 can close. |
+| Clear the retirement mark before publishing a vacancy | A second scan can choose 14 while three workers are between those two writes. |
+| Forbid a retry even if all readers win | Deadlock with 16 busy peers, 112 idle peers and the client still waiting. |
+
+The `freeLast` control distinguishes the order of two writes in
+[`IdleSlots.Release`](../src/csharp/IdleSlots.cs). Each worker in
+`leaving` has made the first write. Decrementing `taken` first means that
+a scan that sees the cleared mark can still see the vacancy
+in its final capacity check. Clearing the mark first leaves a window with
+a full listener and no sign that workers are releasing slots.
+[ListenerSchedules.DelayedBatch](../tests/server/simulation/ListenerSchedules.cs)
+holds reads and drains across scan ticks. A [separate control](../tests/server/simulation/listener.py)
+inserts a watcher tick between these writes in two temporary builds,
+one per write order. The [Lean model](../lean/IdleBatch.lean) assumes a
+visible selection or vacancy and allows partial batches at any capacity.
+
+Progress means that either the client is admitted and the batch settles,
+or all original peers become busy. It assumes weak fairness of the combined
+work action. Each original peer advances at most four times, from idle to
+pending to closing to leaving to released. A read that wins ends in busy
+instead. With one acceptance this allows at most 513 advancing steps, so
+other work cannot starve a continuously enabled step forever. A delay may
+still span any number of ticks.
+
+Each scan selects a full batch atomically. This leaves out changed stamps,
+socket readiness checks, memory ordering inside the scan, later arrivals
+and peers becoming idle again. The result gives no time bound or
+proof of refinement to the runtime. See the [connection policy](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot)
+for the implementation checks and the separate [Blood worker model](IdleSlots.tla).

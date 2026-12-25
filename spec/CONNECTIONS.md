@@ -162,6 +162,55 @@ In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the liste
 
 A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
 
+### When does an idle timeout become visible to the next caller?
+
+The ten-second limit bounds when our listener accepts the next head. A proxy can still see a reusable connection after the worker's clock has expired. RFC 9112 §9.5 permits asynchronous close. For an ordinary POST, the cost of this gap can be a failed request because the intermediary cannot assume it is safe to retry.
+
+Our [native Rattle listener](../src/rattle/src/phase.rs) uses one absolute deadline for the first byte and the rest of the head. The 100 ms receive cap selects a waiting mechanism. The separate 100 ms threshold for yielding a slot under pressure decides which idle worker may close. Changing either leaves the other independent.
+
+| Arrival with a 300 ms head budget | Required behavior |
+| --- | --- |
+| A successor is already buffered | Inspect the buffer without polling the socket. |
+| The first receive returns data at 150 ms | Continue with the remaining 150 ms. The receive cap alone cannot reject the data. |
+| The receive returns EAGAIN at 110 ms | Poll with at most 190 ms remaining. Recompute on interruption and before reading. |
+| The last read succeeds at exactly 300 ms | Expire the head without dispatching it. |
+
+[Lean](../lean/IdlePoll.lean) checks the strict deadline for any finite list of wait durations. The [native traces and controls](../tests/library/IDLE-FIN.md#one-short-receive-before-poll) exercise actual calls. Neither guarantees a maximum delay between expiry and the client observing FIN. Keep upstream idle lifetimes shorter than the listener's and measure the margin under load.
+
+### Why did one waiter displace 30 peers?
+
+One listen queue entry can make a socket readable for several polls. A poll tells us **someone is waiting**. It cannot count distinct arrivals. [#145](https://github.com/davidfowl/http11/issues/145) recorded 30 closures among 128 idle connections when only one client arrived. The test allows 16. We had no trace of those workers. We can reproduce the exact count on the [old watcher](https://github.com/davidfowl/http11/blob/d19c8ac/src/csharp/IdleSlots.cs) by holding the selected reads across the next poll.
+
+| Event with one waiting client | Old watcher | Current watcher |
+|---|---|---|
+| 128 idle, no free slots | Select 16 reads | Select 16 reads |
+| Another 100 ms pass, all selected reads still pending | 112 eligible, select 14 more | Wait for the selected reads |
+| Cancellation wins, workers still own slots | Up to 30 peers displaced | Up to 16 peers displaced |
+| First worker publishes a vacancy | Client can enter | Client can enter |
+
+**Local rule.** For one isolated arrival at capacity, charge every unresolved selection as a possible closure. The ceiling is one eighth of configured capacity rounded down, at least one and at most 32. An individual scan still uses the smaller eligible count. No new selection while a read decision or a retirement is pending. Delaying the worker can delay admission. The one-second test target remains unchanged.
+
+* **A byte wins.** [The reader](../src/csharp/Wire.cs) clears the selection and finishes reading the request. If every selected read wins this way, the watcher must be able to try another idle peer.
+* **Cancellation wins.** The reader ends input and leaves the selection visible through teardown. [Release](../src/csharp/IdleSlots.cs) publishes the vacancy before clearing the selection. Reversing the two writes opens an interval when the listener appears full with no retirement in progress.
+
+The [scripted listener](../tests/server/simulation/ListenerSchedules.cs) runs the production selection, parsing and teardown code with substituted transport types. It delays completion of selected reads and then holds the drain separately. Removing either guard allows 30 retirements. Another schedule lets 13 reads return the first byte of a GET. With three connections closing, a second batch of 14 would still exceed the bound. The test requires all 13 requests to finish and the waiter to get its reply.
+
+The [loopback trace](../tests/library/admission_timeline.py) gates workers just before release in a private build until the watcher finishes its second positive scan. It checks that all 16 selections belong to the first scan, no release precedes the second, and the same client gets a response. In [one run](../tests/server/admission/fixtures/idle-batch.json), the second scan finished 109.429 ms after the client started connecting. The worker that accepted it released its old slot at 109.591 ms. The complete response arrived at 111.246 ms. The [39 markers](../tests/server/admission/fixtures/idle-batch.log) run from the last empty poll through client receipt in log order. The observer sorts them by timestamp. A selection records a successful claim before cancellation. The uninstrumented [idle test](../tests/library/idle_slots.py) still checks the number of closed sockets.
+
+```sh
+source env.sh
+python tests/server/simulation/listener.py --controls
+python -m tests.library.admission_timeline --replay tests/server/admission/fixtures/idle-batch.json
+python -m tests.library.admission_timeline --keep ../scratch/slot-traces
+python -m tests.library.admission_timeline --replay ../scratch/slot-traces/*.json
+python tla/check-idle-batch.py
+lean lean/IdleBatch.lean
+```
+
+[Lean's `oneArrival`](../lean/IdleBatch.lean) proves the bound for every finite sequence of selections, returned bytes, cancellations and releases in the model, at any capacity. A scan can claim fewer than the maximum. The proof assumes a single watcher, a visible selection or vacancy through release and no new arrivals competing for it. The two weaker rules each admit a sequence with 30 confirmed cancellations. Lean does not prove that the compiled listener implements the model.
+
+The [bounded model](../tla/README.md#how-many-idle-peers-can-one-arriving-client-displace) checks 128 initially idle peers, one waiter, two release steps and progress under weak fairness. The [release order control](../tests/server/simulation/listener.py) replays a watcher tick between the two writes in a temporary build. With 15 positive reads and one worker leaving, reversing the writes lets the watcher select another 14 peers. Neither the model nor a successful trace establishes a wall-clock bound. Multiple competing arrivals, unrelated disconnects and platform scheduling require separate evidence.
+
 ### How can we tell whether a connection closed too soon?
 
 The [socket test](../tests/library/idle_slots.py) fills all but one slot with half-written requests. The last client sends another GET, reads the reply and falls silent. A new client queues immediately. We time from just before that GET to observing EOF, then check the queued reply and complete every half-written request.
@@ -306,7 +355,7 @@ The middle case violated our first-byte policy. RFC 9112 §9.5 sets no 100 ms mi
 
 Send just the `G` of a GET while the watcher is choosing an idle connection. Let the read complete. Pause the worker before it clears the idle stamp. On the [old listener](https://github.com/davidfowl/http11/blob/b6ae27d/src/csharp/IdleSlots.cs), the watcher could shut down receive at this point. The worker parsed `G`, read EOF and sent **400 before the client sent the suffix**. A test sending the entire GET in one write missed this failure.
 
-[The watcher](../src/csharp/IdleSlots.cs) now cancels the outstanding first read. [The worker](../src/csharp/Wire.cs) ends input only if that read reports idle cancellation. A positive result keeps the original connection token and head deadline for the remaining bytes. The request can finish even if the watcher selected its old stamp.
+[The watcher](../src/csharp/IdleSlots.cs) now cancels the outstanding first read. [The worker](../src/csharp/Wire.cs) checks the [receive queue once more](#what-if-input-arrives-during-idle-cancellation) if that read reports idle cancellation. A positive result keeps the original connection token and head deadline for the remaining bytes. The request can finish even if the watcher selected its old stamp.
 
 ```mermaid
 sequenceDiagram
@@ -394,6 +443,14 @@ python -m tests.library.busy_progress --replay ../scratch/progress --active-only
 
 The full capture and replay exit nonzero on any loss. The last command checks only the two active schedules and the early timer control. A pass there leaves the full verdict unchanged.
 
+### Why can a 30 ms pause end in EOF?
+
+A worker can start waiting for the next request while its last reply is still unread. In [one controlled connection](../tests/server/admission/busy_gap), the worker selected the idle connection after 107 ticks. The client then verified a complete 200, paused for 30.146 ms and sent another GET. It saw EOF. With no queued client, both GETs completed even after a longer delay.
+
+If selection was recorded before the next send, [Lean](../lean/BusyGap.lean) proves that at least `max(0, 99,000,001 ns − client pause)` of the mark-to-candidate interval had elapsed by verification. The candidate marker precedes the atomic claim. To attribute the failure, check the successful claim and the uninterrupted final wait on that same socket. A client-side timer alone cannot establish either.
+
+[Two full runs](../tests/server/admission/busy_gap#did-the-full-listener-make-progress) recorded six EOFs across 32 launches. The three traced follow-ups started after retirement. The three ordinary failures remain unexplained. Keep the original busy-client target and the separate idle admission limit.
+
 ### What if a byte is waiting in the socket?
 
 A local send can finish before the watcher scans. That still leaves three different server states.
@@ -404,7 +461,7 @@ A local send can finish before the watcher scans. That still leaves three differ
 | Socket reports a byte, worker has yet to receive it | Skip this peer and try the next oldest eligible candidate. |
 | Read already returned a byte, worker has yet to clear the stamp | Preserve that result even if the watcher claimed the stamp. |
 
-The [watcher](../src/csharp/IdleSlots.cs) asks `Socket.Available` only for selected candidates under pressure. The check consumes no bytes. A zero is a snapshot. Input may arrive immediately afterwards or already be in a completing read. That is why the [earlier cancellation rule](#who-can-end-a-pending-read) still matters. Skipping a peer leaves the retirement budget intact. If the oldest 32 candidates all become unavailable, an idle 33rd peer can wait until a later poll.
+The [watcher](../src/csharp/IdleSlots.cs) asks `Socket.Available` only for selected candidates under pressure. The check consumes no bytes. A zero is a snapshot. Input may arrive immediately afterwards or already be in a completing read. That is why the [earlier cancellation rule](#who-can-end-a-pending-read) still matters. Skipping a peer leaves the retirement budget intact. If all 32 probes fail, the watcher can continue [past the last attempted peer](#can-32-readable-peers-hide-a-silent-one) at the next poll.
 
 In the [scripted listener](SIMULATION.md) a read is already pending. At 99 ms we queue `G` without completing that read. At 100 ms the old listener retired the peer. The changed listener leaves it open. With a second idle slot the waiting client gets that slot at the same poll. With one slot it waits until the reader has received the suffix, served the GET and spent another 100 ticks idle.
 
@@ -419,6 +476,59 @@ python tests/server/simulation/listener.py --controls
 **Cost and limits.** The measured ordinary example ran the same 128 × 40 follow-ups used above. The active schedule completed all 5,248 incumbent replies. The original writes completed 5,221 with one miss and 26 subsequent requests never attempted. The server used 1.606 and 2.691 CPU seconds respectively, allocating 7,434,720 and 6,283,184 managed bytes. The extra clients waited 1,044.56 and 429.59 ms for complete replies. These are single runs of different workloads. The slot bookkeeping check still measured 208 bytes per first wait and zero over 10,000 warmed uncontested waits.
 
 A separate private run lost nine replies with the original writes. Six attempts began after send shutdown and two more after the retirement decision. One order was unresolved. No positive availability check was logged during that run. The controlled case establishes a specific fix. The original busy-client verdict remains a failure.
+
+### What if input arrives during idle cancellation?
+
+A watcher selects an idle connection. Its read is cancelled. Before the worker handles cancellation, the client sends the first byte of its next request. At [8353e96](https://github.com/davidfowl/http11/blob/8353e96/src/csharp/Wire.cs) the worker shut down receive without looking again. RFC 9112 §9.5 permits an idle close. Preserving bytes already waiting at this later point is a local C# policy.
+
+| Observation after the cancelled receive finishes | Worker obligation |
+|---|---|
+| Header timeout or server cancellation | Honor the original cancellation. |
+| No queued input | End receive and retain the selection until release. |
+| Input available | Issue one receive with the original header token. Keep the slot selected while the read is pending. |
+| Receive returns a positive count | Resume the slot and parse those bytes exactly once. Keep the original deadline for any suffix. |
+| Receive returns zero or fails | End input or unwind. Keep the slot selected until release. |
+
+Only the worker can perform this second check. The previous receive must have completed without consuming bytes. The watcher still probes at most 32 sockets per poll. A cancelled worker can separately sample its own socket once. A successful request can leave the waiter queued until another idle interval. There is no grace timer.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Reader
+    participant W as Watcher
+    W->>R: Cancel the selected idle read
+    R->>R: Receive reports cancellation
+    alt Byte already queued at final sample
+        C->>R: G
+        R->>R: Read G under the original deadline
+        C->>R: ET /next HTTP/1.1 and fields
+        R-->>C: 200
+    else Queue empty at final sample
+        R->>R: Commit to ending input
+        C->>R: GET may arrive here
+        R-->>C: EOF
+    end
+```
+
+The [TCP schedules and proofs](../tests/server/admission/recheck) distinguish these orders. A client send completion cannot tell them apart. Even a complete GET can still [arrive after the last empty sample](../tests/server/admission/cancel_window). A peer that has started a request can use the remaining header deadline. This rule supplies no wall-clock guarantee for a waiter.
+
+### Can 32 readable peers hide a silent one?
+
+Yes, in [7331e8a](https://github.com/davidfowl/http11/blob/7331e8a/src/csharp/IdleSlots.cs). Fill the listener with 33 connections. Hold the first 32 readers with a byte already queued on each socket. The last connection sends nothing. Now a new client connects. The first poll correctly skips 32 readable peers. The next poll sorts the same slots and skips exactly the same peers again. The silent peer can remain out of reach as long as those completions are delayed.
+
+The [watcher](../src/csharp/IdleSlots.cs) now remembers where a failed scan stopped. It orders eligible slots by idle stamp and then by slot index. The second key matters when many workers started waiting in the same millisecond.
+
+| Poll with a waiting client | Possible socket checks | Action |
+| --- | --- | --- |
+| 1 | Slots 1–32, all readable | Save the last key and the original age cutoff. Cancel nothing. |
+| 2 | Slot 33, silent | Check the same stamp again and claim the read. Forget the cursor. |
+| Next poll, if retirement is still pending | None | Wait for the read outcome or release under the [existing rule](#why-did-one-waiter-displace-30-peers). |
+
+Every poll still inspects the slot stamps, including earlier slots, before trying any socket. A continuation only considers keys after the saved key and waits that already met the 100-tick floor at the original scan. No socket or cancellation token is saved in the cursor. A successful claim, a pending retirement, exhaustion, an observed empty queue or a new watcher clears it. The cancellation budget uses the number of **remaining** eligible peers. If 32 readable slots precede eight silent ones, the second poll can claim one of those eight. Charging all 40 again would allow five.
+
+[Lean](../lean/IdleSweep.lean) proves that with stable ordered outcomes, a persistent waiter, a full listener, no outstanding retirement and at least one successful candidate, a fresh sweep makes its first selection in at most `ceil(n / 32)` polls for `n` eligible slots. Repeating the first page can miss the 33rd slot for any number of polls. `cursorSuffix` proves that comparing both parts of the last key retains exactly the unvisited suffix of a strictly ordered snapshot. `cursorDrop` connects that result to the list of possible outcomes. Ignoring slot indices on equal stamps breaks the suffix proof even though the abstract page-count proof still passes. We still assume the C# scan constructs the specified order and the same peer outcomes remain available. This is a bound on polls that run. It gives no wall-clock deadline, no guarantee that cancellation wins and no bound under arbitrary churn.
+
+The [scripted listener](../tests/server/simulation/ListenerSchedules.cs) checks tied and distinct stamps, the 32-probe limit, new waits during a scan, the remaining budget, and HTTP replies to delayed readers and the waiting client. The [TCP component check](../tests/server/admission/idle_sweep) tests the real socket observations. The [ordinary workloads](../tests/server/admission/idle_sweep#what-happened-under-load) still lose replies. Nothing in this example establishes that the old scan caused those losses.
 
 ## What if the client stops reading?
 

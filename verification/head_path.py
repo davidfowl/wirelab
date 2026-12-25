@@ -1,24 +1,115 @@
-"""Extract the two Session call sites and RequestLine EOF translation."""
+"""Extract the three Session call sites and RequestLine EOF translation."""
 import json,re,subprocess
 from pathlib import Path
+
+MEMORY = 'System.ReadOnlyMemory`1[System.Byte]'
+SPAN = 'System.ReadOnlySpan`1[System.Byte]'
+READ = f'Wire::System.Threading.Tasks.ValueTask`1[{MEMORY}] RequestLine(Boolean)'
+AWAITER = f'System.Runtime.CompilerServices.ValueTaskAwaiter`1[{MEMORY}]'
+
+
+def callers(session):
+    """Bind the literals to the first line, optional replacement and field loop."""
+    raw = bytes.fromhex(session['bytes'])
+    rows = {r['start']: r for r in session['rows']}
+    outer = max(session['filters'], key=lambda r: r['TryLength'])
+    incoming = {}
+    for pc, row in rows.items():
+        for target in row['targets']:
+            incoming.setdefault(target, []).append(pc)
+    entries = set(session['roots']).union(incoming)
+
+    def sites(symbol):
+        return [pc for pc, row in rows.items() if row['symbol'] == symbol]
+
+    first, retry, field = sites(READ)
+    initial, replacement, header = sites(f'{AWAITER}::{MEMORY} GetResult()')
+    parse, = sites(f'Wire::System.ValueTuple`3[System.String,System.String,System.Int32] ParseRequestLine({SPAN})')
+    decode, = sites(f'Wire::System.ValueTuple`2[System.String,System.String] Field({SPAN})')
+    if not (outer['TryOffset'] <= first - 2 < initial < retry < replacement
+            < parse < field < header < decode < outer['FilterOffset']):
+        raise ValueError('unexpected request head call order')
+
+    def address(pc, slot):
+        return rows[pc]['name'] == 'ldloca.s' and raw[pc + 1] == slot
+
+    def stored_address(pc):
+        return rows[pc]['name'] == 'stloc.s' and address(pc + 2, raw[pc + 1])
+
+    def only_branch(target, source):
+        return target not in session['roots'] and incoming.get(target) == [source]
+
+    # Check the immediate, synchronously completed path to each GetResult.
+    # The state machine's suspension and resumption remain trusted.
+    for call, result in ((first, initial), (retry, replacement), (field, header)):
+        if (rows[call - 2]['name'] != 'ldloc.1' or rows[call - 1]['name'] not in ('ldc.i4.0', 'ldc.i4.1')
+                or rows[call]['name'] != 'call'
+                or entries.intersection(range(call - 1, call + 25))
+                or not stored_address(call + 5)
+                or rows[call + 9]['symbol'] != f'System.Threading.Tasks.ValueTask`1[{MEMORY}]::{AWAITER} GetAwaiter()'
+                or not stored_address(call + 14)
+                or rows[call + 18]['symbol'] != f'{AWAITER}::Boolean get_IsCompleted()'
+                or rows[call + 23]['name'] != 'brtrue.s' or rows[call + 23]['targets'] != [result - 2]
+                or not only_branch(result - 2, call + 23) or not address(result - 2, raw[call + 15])):
+            raise ValueError('unexpected request head caller')
+
+    # stloc.3 after both reads. Only a nonempty first line skips the retry.
+    # The join takes the address of that same local before ParseRequestLine.
+    jump = initial + 13
+    join = replacement + 6
+    if (rows[initial + 5]['name'] != 'stloc.3' or not address(initial + 6, 3)
+            or rows[initial + 8]['symbol'] != f'{MEMORY}::Boolean get_IsEmpty()'
+            or rows[jump]['name'] != 'brfalse.s' or rows[jump]['targets'] != [join]
+            or rows[jump]['end'] != retry - 2
+            or rows[replacement + 5]['name'] != 'stloc.3' or not address(join, 3)
+            or rows[join + 2]['symbol'] != f'{MEMORY}::{SPAN} get_Span()' or join + 7 != parse
+            or entries.intersection(range(initial, retry))
+            or entries.intersection(range(replacement, parse + 1)) != {join}
+            or not only_branch(join, jump)):
+        raise ValueError('unexpected empty-line branch')
+
+    # Follow ordinary forward edges from the successful parser call to the
+    # field read. Bind its result to the local projected into Field.
+    reachable = {rows[parse]['end']}
+    for pc, row in rows.items():
+        if pc in reachable and pc < field:
+            reachable.update(row['targets'])
+            if row['flow'] in ('Next', 'Call', 'Cond_Branch'):
+                reachable.add(row['end'])
+    loop = incoming.get(field - 2, [])
+    if (field - 2 not in reachable or rows[header + 5]['name'] != 'stloc.s'
+            or not address(decode - 7, raw[header + 6])
+            or rows[decode - 5]['symbol'] != f'{MEMORY}::{SPAN} get_Span()'
+            or entries.intersection(range(decode - 5, decode + 1))
+            or field - 2 in session['roots'] or len(loop) != 1 or loop[0] <= decode):
+        raise ValueError('unexpected field loop')
+    return [raw[pc - 1] for pc in (first, retry, field)]
+
+
+def admission(session):
+    # Follow the successful quota branch to the reset at the start of
+    # each exchange. Lean checks the bytes against the outer EOF field.
+    rows = {r['start']: r for r in session['rows']}
+    admit, = [r for r in rows.values() if r['symbol'] == 'Quota::Boolean Admit(UInt32)']
+    branch = rows[admit['end']]
+    if admit['name'] != 'call' or branch['name'] not in ('brtrue', 'brtrue.s'):
+        raise ValueError('unexpected quota branch')
+    entry, = branch['targets']
+    slots = [r for r in rows.values() if r['name'] == 'stfld' and
+             re.fullmatch(r'Wire\+<Session>d__\d+::Boolean <committed>5__\d+', r['symbol'] or '')]
+    store = slots[0]
+    if not entry < store['start'] < min(r['start'] for r in rows.values() if r['symbol'] == READ):
+        raise ValueError('missing initial commitment store')
+    return list(bytes.fromhex(session['bytes'])[entry:store['end']])
+
 
 def extract(inspect,dll,target):
     def read(*args):
         return json.loads(subprocess.check_output(['dotnet',str(inspect),*args,str(dll)]))
     session=read()
     line=read('RequestLine')
-    args=[]
-    rows=session['rows']
-    outer=max(session['filters'],key=lambda r:r['TryLength'])
-    for i,r in enumerate(rows):
-        if r['symbol']!='Wire::System.Threading.Tasks.ValueTask`1[System.ReadOnlyMemory`1[System.Byte]] RequestLine(Boolean)': continue
-        prev=rows[i-1]
-        if not (r['name']=='call' and prev['name'] in ('ldc.i4.0','ldc.i4.1') and
-                prev['end']==r['start'] and outer['TryOffset']<=prev['start']<outer['FilterOffset'] and
-                not any(r['start'] in x['targets'] for x in rows)):
-            raise ValueError('unexpected request head caller')
-        args.append(bytes.fromhex(session['bytes'])[prev['start']])
-    start,field=args
+    args=callers(session)
+    start,retry,field=args
     code=bytes.fromhex(line['bytes'])
     bypc={r['start']:r for r in line['rows']}
     def token(pc,symbol):
@@ -36,7 +127,7 @@ def extract(inspect,dll,target):
         dict(TryOffset=125,TryLength=102,HandlerOffset=227,HandlerLength=15,type='System.IO.EndOfStreamException'),
         dict(TryOffset=14,TryLength=228,HandlerOffset=242,HandlerLength=25,type='System.Exception')]:
         raise ValueError('EOF region changed')
-    values=dict(startArg=start,fieldArg=field,guard=list(code[21:29]),firstToken=list(code[23:27]),
+    values=dict(reset=admission(session),startArg=start,retryArg=retry,fieldArg=field,guard=list(code[21:29]),firstToken=list(code[23:27]),
         handler=list(code[227:242]),reason=token(229,'Incomplete request head'),
         constructor=token(236,'System.IO.InvalidDataException::Void .ctor(System.String, System.Exception)'))
     print('Session literals',args,'prefetch outside EOF region, line await inside')

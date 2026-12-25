@@ -51,10 +51,10 @@ def check_field_names(work):
     model = (ROOT / "lean/FieldValue.lean").read_text()
     (work / "FieldValue.lean").write_text(model)
     compile_module(work, "FieldValue")
-    key = "if name.map foldAscii = host"
+    key = "if name.map foldAscii = literal"
     if model.count(key) != 1:
         raise ValueError("Missing exact name comparison")
-    weakened = model.replace(key, "if (name.take 4).map foldAscii = host")
+    weakened = model.replace(key, "if (name.take 4).map foldAscii = literal")
     (work / "FieldValue.lean").write_text(weakened)
     compile_module(work, "FieldValue", reject="FieldValue.prefixDistinct")
 
@@ -63,19 +63,19 @@ def check_field_names(work):
         shutil.copytree(ROOT / name, work / name, ignore=shutil.ignore_patterns("bin", "obj"))
     source = work / "src/csharp/Server.cs"
     text = source.read_text()
-    match = 'Ascii.EqualsIgnoreCase(name, "host")'
+    match = '4 when Ascii.EqualsIgnoreCase(name, "host"u8)'
     if text.count(match) != 1:
         raise ValueError("Missing Host comparison")
     command = ["dotnet", str(work / "tests/library/csharp" / BIN / "Checks.dll"), "field-names"]
     for changed in (False, True):
         if changed:
-            source.write_text(text.replace(match, 'name.Length >= 4 && Ascii.EqualsIgnoreCase(name[..4], "host")'))
+            source.write_text(text.replace(match, '>= 4 when Ascii.EqualsIgnoreCase(name[..4], "host"u8)'))
         subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release"], cwd=work, check=True)
         result = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=30)
         if not changed:
             result.check_returncode()
             print(result.stdout, end="")
-        elif result.returncode == 0 or "Changed request fields" not in result.stderr:
+        elif result.returncode == 0 or "Changed request fields for Host-X at width 1" not in result.stderr:
             raise RuntimeError("Unexpected Host prefix control result " + result.stderr[:500])
         else:
             print("The public handler check rejected treating Host-X as Host.")

@@ -132,8 +132,8 @@ priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acce
         defer { leave_slot(listener, index) }
         let idle = open_idle_poll(peer, slot) catch { std.sys.IoError { .. } => continue }
         serve_application(peer, options, app, budget, .Some(slot), .Some(control), .Some(listener), index, mut idle,
-            { rx, cursor, data, action, outgoing, until, _commit =>
-                try parallel_chunk(peer, mut rx, mut cursor, mut data, action, outgoing, until)
+            { rx, cursor, data, action, outgoing, output, _commit =>
+                try parallel_chunk(peer, mut rx, mut cursor, mut data, action, outgoing, output)
             }, { => true }) ?? ()
         if move idle is .Some(poll) { close_idle_poll(move poll, slot) }
         // A connection given up for another client has nothing left to deliver.

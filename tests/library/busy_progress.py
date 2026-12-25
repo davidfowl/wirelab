@@ -133,7 +133,9 @@ def observe(trace, rows, failures):
     return results
 
 
-def workload(folder, *, split, hook=None, probe=None):
+def workload(folder, *, split, hook=None, probe=None, server_cpu=None, before_send=None, driver=None):
+    if driver is not None and (before_send is not None or probe is not None):
+        raise ValueError("custom drivers require the ordinary workload without a send hook")
     folder.mkdir()
     trace = dict(mode="busy", split=split, policy="cancel-read")
     if probe:
@@ -143,16 +145,26 @@ def workload(folder, *, split, hook=None, probe=None):
         from tests.server.admission.metrics import monitor
         cmd = [*COMMAND, str(PORT)]
         env = monitor.environment(hook, folder)
+    if server_cpu is not None:
+        cmd = ["taskset", "-c", str(server_cpu), *cmd]
     try:
         with (folder / "server.log").open("x") as log, server(cmd, PORT, env=env, stderr=log) as app:
+            if server_cpu is not None:
+                trace["client_cpus"] = sorted(os.sched_getaffinity(0))
+                trace["server_cpus"] = sorted(os.sched_getaffinity(app.pid))
+                if trace["server_cpus"] != [server_cpu]:
+                    raise RuntimeError("wrong server affinity")
             if probe:
-                idle_slots.busy(PORT, SLOTS, trace=trace, split=split)
+                idle_slots.busy(PORT, SLOTS, trace=trace, split=split, before_send=before_send)
             else:
                 with monitor.measure(app.pid, folder) as metrics:
                     trace["metrics"] = metrics
                     trace["start_ns"] = time.monotonic_ns()
                     try:
-                        idle_slots.busy(PORT, SLOTS, trace=trace, split=split)
+                        if driver is None:
+                            idle_slots.busy(PORT, SLOTS, trace=trace, split=split, before_send=before_send)
+                        else:
+                            driver(PORT, SLOTS, trace=trace, split=split)
                     finally:
                         trace["end_ns"] = time.monotonic_ns()
     except (AssertionError, OSError) as error:

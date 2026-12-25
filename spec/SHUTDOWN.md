@@ -73,6 +73,12 @@ The public result describes **connection slots**. A normal drain can include an 
 
 The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
 
+## How can a timed-out writer miss the stop budget?
+
+[The .NET 11 trace](../tests/server/shutdown/README.md#did-socket-disposal-consume-the-missing-time) follows a paused reader by TCP port from the end of the pending transport write through session exit, disposal, worker release, join and the client's stop observation. A producer continuation can run concurrently with buffer cleanup. A late report alone can make a timely listener look late. A separate delayed-release control shows how the same symptom can occur before the listener returns.
+
+The [Lean classifier](../lean/StopPhases.lean) identifies the first marker strictly past the budget. This diagnostic uses the 1,000 ms grace plus the original 1,000 ms scheduling allowance. A report at exactly 2,000 ms passes the observation check. That is separate from the rule that an exchange must finish **before** grace expires to count as drained. The two earlier timing misses remain recorded. The 36 ordinary trials with the extra markers passed. These observations cannot establish a worst-case bound.
+
 ## Can a failed upload count as drained?
 
 Yes. The host reports whether its workers retired within grace. The handler reports whether a particular message completed. [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) requires treating an unfinished message as incomplete. Our local policy suppresses the handler's success response on either timeout. The timing and silent close are policy choices.
@@ -197,9 +203,50 @@ All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native v
 | On | Off | 21.1–39.0 | 45.9–67.3 | 995.793–1,002.565 |
 | On | On | 41.6–129.7 | 80.7–176.8 | 1,000.075–1,128.027 |
 
-[The Rattle stop path](../src/rattle/src/shutdown.rs) starts its timer before shutting down the listener. An observed interval below 1,000 ms can omit time already charged. The trace does not timestamp the timer's origin. The short body in [#97](https://github.com/davidfowl/http11/issues/97) remains unexplained. A failure with both client and server observations would be stronger evidence than these passing repetitions.
+[The Rattle stop path](../src/rattle/src/shutdown.rs) starts its timer before shutting down the listener. An observed interval below 1,000 ms can omit time already charged. The trace does not timestamp the timer's origin. The short body in [#97](https://github.com/davidfowl/http11/issues/97) remains unexplained. The next experiment records both observations in failing trials.
 
 Review found two ways the observer could mislead us. A missing trace or malformed timestamp could hide a short write. A wall clock that moved backward on restart could make the restarted listener look first. The [observer tests](../tests/server/shutdown/rattle_pairs_test.py) check that we keep the original result, report trace errors separately, use the first calls in file order and reject reversed timestamps. Reprocessing the 16 saved traces left every interval above unchanged. All 16 fresh trials passed. The slowest readable peer took 468.1 ms without tracing or an added competitor. The eight new traces measured 999.760–1,010.710 ms.
+
+### Can the client run often enough to finish two reads?
+
+**A reader can start promptly and still spend nearly the entire grace period waiting for CPU.** On the original [#97](https://github.com/davidfowl/http11/issues/97) binary, reader 2 resumed at 22.3 ms and received 11,108,352 of 16,777,216 bytes. Its own socket received `SHUT_RDWR` 1,000.604 ms after listener shutdown. The reader saw EOF at 1,416.6 ms. These observations rule out early interruption of that socket in this trial, within trace precision. The original 8,847,360-byte failure had no such trace.
+
+The [driver](../tests/server/shutdown/mixed.py) runs the portable mixed schedule with a one-second grace period. Reader 1 stays paused. Readers 2 and 3 share one thread and drain in order. Only after all three responses have started do we lower the priority of that thread. When enabled, one normal-priority competitor shares the **client** CPU. The server stays at normal priority on another CPU. No sleeps or smaller payloads.
+
+| Client nice | Competitor | Complete trials | Short reader 2 | Short reader 3 | Inconclusive |
+| ---: | :--- | ---: | ---: | ---: | ---: |
+| 0 | No | 8 | 0 | 0 | 0 |
+| 0 | Yes | 8 | 0 | 0 | 0 |
+| 16 | No | 8 | 0 | 0 | 0 |
+| 16 | Yes | 0 | 4 | 4 | 0 |
+| 19 | No | 8 | 0 | 0 | 0 |
+| 19 | Yes | 0 | 7 | 0 | 1 |
+
+In the inconclusive trial the observer did not reach the first read before expiry. All 16 failed schedules remain failures. The driver may close the adapter's input before restart on failure, so the adapter can also report a missing restart command.
+
+#### Which clock supports each conclusion?
+
+* **Server interruption.** The bind-mode [server](../src/rattle/src/shutdown.rs) starts the timer **before** listener shutdown. Match both endpoints of each accepted socket at the barrier, then use that socket's inode in the Linux trace. Reader 1's interruption cannot explain a short body on reader 2. In all seven traced short reads, the affected socket's first shutdown was `SHUT_RDWR` at 1,000.288–1,018.309 ms after listener shutdown. Each trace records syscall entry and requires success. Tracing can change scheduling.
+* **Client delay.** The [adapter](../src/rattle/checks/shutdown.rs) signals draining after starting the timer. From just before reading body 2 through the last attempted read, the client's Linux `schedstat` queue counter increased by 1,374.080 ms in the example above. The last sample ended 1,416.826 ms after a timestamp **before** stop. Even if all 416.826 ms beyond the first second were spent queued, at least 957.253 ms of waiting fell within grace. Subtract before rounding.
+* **Proof boundary.** [Lean](../lean/ReaderProgress.lean) proves the lower bound for any cumulative waiting counter that never decreases or advances faster than real time. The proof assumes the samples bracket the right events. Linux counter accounting, timestamp accuracy, trace completeness and CPU scheduling remain outside it. The lower bound exceeded 782 ms in all seven traced short reads. It does not assign every remaining millisecond to the server or establish why the historical run failed.
+
+#### Repeat on Linux
+
+The [two blocks and extra nice-19 controls](../tests/server/shutdown/results/mixed) came from [86fdf8a](https://github.com/davidfowl/http11/commit/86fdf8a) on Linux 6.18.64 x86-64 with a four-CPU quota. The native adapters from [7e32914](https://github.com/davidfowl/http11/tree/7e32914) and [9ff9324](https://github.com/davidfowl/http11/tree/9ff9324) matched their verdict files. The latter's library and handler sources match [8024af2](https://github.com/davidfowl/http11/tree/8024af2). No fresh compilation. Each profile ran twice per build with tracing and twice without. The second block reversed the order. The nice-19 runs without competition were added separately in both orders.
+
+```sh
+source env.sh
+python -m unittest tests.server.shutdown.test_mixed
+adapter=src/rattle/bazel-bin/handler_checks
+cmp "$adapter" "$adapter.verdict"
+out=$(mktemp -d)
+taskset -c 2,3 python -m tests.server.shutdown.mixed "$adapter" --compete --trace "$out/control"
+taskset -c 2,3 python -m tests.server.shutdown.mixed "$adapter" --compete --nice 19 --trace "$out/slow"
+```
+
+Use two available CPUs and a fresh trace path per trial. Omit `--trace` for a run without strace, omit `--compete` for no competitor and vary `--nice` between 0, 16 and 19. A portable failure or trace error exits nonzero. The live command uses dynamic loopback ports. This host denied network namespaces. The trace decoder expects strace 6.13's `TCP:[inode]` form with monotonic relative timestamps. A different format gives a trace error alongside the portable result.
+
+The JSON stores reader samples as elapsed, CPU and queued nanoseconds relative to the pre-stop sample. Each event gives elapsed nanoseconds since listener shutdown, the writer number (0 for the listener) and direction. [Replay tests](../tests/server/shutdown/test_mixed.py) check all 48 rows and compare the 47 available queue calculations with Lean when installed. Independent review caught a listener-only trace that once passed. Replay now requires all three socket histories and rejects duplicate calls. A listener-to-interruption interval below one second is inconclusive unless even adding the entire time to the first reader sample leaves it short.
 
 ## Does the existing Continue proof still hold?
 

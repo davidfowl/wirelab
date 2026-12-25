@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -344,44 +345,83 @@ sealed partial class Wire
         "upgrade", "date", "keep-alive", "te", "proxy-connection"
     };
 
+    // Outgoing text is HTAB or visible ASCII including space. Incoming
+    // values have different octet rules and deliberately bypass this set.
+    static readonly SearchValues<char> FieldText = CreateFieldText();
+
+    static SearchValues<char> CreateFieldText()
+    {
+        Span<char> allowed = stackalloc char['~' - ' ' + 2];
+        allowed[0] = '\t';
+        for (char c = ' '; c <= '~'; c++) allowed[1 + c - ' '] = c;
+        return SearchValues.Create(allowed);
+    }
+
     static void ValidateField(string name, string value)
     {
-        if (name is null || value is null || !FieldFits(name.Length, value.Length))
+        if (name is null || value is null || !FieldFits(name.Length, value.Length) ||
+            name.AsSpan().ContainsAnyExcept(TokenChars) || value.AsSpan().ContainsAnyExcept(FieldText))
             throw new InvalidDataException();
-        foreach (char c in name)
-            if (!Token(c)) throw new InvalidDataException();
-        foreach (char c in value)
-            if (c != '\t' && (c < ' ' || c > '~')) throw new InvalidDataException();
     }
 
     // RFC 9110 §§5.3, 6.6.2. The byte-level declaration proof depends
     // on this exact append, including the absence of a leading comma.
-    static void AppendDeclaredName(StringBuilder declaration, string name)
+    static void AppendDeclaredName(ref ResponseBuffer declaration, int start, string name)
     {
-        if (declaration.Length > 0) declaration.Append(", ");
-        declaration.Append(name);
+        if (declaration.Count > start) declaration.Append(", "u8);
+        declaration.AsciiText(name);
     }
 
-    // RFC 9110 §§6.5.1, 6.6.2. Preserve every occurrence but declare
-    // each name only once. Stage even omitted metadata for validation.
-    string SerializeTrailers(List<HttpField> trailers)
+    // Keep the first spelling. Search the bounded prefix of hashes with
+    // IndexOf, then compare actual names on every hit, including collisions.
+    static bool DeclaredEarlier(List<HttpField> fields, Span<int> hashes, int index, string name)
     {
-        if (trailers.Count > Limits.Fields) throw new InvalidDataException();
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var declaration = new StringBuilder();
+        if (fields.Count == 1) return false;
+        int hash = StringComparer.OrdinalIgnoreCase.GetHashCode(name);
+        hashes[index] = hash;
+        int offset = 0;
+        while (offset < index)
+        {
+            int match = hashes[offset..index].IndexOf(hash);
+            if (match < 0) break;
+            offset += match;
+            if (Ascii.EqualsIgnoreCase(fields[offset].Name, name)) return true;
+            offset++;
+        }
+        return false;
+    }
+
+    // RFC 9110 §§6.5.1, 6.6.2. Only the declaration folds duplicates.
+    // Check omitted trailers against the same limits without encoding them.
+    void SerializeTrailers(List<HttpField> trailers, bool emit)
+    {
+        Span<int> hashes = stackalloc int[Limits.Fields];
+        if (emit) output.Append("Trailer: "u8);
         int start = output.Count;
+        int length = 0, sectionBytes = 2, index = 0;
         foreach (var (name, value) in trailers)
         {
-            output.Field(name, value, start);
-            if (!(name.Length > 2 && name.StartsWith("x-", StringComparison.OrdinalIgnoreCase)) &&
-                name.ToLowerInvariant() is not ("content-digest" or "repr-digest" or "server-timing"))
+            if (!emit)
+            {
+                ValidateField(name, value);
+                sectionBytes += name.Length + value.Length + 4;
+                if (sectionBytes > Limits.SectionBytes) throw new InvalidDataException();
+            }
+            ReadOnlySpan<char> token = name;
+            // Validate the actual name being appended, even on the second
+            // pass over the application's mutable fields.
+            if (!(token.Length > 2 && Ascii.EqualsIgnoreCase(token[..2], "x-"u8) &&
+                  !token[2..].ContainsAnyExcept(TokenChars)) &&
+                !Ascii.EqualsIgnoreCase(token, "content-digest"u8) &&
+                !Ascii.EqualsIgnoreCase(token, "repr-digest"u8) &&
+                !Ascii.EqualsIgnoreCase(token, "server-timing"u8))
                 throw new InvalidDataException();
-            if (names.Add(name)) AppendDeclaredName(declaration, name);
+            if (DeclaredEarlier(trailers, hashes, index++, name)) continue;
+            length += (length == 0 ? 0 : 2) + name.Length;
+            if (!FieldFits("Trailer".Length, length)) throw new InvalidDataException();
+            if (emit) AppendDeclaredName(ref output, start, name);
         }
-        output.Append("\r\n"u8);
-        if (!FieldFits("Trailer".Length, declaration.Length) || output.Count - start > Limits.SectionBytes)
-            throw new InvalidDataException();
-        return declaration.ToString();
+        if (emit) output.Append("\r\n"u8);
     }
 
     // Stage the suffix first so both sections share one buffer even when
@@ -393,7 +433,7 @@ sealed partial class Wire
             || (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
         int slots = ResponseCapacity(close, length) - (trailers ? 1 : 0);
         if (response.Headers.Count > slots) throw new InvalidDataException();
-        string declaration = "";
+        if (response.Trailers.Count > Limits.Fields) throw new InvalidDataException();
         if (chunked)
         {
             // Each streaming write owns its own final CRLF. The buffered
@@ -401,11 +441,13 @@ sealed partial class Wire
             output.Append(size == 0 || response.Producer != null ? "0\r\n"u8 : "\r\n0\r\n"u8);
             if (!trailers) output.Append("\r\n"u8);
         }
-        if (response.Trailers.Count != 0)
+        if (trailers)
         {
-            int keep = output.Count;
-            declaration = SerializeTrailers(response.Trailers);
-            if (!trailers) output.Truncate(keep);
+            int suffix = output.Count;
+            foreach (var (name, value) in response.Trailers)
+                output.Field(name, value, suffix);
+            output.Append("\r\n"u8);
+            if (output.Count - suffix > Limits.SectionBytes) throw new InvalidDataException();
         }
         int start = output.Count;
         output.Start(response.StatusCode, close);
@@ -417,7 +459,6 @@ sealed partial class Wire
         if (chunked)
         {
             output.Append("Transfer-Encoding: chunked\r\n"u8);
-            if (trailers) output.Field("Trailer", declaration, start);
         }
         else if (length)
         {
@@ -425,6 +466,7 @@ sealed partial class Wire
             output.Number(size);
             output.Append("\r\n"u8);
         }
+        if (response.Trailers.Count != 0) SerializeTrailers(response.Trailers, trailers);
         output.Append("\r\n"u8);
         if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
         // RFC 9112 §7.1. Empty content begins at the staged terminal zero.

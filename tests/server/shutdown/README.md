@@ -22,7 +22,74 @@ Each line of standard output is JSON. `portable` retains the original pass or ti
 - `joined` samples the continuation in `ListenGracefully` after awaiting `RunSlots`. The last slot can have completed earlier. `returned` records the adapter resuming after the listener task. The writer continuation and the listener can resume in either order.
 - `ready` marks completion of the adapter's writer checks. `reporting` follows any deliberate delay. Trace output, the control pipe and client scheduling all contribute to the remaining time.
 
-In the last trial the adapter sleeps for 1,200 ms **after** checking the writer. We require the portable time check to fail, with `ready` before the limit and `reporting` after it. A different timeout or an already-late listener fails this control. A late ordinary stop also fails the command.
+In the final two trials the driver deliberately delays slot release and then reporting in separate processes. In the last trial the adapter sleeps for 1,200 ms **after** checking the writer. We require the portable time check to fail, with `ready` before the limit and `reporting` after it. A different timeout or an already-late listener fails this control. A late ordinary stop also fails the command.
+
+## Did socket disposal consume the missing time?
+
+**The earlier 906.263 ms gap remains unattributed.** We can now split that interval in a new run. In 36 ordinary trials the largest measured interval around socket disposal was 1.128 ms. The largest interval around returning the 16 MiB response buffer was 363.054 ms. Each interval includes any time the worker was off CPU.
+
+The private build at [0f7a33c](https://github.com/davidfowl/http11/commit/0f7a33c) uses the server at [b4944f5](https://github.com/davidfowl/http11/commit/b4944f5). Linux x86-64, .NET SDK 11.0.101, runtime 11.0.1, four-CPU quota. Each trial started a fresh process. The shared host also ran unrelated builds. The two sets below alternated which member of each pair ran first on CPU 0. The extra process competed on that same CPU. Other jobs could also run there. Values are portable stop times in ms, median and full range.
+
+| Trials | No deliberate competitor | One competitor |
+| --- | ---: | ---: |
+| [Four pairs](results/pairs.jsonl) | 1,042.0 (1,016.0–1,176.4) | 1,042.5 (1,038.3–1,510.5) |
+| [Twelve more pairs](results/repeat.jsonl) | 1,051.6 (1,028.6–1,530.6) | 1,115.3 (1,024.8–1,694.6) |
+
+[Three additional stops](results/controls.jsonl) took 1,020.6, 1,126.3 and 1,014.9 ms. [An independent build](results/independent.jsonl) on CPU 3 took 1,641.6 ms. Every ordinary trial verified a partial body, zero successors and restart. All 40 recorded trials, including the four controls, received 3,768,320 matching body bytes before EOF.
+
+### Which worker released the socket?
+
+The observer matches the paused reader's local port to one of three accepted sockets. It checks the sequence below for the writer and independently checks each worker's session exit, disposal, release and exit order. The latest worker exit precedes resumption after `Task.WhenAll`. The writer was last in all 36 ordinary runs.
+
+```mermaid
+flowchart LR
+    T[Transport await ends] --> B[Return response buffer]
+    T --> P[Producer observes write]
+    B --> S[Session ends]
+    S --> D[Dispose socket]
+    D --> R[Release slot]
+    R --> W[Worker exits]
+    W --> J[All workers joined]
+    J --> L[Listener returns]
+    P --> A[Adapter checks complete]
+    L --> A
+    A --> C[Client sees stopped]
+```
+
+The producer's `write_observed` marker can overlap buffer cleanup. In the independent run, cleanup started at 1,216.386 ms, the producer observed the result at 1,228.095 ms and cleanup finished at 1,579.440 ms. Adding separate durations from these two paths would double count time. The deadline callback and the client observing `draining` are also separate observations.
+
+| Interval in the writer path | Median ms | Maximum ms |
+| --- | ---: | ---: |
+| Transport await ends to buffer cleanup | 3.825 | 92.108 |
+| [Response buffer disposal](../../../src/csharp/ResponseBuffer.cs) | 8.264 | 363.054 |
+| Buffer returned to HTTP session exit | 6.784 | 104.398 |
+| Socket disposal | 0.068 | 1.128 |
+| Socket disposed to slot released | 0.009 | 0.272 |
+| Last worker exit to resumption after all workers | 0.633 | 14.486 |
+| Adapter begins reporting to client observation | 7.847 | 51.239 |
+
+These are differences of the stored ms values across the 36 ordinary trials. The last worker marker precedes completion of its task. The join interval includes that completion and scheduling the continuation. It does not isolate CPU time. The buffer is returned to the shared pool with clearing enabled. The runs cannot separate clearing from scheduling or justify changing that policy.
+
+### Would a delayed stop still fail?
+
+The portable observer allows exactly 2,000 ms. In one control each worker that reaches release after cancellation waits an extra 1,200 ms between socket disposal and release. In the other control the adapter waits 1,200 ms after its checks, before reporting. The driver requires a portable timeout and checks the interval containing the deadline. A control that was already late beforehand fails the experiment.
+
+| Delay | Original run | Independent run | First marker after the limit |
+| --- | ---: | ---: | --- |
+| Before release | 2,243.9 ms | 2,314.8 ms | `released` |
+| Before reporting | 2,291.9 ms | 2,221.3 ms | `reporting` |
+
+[Lean](../../../lean/StopPhases.lean) proves that the first late marker follows a prefix of timely markers for any list of integer timestamps. Equality meets the limit. It also constructs two histories with identical writer and join times and different answers for when the limit was crossed. Replay recalculates the selected interval from the raw nanoseconds and checks it against the prefix specification. The proof assumes faithful markers for the interpretation of the result. The portable stopwatch starts slightly earlier and ends slightly later. Its own verdict still decides whether a trial passed.
+
+```sh
+source env.sh
+python -m unittest tests.server.shutdown.test_writer
+python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
+python -m tests.server.shutdown.writer --runs 3
+taskset -c 0,1 python -m tests.server.shutdown.contention --pairs 12
+```
+
+The original 2,221.9 ms failure and the 2,230.5 ms repeat below still count. No new ordinary failure identified a production change. To diagnose another miss, keep the JSON line, including `raw`, and replay it with `--replay`. The command checks all intervals before returning failure for a late ordinary trial.
 
 ## Measurements from two builds
 

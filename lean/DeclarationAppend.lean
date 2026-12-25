@@ -23,6 +23,15 @@ theorem cilAgreement : cil = append := by
   funext old name
   cases old <;> simp [cil, append, DeclarationBytes.cil]
 
+-- The C# writer starts after the header prefix in a shared byte buffer.
+-- Given that offset, its Count comparison tests exactly slice emptiness.
+theorem cilAtOffset (start : Nat) (old name : Bytes) :
+    (if start + old.length ≤ start then old else old ++ DeclarationBytes.cil) ++ name =
+      append old name := by
+  rw [← cilAgreement]
+  have empty : start + old.length ≤ start ↔ old.length ≤ 0 := by omega
+  simp only [cil, empty]
+
 theorem bloodAgreement : blood = append := by
   funext old name
   cases old <;> simp [blood, append, DeclarationBytes.blood]
@@ -48,6 +57,7 @@ theorem readback (step : Bytes → Bytes → Bytes) (correct : step = append)
 
 #print axioms unique
 #print axioms cilAgreement
+#print axioms cilAtOffset
 #print axioms bloodAgreement
 #print axioms fold
 #print axioms readback

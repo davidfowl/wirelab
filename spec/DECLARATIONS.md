@@ -83,7 +83,13 @@ X-A, X-B      + X-C   → X-A, X-B, X-C
 | Change the separator in the Rattle contract itself | [Lean](../lean/DeclarationAppend.lean) rejects agreement with the independent append rule. |
 | Change the separator in the extracted C# or Blood helper | Lean rejects the corresponding agreement theorem. The live two-name test also detects this change in rebuilt applications. |
 
-[The extractor](../verification/declaration.py) matches the complete helper instruction sequence in Release CIL and the complete helper body in Blood IR. It reads the literal bytes and checks that each writer contains a call to its helper. Lean models the recognized branches and successful standard library appends on ASCII tokens. It proves that repeating this operation from an empty buffer, for any nonempty list of valid field names, lets the reader recover those names in order.
+[The extractor](../verification/declaration.py) matches the complete helper instruction sequence in Release CIL and the complete helper body in Blood IR. It reads the literal bytes and checks that each writer contains a call to its helper. Lean models the recognized branches and successful byte appends on ASCII tokens. It proves that repeating this operation from an empty buffer, for any nonempty list of valid field names, lets the reader recover those names in order.
+
+### What counts as empty in a shared response buffer?
+
+The [C# writer](../src/csharp/Application.cs) already has bytes in its buffer when it writes the first name. It saves the offset immediately after `Trailer: `. If that offset is 180, a count of 180 means the name list is empty. After `X-A` the count is 183 and the next name needs a separator. Checking whether the entire buffer was empty would put a comma before the first name.
+
+The [inspector](../verification/inspect/Program.cs) reads the actual UTF-8 literal embedded in the Release assembly. [`cilAtOffset`](../lean/DeclarationAppend.lean) proves that for any starting offset, comparing the count to that offset implements the same append rule, assuming the count is the offset plus the number of bytes already declared. We trust the caller to save the right offset, the bounded counts to fit in an integer and [`ResponseBuffer.Append` and `AsciiText`](../src/csharp/ResponseBuffer.cs) to add the requested bytes on success.
 
 **One gap remains at the call site.** A caller could skip a name entirely. Each individual append would still satisfy its contract. The model assumes the writer calls the helper once per selected name in order. The live tests exercise selection, but we have no general proof connecting that loop to the model. The extraction code, runtimes, allocations and socket writes also remain trusted.
 

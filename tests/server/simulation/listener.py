@@ -8,6 +8,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 ALIASES = {"Server.cs": ("Socket", "NetworkStream", "TcpListener"),
+           "Wire.cs": ("NetworkStream",),
            "IdleSlots.cs": ("Socket",), "HttpServer.cs": ("Socket",)}
 TYPES = {"Socket": "ScriptedSocket", "NetworkStream": "ScriptedNetworkStream", "TcpListener": "ScriptedListener"}
 
@@ -46,6 +47,21 @@ def run(app, count, failure=None):
         print("Caught", failure, flush=True)
 
 
+# #145. Replay a watcher tick between the two writes in Release. Restrict
+# this scheduling point to the workers held by DelayedBatch. Both orders
+# get the same hook, and the regular test runs with no hook at all.
+VACANCY = "Interlocked.Decrement(ref taken);"
+CLEAR = "slot.Release();"
+RELEASE = f"{VACANCY}\n        {CLEAR}"
+
+
+def release_order(first, second):
+    return f"""bool delayed = slot.Peer!.HoldDrain;
+        {first}
+        if (delayed && HasWaiter()) CloseLongestIdle();
+        {second}"""
+
+
 CONTROLS = (
     ("Server.cs", "new Task[settings.MaxConnections]", "new Task[settings.MaxConnections - 1]",
      "wrong accept capacity"),
@@ -54,6 +70,26 @@ CONTROLS = (
     ("IdleSlots.cs", "if (Peer?.Available > 0) return false;", "", "retired peer with readable input"),
     ("IdleSlots.cs", "if (slots[oldest[i].Index].Close(oldest[i].Since)) count--;",
      "{ slots[oldest[i].Index].Close(oldest[i].Since); count--; }", "readable candidate blocked idle peer"),
+    ("IdleSlots.cs", "continuation = (oldest[^1], cutoff);", "continuation = null;",
+     "readable batch stranded waiter at 33 slots"),
+    ("IdleSlots.cs", "long cutoff = page?.Cutoff ?? latest;", "long cutoff = latest;",
+     "fresh wait entered an unfinished sweep"),
+    ("IdleSlots.cs", "int budget = Math.Clamp(eligible / 8, 1, MaxBatch);",
+     "int budget = page.HasValue ? MaxBatch : Math.Clamp(eligible / 8, 1, MaxBatch);",
+     "too many retirements on the second page"),
+    ("IdleSlots.cs", "if (since == Slot.Retiring) return;", "",
+     "repeated selection during reads: 30 retired, expected 16"),
+    ("Wire.cs", "transport is NetworkStream { DataAvailable: true }", "token.IsCancellationRequested",
+     "lost queued bytes after idle cancellation"),
+    ("Wire.cs", "transport.ReadAsync(ReadWindow, token)", "transport.ReadAsync(ReadWindow, readToken)",
+     "lost queued bytes after idle cancellation"),
+    ("Wire.cs", "transport.ReadAsync(ReadWindow, token)", "transport.ReadAsync(ReadWindow, CancellationToken.None)",
+     "recovery ignored the original deadline or shutdown"),
+    ("Wire.cs", "waiting = null;", "",
+     "repeated selection during drain: 30 retired, expected 16"),
+    ("IdleSlots.cs", RELEASE, release_order(VACANCY, CLEAR), None),
+    ("IdleSlots.cs", RELEASE, release_order(CLEAR, VACANCY),
+     "repeated selection during release: 15 retired, expected 1"),
     ("Server.cs", "deadline.CancelAfter(settings.ShutdownTimeout);",
      "deadline.CancelAfter(settings.ShutdownTimeout + TimeSpan.FromMilliseconds(1));",
      "shutdown deadline missed"),

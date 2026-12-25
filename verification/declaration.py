@@ -12,21 +12,24 @@ def cil(assembly):
         return json.loads(subprocess.check_output(["dotnet", INSPECT, mode, assembly]))["rows"]
 
     helper = inspect("declaration")
-    [literal] = [r["symbol"] for r in helper if r["name"] == "ldstr"]
-    builder = "System.Text.StringBuilder::"
-    append = builder + "System.Text.StringBuilder Append(System.String)"
+    [literal] = [r["symbol"] for r in helper if r["name"] == "ldsflda"]
+    buffer = "Wire+ResponseBuffer::"
+    span = "System.ReadOnlySpan`1[System.Byte]"
+    # Count and start delimit the current declaration within the shared response buffer.
     if [(r["start"], r["name"], r["targets"], r["symbol"]) for r in helper] != [
-        (0, "ldarg.0", [], None), (1, "callvirt", [], builder + "Int32 get_Length()"),
-        (6, "ldc.i4.0", [], None), (7, "ble.s", [21], None),
-        (9, "ldarg.0", [], None), (10, "ldstr", [], literal), (15, "callvirt", [], append),
-        (20, "pop", [], None), (21, "ldarg.0", [], None), (22, "ldarg.1", [], None),
-        (23, "callvirt", [], append), (28, "pop", [], None), (29, "ret", [], None)
+        (0, "ldarg.0", [], None), (1, "call", [], buffer + "Int32 get_Count()"),
+        (6, "ldarg.1", [], None), (7, "ble.s", [26], None),
+        (9, "ldarg.0", [], None), (10, "ldsflda", [], literal), (15, "ldc.i4.2", [], None),
+        (16, "newobj", [], span + "::Void .ctor(Void*, Int32)"),
+        (21, "call", [], buffer + "Void Append(" + span + ")"),
+        (26, "ldarg.0", [], None), (27, "ldarg.2", [], None),
+        (28, "call", [], buffer + "Void AsciiText(System.String)"), (33, "ret", [], None)
     ]:
         raise ValueError("Unrecognized CIL declaration helper")
-    target = "Wire::Void AppendDeclaredName(System.Text.StringBuilder, System.String)"
+    target = "Wire::Void AppendDeclaredName(ResponseBuffer ByRef, Int32, System.String)"
     if sum(r["name"] == "call" and r["symbol"] == target for r in inspect("declaration-caller")) != 1:
         raise ValueError("Missing unique call from SerializeTrailers")
-    return list(literal.encode("ascii"))
+    return list(bytes.fromhex(literal))
 
 
 def blood(modules):

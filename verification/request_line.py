@@ -75,6 +75,19 @@ def check_caller(parser, session):
           23: TWO, 42: TWO, 53: SLICE})
     call = f"Wire::System.ValueTuple`3[System.String,System.String,System.Int32] ParseRequestLine({SPAN})"
     site, = [r["start"] for r in session["rows"] if r["symbol"] == call]
-    check_region(session, site-13, site+5, "2800000000 0d 1203 2800000000 2800000000", {
-        0: f"System.Runtime.CompilerServices.ValueTaskAwaiter`1[{MEMORY}]::{MEMORY} GetResult()",
-        8: f"{MEMORY}::{SPAN} get_Span()", 13: call})
+    # RFC 9112 §2.2. The first nonempty line branches directly to the
+    # projection. Otherwise the second await replaces the same local.
+    # Check both stores and the sole branch to the join. As before, the
+    # awaiter's producer and the async state machine are outside this check.
+    result = f"System.Runtime.CompilerServices.ValueTaskAwaiter`1[{MEMORY}]::{MEMORY} GetResult()"
+    join = site - 7
+    first = join - 115
+    check_region(session, first, first + 22, "2800000000 0d 1203 2800000000 2c64 07 17 2800000000", {
+        0: result, 8: f"{MEMORY}::Boolean get_IsEmpty()",
+        17: f"Wire::System.Threading.Tasks.ValueTask`1[{MEMORY}] RequestLine(Boolean)"})
+    check_region(session, join - 6, join, "2800000000 0d", {0: result})
+    incoming = [row["start"] for row in session["rows"] if join in row["targets"]]
+    if incoming != [first + 13] or join in session["roots"]:
+        raise ValueError("Unexpected branch to request-line span")
+    check_region(session, join, site + 5, "1203 2800000000 2800000000", {
+        2: f"{MEMORY}::{SPAN} get_Span()", 7: call})

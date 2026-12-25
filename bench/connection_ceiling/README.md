@@ -40,7 +40,7 @@ We ran [the C# probe](csharp/Program.cs) built with .NET SDK 11.0.101 and runnin
 
 ### Who gets displaced?
 
-[nginx](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) limits each pass to 32 reusable connections. Previously, lifting the C# ceiling alone would let one pass retire 1,249 of 9,999 eligible peers. The [watcher](../../src/csharp/IdleSlots.cs) now keeps the 32 oldest candidates in a fixed stack buffer. It rechecks the queue before closing any and checks each slot's idle timestamp again. The limit applies per scan. A waiter still queued after another interval could cause a second scan.
+[nginx](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) limits each pass to 32 reusable connections. Previously, lifting the C# ceiling alone would let one pass retire 1,249 of 9,999 eligible peers. The [watcher](../../src/csharp/IdleSlots.cs) now keeps the 32 oldest candidates in a fixed stack buffer. It rechecks the queue before closing any and checks each slot's idle timestamp again. The measured build limited each scan. A later [delayed-release test](../../spec/CONNECTIONS.md#why-did-one-waiter-displace-30-peers) showed that two scans could spend that allowance twice for one arrival. The current watcher defers a second selection while the first is unresolved. These historical measurements predate that change.
 
 | Active uploads | Eligible peers | Retired per run | New client's first reply, range |
 |---:|---:|---:|---:|

@@ -77,6 +77,22 @@ def check(work):
             probe.check_returncode()
             print("Lean rejected the changed suffix guard. Version validation masked it on the wire.")
 
+    # The splitter does not know which line it receives. Check the compiled
+    # caller independently by reversing the one-empty-line decision.
+    skip = "if (line.IsEmpty) line = await RequestLine(true);"
+    if source.count(skip) != 1:
+        raise ValueError("Missing empty line check")
+    path.write_text(source.replace(skip, skip.replace("line.IsEmpty", "!line.IsEmpty")))
+    subprocess.run(["dotnet", "build", CHECKS, "-c", "Release"], cwd=work, check=True, timeout=180)
+    try:
+        check_caller(read(work / library, "ParseRequestLine"), read(work / library))
+    except ValueError as error:
+        if not str(error).startswith("Unrecognized request-line instructions"):
+            raise
+        print("The caller check rejected the reversed empty-line branch.")
+    else:
+        raise RuntimeError("Reversed empty-line branch accepted")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:

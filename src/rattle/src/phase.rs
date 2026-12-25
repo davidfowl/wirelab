@@ -17,6 +17,10 @@ pub const BODY_SECONDS: u64 = 30;
 // listener may close it for a waiting client. See spec/CONNECTIONS.md.
 pub const IDLE_MILLIS: u64 = 100;
 
+// #131. Bound the first blocking receive to avoid a long socket timer.
+// This is a wait strategy, independent of the configured header deadline.
+const PROMPT_NANOS: u64 = 100_000_000;
+
 #[cfg(not(feature = "contracts"))]
 mod clock {
     pub fn remaining(limit: u64, elapsed: u64) -> u64 {
@@ -36,6 +40,10 @@ impl TimedRead for TcpStream {
     }
 }
 
+// Only the TCP listener owns idle slots. Hosted transports supply their
+// own wait policy. Neither path waits on the socket for buffered bytes.
+pub(super) type Idle<'a, T> = (&'a Slot<'a>, &'a dyn Fn(&T, Duration) -> io::Result<bool>);
+
 pub struct Phase<'a, T = TcpStream> {
     reader: &'a mut BufReader<T>,
     budget: Budget,
@@ -44,6 +52,7 @@ pub struct Phase<'a, T = TcpStream> {
     // appends anything. An idle EOF, reset or timer does not start a request.
     pub(super) saw_byte: bool,
     pub(super) expired: bool,
+    probing: bool,
     // The framing parser returns Option. Preserve a transport failure
     // separately so a reset cannot become a syntactic rejection.
     pub(super) read_error: Option<io::ErrorKind>,
@@ -54,26 +63,52 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, read_error: None }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, probing: false, read_error: None }
     }
 
     /// Only the wait for a request's first byte counts as idle. BufReader
     /// retains bytes, but neither EOF nor an error. Pass both back to the
     /// session instead of reading the transport again (#100, RFC 9112 §9.6).
-    pub(super) fn first_byte(&mut self, slot: &Slot<'_>) -> io::Result<bool> {
+    pub(super) fn first_byte(&mut self, (slot, ready): Idle<'_, T>) -> io::Result<bool> {
         if !self.reader.buffer().is_empty() { return Ok(true); }
         slot.wait();
+        // Prompt keepalive requests need only the usual timed read. A
+        // silent peer pays for one short wake, then poll spends the balance.
+        // Short budgets go directly to poll to avoid socket timer rounding.
+        self.probing = self.budget.limit > PROMPT_NANOS;
         let first = loop {
-            match self.fill_buf() {
-                Ok(data) => break Ok(!data.is_empty()),
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    // Retry with the original phase budget and idle mark.
-                    // A later syntax error must not inherit Interrupted.
-                    self.read_error = None;
+            if !self.probing {
+                let Ok(left) = self.budget.wait() else {
+                    self.expired = true;
+                    self.timed_out = true;
+                    break Err(io::ErrorKind::TimedOut.into());
+                };
+                match ready(self.reader.get_ref(), left) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => {
+                        self.read_error = Some(error.kind());
+                        break Err(error);
+                    }
                 }
-                Err(error) => break Err(error),
             }
+            let error = match self.fill_buf() {
+                Ok(data) => break Ok(!data.is_empty()),
+                Err(error) => error,
+            };
+            // Linux reports SO_RCVTIMEO expiry as EAGAIN. An error
+            // arming the timeout never sets timed_out. A late return
+            // from fill_buf is TimedOut, never a retry.
+            let retry = self.probing && self.timed_out && error.kind() == io::ErrorKind::WouldBlock;
+            if !retry && error.kind() != io::ErrorKind::Interrupted {
+                break Err(error);
+            }
+            self.probing = false;
+            self.timed_out = false;
+            self.read_error = None;
         };
+        self.probing = false;
         slot.resume();
         first
     }
@@ -127,7 +162,8 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
             return Err(io::ErrorKind::TimedOut.into());
         }
         if self.reader.buffer().is_empty() {
-            if let Err(error) = self.reader.get_ref().read_timeout(Duration::from_nanos(left)) {
+            let wait = if self.probing { left.min(PROMPT_NANOS) } else { left };
+            if let Err(error) = self.reader.get_ref().read_timeout(Duration::from_nanos(wait)) {
                 self.read_error = Some(error.kind());
                 return Err(error);
             }

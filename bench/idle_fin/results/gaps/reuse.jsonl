@@ -1,0 +1,24 @@
+{"server": "csharp", "trial": 1, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 90.434, "last_unreadable_ms": 12.131, "result": "idle EOF", "eof_offset_ms": 21.747}
+{"server": "blood", "trial": 1, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 4.114, "result": "idle EOF", "eof_offset_ms": -1.02}
+{"server": "rattle", "trial": 1, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 6.859, "result": "idle EOF", "eof_offset_ms": 4.2}
+{"server": "csharp", "trial": 2, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 6.023, "result": "idle EOF", "eof_offset_ms": 8.933}
+{"server": "blood", "trial": 2, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 0.489, "result": "idle EOF", "eof_offset_ms": 4.037}
+{"server": "rattle", "trial": 2, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 2.741, "result": "idle EOF", "eof_offset_ms": 10.423}
+{"server": "csharp", "trial": 3, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 2.47, "last_unreadable_ms": 44.395, "result": "idle EOF", "eof_offset_ms": 46.487}
+{"server": "blood", "trial": 3, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 1.35, "result": "idle EOF", "eof_offset_ms": 2.821}
+{"server": "rattle", "trial": 3, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 0.526, "result": "idle EOF", "eof_offset_ms": 12.131}
+{"server": "csharp", "trial": 4, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 11.078, "result": "idle EOF", "eof_offset_ms": 4.899}
+{"server": "blood", "trial": 4, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 4.679, "result": "idle EOF", "eof_offset_ms": -3.122}
+{"server": "rattle", "trial": 4, "idle_ms": 10000, "target_offset_ms": null, "first_reply_ms": 9.572, "last_unreadable_ms": 9.885, "result": "idle EOF", "eof_offset_ms": 10.077}
+{"server": "csharp", "trial": 5, "idle_ms": 10000, "target_offset_ms": -2000, "first_reply_ms": 3.974, "send_offset_ms": -1992.148, "send_done_offset_ms": -1992.117, "result": "second reply"}
+{"server": "blood", "trial": 5, "idle_ms": 10000, "target_offset_ms": -2000, "first_reply_ms": 2.046, "send_offset_ms": -1991.434, "send_done_offset_ms": -1991.347, "result": "second reply"}
+{"server": "rattle", "trial": 5, "idle_ms": 10000, "target_offset_ms": -2000, "first_reply_ms": 0.161, "send_offset_ms": -1991.651, "send_done_offset_ms": -1991.621, "result": "second reply"}
+{"server": "csharp", "trial": 6, "idle_ms": 10000, "target_offset_ms": 20, "first_reply_ms": 0.948, "result": "EOF before reuse", "eof_offset_ms": 1.801}
+{"server": "blood", "trial": 6, "idle_ms": 10000, "target_offset_ms": 20, "first_reply_ms": 0.189, "result": "EOF before reuse", "eof_offset_ms": 1.425}
+{"server": "rattle", "trial": 6, "idle_ms": 10000, "target_offset_ms": 20, "first_reply_ms": 0.705, "result": "EOF before reuse", "eof_offset_ms": 6.929}
+{"server": "csharp", "trial": 7, "idle_ms": 10000, "target_offset_ms": 60, "first_reply_ms": 2.248, "result": "EOF before reuse", "eof_offset_ms": 8.665}
+{"server": "blood", "trial": 7, "idle_ms": 10000, "target_offset_ms": 60, "first_reply_ms": 1.473, "result": "EOF before reuse", "eof_offset_ms": 0.882}
+{"server": "rattle", "trial": 7, "idle_ms": 10000, "target_offset_ms": 60, "first_reply_ms": 1.97, "result": "EOF before reuse", "eof_offset_ms": 14.699}
+{"server": "csharp", "trial": 8, "idle_ms": 10000, "target_offset_ms": 100, "first_reply_ms": 6.348, "send_offset_ms": 118.29, "send_done_offset_ms": 124.05, "result": "error", "error": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"server": "blood", "trial": 8, "idle_ms": 10000, "target_offset_ms": 100, "first_reply_ms": 2.041, "result": "EOF before reuse", "eof_offset_ms": 55.947}
+{"server": "rattle", "trial": 8, "idle_ms": 10000, "target_offset_ms": 100, "first_reply_ms": 1.921, "result": "EOF before reuse", "eof_offset_ms": 48.24}

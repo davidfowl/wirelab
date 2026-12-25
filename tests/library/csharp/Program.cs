@@ -61,6 +61,12 @@ if (args is ["request-line"])
     return;
 }
 
+if (args is ["span-checks"])
+{
+    await SpanChecks.Check();
+    return;
+}
+
 if (args is ["field-names"])
 {
     await FieldNameChecks.Check();

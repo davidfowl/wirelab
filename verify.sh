@@ -21,6 +21,8 @@ python evidence/check-head-timeline.py
 bash evidence/check-chunk-stream.sh
 lean lean/VectoredWrite.lean
 lean lean/ListenerDrain.lean
+python -m unittest tests.server.shutdown.test_writer
+python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 bash evidence/check-expect.sh
 bash evidence/check-outstanding.sh
 python -u tla/check.py
@@ -29,6 +31,15 @@ python -u tla/check-pool.py
 python -u tla/check-effects.py
 python -u tla/check-isolation.py
 python -u tla/check-idle-slots.py
+python -u tla/check-idle-batch.py
+python -m unittest tests.server.idle_reuse.test_reuse
+python -m tests.server.idle_reuse.run --replay tests/server/idle_reuse/fixture
+lean lean/IdleBatch.lean
+lean lean/IdleSweep.lean
+lean tests/server/admission/recheck/Recheck.lean
+python -m unittest tests.server.admission.recheck.test_replay
+python -u -m tests.server.admission.recheck.model
+lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
 bash evidence/check-metadata.sh
@@ -137,6 +148,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
+  dotnet run --project tests/server/admission/idle_sweep -c Release
+  python -u -m tests.server.admission.recheck.run --live
   python -u evidence/check-simulation.py
   python -u evidence/check-request-deadline.py
   python -u evidence/check-read-publication.py
@@ -187,6 +200,8 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-download.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll field-names
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll span-checks
+  DOTNET_EnableHWIntrinsic=0 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll span-checks
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll chunk-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
   python evidence/check-request-end.py
@@ -274,6 +289,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.address_limit
   python -u evidence/check-address-limit.py
   python -m unittest tests.library.test_admission_timeline
+  python -u -m tests.library.admission_timeline --replay tests/server/admission/fixtures/idle-batch.json
   python -u -m tests.library.admission_timeline
   python -u -m tests.library.idle_slots
   python -u evidence/check-idle-slots.py
@@ -363,3 +379,4 @@ python -u -m tests.server.metadata_checks
 (cd comparison/blood-frame && blood test && blood check && blood lint && blood build -o frame)
 python -m tests.regression
 bash evidence/check-trailer-pairs.sh --live
+lean lean/ResponseFieldScan.lean

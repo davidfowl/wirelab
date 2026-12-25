@@ -1,0 +1,13 @@
+pub fn bench_@CASE@(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.Bytes.new()
+    input.push_bytes(b"@TARGET@")
+    let path = input.view_of()
+    b.set_bytes_per_iter(path.len)
+    let checked: u64 = 0
+    while b.step() {
+        let n = path.len.black_box()
+        if !component(path[0..n], true).black_box() { return 0 }
+        checked = n
+    }
+    checked
+}

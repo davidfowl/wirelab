@@ -23,8 +23,8 @@ CHANGES = {
     "accept a field line that starts with a space": (SERVER, "        int k = s.IndexOf((byte)':');\n",
         "        s = s.TrimStart(\" \\t\"u8); int k = s.IndexOf((byte)':');\n"),
     "accept an empty Transfer-Encoding element": (SERVER,
-        "                                if (element.AsSpan().Trim(\" \\t\").IsEmpty) throw new InvalidDataException();\n",
-        "                                if (element.Length > 99) throw new InvalidDataException();\n"),
+        "            if (value[range].Trim(\" \\t\").IsEmpty) throw new InvalidDataException();\n",
+        "            if (value[range].Length > 99) throw new InvalidDataException();\n"),
     "accept a repeated Content-Length": (SERVER, "                            length = Count(value);", "                            length = Count(value.Split(',')[0]);"),
     "finish a body at the last chunk size": (SERVER, "payloadEnd = await ReadTrailers();", "payloadEnd = [];"),
 }

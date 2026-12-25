@@ -1,5 +1,17 @@
 # HTTP/1.1 performance experiments
 
+## Run a benchmark
+
+| Implementation | Runner | Measurement |
+| --- | --- | --- |
+| C# (.NET 11) | [BenchmarkDotNet](dotnet) | Elapsed time and managed allocations per checked request |
+| Blood | [blood bench](blood/scans#native-blood-benchmark) | Validations per second, time and memory counters for five path inputs |
+| Native Rattle | [Hyperfine](rattle/fields/hyperfine) and [per-width timings](rattle/fields) | Process CPU and elapsed time for a batch, then cost by response value width |
+
+These experiments answer different questions. Use the [seven-server comparison](servers) to measure all three on a shared workload. Keep short and long inputs separate because a change can help one and slow down the other.
+
+## Application and socket measurements
+
 [Live connections](live) checks event delivery, polling, duplex echo, backpressure and graceful stop. A separate reading client exposes the 30-second write deadline.
 
 [Memory per connection](connection_ceiling) fills every protocol limit on many connections at once and compares C# with Blood.

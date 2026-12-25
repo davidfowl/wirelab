@@ -11,6 +11,8 @@ sealed class AdmissionTrace
     static readonly string? Mode = Environment.GetEnvironmentVariable("HTTP11_TRACE_DELAY");
     static readonly int Delay = int.Parse(Environment.GetEnvironmentVariable("HTTP11_TRACE_MS") ?? "0");
     static int delayedWatcher;
+    static int scans;
+    static readonly TaskCompletionSource secondScan = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly int slot;
     int port;
     bool delayedSlot;
@@ -31,6 +33,18 @@ sealed class AdmissionTrace
     internal static Task BeforeRetirement() =>
         Mode == "before" && Interlocked.Exchange(ref delayedWatcher, 1) == 0
             ? Task.Delay(Delay) : Task.CompletedTask;
+
+    // #145. In a private build hold closed peers just before handing
+    // their slots back. The same queued arrival spans two watcher ticks.
+    internal static void Scanned()
+    {
+        if (Mode != "batch" || ++scans != 2) return;
+        Console.Error.WriteLine($"trace {Stopwatch.GetTimestamp()} second_scan -1 0");
+        secondScan.SetResult();
+    }
+
+    internal Task BeforeRelease() => Mode == "batch" && retired
+        ? secondScan.Task.WaitAsync(TimeSpan.FromSeconds(5)) : Task.CompletedTask;
 
     internal void Accept(Socket peer)
     {

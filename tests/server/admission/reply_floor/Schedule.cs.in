@@ -1,0 +1,126 @@
+using Http11;
+using Simulation;
+
+static class Schedule
+{
+    static void Main()
+    {
+        int floor = @FLOOR@;
+        int count = 0;
+        Run("first wait", null, null, 0, 100);
+        Run("reply then reuse", 0, null, 0, floor, reuse: true);
+        // Shift the reply one millisecond past the poll origin. The poll at
+        // floor now sees an age of floor - 1 and must leave this peer alone.
+        Run("fresh stamp", 1, null, 1, floor + 100);
+        Run("mixed eligibility", 0, 100, 100, 200, retireFirst: floor == 100);
+        Run("older reply", 0, 100, 299, 300);
+        Run("equal stamps", 0, 0, 299, 300);
+        Run("older first wait", 1, 0, 399, 400, retireFirst: false);
+        // At 150 ms the original socket is already closed under stock policy.
+        // In the variant each completed GET restarts protection. The last
+        // reply at 1,050 makes 1,400 the first eligible 100 ms poll.
+        Run("repeated follow-ups", 0, null, 0, floor == 100 ? 100 : 1400, followUps: 7);
+        Run("last reusable reply", 0, null, 0, floor == 100 ? 100 : 15000, followUps: 98);
+        Run("quota close", 0, null, 0, floor == 100 ? 100 : 14850, followUps: 99);
+        Console.WriteLine($"{count} listener schedules passed with {floor} ms after reply");
+
+        void Run(string name, int? replyAt, int? secondAt, int queueAt, int retireAt,
+            bool retireFirst = true, bool reuse = false, int followUps = 0)
+        {
+            var clock = new ManualClock { HoldTimers = false };
+            var context = new ScheduleContext();
+            var random = new Random(161);
+            using var stop = new CancellationTokenSource();
+            var listener = new ScriptedSocket();
+            Exception? error = null;
+            var options = new ServerOptions
+            {
+                MaxConnections = secondAt.HasValue ? 2 : 1,
+                TimeProvider = clock, ConnectionError = ex => error = ex
+            };
+            void Require(bool ok, string rule)
+            {
+                if (!ok || error != null)
+                    throw new InvalidDataException($"{name}, {floor} ms, {clock.Elapsed}: {rule}", error);
+            }
+            void Step(Action act)
+            {
+                var saved = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(context);
+                try { act(); context.Drain(random); }
+                finally { SynchronizationContext.SetSynchronizationContext(saved); }
+            }
+            void Tick() => Step(() => clock.Advance(TimeSpan.FromMilliseconds(1)));
+            ScriptedSocket QueueRequest()
+            {
+                var waiting = listener.Connect();
+                waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+                waiting.Stream.End();
+                return waiting;
+            }
+
+            Task<ShutdownResult> result = null!;
+            Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+                (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+            ScriptedSocket first = null!, waiting = null!;
+            ScriptedSocket? second = null;
+            Step(() => first = listener.Connect());
+            for (int ms = 0; ms < retireAt; ms++)
+            {
+                if (ms == replyAt)
+                {
+                    Step(() => first.Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+                    Require(first.ReadAttempts == 2 && first.Stream.Written.AsSpan().EndsWith("\r\n\r\n/warm"u8),
+                        "expected a pending read after the reply");
+                }
+                if (ms > 0 && ms <= 150 * followUps && ms % 150 == 0)
+                {
+                    int previous = first.Stream.Written.Length;
+                    Step(() => first.Stream.Feed("GET /again HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+                    Require(first.Stream.Written.AsSpan(previous).EndsWith("\r\n\r\n/again"u8),
+                        "follow-up lost before its deadline");
+                }
+                if (ms == secondAt) Step(() => second = listener.Connect());
+                if (ms == queueAt) waiting = reuse ? listener.Connect() : QueueRequest();
+                Require(first.Retirements == 0 && (second?.Retirements ?? 0) == 0, "early retirement");
+                Require(listener.Queued == (ms >= queueAt ? 1 : 0), "unexpected queue depth");
+                Tick();
+            }
+            if (followUps == 99 && floor == 300)
+            {
+                // Request 100 consumes the quota. Supply peer EOF so drain
+                // has no outstanding data or delay before admitting the waiter.
+                Require(listener.Queued == 1 && first.ReadAttempts == 100, "lost quota boundary");
+                int previous = first.Stream.Written.Length;
+                Step(() => {
+                    first.Stream.Feed("GET /last HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+                    first.Stream.End();
+                });
+                var last = first.Stream.Written.AsSpan(previous);
+                Require(last.EndsWith("\r\n\r\n/last"u8) && last.IndexOf("Connection: close\r\n"u8) >= 0,
+                    "missing final close");
+                Require(first.Retirements == 0 && first.Disposals == 1, "expected quota close");
+            }
+            else Require(first.Retirements == (retireFirst ? 1 : 0) &&
+                (second?.Retirements ?? 0) == (retireFirst ? 0 : 1), "wrong retirement");
+            if (reuse)
+            {
+                var replacement = waiting;
+                Require(replacement.ReadAttempts == 1, "slot was not reused");
+                waiting = QueueRequest();
+                for (int ms = 0; ms < 100; ms++)
+                {
+                    Require(replacement.Retirements == 0 && listener.Queued == 1, "early replacement retirement");
+                    Tick();
+                }
+                Require(replacement.Retirements == 1, "replacement inherited reply protection");
+            }
+            Require(waiting.Disposals == 1 && waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8),
+                "waiting request did not complete");
+            if (second != null) Step((retireFirst ? second : first).Stream.End);
+            Step(stop.Cancel);
+            Require(result.IsCompletedSuccessfully && result.Result == ShutdownResult.Drained, "failed to drain");
+            count++;
+        }
+    }
+}

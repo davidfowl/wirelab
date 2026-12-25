@@ -17,7 +17,7 @@ The last two rows are changes to decoded instructions only. For each altered rea
 
 1. The [driver](check-refill.py) audits the Bazel actions and rebuilds the library and `hello` twice with the same native dependencies. The original must match the published executable and its verdict byte for byte. Only the post-read condition changes in the other build. Both must pass Rattle's theorem and verdict stages.
 2. The [extractor](../verification/refill.py) finds one direct call from each `RequestBody::step` to its `Phase::fill_buf`. The generic reader calls `BufReader::fill_buf`. The socket specialization calls `_read` directly. The extractor follows forward branches, forks on unknown comparisons and records which observation supplied each tested value. Both observations must use the same budget inside the phase.
-3. For each original reader, eight symbolic paths reduce to two distinct traces. Lean requires both traces and disallows any others. These are branch combinations, some of which may be infeasible.
+3. For each original reader, the symbolic paths reduce to two distinct traces. There were eight paths in the first build and twelve with the [idle probe](#can-a-short-receive-extend-the-head-deadline). Lean requires both traces and disallows any others. These are branch combinations, some of which may be infeasible.
 
 ```text
 observe 1 → 1 live → refill → observe 2 → 2 live    → return Ok
@@ -130,6 +130,16 @@ Pass the current executable as the first argument and optionally
 matching `.verdict`. Our native run used previously built, unchanged
 dependencies. The new handler SHA-256 was
 `e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`.
+
+## Can a short receive extend the head deadline?
+
+[Issue #131](https://github.com/davidfowl/http11/issues/131) changes the first socket timeout for long waits. The first receive is capped at 100 ms. The head deadline stays where it was. The [Lean model](../lean/IdlePoll.lean) checks that any finite number of retries spends the original budget, given correct classification of errors and accurate elapsed times.
+
+At [02609af](https://github.com/davidfowl/http11/commit/02609af), the caller can reach the same refill directly or through a readiness callback. The inspector checks the compiled cutoff, the guard before polling, the successful return, the timeout and error exits, and the clearing of the probe flag on retry. It cannot identify the indirect callee. [Live observations](../tests/library/IDLE-FIN.md#one-short-receive-before-poll) exercise that path separately.
+
+The compiled phase uses byte 42 for the probe flag and moves the error to 43. The refill checker forbids stores to the flag on this layout. It recognizes the compiler's two forms of the timeout minimum, a call in the generic reader and a conditional move in the socket reader. Neither result can stand in for a clock sample. Both modes of the native handler at `4259cee002431a51` reached one socket reader. Its twelve paths still produced only the two expected traces.
+
+We checked the native hello at `2d5cf8143c4231ee` and rebuilt it with the stale-clock change at `3bde20479c062258`. The first replay stopped on a new address calculation in the altered binary. That was a decoder failure. The [updated decoder](../verification/refill.py) requires the reader as the base and recognizes the exact four-instruction payload sequence. Lean then rejected both altered readers and witnessed publication with one nanosecond before the read and zero afterward. The builds used the pinned compiler and checked action graph with unchanged cached dependencies. These are claims about the observed code paths and the clock model, with the assumptions below.
 
 ## What still needs trust
 

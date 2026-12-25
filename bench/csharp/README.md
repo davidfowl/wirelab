@@ -2,11 +2,15 @@
 
 # How much does reading a line cost?
 
+Start with [BenchmarkDotNet](../dotnet) for per-request time and managed allocations across nine server workloads. Use the probes below to attribute allocations or exercise sockets and suspended I/O.
+
 [Suspended server reads](../paired/reader#what-does-pooling-save-when-reads-suspend) isolates the cost of awaiting the first fragment and finishing a split field.
 
 [Streaming upload reads](upload_reads) measures the managed allocation and CPU cost of waiting for the next body block.
 
 [Proxy client](forward) compares the public HTTP/1.1 client with SocketsHttpHandler on identical loopback traffic.
+
+[Span scans](scans) compares the .NET 11 field and URI scans on short, long and fragmented requests.
 
 [Field names](fields) measures the cost of normalizing Host and repeated names and includes a new comparison with six other servers.
 

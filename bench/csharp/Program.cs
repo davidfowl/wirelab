@@ -1,6 +1,4 @@
-using System.Buffers.Text;
 using System.Diagnostics;
-using System.Text;
 using Http11;
 
 if (args is ["--chunk-lines"])
@@ -59,27 +57,20 @@ if (args is ["--bodies"])
 
 // Exercise the public connection API. All reads, handler calls and writes
 // complete inline, so thread-local allocation counters span the whole run.
-const int batch = 64;
+const int batch = ScanInput.Batch;
 var options = new ServerOptions { MaxRequests = batch };
-int rounds = args.Length == 0 ? 128 : int.Parse(args.Single());
+bool scans = args is ["--scans", _];
+int rounds = scans ? int.Parse(args[1]) : args.Length == 0 ? 128 : int.Parse(args.Single());
 ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rounds);
 using var process = Process.GetCurrentProcess();
 Console.WriteLine("workload,requests,read_bytes,write_bytes,receive_alloc,handler_alloc,send_alloc,other_alloc,total_alloc,cpu_ticks,wall_ticks,writes");
-foreach (var (name, fields, width, fragment) in new[] {
-    ("links", 0, 0, 8192), ("wide", 1, 4096, 8192), ("many", 50, 8, 8192), ("split", 0, 0, 1) })
+foreach (var input in ScanInput.Cases(scans))
 {
-    using var stream = new Exchange(fields, width, fragment, batch);
+    using var stream = input.Create(measurePhases: true);
     RequestHandler handler = stream.Handle;
     void Run(int connections)
     {
-        for (int i = 0; i < connections; i++)
-        {
-            stream.Begin();
-            Task task = HttpServer.ServeConnectionAsync(stream, options, handler);
-            if (!task.IsCompleted) throw new InvalidOperationException("Measurement crossed an async boundary");
-            task.GetAwaiter().GetResult();
-            stream.Check();
-        }
+        for (int i = 0; i < connections; i++) stream.Run(options, handler);
     }
 
     Run(32);
@@ -93,111 +84,5 @@ foreach (var (name, fields, width, fragment) in new[] {
     cpu = process.TotalProcessorTime - cpu;
     long other = total - stream.Receive - stream.Handler - stream.Send;
     if (other < 0) throw new InvalidOperationException("Overlapping measurement windows");
-    Console.WriteLine($"{name},{batch * rounds},{stream.ReadBytes},{stream.WrittenBytes},{stream.Receive},{stream.Handler},{stream.Send},{other},{total},{cpu.Ticks},{elapsed.Ticks},{stream.Writes}");
-}
-
-sealed class Exchange(int fields, int width, int fragment, int batch) : ProbeStream
-{
-    readonly string value = new('a', width);
-    readonly byte[] request = Encoding.ASCII.GetBytes("GET /control/links HTTP/1.1\r\nHost: example.org\r\n" +
-        string.Concat(Enumerable.Repeat($"X-Pad: {new string('a', width)}\r\n", fields)) + "\r\n");
-    int completed, offset;
-    bool body;
-    long mark;
-    public long ReadBytes, WrittenBytes, Writes, Receive, Handler, Send;
-
-    static long Allocated => GC.GetAllocatedBytesForCurrentThread();
-    public void Begin() => completed = 0;
-    public void ResetCounters() => ReadBytes = WrittenBytes = Writes = Receive = Handler = Send = 0;
-    public void Check()
-    {
-        if (offset != 0 || body || completed != batch) throw new InvalidDataException("Incomplete exchange");
-    }
-
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
-    {
-        token.ThrowIfCancellationRequested();
-        if (completed == batch || body) throw new InvalidDataException("Unexpected read");
-        if (offset == 0) mark = Allocated;
-        int n = Math.Min(Math.Min(fragment, buffer.Length), request.Length - offset);
-        request.AsSpan(offset, n).CopyTo(buffer.Span);
-        offset += n;
-        ReadBytes += n;
-        return new(n);
-    }
-
-    public ValueTask<HttpResponse> Handle(HttpRequest message, CancellationToken token)
-    {
-        long entered = Allocated;
-        Receive += entered - mark;
-        if (offset != request.Length || message.Method != "GET" || message.Target != "/control/links" ||
-            message.Authority != "example.org" || message.Headers.Count != fields + 1 ||
-            !message.Body.IsEmpty || message.Trailers.Count != 0) throw new InvalidDataException("Request");
-        for (int i = 1; i <= fields; i++)
-            if (message.Headers[i] != new HttpField("x-pad", value)) throw new InvalidDataException("Padding");
-        var response = new HttpResponse(200, "abc"u8.ToArray());
-        response.Headers.Add(new("X-Label", "  red:blue  "));
-        response.Headers.Add(new("Link", "</a>; rel=first; title=\"a,b\""));
-        response.Headers.Add(new("Link", "</b>; rel=last; title=\"c:d\""));
-        mark = Allocated;
-        Handler += mark - entered;
-        return new(response);
-    }
-
-    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
-    {
-        token.ThrowIfCancellationRequested();
-        Writes++;
-        WrittenBytes += buffer.Length;
-        var bytes = buffer.Span;
-        if (!body)
-        {
-            bytes = ResponseFields(bytes, completed + 1 == batch);
-            var fieldsOnWire = "\r\nX-Label:   red:blue  \r\nLink: </a>; rel=first; title=\"a,b\"\r\nLink: </b>; rel=last; title=\"c:d\"\r\nContent-Length: 3\r\n\r\n"u8;
-            if (!bytes.StartsWith(fieldsOnWire))
-                throw new InvalidDataException("Response fields");
-            bytes = bytes[fieldsOnWire.Length..];
-            if (bytes.IsEmpty)
-            {
-                body = true;
-                return ValueTask.CompletedTask;
-            }
-        }
-        if (!bytes.SequenceEqual("abc"u8)) throw new InvalidDataException("Body");
-        Send += Allocated - mark;
-        offset = 0;
-        completed++;
-        body = false;
-        return ValueTask.CompletedTask;
-    }
-}
-
-abstract class ProbeStream : Stream
-{
-    protected static ReadOnlySpan<byte> ResponseFields(ReadOnlySpan<byte> bytes, bool last)
-    {
-        var prefix = "HTTP/1.1 200 OK\r\nDate: "u8;
-        if (!bytes.StartsWith(prefix) ||
-            !Utf8Parser.TryParse(bytes[prefix.Length..], out DateTimeOffset _, out int n, 'R') || n != 29)
-            throw new InvalidDataException("Status or Date");
-        bytes = bytes[(prefix.Length + n)..];
-        if (last)
-        {
-            var close = "\r\nConnection: close"u8;
-            if (!bytes.StartsWith(close)) throw new InvalidDataException("Missing close");
-            bytes = bytes[close.Length..];
-        }
-        return bytes;
-    }
-
-    public override bool CanRead => true;
-    public override bool CanWrite => true;
-    public override bool CanSeek => false;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-    public override void Flush() { }
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    Console.WriteLine($"{input.Name},{batch * rounds},{stream.ReadBytes},{stream.WrittenBytes},{stream.Receive},{stream.Handler},{stream.Send},{other},{total},{cpu.Ticks},{elapsed.Ticks},{stream.Writes}");
 }

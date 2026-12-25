@@ -1,0 +1,28 @@
+// Both predicates are copied from the public build inputs. The budget
+// applies to the scanner alone, excluding argv, timing and printing.
+@budget(max_heap_allocs: 0)
+priv fn scan(path: [u8], candidate: bool) -> bool {
+    if candidate { return component(path, true) }
+    scalar_component(path, true)
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 || args[1].len == 0 { return 2 }
+        let buf = std.bytes.Bytes.new()
+        buf.push_str(args[1])
+        let path = buf.view_of()
+        let candidate = args[0] == "candidate"
+        let passes: u64 = 16777216 / path.len
+        let start = std.sys.Clock.now()
+        for i in 0..passes {
+            // The caller must validate the contents on every iteration.
+            let n = path.len.black_box()
+            if !scan(path[0..n], candidate) { return 1 }
+        }
+        let elapsed = std.sys.Clock.now() - start
+        std.sys.Stdio.write_out("$passes $elapsed\n")?
+        0
+    }
+}

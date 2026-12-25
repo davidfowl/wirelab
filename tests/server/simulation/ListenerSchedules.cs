@@ -205,7 +205,7 @@ static class ListenerSchedules
         Advance(99);
         peer.QueueInput("G"u8);
         Advance(1);
-        if (peer.Available != 1 || peer.Retirements != 0 || peer.Disposals != 0)
+        if (peer.Available != 1 || peer.WorkerChecks != 0 || peer.Retirements != 0 || peer.Disposals != 0)
             throw new InvalidDataException("retired peer with readable input");
         if (younger != null && (younger.Retirements != 1 || younger.Disposals != 1 || waiting.Disposals != 1))
             throw new InvalidDataException("readable candidate blocked idle peer");
@@ -228,6 +228,97 @@ static class ListenerSchedules
         Step(stop.Cancel);
         if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained)
             throw new InvalidDataException("readable schedule did not drain");
+    }
+
+    enum Recovery { Whole, Split, Deadline, Stop }
+
+    // #157. The watcher saw an empty socket. Hold the cancelled read until
+    // input arrives, then delay delivery of the recovery read independently.
+    static void CancelledRead(Recovery mode)
+    {
+        var clock = new ManualClock();
+        var context = new ScheduleContext();
+        var random = new Random(157);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var peer = listener.Connect();
+        var options = new ServerOptions
+        {
+            MaxConnections = 1, TimeProvider = clock, HeaderTimeout = TimeSpan.FromMilliseconds(250)
+        };
+        var paths = new List<string>();
+        ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+        {
+            paths.Add(request.Path);
+            return ValueTask.FromResult(HttpResponse.Text(request.Path));
+        }
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Advance(int ms) => Step(() => clock.Advance(TimeSpan.FromMilliseconds(ms)));
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options, Handle, stop.Token));
+        peer.HeldRead = new();
+        Step(() => peer.Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+        var waiting = listener.Connect();
+        waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+        waiting.Stream.End();
+        Advance(100);
+        if (!peer.HeldToken.IsCancellationRequested || peer.AvailabilityChecks != 1 ||
+            peer.WorkerChecks != 0 || !peer.Stream.Written.AsSpan().EndsWith("\r\n\r\n/warm"u8))
+            throw new InvalidDataException("expected an idle cancellation after the first reply");
+
+        peer.QueueInput(mode == Recovery.Whole ? "GET /next HTTP/1.1\r\nHost: a\r\n\r\n"u8 : "G"u8);
+        Step(() => peer.HeldRead.SetCanceled(peer.HeldToken));
+        if (peer.WorkerChecks != 1 || peer.ReadAttempts != 3 || peer.Retirements != 0 ||
+            peer.Disposals != 0 || listener.Queued != 1)
+            throw new InvalidDataException("lost queued bytes after idle cancellation");
+
+        if (mode is Recovery.Deadline or Recovery.Stop)
+        {
+            Advance(149);
+            if (peer.Disposals != 0 || peer.ReadAttempts != 3 || peer.WorkerChecks != 1)
+                throw new InvalidDataException("recovery followed a fresh idle timer");
+            if (mode == Recovery.Deadline) Advance(1);
+            else Step(stop.Cancel);
+            if (peer.Disposals != 1 || peer.Retirements != 0 ||
+                (mode == Recovery.Stop ? listener.Queued != 1 : waiting.Disposals != 1))
+                throw new InvalidDataException("recovery ignored the original deadline or shutdown");
+        }
+        else
+        {
+            Step(peer.DeliverInput);
+            if (mode == Recovery.Split)
+            {
+                Advance(100);
+                if (peer.Retirements != 0 || listener.Queued != 1)
+                    throw new InvalidDataException("retired a recovered partial request");
+                Step(() => peer.Stream.Feed("ET /next HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+            }
+            Advance(99);
+            if (!peer.Stream.Written.AsSpan().EndsWith("\r\n\r\n/next"u8) || listener.Queued != 1)
+                throw new InvalidDataException("missing recovered reply or new idle interval");
+            Advance(1);
+            if (peer.Retirements != 1 || peer.Disposals != 1 || peer.WorkerChecks != 2)
+                throw new InvalidDataException("idle worker did not release after recovery");
+        }
+        if (mode != Recovery.Stop &&
+            (!waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) || waiting.Disposals != 1))
+            throw new InvalidDataException("waiter stranded after recovery");
+        string[] expected = mode switch
+        {
+            Recovery.Stop => ["/warm"],
+            Recovery.Deadline => ["/warm", "/waiting"],
+            _ => ["/warm", "/next", "/waiting"]
+        };
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained ||
+            !paths.SequenceEqual(expected)) throw new InvalidDataException("incorrect dispatch after recovery");
     }
 
     // Reproduce the competing-key trace from AddressLimit.tla. The first
@@ -290,6 +381,182 @@ static class ListenerSchedules
             throw new InvalidDataException("address ownership survived shutdown");
     }
 
+    // #145. Give the first selected reads and the socket drains separate
+    // gates. A second scan must not spend another batch on the same arrival.
+    static void DelayedBatch(int slots, int batch, int readsWon)
+    {
+        var clock = new ManualClock();
+        var context = new ScheduleContext();
+        var random = new Random(145);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var peers = Enumerable.Range(0, slots).Select(_ => listener.Connect()).ToArray();
+        foreach (var peer in peers.Take(batch))
+        {
+            peer.HeldRead = new();
+            peer.HoldDrain = true;
+        }
+        var options = new ServerOptions
+        {
+            MaxConnections = slots, TimeProvider = clock, DrainTimeout = TimeSpan.FromSeconds(1)
+        };
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Tick() => Step(() => clock.Advance(TimeSpan.FromMilliseconds(100)));
+        int Retired() => peers.Sum(p => p.Retirements);
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        var waiting = listener.Connect();
+        waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+        waiting.Stream.End();
+        Tick();
+        if (listener.Queued != 1 || peers.Take(batch).Any(p => !p.HeldToken.IsCancellationRequested) ||
+            Retired() != 0) throw new InvalidDataException("wrong initial selection");
+
+        // Keep every cancellation unresolved for another scan, then let
+        // the reads either return a byte or acknowledge cancellation.
+        Tick();
+        Step(() =>
+        {
+            for (int i = 0; i < batch; i++)
+                if (i < readsWon) peers[i].HeldRead!.SetResult(1);
+                else peers[i].HeldRead!.SetCanceled(peers[i].HeldToken);
+        });
+        int closing = batch - readsWon;
+        if (Retired() != closing || listener.Queued != 1)
+            throw new InvalidDataException($"repeated selection during reads: {Retired()} retired, expected {closing}");
+        Tick();
+        if (closing > 0)
+        {
+            if (Retired() != closing || listener.Queued != 1 || peers.Any(p => p.Disposals != 0))
+                throw new InvalidDataException($"repeated selection during drain: {Retired()} retired, expected {closing}");
+            Step(() => { foreach (var peer in peers.Skip(readsWon).Take(closing)) peer.Stream.End(); });
+        }
+        if (closing > 0 && Retired() != closing)
+            throw new InvalidDataException($"repeated selection during release: {Retired()} retired, expected {closing}");
+        // When every read won, the next idle peer must give up its slot.
+        if (waiting.Disposals != 1 || !waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) ||
+            listener.Accepts != slots + 1 || Retired() != Math.Max(1, closing))
+            throw new InvalidDataException("waiting client stranded after selection");
+        Step(() =>
+        {
+            foreach (var peer in peers.Take(readsWon))
+                peer.Stream.Feed("ET /next HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+        });
+        if (peers.Take(readsWon).Any(p => !p.Stream.Written.AsSpan().EndsWith("\r\n\r\n/next"u8)))
+            throw new InvalidDataException("lost positive read during selection");
+        Step(() => { foreach (var peer in peers) peer.Stream.End(); });
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained ||
+            peers.Any(p => p.Disposals != 1)) throw new InvalidDataException("delayed batch failed to drain");
+    }
+
+    // #152. Hold queued GETs across watcher polls. With a prefilled backlog
+    // each slot accepts synchronously in index order at the same clock stamp.
+    static void ReadableSweep(int slots, int silent = 1, bool warmFirst = false)
+    {
+        const int probes = 32;
+        var clock = new ManualClock();
+        var context = new ScheduleContext();
+        var random = new Random(152);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var peers = Enumerable.Range(0, slots).Select(_ => listener.Connect()).ToArray();
+        var options = new ServerOptions { MaxConnections = slots, TimeProvider = clock };
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Advance(int ms) => Step(() => clock.Advance(TimeSpan.FromMilliseconds(ms)));
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        if (peers.Any(p => p.ReadAttempts != 1)) throw new InvalidDataException("missing pending reads");
+        bool allReadable = silent == 0;
+        var spare = warmFirst || allReadable ? peers[0] : peers[^silent];
+        if (warmFirst)
+        {
+            // A lower slot index can have a later stamp. Let it qualify
+            // before queueing the waiter so both batches are stable.
+            Advance(1);
+            Step(() => spare.Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+            Advance(99);
+        }
+        var readable = warmFirst ? peers.Skip(1) : peers.Take(slots - silent);
+        foreach (var peer in readable) peer.QueueInput("GET /held HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+        var waiting = listener.Connect();
+        waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+        waiting.Stream.End();
+
+        void Sweep(bool expectAdmission)
+        {
+            for (int offset = 0; offset < slots; offset += probes)
+            {
+                int before = peers.Sum(p => p.AvailabilityChecks);
+                Advance(99);
+                if (listener.Queued != 1 || peers.Any(p => p.Retirements != 0))
+                    throw new InvalidDataException("early selection during readable sweep");
+                Advance(1);
+                if (peers.Sum(p => p.AvailabilityChecks) - before > probes)
+                    throw new InvalidDataException("too many socket probes per poll");
+                // In the all-readable case, let the first peer finish its
+                // GET. Its next wait will be 100 ms old at the next poll,
+                // but only the next sweep may count this newer stamp.
+                if (!expectAdmission && offset == 0) Step(spare.DeliverInput);
+            }
+            if (expectAdmission && (listener.Accepts != slots + 1 || waiting.Disposals != 1 ||
+                !waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) || spare.Retirements != 1))
+                throw new InvalidDataException($"readable batch stranded waiter at {slots} slots");
+            if (!expectAdmission && (listener.Queued != 1 || peers.Any(p => p.Retirements != 0)))
+                throw new InvalidDataException("fresh wait entered an unfinished sweep");
+            // With eight remaining silent peers only the first may be
+            // claimed. A full second-page budget would retire all eight.
+            if (silent > 1 && peers.Sum(p => p.Retirements) != 1)
+                throw new InvalidDataException("too many retirements on the second page");
+            int checkedPeers = slots - Math.Max(0, silent - 1);
+            for (int i = 0; i < slots; i++)
+                if (peers[i].AvailabilityChecks != (i < checkedPeers ? 1 : 0))
+                    throw new InvalidDataException("skipped or repeated a peer during a sweep");
+        }
+
+        Sweep(!allReadable);
+        if (allReadable)
+        {
+            if (!spare.Stream.Written.AsSpan().EndsWith("\r\n\r\n/held"u8))
+                throw new InvalidDataException("delayed GET did not complete");
+            foreach (var peer in peers) peer.AvailabilityChecks = 0;
+            Sweep(true);
+        }
+        // The remaining silent peers can now send their first requests.
+        if (silent > 1)
+            foreach (var peer in peers.Skip(slots - silent + 1))
+                peer.QueueInput("GET /held HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+        Step(() =>
+        {
+            foreach (var peer in peers.Where(p => p != spare))
+            {
+                peer.DeliverInput();
+                peer.Stream.End();
+            }
+        });
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained ||
+            peers.Any(p => p.Disposals != 1 || (p != spare &&
+                (p.Retirements != 0 || !p.Stream.Written.AsSpan().EndsWith("\r\n\r\n/held"u8)))))
+            throw new InvalidDataException("lost a readable peer during sweep");
+    }
+
     static int Main(string[] args)
     {
         var totals = new Coverage();
@@ -300,6 +567,18 @@ static class ListenerSchedules
             Addresses();
             Readable(spare: false);
             Readable(spare: true);
+            DelayedBatch(128, 16, 0);
+            DelayedBatch(128, 16, 13); // TLC counterexample when drain forgets its selection.
+            DelayedBatch(128, 16, 15);
+            DelayedBatch(8, 1, 1);
+            foreach (var mode in Enum.GetValues<Recovery>()) CancelledRead(mode);
+            ReadableSweep(32);
+            ReadableSweep(33);
+            ReadableSweep(40, silent: 8);
+            ReadableSweep(128);
+            ReadableSweep(34, warmFirst: true);
+            ReadableSweep(33, silent: 0);
+            ReadableSweep(64, silent: 0);
             if (count >= 100 && (totals.Retired != count || totals.Drained == 0 || totals.Forced == 0 ||
                 totals.Retried == 0 || totals.Reused == 0 || totals.Borrowed == count))
                 throw new InvalidDataException("incomplete listener coverage");
