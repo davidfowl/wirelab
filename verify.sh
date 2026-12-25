@@ -170,6 +170,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-download.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll field-names
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll chunk-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
   python evidence/check-request-end.py
   python evidence/check-request-end-native.py
@@ -239,6 +240,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-idle-slots.py
   python -u -m bench.recovery --trials 1
   python -u -m tests.library.boundaries
+  python -u -m tests.library.chunk_metadata
   python -u -m tests.library.deadlines
 fi
 python -u evidence/check-teardown.py

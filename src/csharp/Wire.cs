@@ -56,12 +56,9 @@ sealed partial class Wire(Stream transport, CancellationToken token,
         Arrive();
     }
 
-    ValueTask<string> Line() => ReadLine(Http11.Limits.LineBytes);
-
-    // Status and chunk-size parsers still consume text. A field reader
-    // borrows through the next synchronous parse, never across a refill.
-    async ValueTask<string> ReadLine(int cap) =>
-        Encoding.Latin1.GetString((await ReadLineBytes(cap)).Span);
+    // Status lines still consume text. Fields and chunk sizes borrow bytes
+    // through the next synchronous parse, never across a refill.
+    async ValueTask<string> Line() => Encoding.Latin1.GetString((await LineBytes()).Span);
 
     ValueTask<ReadOnlyMemory<byte>> LineBytes() => ReadLineBytes(Http11.Limits.LineBytes);
 

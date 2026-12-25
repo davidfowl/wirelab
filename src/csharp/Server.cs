@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Buffers.Text;
 using Http11;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -154,11 +155,14 @@ sealed partial class Wire
         return n;
     }
 
-    static int Chunk(string s)
+    // RFC 9112 §§7.1–7.1.1. Parse only the hex prefix as a number.
+    // The extension table consumes the remaining octets, including obs-text.
+    static int Chunk(ReadOnlySpan<byte> s)
     {
-        int i = 0;
-        while (i < s.Length && char.IsAsciiHexDigit(s[i])) i++;
-        int n = Count(s[..i], 16);
+        if (s.IsEmpty || !char.IsAsciiHexDigit((char)s[0])) throw new InvalidDataException();
+        // With a leading hex digit, failure means the prefix overflowed uint.
+        if (!Utf8Parser.TryParse(s, out uint n, out int i, 'X') || n > Limit) throw new Rejection(413);
+
         int state = 0;
         while (i < s.Length)
         {
@@ -166,7 +170,7 @@ sealed partial class Wire
             if (state == 9) throw new InvalidDataException();
         }
         if (ExtensionTable.Step(state, 8) != 0) throw new InvalidDataException();
-        return n;
+        return (int)n;
     }
 
     // One cursor serves the buffered, forwarding and application-read paths.
@@ -198,13 +202,13 @@ sealed partial class Wire
         {
             // CVE-2025-43859 (evidence/LINES.md). RFC 9112 §7.1 requires
             // a separate CRLF even when the data itself ends in CRLF.
-            if (afterChunk) await ReadLine(0);
-            string line = await Line();
+            if (afterChunk) await ReadLineBytes(0);
+            var line = await LineBytes();
             // Charge size lines and delimiters separately from the body.
             // RFC 9112 §7.1.1, CVE-2024-22019 (evidence/METADATA.md).
             chunkBudget -= line.Length + 4;
             if (chunkBudget < 0) throw new InvalidDataException();
-            payloadLeft = Chunk(line);
+            payloadLeft = Chunk(line.Span);
             if (payloadLeft == 0)
             {
                 // A zero chunk starts the trailer section. Even an empty
