@@ -370,7 +370,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             if status == 0 && res.duplex_mode {
                 // Only a live streaming request may lend its cursor. A switch,
                 // HEAD or fixed-length reply has no staged terminal chunk.
-                if !pull || req.connect || req.head_only || res.handoff is .Some(_) || hint_until is .Some(_) {
+                if !options.allow_duplex || !pull || req.connect || req.head_only ||
+                    res.handoff is .Some(_) || hint_until is .Some(_) {
                     status = 500
                 } else if res.stream is .Some(stream) {
                     if stream.length is .Some(_) { status = 500 }

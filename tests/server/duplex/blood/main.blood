@@ -96,7 +96,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             mode: args[0].clone(), chunked: args[1] == "chunked",
             grants: if args[2] == "grant" { 1 } else { 0 }, budget: wire.RequestBodyBudget.new(2),
         }
-        let options = wire.ServerOptions { max_body_bytes: 2 }
+        let options = wire.ServerOptions { max_body_bytes: 2, allow_duplex: app.mode != "disabled" }
         if app.mode == "timeout" { options.body_timeout_ms = 500 }
         let server = app.budget.protocol(move options)?
         let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?

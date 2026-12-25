@@ -41,6 +41,9 @@ pub struct ServerOptions {
     pub upgrade_methods: Vec<str> = ["GET"],
     /// Require full consumption, including trailers, before an accepted switch.
     pub allow_upgrade_with_body: bool = false,
+    /// Permit streaming handlers to select duplex responses. A listener
+    /// budgets a second runtime carrier for each concurrent writer.
+    pub allow_duplex: bool = false,
 }
 
 pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
@@ -57,6 +60,14 @@ pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: v
 priv fn bind_listener(options: ServerOptions, capacity: u64) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
     validate_server(options, capacity)?
     std.sys.Net.listen(std.sys.SocketAddr.localhost(options.port), std.sys.ListenOptions { backlog: options.backlog })?
+}
+
+// A paired upload and response can each block on their own carrier.
+// Charge for both before accepting clients, even for inherited listeners.
+// This checks the pool ceiling. Other listeners share that same pool.
+priv fn listener_threads(options: ServerOptions) -> u64 {
+    let workers = options.workers.to_u64()
+    if options.allow_duplex { workers * 2 } else { workers }
 }
 
 // Every worker holds a runtime thread for as long as it serves. Beyond the

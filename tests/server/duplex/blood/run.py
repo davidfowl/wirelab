@@ -31,7 +31,7 @@ def exchange(peer, reader, mode, chunked, expect, offer, premature, queued):
     # Queue even the successor in the early-return and mixed cases. Having bytes
     # available is different from the application finishing its read.
     peer.sendall((FIRST if chunked else b"a") + (rest + NEXT if queued else b""))
-    if mode == "mixed":
+    if mode in ("mixed", "disabled"):
         peer.shutdown(socket.SHUT_WR)
         final(reader, 500)
         equal(reader.read(1), b"", "no hint or successor after rejection")
@@ -81,9 +81,9 @@ def check(host, framing, mode, expect=True, offer=True, *, premature=False, queu
         equal(proc.wait(timeout=TIMEOUT), 0, "host exit")
         # The hosted flush can fail after the bytes have reached TCP.
         # Even a failed final flush must stop a queued GET from dispatching.
-        flushes = 5 if mode in REUSABLE else {"mixed": 1, "fail-head": 1, "fail-data": 3, "fail-end": 4}.get(mode, 2)
+        flushes = 5 if mode in REUSABLE else {"mixed": 1, "disabled": 1, "fail-head": 1, "fail-data": 3, "fail-end": 4}.get(mode, 2)
         expected = [flushes + expect, 2 if mode in REUSABLE else 0, int(mode == "truncated"),
-                    int(mode in ("early", "refuse", "mixed")), int(mode.startswith("fail-")), int(mode == "timeout")]
+                    int(mode in ("early", "refuse", "mixed", "disabled")), int(mode.startswith("fail-")), int(mode == "timeout")]
         if premature:
             # The altered build in mutation.py retires even though b never arrived.
             extra = int(framing == "chunked")
@@ -99,6 +99,7 @@ if __name__ == "__main__":
         check(host, framing, "ok", expect=False, offer=False)
         check(host, framing, "early", queued=True)
         check(host, framing, "mixed", queued=True)
+        check(host, framing, "disabled", queued=True)
         for mode in ("ok", "pair", "truncated", "early", "refuse", "fail-head", "fail-data", "fail-end", "timeout"):
             check(host, framing, mode)
     check(host, "chunked", "held")

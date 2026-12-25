@@ -1,12 +1,21 @@
 namespace progress
 
+priv const OVERLAP_BYTES: u64 = 8388608
+
 priv struct Echo {
     control: wire.Shutdown = wire.Shutdown.new(),
     metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+    timeout: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    rejected: std.sync.WaitFlag = std.sync.WaitFlag.new(),
 }
 
 impl wire.Handler for Echo {
-    fn ended(app: Echo, outcome: wire.ExchangeOutcome) { app.metrics.record(outcome) }
+    fn ended(app: Echo, outcome: wire.ExchangeOutcome) {
+        app.metrics.record(outcome)
+        // The independent echo must complete before the blocked writer expires.
+        if outcome == .ResponseTimeout && app.metrics.count(.Completed) == 1 { app.timeout.notify_all() }
+        if outcome == .Rejected { app.rejected.notify_all() }
+    }
 
     fn stream_request(_app: Echo, req: wire.Request) -> bool {
         std.bytes.eq(req.method.view_of(), b"POST")
@@ -18,21 +27,42 @@ impl wire.Handler for Echo {
     }
 
     // The peer waits for the echoed first byte before sending the second.
-    fn produce_duplex(_app: Echo, _req: wire.Request,
-        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep,
-        write: [u8] -> bool) -> bool {
+    fn produce_duplex(_app: Echo, req: wire.Request,
+        transfer: (mut std.bytes.Bytes, wire.DuplexAction, [u8]) -> wire.DuplexStep) -> bool {
         let data = std.bytes.Bytes.new()
-        loop {
-            data.clear()
-            match read(mut data, .Read(1)) {
-                .Data(_) => { if !write(data.view_of()) { return false } },
-                .End(_) => return true,
-                .Failed => return false,
+        let blocked = std.bytes.eq(req.path.view_of(), b"/blocked")
+        if blocked || std.bytes.eq(req.path.view_of(), b"/overlap") {
+            // Neither side can buffer this entire exchange on the test host.
+            let blob = std.bytes.Bytes.new()
+            blob.resize(OVERLAP_BYTES, 120)
+            if blocked {
+                // The upload is available before the writer stalls. A failed
+                // pair must leave the caller's existing prefix intact.
+                data.push_str("prefix")
+                assert transfer(mut data, .Read(2), blob.view_of()) is .Failed
+                assert std.bytes.eq(data.view_of(), b"prefix")
+                assert transfer(mut data, .Write, b"late") is .Failed
+                return true
             }
+            let .End(fields) = transfer(mut data, .Drain, blob.view_of()) else { return false }
+            return fields.len() == 0 && data.len() == 0
         }
+        let .Data(_) = transfer(mut data, .Read(1), b"") else { return false }
+        let next = std.bytes.Bytes.new()
+        let .Data(_) = transfer(mut next, .Read(1), data.view_of()) else { return false }
+        let .Sent = transfer(mut data, .Write, next.view_of()) else { return false }
+        transfer(mut next, .Drain, b"") is .End(_)
     }
 
     fn handle(app: Echo, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.path.view_of(), b"/timeout") {
+            res.status = if app.timeout.wait_cancel(.Some(3000000000)) { 204 } else { 500 }
+            return
+        }
+        if std.bytes.eq(req.path.view_of(), b"/rejected") {
+            res.status = if app.rejected.wait_cancel(.Some(3000000000)) { 204 } else { 500 }
+            return
+        }
         if !std.bytes.eq(req.path.view_of(), b"/stop") { res.status = 404; return }
         app.control.stop()
         res.status = 204
@@ -51,13 +81,28 @@ priv fn bind(backlog: i32) -> std.os.Fd needs { std.sys.Net, std.sys.Stdio } fai
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let app = Echo {}
-        let options = wire.ServerOptions { workers: 2, max_body_bytes: 2 }
+        let args = std.os.args()
+        let incomplete = args.len() == 1 && args[0] == "incomplete"
+        let limit: u64 = if incomplete || (args.len() == 1 && args[0] == "overlap") { OVERLAP_BYTES } else { 2 }
+        let options = wire.ServerOptions { workers: 2, max_body_bytes: limit, allow_duplex: true }
+        if args.len() == 1 && args[0] == "fits" { options.workers = 5 }
+        if args.len() == 1 && args[0] == "excess" { options.workers = 6 }
+        let blocked = args.len() == 1 && args[0] == "blocked"
+        if blocked { options.write_timeout_ms = 1000 }
         let listener = bind(options.backlog)?
         // Let the listener's grace interval expire before the upload deadline.
         let result = wire.listen_on_gracefully(move listener, options, app, app.control, 250)?
         let status = if result is .TimedOut { "expired" } else { "drained" }
         let complete = app.metrics.count(.Completed)
         let cancelled = app.metrics.count(.Cancelled)
+        if blocked {
+            let expired = app.metrics.count(.ResponseTimeout)
+            std.sys.Stdio.write_out("ResponseTimeout $expired\n")?
+        }
+        if incomplete {
+            let rejected = app.metrics.count(.Rejected)
+            std.sys.Stdio.write_out("Rejected $rejected\n")?
+        }
         std.sys.Stdio.write_out("$status $complete $cancelled\n")?
         0
     }

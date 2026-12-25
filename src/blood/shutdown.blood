@@ -211,7 +211,7 @@ priv fn Acceptor.new(move fd: std.os.Fd, workers: u16) -> Acceptor {
 // sets it once before passing any descriptors. See spec/ACTIVATION.md.
 priv fn Acceptor.adopt(move fd: std.os.Fd, options: ServerOptions, capacity: u64) -> Acceptor needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
     errdefer { std.sys.Net.close(move fd) ?? () }
-    require_threads(options.workers.to_u64())?
+    require_threads(listener_threads(options))?
     validate_limits(options, capacity)?
     Acceptor.new(move fd, options.workers)
 }
@@ -223,7 +223,7 @@ priv fn prepare_listener(move inherited: Option<std.os.Fd>, options: ServerOptio
     }
     if move inherited is .Some(fd) { return Acceptor.adopt(move fd, options, capacity)? }
 
-    require_threads(options.workers.to_u64())?
+    require_threads(listener_threads(options))?
     let fd = bind_listener(options, capacity)?
     errdefer { std.sys.Net.close(move fd) ?? () }
     std.sys.Net.set_nonblocking(fd, true)?
