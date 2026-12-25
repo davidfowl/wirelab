@@ -1,0 +1,50 @@
+import json
+import unittest
+
+from .report import HERE, kind, validate, waits
+
+
+class Timing(unittest.TestCase):
+    def test_boundaries(self):
+        for entry, marker, after, label in (
+                (0, 99_999_999, 99_999_999, "short"),
+                (0, 99_999_999, 100_000_000, "after"),
+                (1, 100_000_000, 100_000_000, "entry"),
+                (1, 100_000_001, 150_000_000, "native")):
+            self.assertEqual(kind([0, entry, entry + 30_000_000, marker, after]), label)
+
+    def test_changed_clock(self):
+        correct = [10, 11, 30_000_011, 30_000_012, 30_000_013]
+        for i, change in enumerate([12, 9, 30_000_012, 30_000_010, 30_000_011]):
+            altered = correct.copy()
+            altered[i] = change
+            with self.assertRaises(ValueError):
+                kind(altered)
+
+    def test_no_attempt_after_last_sleep(self):
+        peer = dict(sleep=[[1, 30_000_002], [31_000_000, 61_000_000]],
+                    markers=[[1, 30_000_001, 30_000_002], [31_000_000, 61_000_000, 61_000_000]],
+                    sends=[0, 1, 30_000_003])
+        trace = dict(clients=[peer])
+        self.assertEqual(len(list(waits(trace, "native"))), 1)
+        with self.assertRaisesRegex(ValueError, "unexpected"):
+            list(waits(trace, "python"))
+        peer["markers"].pop()
+        with self.assertRaisesRegex(ValueError, "missing"):
+            list(waits(trace, "native"))
+
+    def test_wrong_exchange(self):
+        for change in ("timestamp", "deadline", "count", "label"):
+            rows = (HERE / "first.jsonl").read_text().splitlines()
+            row = next(r for r in map(json.loads, rows) if r["name"] == "2-ordinary-native")
+            validate(row, row["name"])
+            if change == "timestamp":
+                row["misses"][0]["native"][0] -= 1
+            elif change == "deadline":
+                row["misses"][0]["native"][2] += 1
+            elif change == "count":
+                row["long"] -= 1
+            else:
+                row["kinds"]["native"] += row["kinds"].pop("after")
+            with self.assertRaises(ValueError):
+                validate(row, row["name"])
