@@ -103,3 +103,27 @@ class Progress(TestCase):
             self.assertEqual(b"".join(writes), idle_slots.GET * 41)
             self.assertEqual(writes[0], idle_slots.GET + (b"G" if split else b""))
             self.assertEqual(writes[-1], idle_slots.GET[1:] if split else idle_slots.GET)
+
+    def test_worker_snapshot_must_cover_the_clients(self):
+        self.trace.update(start_ns=0, end_ns=68 * MS,
+                          metrics=dict(workers_start_ns=0, start_ns=0, end_ns=69 * MS,
+                                       workers_end_ns=69 * MS, cpu_ns=100, allocated_bytes=20, rss_bytes=40))
+        progress.check_window(self.trace)
+        for key, time in (("start_ns", 1), ("end_ns", 68 * MS - 1)):
+            with self.assertRaises(ValueError):
+                progress.check_window(dict(self.trace, **{key: time}))
+
+    def test_early_control_also_requires_late_send(self):
+        trace = dict(mode="late", clients=[dict(port=101, sends=[1, 20], replies=[2])],
+                     first=dict(failed=21, error="AssertionError(b'')"), waiter=dict(port=102))
+        names = ("candidate", "retire", "read_cancel", "shutdown", "close", "release")
+        rows = [Event(i, 0, 101, name, 0, 0) for i, name in enumerate(names, start=10)]
+        rows.append(Event(16, 0, 102, "accept", 0, 0))
+        progress.late_order(trace, rows)
+        trace["first"]["failed"] = 0
+        with self.assertRaises(ValueError):
+            progress.late_order(trace, rows)
+        trace["first"]["failed"] = 21
+        trace["clients"][0]["sends"][1] = 13
+        with self.assertRaises(ValueError):
+            progress.late_order(trace, rows)

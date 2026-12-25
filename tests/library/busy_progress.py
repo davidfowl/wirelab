@@ -104,6 +104,16 @@ def observe(trace, rows, failures):
     # another run, or a missing event cannot establish the cause of an EOF.
     if not failures:
         timeline.inspect(trace, rows)
+        # The split G can already be in the previous read buffer. Match
+        # dispatch against the suffix write, without assuming a read per GET.
+        dispatch = {}
+        for event in sorted(rows, key=lambda e: e.ns):
+            if event.name == "respond":
+                dispatch.setdefault(event.port, []).append(event.ns)
+        for peer in trace["clients"]:
+            for start, response, end in zip(peer["sends"], dispatch[peer["port"]],
+                                             peer["replies"], strict=True):
+                timeline.ordered(start, response, end)
     results = []
     for failure in failures:
         try:
@@ -158,22 +168,42 @@ def queue_delay(waiter, rows):
                 accept_to_reply_ms=(waiter["received"] - accepted.ns) / MS)
 
 
+def late_order(trace, rows):
+    client, = trace["clients"]
+    own = [r for r in rows if r.port == client["port"]]
+    waiter = [r for r in rows if r.port == trace["waiter"]["port"]]
+    names = ("candidate", "retire", "read_cancel", "shutdown", "close", "release")
+    timeline.ordered(*(timeline.one(own, name).ns for name in names), timeline.one(waiter, "accept").ns)
+    if trace["mode"] != "late" or trace["first"]["error"] != "AssertionError(b'')":
+        raise ValueError("expected a late GET on a retired connection")
+    timeline.ordered(client["replies"][0], timeline.one(own, "close").ns,
+                     client["sends"][1], trace["first"]["failed"])
+
+
 def check_timer(folder):
     """A crash, missing marker or different failure cannot pass this control."""
     trace = json.loads((folder / "late.json").read_text())
     rows = list(timeline.events(folder / "late.log"))
-    port = trace["clients"][0]["port"]
-    own = [r for r in rows if r.port == port]
-    names = ("candidate", "retire", "read_cancel", "shutdown", "close", "release")
-    timeline.ordered(*(timeline.one(own, name).ns for name in names))
-    if trace["mode"] != "late" or trace["first"]["error"] != "AssertionError(b'')":
-        raise ValueError("expected a late GET on a retired connection")
+    late_order(trace, rows)
     try:
         timeline.inspect(trace, rows)
     except timeline.EarlyRetirement as error:
         print("10 ms control rejected:", error)
         return
     raise ValueError("early retirement not observed in the short-timer control")
+
+
+def check_window(trace):
+    m = trace["metrics"]
+    start, end = trace["start_ns"], trace["end_ns"]
+    timeline.ordered(m["workers_start_ns"], m["start_ns"], start, end, m["end_ns"], m["workers_end_ns"])
+    for peer in trace["clients"]:
+        last = peer["failure"]["failed"] if "failure" in peer else peer["sleep"][-1][1]
+        timeline.ordered(start, peer["sends"][0], last, end)
+    waiter = trace["waiter"]
+    timeline.ordered(start, waiter["start"], waiter.get("failed", waiter.get("received")), end)
+    if min(m["cpu_ns"], m["allocated_bytes"], m["rss_bytes"]) < 0:
+        raise ValueError("invalid process counter")
 
 
 def report(folder, split, logged):
@@ -187,12 +217,8 @@ def report(folder, split, logged):
             summary.update(queue_delay(trace["waiter"], rows))
             failures = observe(trace, rows, failures)
     else:
-        m = trace["metrics"]
-        timeline.ordered(m["workers_start_ns"], m["start_ns"], trace["start_ns"], trace["end_ns"],
-                         m["end_ns"], m["workers_end_ns"])
-        if min(m["cpu_ns"], m["allocated_bytes"], m["rss_bytes"]) < 0:
-            raise ValueError("invalid process counter")
-        summary["server"] = m
+        check_window(trace)
+        summary["server"] = trace["metrics"]
     print(folder.name, json.dumps(summary), flush=True)
     for failure in failures:
         print("miss", json.dumps(failure))

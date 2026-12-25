@@ -84,6 +84,6 @@ internal static class StartupHook
             }
         }
         // Stay visible to schedstat until the controller closes its socket.
-        stream.Read(request);
+        if (stream.Read(request) != 0) throw new InvalidOperationException("Extra sample request");
     }
 }
