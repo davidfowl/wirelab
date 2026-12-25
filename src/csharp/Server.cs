@@ -13,35 +13,38 @@ using System.Threading.Tasks;
 
 sealed partial class Wire
 {
-    internal static async Task Listen(ServerOptions settings, Func<ServerApplication> createApplication, CancellationToken stop)
+    internal static async Task Listen(ServerOptions settings, Func<ServerApplication> createApplication, CancellationToken stop, Socket? borrowed = null)
     {
-        using var listener = new TcpListener(settings.Address, settings.Port);
-        listener.Start(settings.Backlog);
+        using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
+        owner?.Start(settings.Backlog);
+        var listener = borrowed ?? owner!.Server;
         await RunSlots(listener, settings, createApplication, stop, stop, default);
         stop.ThrowIfCancellationRequested();
     }
 
     internal static async Task<ShutdownResult> ListenGracefully(ServerOptions settings,
-        Func<ServerApplication> createApplication, CancellationToken stopping)
+        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null)
     {
         if (stopping.IsCancellationRequested) return ShutdownResult.Drained;
-        using var listener = new TcpListener(settings.Address, settings.Port);
-        listener.Start(settings.Backlog);
+        using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
+        owner?.Start(settings.Backlog);
+        var listener = borrowed ?? owner!.Server;
         using var deadline = new CancellationTokenSource();
         using var draining = new CancellationTokenSource();
         await using var stop = stopping.Register(() =>
         {
-            // One non-renewable deadline, even when all slots are occupied and
-            // there is no pending accept to wake up. Close the backlog too.
+            // Cancel pending accepts in either mode. Only the listener we
+            // bound may discard its backlog. A host-owned queue belongs to
+            // the next generation (spec/ACTIVATION.md).
             deadline.CancelAfter(settings.ShutdownTimeout);
             draining.Cancel();
-            listener.Stop();
+            owner?.Stop();
         });
         await RunSlots(listener, settings, createApplication, draining.Token, deadline.Token, draining.Token);
         return deadline.IsCancellationRequested ? ShutdownResult.TimedOut : ShutdownResult.Drained;
     }
 
-    static async Task RunSlots(TcpListener listener, ServerOptions settings, Func<ServerApplication> createApplication,
+    static async Task RunSlots(Socket listener, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken accepting, CancellationToken abort, CancellationToken draining)
     {
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
@@ -50,8 +53,8 @@ sealed partial class Wire
         {
             while (!accepting.IsCancellationRequested)
             {
-                TcpClient accepted;
-                try { accepted = await listener.AcceptTcpClientAsync(accepting); }
+                Socket accepted;
+                try { accepted = await listener.AcceptAsync(accepting); }
                 catch (Exception ex) when (accepting.IsCancellationRequested &&
                     ex is OperationCanceledException or SocketException or InvalidOperationException)
                 {
@@ -73,15 +76,19 @@ sealed partial class Wire
                 }
             }
 
-            async Task Serve(TcpClient accepted)
+            async Task Serve(Socket accepted)
             {
                 using var socket = accepted;
                 try
                 {
+                    // An inherited listener may be nonblocking. NetworkStream
+                    // requires a blocking socket. Change only the accepted peer.
+                    if (!socket.Blocking) socket.Blocking = true;
                     socket.NoDelay = true;
-                    await RunAsync(socket.GetStream(), settings, createApplication, abort, draining);
+                    using var stream = new NetworkStream(socket, ownsSocket: false);
+                    await RunAsync(stream, settings, createApplication, abort, draining);
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
-                    socket.Client.Shutdown(SocketShutdown.Send);
+                    socket.Shutdown(SocketShutdown.Send);
                     using var closing = CancellationTokenSource.CreateLinkedTokenSource(abort);
                     closing.CancelAfter(settings.DrainTimeout);
                     byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
@@ -91,7 +98,7 @@ sealed partial class Wire
                         for (int i = 0; i < Limits.DrainReads; i++)
                         {
                             closing.Token.ThrowIfCancellationRequested();
-                            if (await socket.Client.ReceiveAsync(window, SocketFlags.None, closing.Token) == 0) break;
+                            if (await socket.ReceiveAsync(window, SocketFlags.None, closing.Token) == 0) break;
                         }
                     }
                     finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }
