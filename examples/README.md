@@ -1,5 +1,7 @@
 # Write a handler
 
+Try the [task board and live job monitor](apps) for concurrent edits, conditional requests, incremental uploads and server-sent events in all three languages.
+
 To make requests, see the [client examples](client). Each can use any of the three servers below.
 
 Choose one example and run its command from the repository root. All three listen on loopback port 8080 by default. Pass another port as the first argument to the program.

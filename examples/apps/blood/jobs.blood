@@ -1,0 +1,111 @@
+namespace apps
+
+@derive(Copy, std.Eq)
+priv enum Phase { Idle, Running, Done, Aborted }
+
+@derive(Copy)
+priv struct Status {
+    generation: u64 = 0,
+    phase: Phase = .Idle,
+    records: u64 = 0,
+}
+
+priv struct Job {
+    current: Status = Status {},
+    changed: std.sync.Shared<std.sync.WaitFlag> = std.sync.Shared.new(std.sync.WaitFlag.new()),
+}
+
+priv fn line(status: Status) -> str {
+    let phase = match status.phase {
+        .Idle => "idle", .Running => "running", .Done => "done", .Aborted => "aborted",
+    }
+    let count = status.records
+    "$phase $count\n"
+}
+
+// The status and its one-shot notification change together. An observer
+// that parks after the update still holds the already signalled flag.
+priv fn publish(mut job: Job, phase: Phase, records: u64) {
+    job.current.phase = phase
+    job.current.records = records
+    let prior = std.mem.replace(mut job.changed, std.sync.Shared.new(std.sync.WaitFlag.new()))
+    prior.with { flag => flag.notify_all() }
+    std.sync.Shared.release(move prior)
+}
+
+priv fn jobs(job: std.sync.Mutex<Job>, req: wire.Request, mut res: wire.Response) {
+    let stream = std.bytes.eq(req.path.view_of(), b"/jobs/events")
+    if !std.bytes.eq(req.method.view_of(), b"GET") {
+        method_not_allowed(mut res, if stream { "GET" } else { "GET, POST" })
+    } else if stream {
+        header(mut res, "Content-Type", "text/event-stream")
+        res.stream = .Some(wire.Stream {})
+    } else {
+        header(mut res, "Content-Type", "text/plain")
+        let current = job.with { state => state.current }
+        res.body.push_str(line(current))
+    }
+}
+
+priv fn upload(job: std.sync.Mutex<Job>, mut res: wire.Response,
+    read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+    let admitted = job.with { state =>
+        if state.current.phase == .Running { return false }
+        state.current.generation += 1
+        publish(mut state, .Running, 0)
+        true
+    }
+    if !admitted { res.status = 409; return }
+    let records: u64 = 0
+    let complete = false
+    defer {
+        if !complete { job.with { state => publish(mut state, .Aborted, records) } }
+    }
+    let buffer = std.bytes.Bytes.new()
+    loop {
+        buffer.clear()
+        match read(mut buffer, .Read(8192)) {
+            .Data(_) => {
+                let previous = records
+                for b in buffer.view_of() { if b == '\n' { records += 1 } }
+                if records != previous { job.with { state => publish(mut state, .Running, records) } }
+            },
+            // RFC 9112 §§7.1, 8. Only End confirms the entire trailer section.
+            .End(_) => {
+                let final = job.with { state => publish(mut state, .Done, records); state.current }
+                complete = true
+                header(mut res, "Content-Type", "text/plain")
+                res.body.push_str(line(final))
+                return
+            },
+            .Failed => { res.status = 400; return },
+        }
+    }
+}
+
+priv struct Notice {
+    status: Status,
+    changed: std.sync.Shared<std.sync.WaitFlag>,
+}
+
+priv fn events(job: std.sync.Mutex<Job>, write: [u8] -> bool) -> bool {
+    let generation: Option<u64> = .None
+    let event = std.bytes.Bytes.new()
+    loop {
+        let notice = job.with { state => Notice { status: state.current, changed: state.changed.share() } }
+        defer { std.sync.Shared.release(move notice.changed) }
+        if generation is .Some(id) {
+            if id != notice.status.generation { return true }
+        }
+        generation = .Some(notice.status.generation)
+        event.clear()
+        event.push_str("data: ")
+        event.push_str(line(notice.status))
+        event.push_str("\n")
+        if !write(event.view_of()) { return false }
+        if notice.status.phase != .Running { return true }
+        // Bound the idle wait and never hold the job lock across a wait or write.
+        let changed = notice.changed.with { flag => flag.wait_cancel(.Some(10000000000)) }
+        if !changed { return true }
+    }
+}

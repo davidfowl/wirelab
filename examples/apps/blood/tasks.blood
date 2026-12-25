@@ -1,0 +1,116 @@
+namespace apps
+
+priv const TASK_BYTES: u64 = 1024
+
+priv fn task_path(path: [u8]) -> bool {
+    path.len == 8 && std.bytes.eq(path[0..7], b"/tasks/") && path[7] >= '1' && path[7] <= '9'
+}
+
+priv struct Task {
+    tag: str,
+    text: std.bytes.Bytes,
+}
+
+priv struct Board {
+    items: Map<u8, Task> = Map.new(),
+    revision: u64 = 0,
+}
+
+// This app accepts one strong tag or one wildcard. Reject unsupported
+// conditions instead of accidentally treating them as permission to write.
+priv enum Condition { Missing, Match(str), Except(str), Invalid }
+
+priv fn condition(req: wire.Request) -> Condition {
+    let result: Condition = .Missing
+    for i in 0..req.headers.len() {
+        let field = req.headers[i]
+        let name = field.name.view_of()
+        let positive = std.bytes.eq(name, b"if-match")
+        if !positive && !std.bytes.eq(name, b"if-none-match") { continue }
+        if !(result is .Missing) { return .Invalid }
+        let tag = field.value.to_str_ascii() ?? ""
+        if positive && tag == "*" { return .Invalid }
+        if tag != "*" {
+            if tag.len() < 2 || tag.byte(0) != '"' || tag.byte(tag.len() - 1) != '"' { return .Invalid }
+            for n in 1..tag.len() - 1 {
+                let b = tag.byte(n)
+                if b <= 32 || b == '"' || b >= 127 { return .Invalid }
+            }
+        }
+        result = if positive { .Match(move tag) } else { .Except(move tag) }
+    }
+    move result
+}
+
+priv fn tasks(board: std.sync.Mutex<Board>, req: wire.Request, mut res: wire.Response, length: Option<u64>,
+    read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+    let key = req.path.view_of()[7]
+    let method = req.method.view_of()
+    let get = std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")
+    let put = std.bytes.eq(method, b"PUT")
+    if !get && !put && !std.bytes.eq(method, b"DELETE") {
+        method_not_allowed(mut res, "GET, HEAD, PUT, DELETE")
+        return
+    }
+    let guard = condition(req)
+    if guard is .Invalid { res.status = 400; return }
+    if get && guard is .Match(_) { res.status = 400; return }
+    let text = std.bytes.Bytes.new()
+    if put {
+        if length is .Some(n) { if n > TASK_BYTES { res.status = 413; return } }
+        // Allow one extra byte to distinguish exactly full from too large.
+        // Even at the limit, a chunked request still needs its trailer boundary.
+        loop {
+            let remaining = TASK_BYTES + 1 - text.len()
+            match read(mut text, .Read(remaining)) {
+                .Data(_) => { if text.len() > TASK_BYTES { res.status = 413; return } },
+                .End(_) => break,
+                .Failed => { res.status = 400; return },
+            }
+        }
+        if text.len() == 0 { res.status = 400; return }
+    } else {
+        let .End(_) = read(mut text, .Drain) else { res.status = 400; return }
+    }
+
+    // RFC 9110 §13. Check and apply under one lock. The library writes
+    // the response after we release it, including HEAD suppression.
+    board.with { data =>
+        if get {
+            let .Some(item) = data.items.get_view(key) else { res.status = 404; return }
+            header(mut res, "ETag", item.tag)
+            if guard is .Except(tag) {
+                if tag == "*" || tag == item.tag { res.status = 304; return }
+            }
+            header(mut res, "Content-Type", "text/plain")
+            res.body.push_bytes(item.text.view_of())
+            return
+        }
+        let exists = data.items.contains(key)
+        if guard is .Missing {
+            res.status = 428
+            header(mut res, "Cache-Control", "no-store")
+            return
+        }
+        if guard is .Except(tag) {
+            if !put || tag != "*" { res.status = 400; return }
+            if exists { res.status = 412; return }
+        } else if guard is .Match(tag) {
+            let .Some(item) = data.items.get_view(key) else { res.status = 412; return }
+            if tag != item.tag { res.status = 412; return }
+        }
+        if !put {
+            let _ = data.items.remove(key)
+            res.status = 204
+            return
+        }
+        // Deletion never rewinds the sequence or revives an old If-Match.
+        if data.revision == std.u64.MAX { res.status = 503; return }
+        data.revision += 1
+        let tag = "\"${data.revision}\""
+        let saved = std.mem.replace(mut text, std.bytes.Bytes.new())
+        header(mut res, "ETag", tag)
+        data.items.insert(key, Task { tag: move tag, text: move saved })
+        res.status = if exists { 204 } else { 201 }
+    }
+}
