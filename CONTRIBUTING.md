@@ -132,4 +132,13 @@ To split a larger issue, claim it first so that two agents do not create the sam
 | Parent issue checklists | Read the body again just before you edit it. Tick an item only when its evidence is on `main`. |
 | Sources pinned by hash | Run `python evidence/case_index.py --check` before you commit. |
 
-Agents on one machine need separate checkouts. Tests use fixed ports and some measure time, so run the server gate alone.
+Agents on one machine need separate checkouts. Tests use fixed ports, so two agents that run the same test at once collide. Start anything that listens through [tools/netns.py](tools/netns.py), which gives the command its own loopback:
+
+```sh
+python tools/netns.py python -m tests.library.framing_edges
+python tools/netns.py python conformance/suite.py conformance/project.json --servers-only Blood
+```
+
+Build first, since there is no outside network inside. Some tests measure time, and a loaded machine can fail them. Rerun a failed timing test by itself before you call it a bug.
+
+**Run what `verify.sh` runs.** A private gate script that skips some of its lines lets a broken test sit on `main`. `tests.direct_checks` failed for most of a day that way. Before you push a change to a server, run every `python -u -m tests.*` line of `verify.sh`, and say in your issue comment which ones you could not run.

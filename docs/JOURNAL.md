@@ -2741,3 +2741,9 @@ The full busy workload is still a release gap under [#4](https://github.com/davi
 Before pushing the stricter framing rules we ran every `tests.*` line of `verify.sh` in sequence, which none of our gate scripts do. Eleven failed. Five still sent a chunk extension or a list of codings in a request, as expected. One had been failing on `main` since the morning, when a repeated `Content-Length` became an error and nobody ran `tests.direct_checks`. Two more fail on a clean `main` for reasons that are not ours, and are filed as [#118](https://github.com/davidfowl/http11/issues/118) and [#122](https://github.com/davidfowl/http11/issues/122). Six cannot run here at all, because an older comparison fixture does not build in this environment.
 
 The same pass settled the empty-label question from the nginx replay. A host name with a leading dot or two dots in a row now gets 400 in all three servers, in the `Host` field and in an absolute-form target, and one trailing dot is kept. The [replay](../comparison/replay/RESULTS.md) agrees with nginx on four more cases and differs from Go on one more, a chunk extension we now refuse on purpose.
+
+## 260 · Why could only one agent test at a time?
+
+Every server test binds a fixed port, so two agents on one machine could not both run the gates. One session held the ports while the others waited or edited without testing. A [small launcher](../tools/netns.py) now gives a command its own network namespace with only a loopback interface. Each agent's servers then listen on the same port numbers without seeing each other, and eight helpers ran gates at once.
+
+The limit that remains is the processor. Tests that measure time can fail on a loaded machine, so a failed timing test gets one rerun by itself before anyone calls it a bug.
