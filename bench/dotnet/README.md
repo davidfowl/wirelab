@@ -82,3 +82,5 @@ Each cell shows the median elapsed µs per request and the full range of ten mea
 | wide | 7.845 (5.066–10.321) | 7.091 (4.518–8.136) |
 
 The wide result reversed. One-byte reads were slower again. Allocation stayed at 672 B for split and 8,920 B for wide on both builds. The [earlier alternating CPU measurements](../csharp/scans#does-a-slowdown-repeat) did not find a consistent split penalty. These jobs measure elapsed time on a shared host with default tiering. Ten iterations in one process do not replace independent launches. Treat the split result as a possible regression until repeated on a quiet machine with alternating launches.
+
+[Independent launches](split) measured both builds with default tiering and with tiering disabled. Under default tiering the span build was slower for split on both CPU and elapsed time in six of eight pairs. The full-request control slowed down too. The data do not establish a cost specific to fragmentation or guarantee parity.
