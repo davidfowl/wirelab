@@ -40,17 +40,24 @@ impl wire.Handler for App {
             res.status = 204
         } else if std.bytes.eq(path, b"/large") {
             for _ in 0..300000 { res.body.push_byte(108) }
-        } else if std.bytes.eq(path, b"/stream") {
+        } else if std.bytes.eq(path, b"/fail-length") {
+            res.stream = .Some(wire.Stream { length: .Some(300000) })
+        } else if std.bytes.eq(path, b"/stream") || std.bytes.eq(path, b"/fail") {
             res.stream = .Some(wire.Stream {})
         } else {
             res.body.push_bytes(line.view_of())
         }
     }
 
-    fn produce(_app: App, _req: wire.Request, write: [u8] -> bool) -> bool {
+    // The two failing targets stop after 30,000 of 300,000 bytes.
+    fn produce(_app: App, req: wire.Request, write: [u8] -> bool) -> bool {
         let block = std.bytes.Bytes.new()
         for _ in 0..10000 { block.push_byte(115) }
-        for _ in 0..30 { if !write(block.view_of()) { return false } }
+        let whole = std.bytes.eq(req.path.view_of(), b"/stream")
+        for i in 0..30 {
+            if !whole && i == 3 { return false }
+            if !write(block.view_of()) { return false }
+        }
         true
     }
 }
@@ -58,9 +65,11 @@ impl wire.Handler for App {
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() != 1 { return 2 }
+        if args.len() == 0 { return 2 }
+        // How long a connection may wait for its next request.
+        let wait: u64 = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 10000 } else { 10000 }
         let app = App {}
-        wire.listen(wire.ServerOptions { port: std.num.parse_u16(args[0]) ?? 0, workers: 64 }, app) ?? ()
+        wire.listen(wire.ServerOptions { port: std.num.parse_u16(args[0]) ?? 0, workers: 64, max_body_bytes: 1048576, header_timeout_ms: wait }, app) ?? ()
         let App { log } = move app
         let _ = std.sync.Mutex.into_inner(move log)
         1

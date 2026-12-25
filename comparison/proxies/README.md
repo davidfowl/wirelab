@@ -28,11 +28,16 @@ There was one difference. nginx, Apache and Go dropped the trailer after a chunk
 | | nginx | HAProxy | Apache | Go |
 | --- | ---: | ---: | ---: | ---: |
 | Refused or not forwarded | 29 | 26 | 24 | 23 |
-| Forwarded to our handler as one request | 8 | 11 | 13 | 14 |
-| Hidden request reached a handler | 0 | 0 | 0 | 0 |
+| Forwarded to our handler as one request | 8 | 11 | 13 | 10 |
+| Split by the proxy into two requests | 0 | 0 | 0 | 4 |
+| Hidden request reached a handler unseen by the proxy | 0 | 0 | 0 | 0 |
 | Another client got the wrong reply | 0 | 0 | 0 | 0 |
 
-C# and Blood gave the same result in every case, and three repeats matched. [All rows](results.csv).
+C# and Blood gave the same result in every case. [All rows](results.csv).
+
+**What does split mean?** Go read a request with both a length and `chunked` as chunked, so it ended early. It then treated the hidden text as the same client's next request, added its field and sent it to us. Go and our server agreed on both requests, so nobody else was affected. But the hidden request did run. If another proxy in front of Go checks access, it may never have seen it.
+
+**Correction.** This page first said that no hidden request reached a handler. That was wrong. The driver ignored requests that carried the proxy's field, and it hung up as soon as the first reply arrived. One case is also left out for now while we check how one proxy handled it. Our servers refused that request and closed the connection.
 
 **And without a proxy?** These proxies refuse or rewrite most of the 37, so our servers rarely saw the original bytes. We sent them directly too. Both servers refused 30 and closed the connection. They read the other seven as one complete request, with the hidden one inside its content.
 

@@ -3,9 +3,12 @@
 Ordinary requests must arrive as sent. Ambiguous ones carry a second request
 inside. A relay between proxy and server counts connections. Every proxy adds
 one field to each request it forwards. A handler that sees a request without it
-has read bytes that the proxy took for something else."""
+has read bytes that the proxy took for something else. A proxy may also end
+the first request early and send the second as its own. That is recorded as
+"split by the proxy", since both sides then agree on what each request is."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import csv
 from pathlib import Path
 import shutil
@@ -81,9 +84,9 @@ def free_port():
 
 
 class Relay:
-    """Forward bytes unchanged. Count connections and keep what the proxy sent."""
+    """Forward bytes unchanged and count connections."""
     def __init__(self, target):
-        self.target, self.connections, self.sent = target, 0, []
+        self.target, self.connections = target, 0
         self.server = socket.create_server(("127.0.0.1", 0), backlog=128)
         self.port = self.server.getsockname()[1]
         threading.Thread(target=self.accept, daemon=True).start()
@@ -96,14 +99,12 @@ class Relay:
                 return
             back = socket.create_connection(("127.0.0.1", self.target))
             self.connections += 1
-            for source, sink, keep in ((front, back, True), (back, front, False)):
-                threading.Thread(target=self.pump, args=(source, sink, keep), daemon=True).start()
+            for source, sink in ((front, back), (back, front)):
+                threading.Thread(target=self.pump, args=(source, sink), daemon=True).start()
 
-    def pump(self, source, sink, keep):
+    def pump(self, source, sink):
         try:
             while data := source.recv(65536):
-                if keep:
-                    self.sent.append(data)
                 sink.sendall(data)
             sink.shutdown(socket.SHUT_WR)
         except OSError:
@@ -161,7 +162,7 @@ def read_reply(peer, method):
     return status, fields, data
 
 
-def exchange(port, request, method=b"GET", wait=10, later=b""):
+def exchange(port, request, method=b"GET", wait=10, later=b"", linger=0):
     with socket.create_connection(("127.0.0.1", port), wait) as peer:
         peer.settimeout(wait)
         peer.sendall(request)
@@ -171,7 +172,9 @@ def exchange(port, request, method=b"GET", wait=10, later=b""):
             if not first.startswith(b"HTTP/1.1 100"):
                 raise AssertionError(f"no 100 Continue: {first[:60]}")
             peer.sendall(later)
-        return read_reply(peer, method)
+        reply = read_reply(peer, method)
+        time.sleep(linger)  # Leaving at once could cancel a second request.
+        return reply
 
 
 def chunks(data, size, tail=b"0\r\n\r\n", extension=b""):
@@ -219,7 +222,7 @@ ATTACKS = {
     "signed length": post(b"Content-Length: +%d\r\n" % N, HIDDEN),
     "length with a space inside": post(b"Content-Length: 0 %d\r\n" % N, HIDDEN),
     "length before the colon space": post(b"Content-Length : %d\r\n" % N, HIDDEN),
-    "huge length": post(b"Content-Length: 18446744073709551616\r\n", HIDDEN),
+    "huge length": post(b"Content-Length: 99999999999999999999999\r\n", HIDDEN),
     "chunked spelled xchunked": post(b"Transfer-Encoding: xchunked\r\n" + CL % (5 + N), b"0\r\n\r\n" + HIDDEN),
     "identity, chunked": post(b"Transfer-Encoding: identity, chunked\r\n" + CL % (5 + N), b"0\r\n\r\n" + HIDDEN),
     "chunked, identity": post(b"Transfer-Encoding: chunked, identity\r\n" + CL % (5 + N), b"0\r\n\r\n" + HIDDEN),
@@ -266,7 +269,7 @@ def start_proxy(name, folder, origin, tools):
 def wait_for(port, child, name):
     for _ in range(500):
         if child.poll() is not None:
-            raise RuntimeError(f"{name} exited {child.returncode}: {child.stderr.read()[:400]}")
+            raise RuntimeError(f"{name} exited {child.returncode}")
         try:
             socket.create_connection(("127.0.0.1", port), 1).close()
             return
@@ -275,8 +278,10 @@ def wait_for(port, child, name):
     raise RuntimeError(f"{name} is not listening")
 
 
-def pair(server, command, proxy, tools):
-    rows, children = [], []
+@contextmanager
+def running(server, command, proxy, tools, *options):
+    """Start a server, a relay and a proxy. Give their two ports and the relay."""
+    children = []
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         folder.chmod(0o755)
@@ -284,70 +289,13 @@ def pair(server, command, proxy, tools):
             shutil.copy(tools["go"], folder / "goproxy")
         try:
             backend = free_port()
-            children.append(subprocess.Popen([*command, str(backend)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True))
+            children.append(subprocess.Popen([*command, str(backend), *options], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True))
             wait_for(backend, children[-1], server)
             relay = Relay(backend)
             port, start = start_proxy(proxy, folder, relay.port, tools)
-            children.append(subprocess.Popen(start, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True))
+            children.append(subprocess.Popen(start, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True))
             wait_for(port, children[-1], proxy)
-
-            def handled():
-                time.sleep(.05)
-                return exchange(backend, b"GET /log HTTP/1.1\r\n" + HOST + b"\r\n")[2].decode().splitlines()
-
-            def row(group, name, result, detail=""):
-                rows.append({"server": server, "proxy": proxy, "group": group, "case": name, "result": result, "detail": detail})
-
-            for name, method, target, fields, wire, content, note in ORDINARY:
-                for again in range(2):
-                    line = f"{method.decode()} {target.decode()} {len(content)} {checksum(content)} {note}"
-                    wanted = {b"/large": b"l" * 300000, b"/stream": b"s" * 300000, b"/none": b""}.get(target, line.encode())
-                    try:
-                        status, seen, body = exchange(port, b"%s %s HTTP/1.1\r\n%s%s\r\n%s" % (method, target, HOST, fields, wire), method)
-                        got = handled()
-                        if method == b"HEAD":
-                            body = wanted if int(seen.get(b"content-length", b"-1")) == len(wanted) else b"wrong length"
-                        problem = ("" if got == [line + " proxied"] and body == wanted and status == (204 if target == b"/none" else 200)
-                                   else f"status {status}, handler saw {got}, expected {line}")
-                    except (OSError, EOFError, AssertionError) as error:
-                        problem = f"{error!r}, handler saw {handled()}"
-                if problem:
-                    row("ordinary", name, "differs", problem)
-                else:
-                    row("ordinary", name, "same")
-            request = b"POST /a HTTP/1.1\r\n" + HOST + b"Expect: 100-continue\r\nContent-Length: 5\r\n\r\n"
-            status, _, body = exchange(port, request, b"POST", later=b"hello")
-            fine = status == 200 and body == b"POST /a 5 %d -" % checksum(b"hello")
-            row("ordinary", "Expect", "same" if fine else "differs", "" if fine else f"{status} {body[:80]}")
-            handled()
-            requests = 2 * len(ORDINARY) + 1
-            row("reuse", "connections", "reused" if relay.connections < requests else "never reused",
-                f"{requests} requests on {relay.connections} connections")
-
-            for name, attack in ATTACKS.items():
-                try:
-                    status = exchange(port, attack, attack.split(b" ")[0], wait=.7)[0]
-                except (OSError, EOFError):
-                    status = "none"
-                probes = []
-                for number in range(3):
-                    target = b"/probe-%d" % number
-                    try:
-                        body = exchange(port, b"GET %s HTTP/1.1\r\n%s\r\n" % (target, HOST), wait=5)[2]
-                        if body != b"GET %s 0 0 -" % target:
-                            probes.append(f"probe {number} got {body[:60]}")
-                    except (OSError, EOFError) as error:
-                        probes.append(f"probe {number} got {error!r}")
-                log = handled()
-                own = [line for line in log if line.endswith(" own")]
-                served = [line for line in log if "/attack" in line]
-                if own:
-                    row("attack", name, "SMUGGLED", f"{own}")
-                elif probes:
-                    row("attack", name, "PROBE", "; ".join(probes))
-                else:
-                    row("attack", name, "forwarded" if served else "not handled", f"client got {status}" + (f", handler saw {served}" if served else ""))
-            return rows
+            yield backend, port, relay
         finally:
             for child in reversed(children):
                 child.terminate()
@@ -357,6 +305,71 @@ def pair(server, command, proxy, tools):
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait()
+
+
+def pair(server, command, proxy, tools):
+    rows = []
+    with running(server, command, proxy, tools) as (backend, port, relay):
+        def handled():
+            time.sleep(.05)
+            return exchange(backend, b"GET /log HTTP/1.1\r\n" + HOST + b"\r\n")[2].decode().splitlines()
+
+        def row(group, name, result, detail=""):
+            rows.append({"server": server, "proxy": proxy, "group": group, "case": name, "result": result, "detail": detail})
+
+        for name, method, target, fields, wire, content, note in ORDINARY:
+            for again in range(2):
+                line = f"{method.decode()} {target.decode()} {len(content)} {checksum(content)} {note}"
+                wanted = {b"/large": b"l" * 300000, b"/stream": b"s" * 300000, b"/none": b""}.get(target, line.encode())
+                try:
+                    status, seen, body = exchange(port, b"%s %s HTTP/1.1\r\n%s%s\r\n%s" % (method, target, HOST, fields, wire), method)
+                    got = handled()
+                    if method == b"HEAD":
+                        body = wanted if int(seen.get(b"content-length", b"-1")) == len(wanted) else b"wrong length"
+                    problem = ("" if got == [line + " proxied"] and body == wanted and status == (204 if target == b"/none" else 200)
+                               else f"status {status}, handler saw {got}, expected {line}")
+                except (OSError, EOFError, AssertionError) as error:
+                    problem = f"{error!r}, handler saw {handled()}"
+            if problem:
+                row("ordinary", name, "differs", problem)
+            else:
+                row("ordinary", name, "same")
+        request = b"POST /a HTTP/1.1\r\n" + HOST + b"Expect: 100-continue\r\nContent-Length: 5\r\n\r\n"
+        status, _, body = exchange(port, request, b"POST", later=b"hello")
+        fine = status == 200 and body == b"POST /a 5 %d -" % checksum(b"hello")
+        row("ordinary", "Expect", "same" if fine else "differs", "" if fine else f"{status} {body[:80]}")
+        handled()
+        requests = 2 * len(ORDINARY) + 1
+        row("reuse", "connections", "reused" if relay.connections < requests else "never reused",
+            f"{requests} requests on {relay.connections} connections")
+
+        for name, attack in ATTACKS.items():
+            try:
+                status = exchange(port, attack, attack.split(b" ")[0], wait=.7, linger=.2)[0]
+            except (OSError, EOFError):
+                status = "none"
+            probes = []
+            for number in range(3):
+                target = b"/probe-%d" % number
+                try:
+                    body = exchange(port, b"GET %s HTTP/1.1\r\n%s\r\n" % (target, HOST), wait=5)[2]
+                    if body != b"GET %s 0 0 -" % target:
+                        probes.append(f"probe {number} got {body[:60]}")
+                except (OSError, EOFError) as error:
+                    probes.append(f"probe {number} got {error!r}")
+            log = handled()
+            own = [line for line in log if line.endswith(" own")]
+            served = [line for line in log if "/attack" in line]
+            split = [line for line in log if "/hidden" in line]
+            if own:
+                row("attack", name, "SMUGGLED", f"{own}")
+            elif probes:
+                row("attack", name, "PROBE", "; ".join(probes))
+            elif split:
+                row("attack", name, "split by the proxy", f"client got {status}, handler saw {log}")
+            else:
+                row("attack", name, "forwarded" if served else "not handled", f"client got {status}" + (f", handler saw {served}" if served else ""))
+        return rows
 
 
 def direct(server, command):

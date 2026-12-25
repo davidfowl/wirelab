@@ -2211,6 +2211,8 @@ We designed this test before reading the pinned servers. They showed what it was
 
 We had tested our servers against careful clients and hostile ones, but never behind a real proxy. That is where a disagreement about length hurts somebody else.
 
-[Four proxies](../comparison/proxies) sent 37 disguised requests each to C# and Blood. No hidden request reached a handler. The proxies did much of that work, by refusing most of them and rewriting others.
+[Four proxies](../comparison/proxies) sent 37 disguised requests each to C# and Blood. Our servers never disagreed with a proxy about where one ended. The proxies did much of that work, by refusing most of them and rewriting others.
+
+We first wrote that no hidden request reached a handler. That was wrong. Go split four of them into two requests and sent us both. The driver looked only for requests the proxy had missed, so it dropped the ones the proxy had sent.
 
 So we broke our servers to see if the test could tell. When they ignored the length of a GET, the hidden request ran behind all four. Only one of the 37 cases noticed. A long list of attacks is still a list, and each mistake needs its own entry.
