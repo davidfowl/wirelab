@@ -517,4 +517,39 @@ python -m tests.library.outcomes
 tests/library/blood/checks --response-writes
 ```
 
-It runs 54 schedules, including resets in every phase, callbacks that ignore a failed read or write and callbacks that finish after their deadline. The 26 response-write schedules check outcomes on a virtual clock, including a timeout the host reports before our deadline. We altered the implementation in 20 ways and the two commands caught them all. Rattle has no counters yet.
+It runs 54 schedules, including resets in every phase, callbacks that ignore a failed read or write and callbacks that finish after their deadline. The 26 response-write schedules check outcomes on a virtual clock, including a timeout the host reports before our deadline. We altered the implementation in 20 ways and the two commands caught them all.
+
+The [Rattle adapter](../../src/rattle/checks/outcomes.rs) runs the same
+[observer](outcomes.py) in two modes. The streaming server has 63 schedules
+and the buffered server has 57. Only the buffered server can exhaust a body
+reservation. Only the streaming server has a reader callback. The adapter
+prints every event and, after shutdown, the library's ten totals including
+zeros. The observer compares the event order on a single worker and accepts
+unordered reports from simultaneous shutdown. It requires exact totals in
+both modes and rejects extra lines.
+
+```sh
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+python -m tests.library.outcomes "Native Rattle"
+python evidence/check-rattle-outcomes.py --build-control
+```
+
+The [control](../../evidence/check-rattle-outcomes.py) introduces two
+independent faults in one temporary build. First it labels an overload
+as a normal completion while still returning HTTP 503. Then a separate
+schedule sends one byte and closes its write side. The rejection event
+is correct, but the library counter advances twice. Checking only the
+wire misses both. Checking only the event stream misses the second.
+
+At a961111 both native handler binaries matched their corresponding
+Rattle verdicts. All 120 schedules passed on the original. The altered
+build failed each check for the expected reason. We replayed the audited
+Bazel actions with previously built, unchanged dependencies. The native
+checks cover the library contracts. Which outcome the server reports on
+each path is tested here and remains outside those proofs.
+
+| Handler build | SHA-256 in that run |
+|---|---|
+| Original | `df77b76cee28a4367f4995519765ad8de5c2f5795939125a6cf9d2c9849ee41a` |
+| Both faults | `9ccff0e6eca3437b0518225b2eb531bcfc1782663086b11c203fb80951001749` |
