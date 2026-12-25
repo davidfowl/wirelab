@@ -25,10 +25,25 @@ theorem eligible (n now : Nat) :
   simp only [latest, ↓reduceIte]
   omega
 
-theorem no_uniform_bound (deadline : Nat) :
+-- This statement deliberately omits the separate quota on requests.
+theorem floor_alone_has_no_uniform_bound (deadline : Nat) :
     ∃ n, ∀ now ≤ deadline, ¬ selected (latest n now) now true := by
   refine ⟨deadline, ?_⟩
   intro now h
+  rw [eligible]
+  omega
+
+-- C# caps a connection at 100 requests. With the first reply at zero,
+-- at most 98 additional replies allow another idle stamp. The 99th
+-- follow-up instead closes after its response, outside this model.
+theorem last_reusable (n : Nat) (reusable : 1 + n < 100) :
+    selected (latest n 15000) 15000 true := by
+  change selected (latest n 15000) ((15000 : Nat) : Int) true
+  rw [eligible]
+  omega
+
+example : ¬ selected (latest 98 14900) 14900 true := by
+  change ¬ selected (latest 98 14900) ((14900 : Nat) : Int) true
   rw [eligible]
   omega
 

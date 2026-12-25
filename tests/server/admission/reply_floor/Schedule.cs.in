@@ -19,11 +19,13 @@ static class Schedule
         // At 150 ms the original socket is already closed under stock policy.
         // In the variant each completed GET restarts protection. The last
         // reply at 1,050 makes 1,400 the first eligible 100 ms poll.
-        Run("repeated follow-ups", 0, null, 0, floor == 100 ? 100 : 1400, repeat: true);
+        Run("repeated follow-ups", 0, null, 0, floor == 100 ? 100 : 1400, followUps: 7);
+        Run("last reusable reply", 0, null, 0, floor == 100 ? 100 : 15000, followUps: 98);
+        Run("quota close", 0, null, 0, floor == 100 ? 100 : 14850, followUps: 99);
         Console.WriteLine($"{count} listener schedules passed with {floor} ms after reply");
 
         void Run(string name, int? replyAt, int? secondAt, int queueAt, int retireAt,
-            bool retireFirst = true, bool reuse = false, bool repeat = false)
+            bool retireFirst = true, bool reuse = false, int followUps = 0)
         {
             var clock = new ManualClock { HoldTimers = false };
             var context = new ScheduleContext();
@@ -71,7 +73,7 @@ static class Schedule
                     Require(first.ReadAttempts == 2 && first.Stream.Written.AsSpan().EndsWith("\r\n\r\n/warm"u8),
                         "expected a pending read after the reply");
                 }
-                if (repeat && ms is >= 150 and <= 1050 && ms % 150 == 0)
+                if (ms > 0 && ms <= 150 * followUps && ms % 150 == 0)
                 {
                     int previous = first.Stream.Written.Length;
                     Step(() => first.Stream.Feed("GET /again HTTP/1.1\r\nHost: a\r\n\r\n"u8));
@@ -84,7 +86,22 @@ static class Schedule
                 Require(listener.Queued == (ms >= queueAt ? 1 : 0), "unexpected queue depth");
                 Tick();
             }
-            Require(first.Retirements == (retireFirst ? 1 : 0) &&
+            if (followUps == 99 && floor == 300)
+            {
+                // Request 100 consumes the quota. Supply peer EOF so drain
+                // has no outstanding data or delay before admitting the waiter.
+                Require(listener.Queued == 1 && first.ReadAttempts == 100, "lost quota boundary");
+                int previous = first.Stream.Written.Length;
+                Step(() => {
+                    first.Stream.Feed("GET /last HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+                    first.Stream.End();
+                });
+                var last = first.Stream.Written.AsSpan(previous);
+                Require(last.EndsWith("\r\n\r\n/last"u8) && last.IndexOf("Connection: close\r\n"u8) >= 0,
+                    "missing final close");
+                Require(first.Retirements == 0 && first.Disposals == 1, "expected quota close");
+            }
+            else Require(first.Retirements == (retireFirst ? 1 : 0) &&
                 (second?.Retirements ?? 0) == (retireFirst ? 0 : 1), "wrong retirement");
             if (reuse)
             {

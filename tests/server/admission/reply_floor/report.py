@@ -50,8 +50,8 @@ def report(folder):
               mid("pause_ms", "99"), mid("reply_ms", "99"), mid("waiter_ms"),
               mid("client_cpu_ns", scale=1e6), mid("server", "cpu_ns", scale=1e6),
               mid("server", "allocated_bytes"), mid("server", "peak_rss_bytes", scale=2**20))
-    for floor in (100, 300):
-        rows = groups["ordinary", floor] + groups["active", floor]
+    arms = {f: groups["ordinary", f] + groups["active", f] for f in (100, 300)}
+    for floor, rows in arms.items():
         failures = [r["name"] for r in rows if missed(r)]
         print(floor, "live failures or incomplete launches", failures)
         for key in ("fresh_ms", "fresh_eof_ms", "silent_ms"):
@@ -59,6 +59,11 @@ def report(folder):
             if values:
                 print(key, len(values), "observations, min/median/max",
                       *(round(f(values), 3) for f in (min, median, max)))
+
+    for key in ("fresh_ms", "silent_ms"):
+        pairs_ms = [(a["idle"][key], b["idle"][key]) for a, b in zip(*arms.values(), strict=True)]
+        if all(a is not None and b is not None for a, b in pairs_ms):
+            print(key, "median paired change (300 minus 100)", round(median(b - a for a, b in pairs_ms), 3))
 
 
 if __name__ == "__main__":
