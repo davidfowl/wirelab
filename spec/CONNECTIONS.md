@@ -139,7 +139,7 @@ Keep-alive lets a client hold a connection it is not using. If such clients fill
 
 [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) lets a server close an idle connection at any time. nginx uses that when it runs short. [`ngx_drain_connections`](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c) closes the connections that have been reusable longest, an eighth of them at once and at most 32. We read that code but did not run nginx's tests for it. In its pinned test suite we found only an HTTP/3 case, [`h3_reusable.t`](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/h3_reusable.t).
 
-Our local policy requires **all** five conditions. [The C# read race](#can-a-client-be-busy-while-its-slot-looks-idle) shows a gap in condition 3.
+Our local policy requires **all** five conditions. [The C# read race](#can-a-client-be-busy-while-its-slot-looks-idle) exposed a gap in condition 3 that the [first-read change](#who-can-end-a-pending-read) addresses.
 
 1. Every slot is taken.
 2. Another client is in the accept queue.
@@ -245,7 +245,7 @@ In A, starting a send tells us nothing about when the kernel accepted the data. 
 
 **What if the entire exchange takes less than 100 ms?** The original observation was 56.88 ms from starting the preceding send to seeing EOF. [Lean](../lean/BusyTimeline.lean) proves that a difference of 100 whole milliseconds requires at least 99 ms plus one nanosecond. If an eligible retirement caused that EOF, the selected wait began **before** the preceding send. The same client observations also permit a close for another reason in the event model.
 
-Three one-slot schedules in a [private .NET build](../tests/server/admission/busy_probe.py) separate the possibilities.
+Three one-slot schedules in the [original private .NET build](https://github.com/davidfowl/http11/blob/b6ae27d/tests/server/admission/busy_probe.py) separated the possibilities.
 
 | Schedule | Where the worker is when the watcher checks the stamp | Result |
 |---|---|---|
@@ -253,16 +253,45 @@ Three one-slot schedules in a [private .NET build](../tests/server/admission/bus
 | Read races retirement | Read returned bytes, worker paused before clearing the mark | Old stamp still matched. Receive shutdown succeeded. The buffered GET got a reply and the next attempt saw EOF. |
 | Late sender | Still waiting for bytes | Watcher retired the peer. Client sent after send shutdown and saw EOF. |
 
-The middle case violates our stronger first-byte policy. [#119](https://github.com/davidfowl/http11/issues/119) tracks the split-request check and fix. RFC 9112 §9.5 sets no 100 ms minimum. Lean checks the arithmetic and the changed-stamp rule. The mapping from log entries to socket operations and the shared Linux monotonic clock remain assumptions.
+The middle case violated our first-byte policy. RFC 9112 §9.5 sets no 100 ms minimum. Lean checks the arithmetic and the changed-stamp rule. The mapping from log entries to socket operations and the shared Linux monotonic clock remain assumptions.
+
+### Who can end a pending read?
+
+Send just the `G` of a GET while the watcher is choosing an idle connection. Let the read complete. Pause the worker before it clears the idle stamp. On the [old listener](https://github.com/davidfowl/http11/blob/b6ae27d/src/csharp/IdleSlots.cs), the watcher could shut down receive at this point. The worker parsed `G`, read EOF and sent **400 before the client sent the suffix**. A test sending the entire GET in one write missed this failure.
+
+[The watcher](../src/csharp/IdleSlots.cs) now cancels the outstanding first read. [The worker](../src/csharp/Wire.cs) ends input only if that read reports idle cancellation. A positive result keeps the original connection token and head deadline for the remaining bytes. The request can finish even if the watcher selected its old stamp.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Reader
+    participant W as Watcher
+    C->>R: G
+    Note over R: Read returned one byte
+    W->>R: Cancel selected wait
+    Note over R: Detach old token
+    C->>R: ET / HTTP/1.1 and remaining fields
+    R-->>C: 200
+    C->>R: GET on the same connection
+    R-->>C: 200
+```
+
+The atomic stamp exchange also assigns responsibility for disposing the cancellation source. If the watcher claims the stamp first, it owns that source. The worker detaches it before publishing another wait. If the worker resumes first, the old selection fails. The **defer** control suspends the watcher after the exchange until the worker starts a new wait. Cancelling the old source must leave the new read usable.
+
+The [allocation check](../tests/server/admission/cost/Program.cs) measured 208 bytes on average for the first wait per connection and zero bytes in 10,000 warmed, uncontested wait/resume pairs on .NET SDK 11.0.101. This measures slot bookkeeping on one thread. It excludes socket I/O, the lifetime source and the cost of handling a cancellation. A separate check holds a cancellation callback open during slot reuse.
 
 ```sh
 source env.sh
-python -m unittest tests.library.test_busy_timeline
+dotnet run --project tests/server/admission/cost -c Release
+python -m unittest tests.library.test_busy_timeline tests.library.test_admission_timeline
+python -m tests.library.busy_timeline --controls-only --keep ../scratch/orders
 python -m tests.library.busy_timeline --keep ../scratch/busy
 python -m tests.library.busy_timeline --replay ../scratch/busy
 ```
 
-Choose a new directory. Capture runs all three controls followed by the original 128 clients, each attempting 40 follow-ups. Replay uses the saved client JSON and server logs. Both commands exit nonzero on a busy failure even if Lean verifies the timestamps. Missing or ambiguous evidence also fails the check.
+Use new capture directories. The five controlled orders cover stale selection, a complete read, a late send, a split GET and deferred cancellation. The full command adds 128 clients attempting 40 follow-ups each. Replay uses saved client JSON and server logs. The full run and its replay both exit nonzero on a busy failure even if Lean verifies the timestamps.
+
+[The busy-client target remains open](https://github.com/davidfowl/http11/issues/120). In one run the client waited 266 ms after the last reply and started sending after the server closed. Protecting a completed read cannot guarantee a reply to a future send. The [admission observer](../tests/library/admission_timeline.py) also saw the same queued client on two polls before accept. It times from the first observation and still requires a unique release and accept on the replacement slot.
 
 ## What if the client stops reading?
 
