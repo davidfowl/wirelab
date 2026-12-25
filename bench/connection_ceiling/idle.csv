@@ -1,0 +1,4 @@
+trial,slots,baseline_idle,acknowledged,quiet_wall_ns,quiet_cpu_ns,baseline_rss_kib,full_rss_kib,rss_bytes_per_idle,baseline_heap_bytes,full_heap_bytes,heap_bytes_per_idle,baseline_collected_rss_kib,full_collected_rss_kib,collected_rss_bytes_per_idle,quiet_retired,idle_reused,many_idle_admit_ns,many_idle_retired,many_idle_uploads_completed,many_idle_reused,one_idle_admit_ns,one_idle_retired,one_idle_uploads_completed,one_idle_reused
+1,10000,128,10000,1000200029,43174198,45304,268368,23137.92,10078944,195918472,18824.91,45140,248096,21052.16,0,10000,96488643,32,1,9969,85235835,1,9999,10000
+2,10000,128,10000,1000138498,38044655,44784,274916,23871.07,10078944,195918008,18824.86,44680,247128,20999.47,0,10000,44974349,32,1,9969,110867013,1,9999,10000
+3,10000,128,10000,1000622594,51259155,45196,269292,23244.97,10082016,195917344,18824.49,45052,247804,21031.0,0,10000,54183304,32,1,9969,24394994,1,9999,10000

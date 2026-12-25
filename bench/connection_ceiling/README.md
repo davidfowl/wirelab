@@ -25,3 +25,35 @@ dotnet build bench/connection_ceiling/csharp -c Release
 (cd bench/connection_ceiling/blood && blood build -o ceiling)
 python -m bench.connection_ceiling.run --csv scratch.csv
 ```
+
+## How much do 10,000 idle connections cost?
+
+We ran [the C# probe](csharp/Program.cs) on .NET 11.0.101 at [0546783](https://github.com/davidfowl/http11/commit/0546783) in three fresh processes on Linux. The probe uses one-hour phase deadlines and a one-byte body limit. Each client must receive a complete HTTP response, stay connected for a quiet second at capacity and successfully reuse its socket. All 10,000 did so in every run. Merely connecting would count clients still in the kernel queue.
+
+| Median of three runs | 128 acknowledged | 10,000 acknowledged | Increase per occupied slot |
+|---|---:|---:|---:|
+| Process RSS before collection | 45,196 KiB | 269,292 KiB | 22.7 KiB |
+| Process RSS after collection | 45,052 KiB | 247,804 KiB | 20.5 KiB |
+| Managed heap after collection | 10,078,944 B | 195,918,008 B | 18.4 KiB |
+
+[Raw samples](idle.csv) include elapsed and process CPU time. The median quiet second used 43 ms of server CPU just after collection. For each slope, subtract that process's baseline and divide by 9,872. Both samples have 10,000 configured slots. Filling a slot replaces a pending accept with a live connection. RSS excludes kernel socket memory, and a quiet second does not measure sustained load.
+
+### Who gets displaced?
+
+[nginx](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) limits each pass to 32 reusable connections. Previously, lifting the C# ceiling alone would let one pass retire 1,249 of 9,999 eligible peers. The [watcher](../../src/csharp/IdleSlots.cs) now keeps the 32 oldest candidates in a fixed stack buffer. It rechecks the queue before closing any and checks each slot's idle timestamp again. The limit applies per scan. A waiter still queued after another interval could cause a second scan.
+
+| Active uploads | Eligible peers | Retired per run | New client's first reply, range |
+|---:|---:|---:|---:|
+| 1 | 9,999 | 32 | 45–96 ms |
+| 9,999 | 1 | 1 | 24–111 ms |
+
+The [driver](idle.py) waits for 100 Continue on every active upload before connecting the extra client. No connection retired without a waiter. All active uploads finished and every surviving connection answered another GET. The smaller [idle tests](../../tests/library/idle_slots.py) check age ordering separately. The large runs establish these two schedules at 10,000, without qualifying 16,384 connections, default deadlines, shutdown or arbitrary workloads.
+
+```sh
+source env.sh
+dotnet build bench/connection_ceiling/csharp -c Release
+python -m bench.connection_ceiling.idle --trials 3 > /tmp/idle.csv
+dotnet run --project tests/library/activation/csharp -c Release -- --check
+```
+
+The loopback driver uses Linux process counters and requires at least 10,512 file descriptors per process. It raises its own soft limit when the hard limit permits. Use `--connections 128` for a small functional check.

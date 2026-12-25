@@ -93,8 +93,8 @@ def measure(count):
             exchange(peer)
             return peer
 
-        # Keep the slot array and pending accept costs in both samples. The
-        # difference measures filling existing slots, excluding kernel memory.
+        # The slot array stays fixed. Each acknowledged socket replaces a
+        # pending accept. Kernel socket memory is outside both samples.
         low = min(128, count // 2)
         peers = [connect() for _ in range(low)]
         time.sleep(SETTLE_SECONDS)
