@@ -3,14 +3,19 @@ using System.Globalization;
 using System.Text.Unicode;
 using Http11;
 
-if (args.Length != 5 ||
+int writeMs = 0, eventCount = 0;
+if (args.Length is < 5 or > 7 ||
     !int.TryParse(args[0], out var port) || port is < 1 or > 65535 ||
     !int.TryParse(args[1], out var slots) || slots is < 1 or > 16384 ||
     !int.TryParse(args[2], out var eventMs) || eventMs < 1 ||
     !int.TryParse(args[3], out var pollMs) || pollMs < 1 ||
-    !int.TryParse(args[4], out var graceMs) || graceMs < 1)
+    !int.TryParse(args[4], out var graceMs) || graceMs < 1 ||
+    (args.Length >= 6 && (!int.TryParse(args[5], NumberStyles.None, CultureInfo.InvariantCulture, out writeMs)
+                         || writeMs is < 1 or > 86_400_000)) ||
+    (args.Length == 7 && (!int.TryParse(args[6], NumberStyles.None, CultureInfo.InvariantCulture, out eventCount)
+                         || eventCount is < 1 or > 1_000_000)))
 {
-    Console.Error.WriteLine("Usage: Live PORT SLOT_COUNT EVENT_MS POLL_MS GRACE_MS");
+    Console.Error.WriteLine("Usage: Live PORT SLOT_COUNT EVENT_MS POLL_MS GRACE_MS [WRITE_MS [EVENT_COUNT]]");
     return 1;
 }
 
@@ -21,6 +26,8 @@ var options = new ServerOptions
     ShutdownTimeout = TimeSpan.FromMilliseconds(graceMs),
     UpgradeProtocol = "echo"
 };
+// A single absolute budget covers every event and the last chunk.
+if (writeMs != 0) options = options with { WriteTimeout = TimeSpan.FromMilliseconds(writeMs) };
 using var stop = new CancellationTokenSource();
 var messages = new Messages(TimeSpan.FromMilliseconds(pollMs), stop.Token);
 var listener = HttpServer.ListenGracefullyAsync(options, HandleAsync, stop.Token);
@@ -46,7 +53,9 @@ async ValueTask<HttpResponse> HandleAsync(HttpRequest request, HttpRequestBody b
     switch (request.Path)
     {
         case "/events":
-            var response = HttpResponse.Stream(EventsAsync);
+        case "/events/padded":
+            bool padded = request.Path == "/events/padded";
+            var response = HttpResponse.Stream((output, deadline) => EventsAsync(output, deadline, padded));
             response.Headers.Add(new("Content-Type", "text/event-stream"));
             return response;
         case "/poll":
@@ -59,16 +68,27 @@ async ValueTask<HttpResponse> HandleAsync(HttpRequest request, HttpRequestBody b
     }
 }
 
-async ValueTask EventsAsync(HttpResponseBody output, CancellationToken deadline)
+async ValueTask EventsAsync(HttpResponseBody output, CancellationToken deadline, bool padded)
 {
     using var wait = CancellationTokenSource.CreateLinkedTokenSource(stop.Token, deadline);
-    byte[] frame = new byte["data: "u8.Length + 19 + 2]; // A nonnegative Int64 and two LFs.
+    // SSE ignores comment lines. Reuse the same prefix to exercise a slow reader.
+    const int Padding = 32 * 1024;
+    int prefix = padded ? Padding + 2 : 0;
+    byte[] frame = new byte[prefix + "data: "u8.Length + 19 + 2];
+    if (padded)
+    {
+        frame[0] = (byte)':';
+        frame.AsSpan(1, Padding).Fill((byte)'x');
+        frame[prefix - 1] = (byte)'\n';
+    }
     for (long number = 0; !stop.IsCancellationRequested; number++)
     {
-        if (!Utf8.TryWrite(frame, CultureInfo.InvariantCulture, $"data: {number}\n\n", out var size))
+        if (!Utf8.TryWrite(frame.AsSpan(prefix), CultureInfo.InvariantCulture, $"data: {number}\n\n", out var size))
             throw new InvalidOperationException("Event exceeded frame capacity");
-        await output.WriteAsync(frame.AsMemory(0, size));
+        await output.WriteAsync(frame.AsMemory(0, prefix + size));
         await output.FlushAsync();
+        // Let the library send the final chunk immediately after event N.
+        if (number + 1 == eventCount) return;
         try { await Task.Delay(eventMs, wait.Token); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested && !deadline.IsCancellationRequested)
         {
