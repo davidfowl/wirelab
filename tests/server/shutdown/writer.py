@@ -71,8 +71,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
-    if args.runs < 1 or sys.platform != "linux":
-        parser.error("use Linux and at least one normal run")
+    if args.runs < 1 or sys.platform != "linux" or not __debug__:
+        parser.error("use Linux, assertions enabled, and at least one normal run")
     missed = False
     with TemporaryDirectory() as tmp:
         app = build(Path(tmp))
