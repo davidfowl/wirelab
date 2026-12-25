@@ -32,13 +32,19 @@ The thirteen cases use virtual time and an explicit release. A timer fires at 15
 
 ## What did the independent review find?
 
-At 1d407a8 reviewer `replay151` reproduced the first nine schedules and both controls in a separate checkout. Then the reviewer made the producer throw OperationCanceledException or return a cancelled ValueTask while its write remained pending. Both bypassed the normal exit. The subsequent host stop or timeout could still take precedence. The updated code records application failure when the cancellation has a different token and the response token is still live. It rethrows the original exception, preserving cancellation for a borrowed stream. A server cancellation already requested at the check still follows the server path. Duplex input retains its existing cleanup policy.
+At 1d407a8 reviewer `replay151` reproduced the first nine schedules and both controls in a separate checkout. Then the reviewer made the producer throw OperationCanceledException or return a cancelled ValueTask while its write remained pending. Both bypassed the normal exit. The subsequent host stop or timeout could still take precedence. At 9da4216 the updated code recorded application failure when the cancellation has a different token and the response token is still live. It rethrows the original exception, preserving cancellation for a borrowed stream. A server cancellation already requested at the check still follows the server path. Duplex input retains its existing cleanup policy.
+
+Reviewer `replay151` confirmed all 52 metrics cases and the three altered builds at 9da4216. That revision could count a finished exchange **before** its write ended. The final version saves the decision and counts only after disposal. Every held-write check now reads every counter before releasing the transport. A fourth altered build restores early publication and fails all four producer cancellation schedules.
+
+## Check a real socket
+
+[The TCP probe](tcp/Program.cs) sends two requests to an ephemeral listener and withholds reads until the one-second response deadline cancels a pending 16 MiB write. It checks the committed head, a nonempty strict prefix containing only the expected byte, EOF, one handler invocation, one outcome and a drained stop. A write completing without blocking makes the run inconclusive and fails the check. The observed prefix size is platform dependent. Normal abandonment and both producer cancellations report application failure. Awaiting the write reports timeout. The listener still decides teardown independently from the counter after a rethrown cancellation. Observed EOF here does not guarantee a graceful close with additional unread input.
 
 ## What connects the checks to the implementation?
 
 [The inspector](il.py) reads the Release state machine, checks the receiver and locals, resolves field and constructor metadata, and extracts the 94-byte normal exit. [Lean](FirstCause.lean) checks the recognized code against the decision over all four Boolean inputs. The inspector rejects `failed` in place of `pending`. Lean rejects the inverted branch. Adding the exception filter moved the remaining-length locals to slots 13 and 14. The checker verifies their types. This proof assumes correct field values after the join and the reviewed instruction interpretation. It does not prove the CLR, lock, join, exceptional exits or counter increment.
 
-[The model](Outcome.tla) considers one committed exchange, one pending write and one transport failure, host stop or timeout. It assumes weak fairness of the worker and transport and eventual termination of the write. An independent variable records which event came first. TLC explores 35 distinct states for the current rule. With the first-cause invariant removed, the previous rule also passes the count, lease and progress checks. Restoring it exposes the late overwrite and two reversed priorities. Skipping the join violates the lease invariant. The model covers the pending-write decision and preceding external failures. Producer self-cancellation is covered by the executable tests.
+[The model](Outcome.tla) considers one committed exchange, one pending write and one transport failure, host stop or timeout. It assumes weak fairness of the worker and transport and eventual termination of the write. An independent variable records which event came first. TLC explores 44 distinct states for the current rule. With the first-cause invariant removed, the previous rule also passes the count, lease and progress checks. Restoring it exposes the late overwrite and two reversed priorities. Skipping the join violates the lease invariant. The trace `CancelSelf → Fail(abort) → FinishIO → Join → Dispose` maps to the host-stop cases in the last table row. Deferring the decision to cleanup breaks first cause. Publishing immediately in CancelSelf breaks the count invariant. The model treats retirement and observation as atomic and does not model timer delivery or the socket close.
 
 ## Reproduce
 
@@ -47,6 +53,7 @@ Use SDK 11.0.101 and runtime 11.0.1. Run from the repository root. The narrow co
 ```sh
 source env.sh
 python -m tests.server.abandoned_write.run
+dotnet run -c Release --project tests/server/abandoned_write/tcp
 python -m tests.server.abandoned_write.model
 dotnet build verification/inspect -c Release
 dotnet build tests/library/csharp -c Release

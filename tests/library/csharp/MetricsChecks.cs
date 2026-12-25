@@ -193,6 +193,9 @@ static class MetricsChecks
         if (!beforeReturn) Interrupt();
         if (write == null || write.IsCompleted || serving.IsCompleted || stream.Writes != 2)
             throw new InvalidDataException($"{name}: missing outstanding transport lease");
+        foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+            if (metrics[outcome] != 0)
+                throw new InvalidDataException($"{name}: counted {outcome} before write release");
         stream.Release.SetResult();
         try { await write; }
         catch (Exception error) when (error is IOException or OperationCanceledException) { }

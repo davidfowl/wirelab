@@ -30,23 +30,35 @@ ExitProducer ==
     /\ pending' = leased
     /\ UNCHANGED <<cause, leased, count, outcome>>
 
+\* A non-duplex producer throws its own cancellation with the server
+\* token still live. Its exception resumes only after releasing the lease.
+CancelSelf ==
+    /\ phase = "producing" /\ cause = "none" /\ Record("application")
+    /\ phase' = "self" /\ pending' = TRUE
+    /\ count' = IF Fault = "early" THEN 1 ELSE count
+    /\ outcome' = IF Fault = "early" THEN "application" ELSE outcome
+    /\ UNCHANGED <<cause, leased>>
+
 \* Remember whether an earlier cancellation was unwinding the producer.
 Join ==
-    /\ phase \in {"normal", "exception"} /\ ~leased
-    /\ phase' = IF phase = "normal" THEN "joined" ELSE "unwinding"
+    /\ phase \in {"normal", "exception", "self"} /\ ~leased
+    /\ phase' = IF phase = "normal" THEN "joined" ELSE
+                IF phase = "self" THEN "cancelled" ELSE "unwinding"
     /\ UNCHANGED <<cause, leased, pending, first, count, outcome>>
 
 Decision ==
-    IF phase = "unwinding" /\ Fault # "reverse" THEN cause
+    IF phase = "cancelled" THEN
+        IF Fault = "late" /\ cause \in {"abort", "timeout"} THEN cause ELSE "application"
+    ELSE IF phase = "unwinding" /\ Fault # "reverse" THEN cause
     ELSE IF (pending /\ Fault # "previous") \/ Fault = "all" THEN "application"
     ELSE cause
 
 Dispose ==
-    /\ phase \in {"joined", "unwinding"} \/ (Fault = "skipJoin" /\ phase = "normal")
+    /\ phase \in {"joined", "unwinding", "cancelled"} \/ (Fault = "skipJoin" /\ phase = "normal")
     /\ phase' = "done" /\ count' = count + 1 /\ outcome' = Decision
     /\ UNCHANGED <<cause, leased, pending, first>>
 
-Worker == ExitProducer \/ Join \/ Dispose
+Worker == CancelSelf \/ ExitProducer \/ Join \/ Dispose
 Transport == (\E k \in {"transport", "abort", "timeout"} : Fail(k)) \/ FinishIO
 Next == Worker \/ Transport \/ (phase = "done" /\ UNCHANGED vars)
 \* Assume a failure eventually occurs and cleanup eventually completes.

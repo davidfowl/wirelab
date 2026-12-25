@@ -172,6 +172,7 @@ public sealed class HttpResponseBody
     internal async ValueTask ProduceAsync(HttpResponse response, Wire wire,
         CancellationTokenSource lifetime, HttpRequestBody? input = null)
     {
+        bool producerCancelled = false;
         try
         {
             deadline.Check();
@@ -196,7 +197,7 @@ public sealed class HttpResponseBody
         {
             // Preserve producer cancellation across cleanup without replacing
             // the exception observed by the owner of a borrowed stream.
-            wire.Settle(ExchangeOutcome.ApplicationFailed);
+            producerCancelled = true;
             throw;
         }
         catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && broken))
@@ -234,6 +235,7 @@ public sealed class HttpResponseBody
             {
                 if (drain != null) await drain;
                 buffer.Dispose();
+                if (producerCancelled) wire.Settle(ExchangeOutcome.ApplicationFailed);
             }
         }
         // A normal producer return with a write still in flight broke the

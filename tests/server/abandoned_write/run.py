@@ -1,4 +1,4 @@
-"""Check failure ordering on the current library and two private controls."""
+"""Check failure ordering on the current library and four private controls."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -36,7 +36,9 @@ def check(variant):
         app = work / "tests/library/csharp"
         (app / "Program.cs").write_text(DRIVER)
         source = work / "src/csharp/HttpResponseBody.cs"
-        if variant == "late":
+        if variant == "early":
+            instrument(source, [("producerCancelled = true;", "wire.Settle(ExchangeOutcome.ApplicationFailed);")])
+        elif variant == "late":
             text = source.read_text()
             start = text.index("        catch (OperationCanceledException error) when (input == null")
             end = text.index("        catch (Exception error)", start)
@@ -51,7 +53,7 @@ def check(variant):
             raise ValueError(build.stdout + build.stderr)
         result = subprocess.check_output(["dotnet", app / "bin/Release/net11.0/Checks.dll"], text=True, timeout=30)
     lines = result.splitlines()
-    expected = {"previous": 3, "all": 1, "late": 4, "current": 0}[variant]
+    expected = {"previous": 3, "all": 1, "late": 4, "early": 4, "current": 0}[variant]
     failures = [line for line in lines if not line.endswith(" ok")]
     if len(lines) != 13 or len(failures) != expected:
         raise ValueError(result)
@@ -64,6 +66,9 @@ def check(variant):
         for (cause, mode), line in zip(late, failures, strict=True):
             if not line.startswith(f"{cause} {mode} ") or not line.endswith("All: " + cause + "=1"):
                 raise ValueError(result)
+    if variant == "early" and any(not line.endswith("counted ApplicationFailed before write release")
+                                  for line in failures):
+        raise ValueError(result)
     if variant == "all" and not (failures[0].startswith("TransportFailed caught ") and
                                  failures[0].endswith("All: ApplicationFailed=1")):
         raise ValueError(result)
@@ -71,5 +76,5 @@ def check(variant):
 
 
 if __name__ == "__main__":
-    for name in ("current", "previous", "all", "late"):
+    for name in ("current", "previous", "all", "late", "early"):
         check(name)
