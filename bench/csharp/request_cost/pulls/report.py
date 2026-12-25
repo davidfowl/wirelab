@@ -7,10 +7,10 @@ from statistics import median
 from measure import BUILDS, GROUPS, OFFSETS, TRIALS, WIDTHS, read_counts, schedule
 
 
-def intervals(path):
+def intervals(path, builds=BUILDS):
     with path.open() as file:
         rows = csv.DictReader(file)
-        for group, tier, position, name in schedule():
+        for group, tier, position, name in schedule(builds):
             for trial in range(1, TRIALS[tier] + 1):
                 for offset in OFFSETS:
                     width = WIDTHS[(trial - 1 + offset) % 4]
@@ -34,10 +34,10 @@ def comparison(values):
     return ((clock + clock2 - signal - signal2) / 2, abs(signal - signal2), abs(clock - clock2))
 
 
-def extra_cost(cpu, pulls, width):
+def extra_cost(cpu, pulls, width, builds=BUILDS):
     """Within-process width differences, per additional data pull, in ns."""
     scale = 1000 / (pulls[width] - pulls[8192])
-    return [comparison([(cpu[g, b, width] - cpu[g, b, 8192]) * scale for b in BUILDS])
+    return [comparison([(cpu[g, b, width] - cpu[g, b, 8192]) * scale for b in builds])
             for g in range(1, GROUPS + 1)]
 
 
@@ -48,7 +48,7 @@ def describe(label, groups):
           f"   higher {sum(x > 0 for x in change)}/{GROUPS}   above both {above}/{GROUPS}")
 
 
-def summarize(rows, pulls, tier, last):
+def summarize(rows, pulls, tier, last, builds=BUILDS):
     by_process = {}
     active = set()
     collections = [0, 0, 0]
@@ -68,18 +68,18 @@ def summarize(rows, pulls, tier, last):
           f"  collections {collections}")
     cpu = {k: median(v) for k, v in by_process.items()}
     for width in WIDTHS:
-        pairs = [[cpu[g, name, width] for name in BUILDS] for g in range(1, GROUPS + 1)]
+        pairs = [[cpu[g, name, width] for name in builds] for g in range(1, GROUPS + 1)]
         label = f"{width} B" if width else "buffered"
         describe(f"{label} µs/request", [comparison(p) for p in pairs])
-        for i, name in enumerate(("signal", "clock")):
+        for i, name in enumerate(builds[:2]):
             managed = allocations[name, width]
             print(f"  {name:6} CPU {median((p[i]+p[i+2])/2 for p in pairs):7.3f}"
                   f"  bytes/request {min(managed):g}–{max(managed):g}")
     for width in (256, 1024):
-        groups = extra_cost(cpu, pulls, width)
+        groups = extra_cost(cpu, pulls, width, builds)
         describe(f"{width} B ns/extra pull", groups)
         if width == 256:
-            print("  group      change  signal gap   clock gap")
+            print(f"  group      change  {builds[0]} gap   {builds[1]} gap")
             for g, (change, signal, clock) in enumerate(groups, 1):
                 print(f"  {g:5} {change:11.3f} {signal:11.3f} {clock:11.3f}")
 

@@ -40,12 +40,12 @@ def instrument(root, name):
     path.write_text("#define COUNTS\n" + text)
     server = root / "src/csharp/Server.cs"
     source = server.read_text()
-    if name == "clock":
+    if "Stopwatch.GetElapsedTime(bodyStart)" in source:
         source = replace(source, "bodyStart = Stopwatch.GetTimestamp();",
                          "bodyStart = Stopwatch.GetTimestamp(); Counters.Starts++;")
         source = replace(source, "=> elapsed < limit;", "{ Counters.Elapsed++; return elapsed < limit; }")
     elif "Stopwatch." in source:
-        raise ValueError("Recheck clock sites in Signal")
+        raise ValueError("Recheck library clock sites")
     server.write_text(source + """
 public static class Counters
 {
@@ -58,9 +58,9 @@ public static class Counters
     shutil.copytree(root / PROBE / BIN, root / "out")
 
 
-def counts(work):
+def counts(work, builds=BUILDS):
     controls = work / "counts"
-    for name in ("signal", "clock"):
+    for name in builds[:2]:
         root = controls / name
         for path in (PROBE, Path("src/csharp")):
             source = work / ("base" if path == PROBE else name) / path
@@ -74,19 +74,23 @@ def counts(work):
             yield dict(build=name, **row)
 
 
-def read_counts(path):
+def read_counts(path, builds=BUILDS, expected_clock=None):
     with path.open() as file:
         rows = list(csv.DictReader(file))
     pulls = {}
-    expected = [(name, width) for name in ("signal", "clock") for width in WIDTHS]
+    expected = [(name, width) for name in builds[:2] for width in WIDTHS]
     for row, (name, width) in zip(rows, expected, strict=True):
         if (row["build"], int(row["width"]), int(row["requests"])) != (name, width, 16):
             raise ValueError(row)
         # 8 KiB transport reads. The head displaces the last few bytes
         # into one more read, whatever slice size the application chooses.
         data = 65536 // width + 1 if width else 0
-        elapsed = 2 * data + 2 if width else 1
-        counts = [data, int(bool(width)), 9, int(name == "clock"), elapsed if name == "clock" else 0]
+        if expected_clock is None:
+            starts = int(name == "clock")
+            elapsed = starts * (2 * data + 2 if width else 1)
+        else:
+            starts, elapsed = expected_clock(name, data)
+        counts = [data, int(bool(width)), 9, starts, elapsed]
         keys = ("data_pulls", "end_pulls", "transport_reads", "starts", "elapsed")
         if [int(row[key]) for key in keys] != [16 * n for n in counts]:
             raise ValueError(row)
@@ -94,15 +98,15 @@ def read_counts(path):
     return pulls
 
 
-def schedule():
+def schedule(builds=BUILDS):
     for group in range(1, GROUPS + 1):
         for tier in (("default", "off") if group % 2 else ("off", "default")):
             for position, offset in enumerate(OFFSETS, 1):
-                yield group, tier, position, BUILDS[(group - 1 + offset) % 4]
+                yield group, tier, position, builds[(group - 1 + offset) % 4]
 
 
-def samples(work):
-    for group, tier, position, name in schedule():
+def samples(work, builds=BUILDS):
+    for group, tier, position, name in schedule(builds):
         rows = launch(work, name.removesuffix("2"), tier, 16)
         if len(rows) != 4 * TRIALS[tier]:
             raise ValueError("Incomplete process")

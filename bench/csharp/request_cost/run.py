@@ -53,8 +53,8 @@ def prepare_probe(folder):
                             '    else RequestProbe.Run();'))
 
 
-def build(work, prepare=prepare_probe):
-    for name, revision in REVISIONS.items():
+def build(work, prepare=prepare_probe, revisions=REVISIONS):
+    for name, revision in revisions.items():
         root = work / name
         root.mkdir()
         paths = ["global.json", "src/csharp"]
@@ -73,11 +73,11 @@ def build(work, prepare=prepare_probe):
             shutil.copy(root / project / BIN / "Http11.dll", output)
         print(name, revision, digest(output / "Http11.dll"), flush=True)
     for file in ("AllocationProbe.dll", "AllocationProbe.runtimeconfig.json", "AllocationProbe.deps.json"):
-        hashes = {digest(work / n / "out" / file) for n in REVISIONS}
+        hashes = {digest(work / n / "out" / file) for n in revisions}
         if len(hashes) != 1:
             raise ValueError(f"Unexpected change to {file}")
         print(file, hashes.pop(), flush=True)
-    if len({digest(work / n / "out/Http11.dll") for n in REVISIONS}) != 3:
+    if len({digest(work / n / "out/Http11.dll") for n in revisions}) != 3:
         raise ValueError("Missing library variant")
 
 
