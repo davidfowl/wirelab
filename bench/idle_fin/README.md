@@ -44,3 +44,21 @@ The table shows two independently launched comparisons, each in before, after, a
 | 2 | Before | 1.012 | 19 | 1,128 | 79.7 | 20.8 |
 
 The changed build spent more server CPU per GET and had higher client p99 in three of four adjacent pairs. The baseline itself ranged from 58 to 173 µs/GET. The extra syscall is certain. Its cost needs a quieter run before attributing the differences or claiming parity. The [idle close results](../../tests/library/IDLE-FIN.md) measure a separate benefit.
+
+## Does the cost repeat?
+
+A [six-pair repeat](repeat.jsonl) used the same two binaries, 48 connections per trial and CPU affinity 2,4. Other compilers shared the quota on separate CPUs. Each build served 18,432 measured serial GETs. All six idle clients reused their connections in every trial.
+
+| Median | Original | Poll before refill |
+| --- | ---: | ---: |
+| Server CPU, µs/GET | 64.82 | 68.81 |
+| Client p99, ms | 1.58 | 2.47 |
+| RSS, KiB | 1,140 | 1,120 |
+| Idle CPU, ms | 4.10 | 1.47 |
+| Idle context switches | 20 | 20 |
+
+The poll build used more server CPU in three of six pairs. Its client p99 was higher in five. The measurement does not isolate the syscall cost, but it gives us a reason to keep this change on the branch. A follow-up should compare a wait that avoids the extra syscall for promptly arriving requests while retaining the same deadline and the buffered-successor controls.
+
+```sh
+taskset -c 2,4 python -m bench.idle_fin.run --before "$before" --after "$after" --pairs 6 --batches 48
+```
