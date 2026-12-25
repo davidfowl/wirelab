@@ -2481,3 +2481,9 @@ A length mismatch told us that a 16 MiB response was incomplete. It left out two
 The [observer](../conformance/shutdown.py) now records those times and the client ID. We checked it by deliberately holding all readers past grace. Reader 2 resumed at 1,110.4 ms and received only 4,014,080 bytes. A [separate trace of socket shutdown calls](../spec/SHUTDOWN.md#did-the-server-cancel-a-readable-writer-early) showed the server had already started interrupting connections. On a changed C# build that serialized the writers, reader 2 got just one byte.
 
 We kept the same body size and deadline. Twenty untraced and twenty traced repetitions of the original native Rattle schedule passed. We can now distinguish a late start from a short response observed before expiry. We cannot recover those timestamps for the [original failure](https://github.com/davidfowl/http11/issues/97).
+
+## 226 · Would Kestrel's and h11's CVEs have reached us?
+
+We [listed seven records](../evidence/cves/kestrel.md): six for Kestrel and one for h11. Five apply to our servers in full or in part, and each maps to a test we already have. The `Host` checks, the byte-by-byte chunk extension test, the chunk delimiter test and the close tests cover them. No issue was opened. We read the fixes at the pinned commits and ran none of the upstream tests.
+
+The Kestrel side is weak evidence. Its source names no CVE, so every Kestrel id and cause is from memory. We could not reach the Microsoft advisories. The causes of CVE-2025-55315 and CVE-2026-88092 are still unconfirmed, and the second is unknown to us. One thing we did not expect: the pinned Kestrel now refuses every chunk extension unless a switch is set. We accept valid ones.
