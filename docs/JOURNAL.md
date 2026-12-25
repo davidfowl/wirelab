@@ -2034,3 +2034,11 @@ We now pin [1.7.4](../tla/check.py), a fixed release from August 2024. Six of ou
 The older build also reports that a temporal property failed without naming it. Matching the shorter message alone would accept the wrong violation. Each such change must now also pass with the named property omitted, which leaves that property as the only cause.
 
 The recorded logs still name the build that produced them. We have not been able to rerun that build, and compared against the 1.8.0 build served on 24 December 2026 instead.
+
+## 170 · What if we measure the same build twice?
+
+The streaming request check in [entry 166](#166--did-the-handler-see-the-last-byte) cost more CPU in six of six pairs. We [repeated the experiment](../bench/csharp/request_cost/README.md) with two launches of the same binary in each group. With tiering disabled and one request per connection, only one of eight groups showed an increase after the cancellation change. That increase was 1.203 µs per request. The identical launches in the same group differed by 4.473 µs. The earlier result no longer supports attributing a slowdown to the extra check.
+
+Changing how many requests shared a connection clarified [entry 167](#167--which-happens-first-expiry-or-the-callback). The clock change added 16 managed bytes per request with a fresh connection and one byte per request with 16 requests. Both handlers showed the same 16-byte cost per connection.
+
+A separate [buffered case](https://github.com/davidfowl/http11/issues/24) went up in four of four groups with connection reuse and ordinary tiering. Only two increases exceeded the difference between identical launches. We need longer measurements to distinguish startup costs from steady-state CPU.
