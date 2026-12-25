@@ -150,13 +150,30 @@ sequenceDiagram
 
 [Admission.tla](../tla/Admission.tla) explores three competing decisions, including reads that fail and writes that finish. A decision using an old snapshot admits too much. Early return and failure to return a charge break accounting. With only the upper bound and eventual completion, the leaking server passes. See the [portable controls](../conformance#3-connect-an-implementation-to-a-proof) for assumptions and commands. The [socket checks](../tests/library/admission.py) exercise competing heads and paused producers in all three public libraries. Their interleavings are samples.
 
-These reservations apply to buffered handlers. The [streaming handlers](REQUEST-END.md) in all three libraries read into application memory and take no decoded-body reservation. Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A handler that outlives its deadline [keeps its charge](#what-if-the-handler-outlives-its-deadline). See the [four-upload measurements](../bench/UPLOADS.md).
+These reservations apply to buffered handlers. The [streaming handlers](REQUEST-END.md) in all three libraries read into application memory and take no decoded-body reservation. Each charge counts decoded content once. Copies, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A handler that outlives its deadline [keeps its charge](#what-if-the-handler-outlives-its-deadline). See the [four-upload measurements](../bench/UPLOADS.md).
 
 ### What if one process runs several listeners?
 
 A limit per listener is not a limit for the process. Two listeners with the 128 MiB default can reserve 256 MiB, and a host that serves each connection separately gets a new limit every time. A server may therefore accept a budget created by its host. The rule above is unchanged. `held` is now the sum over every server given that budget, so a charge on one listener can cause a 503 on another.
 
 Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C# and Blood implement this. [Rattle](https://github.com/davidfowl/http11/issues/30) still counts per `Server`.
+
+### Does returning the charge return the memory?
+
+The budget counts bytes a request may hold. It says nothing about what the process keeps afterwards. We sent a 16 MiB upload on each of 32 Blood connections, one at a time. The budget never held more than 16 MiB, but the process ended at 552 MiB and stayed there with every connection closed.
+
+It was not a leak. The Blood runtime raises an allocator setting so that freed blocks up to 32 MiB stay with the thread that used them. Every worker kept its largest upload. The library now reserves 34 MiB of address space once a buffered body passes 256 KiB. Blocks that large are mapped separately and go back when dropped, and only the pages that hold data use memory. The same uploads now end near 10 MiB.
+
+| Body | CPU per upload before | After |
+|---|---:|---:|
+| 200 KB | 33 µs | 33 µs |
+| 300 KB | 47 µs | 113 µs |
+| 1 MiB | 225 µs | 438 µs |
+| 16 MiB | 5.0 ms | 7.3 ms |
+
+These are medians of five short loopback runs on a shared machine. The kernel must supply fresh pages for each large body. The library cannot do this for a response body that the handler builds in memory. A worker keeps up to its largest one, so [stream](../src/blood/README.md) large responses. Setting `MALLOC_MMAP_THRESHOLD_=131072` for the process returns those too.
+
+The reservation is address space, so it counts against `ulimit -v` and against a host with strict overcommit (`vm.overcommit_memory=2`), 34 MiB for each large upload in progress. We have not tested either setting.
 
 ### What if the handler outlives its deadline?
 

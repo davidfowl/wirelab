@@ -67,6 +67,13 @@ priv fn body_in(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
     body_to(peer, mut rx, mut req, mut staged, until, false, |_bytes: [u8]| -> bool { false })?
 }
 
+priv fn stage(mut body: std.bytes.Bytes, bytes: [u8]) {
+    if body.len() + bytes.len > LARGE_BODY_BYTES && body.cap() < MAPPED_BODY_BYTES {
+        body.reserve(MAPPED_BODY_BYTES - body.len())
+    }
+    body.push_bytes(bytes)
+}
+
 priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut staged: std.bytes.Bytes, until: u64, streaming: bool, write: [u8] -> bool) -> u16 needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let scratch = std.bytes.Bytes.new()
     let remaining: u64 = req.max_body
@@ -96,7 +103,7 @@ priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
                 if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
                 if !write(rx.view_range(0, take)) { return 400 }
                 if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-            } else if req.capture { staged.push_bytes(rx.view_range(0, take)) } else if req.route == .Download {
+            } else if req.capture { stage(mut staged, rx.view_range(0, take)) } else if req.route == .Download {
                 std.sys.Stdio.write_out(rx.view_range(0, take))?
             } else if req.route == .Live {
                 scratch.clear()
