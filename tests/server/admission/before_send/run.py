@@ -99,6 +99,12 @@ def replay(root):
         progress.check_window(trace)
         peers = trace["clients"]
         events = [event for peer in peers for event in check_peer(peer, observed)]
+        for miss in result["misses"]:
+            peer = peers[miss["index"]]
+            number = miss["number"]
+            miss.update(port=peer["port"], send=peer["sends"][number],
+                        sent=peer["sent"][number - 1] if number <= len(peer["sent"]) else None,
+                        peek=peer["peeks"][number - 1] if observed else None)
         durations = [p["end"] - p["start"] for peer in peers for p in peer.get("peeks", [])]
         print(json.dumps(dict(name=name, events=events, samples=len(durations),
                               peek_ms=progress.distribution(durations), **result)))

@@ -2897,3 +2897,9 @@ The C# server built a UTF-16 list of trailer names, then encoded it into a respo
 [Lean](../lean/DeclarationAppend.lean) checks the offset arithmetic. The [compiled helper check](../spec/DECLARATIONS.md#what-counts-as-empty-in-a-shared-response-buffer) reads the actual separator bytes in the assembly. The caller still has to supply the right offset and select the right names. The [wire tests](../tests/library/response_trailers.py) cover repeated names, first spelling and both sides of the declaration limit, including when nothing will be sent.
 
 In [two BenchmarkDotNet runs](../bench/dotnet/trailers) the 4 KiB case fell from 17,264 to 536 managed bytes per request, equal to the control with the same request headers. Timing for a single name changed direction. The remaining allocation includes constructing the request given to the handler.
+
+## 281 · Was EOF visible before the send?
+
+A nonblocking read can establish that the client already saw EOF. In the [ordinary server control](../tests/server/admission/before_send) it did, just before the next GET and only 30.196 ms after the client verified a 200. A read that would block says less. The runtime can suspend the client before it records the return, and the server can close during that gap.
+
+Our first 16 launches passed. Reviewer `measure` reproduced the control in a second checkout at 69d8072 and saw three EOFs in 16 more launches under shared load. One client ran without a probe. Both other reads would have blocked, one inside a 37.796 ms observation window. We kept [both](../tests/server/admission/before_send/results/reviewer150.jsonl) [failures](../tests/server/admission/before_send/results/reviewer150b.jsonl) of the workload and the 76 follow-ups they prevented. The reviewer also showed that replay accepted an error number on a pending read and confirmed that 33a184a rejects it. No timing limit changed. The worker decisions remain unknown and #4 stays open.

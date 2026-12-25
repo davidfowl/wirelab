@@ -31,3 +31,16 @@ Each block uses the ordinary server with the same process meter. Run plain and o
 All peeks would have blocked. On a40e526 the longest observation fell inside a 91.808 ms pause. This window includes scheduling. The observer can perturb timing. Client process CPU includes the driver, while server counters include the runtime and meter. Aggregate worker wait cannot attribute a delay to a specific socket. These samples do not explain the six historical failures or close [#4](https://github.com/davidfowl/http11/issues/4).
 
 The client temporarily switches to nonblocking mode and restores its timeout. A pending read leaves open the possibility of a close before the send. A socket error may be consumed by the probe. Data, errors and EOF are reported separately and make the observed workload fail. The [replay](run.py) checks each sample between the preceding sleep (or first reply) and the attempt. It rejects EOF followed by a verified reply. This assumes one outstanding GET and no unsolicited responses. The published summaries and hashes identify launches. Full validation needs the raw capture directory.
+
+## Which sends still failed?
+
+Reviewer `measure` built the example in a second checkout at 69d8072. The control saw EOF before the send at a 30.243 ms pause. Both full runs failed. Other verification jobs shared this host, so these are observations under variable load. They cannot rank the two schedules.
+
+| Capture | Replies | EOF | Never attempted | Waiter range (ms) | Peeks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [First](results/reviewer150.jsonl) | 41,935 | 2 | 47 | 250.173–1,286.138 | 20,453 |
+| [Repeat](results/reviewer150b.jsonl) | 41,954 | 1 | 29 | 302.059–1,378.761 | 20,451 |
+
+All 16 waiters received replies. All three failed sends returned from sendall before the client observed EOF. Client 0 in the first shared plain run that failed paused 70.401 ms. There was no peek. Client 9 on separate CPUs paused 107.882 ms. Its nonblocking read would have blocked. The end of the observation window preceded the attempt by 521 ns. In the repeat, client 11 paused 88.993 ms including a 37.796 ms observation window. That read also would have blocked.
+
+The syscall occurs somewhere inside the observation window. A long window can include time after the kernel returned and before Python resumed. Neither the end timestamp nor a successful local write tells us whether the server had retired the socket. The summaries retain the last observation and both send timestamps on each miss. Both replays exit 1. The reviewer also got a green replay by adding a reset error number to a pending observation. The [regression](test_run.py) rejects this contradiction.
