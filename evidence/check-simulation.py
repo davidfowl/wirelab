@@ -20,6 +20,14 @@ CHANGES = {
     "time the connection by the system clock": (APPLICATION,
         "using var lifetime = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);",
         "using var lifetime = new CancellationTokenSource();", "still open"),
+    "time a head only from its first byte": (SERVER, "                timeout.CancelAfter(options.HeaderTimeout);\n                var line = await RequestLine(true);\n",
+        "                await Fill();\n                timeout.CancelAfter(options.HeaderTimeout);\n                var line = await RequestLine(false);\n",
+        "still open"),
+    "never time a handler": (APPLICATION, "                lifetime.CancelAfter(options.HandlerTimeout);\n", "", "was cancelled after"),
+    "never time a write": ("src/csharp/HttpResponseBody.cs", "        lifetime.CancelAfter(limit);\n", "", "a blocked reply was abandoned after"),
+    "answer a request line before its fields arrive": (SERVER, "                var line = await RequestLine(true);\n",
+        "                var line = await RequestLine(true);\n                if (line.Span.StartsWith(\"GET /1\"u8)) { await Write(\"HTTP/1.1 200 OK\\r\\nContent-Length: 1\\r\\n\\r\\n1\"); }\n",
+        "replies for"),
 }
 
 
@@ -40,13 +48,17 @@ def run(change):
                                cwd=copy / "tests/library/csharp", text=True, capture_output=True, timeout=300)
         if build.returncode:
             raise RuntimeError(build.stdout + build.stderr)
-        done = subprocess.run(["dotnet", str(copy / "tests/library/csharp/bin/Release/net11.0/Checks.dll"), "simulation", "500"],
-                              text=True, capture_output=True, timeout=120)
+        checks = str(copy / "tests/library/csharp/bin/Release/net11.0/Checks.dll")
+        done = subprocess.run(["dotnet", checks, "simulation", "500"], text=True, capture_output=True, timeout=120)
+        if done.returncode == 0:
+            first = done.stdout
+            done = subprocess.run(["dotnet", checks, "schedule", "5000"], text=True, capture_output=True, timeout=120)
+            done.stdout = first + done.stdout
     if not edit:
         assert done.returncode == 0, done.stderr
         return done.stdout.strip()
     assert done.returncode == 1 and edit[3] in done.stderr, f"{change}: {done.returncode} {done.stderr} {done.stdout}"
-    return f"caught {change}: {done.stderr.strip()}"
+    return f"caught {change}: {done.stderr.strip().splitlines()[0][:200]}"
 
 
 with ThreadPoolExecutor(2) as pool:
