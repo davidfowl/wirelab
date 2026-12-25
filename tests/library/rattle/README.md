@@ -62,3 +62,38 @@ The [447427d fixture and driver](https://github.com/davidfowl/http11/tree/447427
 |---|---:|---|
 | After refill | 0/45 | `022be03e8e2cc0289498b1ce44580ac87e7e62a7cde9e3c584af437bfcb1344b` |
 | Before refill | 22/45 | `5aa183deea425571f60b4108dce5441526672c0b21c767a1bb05263b33f3276a` |
+
+## Which upload operation failed?
+
+[Issue #111](https://github.com/davidfowl/http11/issues/111) started with one buffered upload that reported `TransportFailed` when we expected `BodyTimeout`. The client sent `ab` of a four-byte body and waited. The original run at e73c938 has no record of the operation, error number or remaining time. We cannot recover its cause.
+
+After the native build above, run the [driver](../../../evidence/check-rattle-errors.py) on Linux. Choose a new directory for the pair of executables.
+
+```sh
+python evidence/check-rattle-errors.py --keep "$dir"
+python evidence/check-rattle-errors.py --replay "$dir"
+```
+
+[The fixture](read_errors.rs) repeats that split in buffered mode, a handler read and a handler drain. The second timeout setup or second read fails with Linux `EAGAIN`, `EINTR`, `ETIMEDOUT` or `EIO`. For each error the same [local rule](../../../spec/TEARDOWN.md#is-a-socket-error-enough-to-identify-a-body-timeout) applies.
+
+| Failed operation | 299,999,999 ns | 300,000,000 ns | 300,000,001 ns |
+|---|---|---|---|
+| Set socket timeout | TransportFailed | TransportFailed | TransportFailed |
+| Read body | TransportFailed | BodyTimeout | BodyTimeout |
+
+The private build records the operation, raw error, limit, elapsed time and remaining time in nanoseconds. A read uses the [reader's own decision sample](../../../src/rattle/src/phase.rs#L119-L148). A setup failure returns immediately in the library. Only the diagnostic build samples the clock then, for observation alone.
+
+We keep the current interruption policy. The idle probe can retry before it has accepted a byte. The [body reader](../../../src/rattle/src/request_body.rs#L39-L61) can already have consumed part of a framing line. Retrying a failed body operation there could lose that prefix. A future low-level retry would have to preserve the framing state and original deadline. The fixture checks that failure is final, the server emits one outcome and the handler cannot turn a failed upload into a successful response or reuse the connection.
+
+### Recorded failure checks
+
+The [4d55cfc driver and fixture](https://github.com/davidfowl/http11/tree/4d55cfc/tests/library/rattle) used a previously audited build graph and existing native dependencies. Both library and test entry point were rebuilt on Linux x86-64. Both passed Rattle's theorem and verdict stages.
+
+| Post-read deadline check | Wrong outcomes | Verdict SHA-256 |
+|---|---:|---|
+| Every read | 0/72 | `6d040f55255cd8e467ece67ad47d43f513f4a2d4261093166afd851724a59bae` |
+| Successful reads only | 24/72 | `eb48c0f677479ee3c37c2310fa536da2f0a6f5b2734c02bc8acefa65b4ca892b` |
+
+The altered reader missed every failed read at or after expiry. The first disagreement was a buffered read with error 11 at exactly 300 ms. The native clock proof still holds because the calculation of time remaining is unchanged. The test checks what the reader does with that value.
+
+On replay, the original diagnostic build also ran two real loopback uploads. Linux returned error 11 from the read at 318,321,041 ns buffered and 312,333,396 ns streaming. Both reported `BodyTimeout`. The driver prints the first trace even on failure. These timings are observations on one host. Separately the uninstrumented adapter (`e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`) passed the 124 schedules in `tests.library.outcomes`.

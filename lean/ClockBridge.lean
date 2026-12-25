@@ -52,6 +52,34 @@ theorem needCompletion (limit before : Nat) (live : before < limit) :
   have tie := (correct (limit - before)).mp immediate
   omega
 
+-- A live pre-check allowed setup to start. Setup failure ends the operation
+-- immediately. Only a completed read can fail the post-read deadline check.
+inductive FailedAt where
+  | setup
+  | read
+
+def reportsTimeout (op : FailedAt) (left : Nat) : Prop :=
+  op = .read ∧ left = 0
+
+theorem failureAgreement (limit : Nat) (positive : 0 < limit) (fits : limit < 2^64)
+    (op : FailedAt) (gaps : List Nat) (result : Nat)
+    (checked : clockSpec limit (min gaps.sum (2^64 - 1)) result) :
+    reportsTimeout op result ↔ op = .read ∧ PhaseClock.remaining limit gaps = none := by
+  rw [← (agreement limit positive fits gaps result).mp checked]
+  cases result <;> simp [reportsTimeout, admit]
+
+-- At equality, even the exact elapsed time and errno together cannot
+-- identify the outcome without knowing which operation failed.
+theorem operationMatters (limit errno : Nat) :
+    ¬ ∃ classify : Nat → Nat → Bool, ∀ op : FailedAt, ∀ elapsed : Nat,
+      (classify errno elapsed = true ↔ op = .read ∧ limit ≤ elapsed) := by
+  rintro ⟨classify, correct⟩
+  have yes := (correct .read limit).mpr ⟨rfl, Nat.le_refl _⟩
+  have no := (correct .setup limit).mp yes
+  cases no.1
+
+#print axioms failureAgreement
+#print axioms operationMatters
 #print axioms staleSample
 #print axioms needCompletion
 #print axioms unique

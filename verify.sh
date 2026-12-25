@@ -79,6 +79,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-rattle-read.py
+  python -u evidence/check-rattle-errors.py
   python -u evidence/check-refill.py
   python -u verification/head_refill.py
   python -u evidence/check-native-grant.py --outbound
@@ -132,6 +133,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
+  python -u tests/server/simulation/listener.py --controls
   python -u evidence/check-simulation.py
   python -u evidence/check-request-deadline.py
   python -u evidence/check-read-publication.py

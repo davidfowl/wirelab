@@ -2627,3 +2627,15 @@ The [admission proof](../lean/BloodEarlyHints.lean) now distinguishes refusal, s
 The same legacy GET that found Blood sending a 103 passed on C#. With one slot, the old C# loop ran both continuations and sent a 200. It had skipped the entire budget check along with the hint. Now both protocols use [one loop](../src/csharp/Application.cs) and skip only the write and flush for a legacy peer. The second proposal at a one-slot limit ends in a closing 500.
 
 [The test](../tests/library/csharp/EarlyHintsChecks.cs) now supplies the application's own clock through ServerOptions. We can leave timers pending and still distinguish one tick early from equality. We can also fire the write timer while a continuation holds a three-byte request. The connection ends without writing the late reply, and the reservation returns only after the continuation finishes. [Restoring the old loop or restarting the final deadline](../evidence/check-early-hints.py) fails the corresponding check.
+
+## 246 · A full listener with nobody waiting
+
+Filling every slot is only half of [the test](../spec/SIMULATION.md). One poll passes with no queued client. The idle peer must stay. Then a client arrives and the next poll must make room for it while an admitted upload keeps its slot. Checking only the new GET would let a server that retires idle peers on every poll pass.
+
+The first switch and hint schedules sometimes waited for a flush that had already written every byte. The scripted stream inherited a flush that queued work on the real thread pool. Giving the simulated flush an explicit completion made it possible to count what reached each callback. We ran 5,000 seeds each for interim replies, duplex and switches twice with identical coverage counts. A separate 10,000 listener schedules admitted 45,002 peers. The four altered listeners and seven altered exchanges each failed the intended rule. These tests control the order of selected events on one thread. They leave real thread races and kernel behavior to separate checks.
+
+## 247 · Which operation failed?
+
+A buffered upload once reported a transport failure when we expected a body timeout. We had recorded only the final outcome. Even an error number and a timestamp would have left a question open. At the deadline, failing to set a socket timeout and failing to read can produce the same error. Our [policy](../spec/TEARDOWN.md#is-a-socket-error-enough-to-identify-a-body-timeout) gives them different outcomes.
+
+Lean proved why the operation matters. The [native test](../tests/library/rattle/README.md#which-upload-operation-failed) now captures it before the reader can replace the original error. Applying the deadline only to successful reads passed the native proof stages and failed 24 of 72 schedules. We kept the server behavior unchanged. The original observation still has no trace.
