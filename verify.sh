@@ -41,6 +41,7 @@ bash evidence/check-calendar.sh "${1:-native}"
 bash evidence/check-ranges.sh
 bash evidence/check-port.sh
 python evidence/case_index.py --check
+python -u evidence/cve_matrix.py --check
 python evidence/check-switch-screen.py
 python tools/generate.py
 bash verification/prove.sh

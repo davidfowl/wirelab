@@ -38,6 +38,9 @@ def render(index, base="../"):
         "The " + link("index", "evidence/case-index.json") + " records sources, versions, proof scope and mutations. "
         "A dash means the index has no evidence for that column. Records can come from different builds.",
         "",
+        "The " + link("server matrix", "evidence/CVE-MATRIX.md") + " says which of the C#, Blood and Rattle "
+        "servers passed each regression, and whether the test used the fixture or the public library.",
+        "",
         "| Case and component | Regression | Control | Lean | Rattle component | TLA+ | Evidence |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
