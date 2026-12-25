@@ -26,6 +26,14 @@ Buffered handlers build the full body in `Response.body`. The [writer](applicati
 
 One `write_timeout_ms` deadline covers short writes, the final chunk and the host flush for a response. A host callback must cooperate with cancellation. If the last write or flush returns at or after the deadline, the server closes without dispatching a buffered successor. Bytes already sent can still reach the peer. Run `tests/library/blood/checks --response-writes` after building the [test application](../../tests/library/blood/response_writes.blood) to exercise short writes across chunk boundaries, interrupted output and both deadline checks with a virtual clock.
 
+## Address limits
+
+`ServerOptions.max_connections_per_address` defaults to zero. With a nonzero cap, one [listener](shutdown.blood) counts accepted connections from each IPv4 address or IPv6 /64. IPv4-mapped IPv6 shares the IPv4 count. The listener holds the reservation through keep-alive, protocol handoff and drain, then releases it on close. Excess clients get one nonblocking attempt to send 503 and an immediate close. The peer may see only the close. A locked vector holds one address per worker. Admission scans at most `workers` entries. The disabled path skips address lookup and the scan.
+
+For a limit, supply [`wire.PeerAddress`](address.blood) and use `RequestBodyBudget.listen_with_addresses` or `listen_with_addresses_gracefully`. Pass `.None` to bind or `.Some(move fd)` to adopt a dedicated descriptor. The existing listener entry points reject a nonzero limit with `EINVAL` before serving. A host using `ServerProtocol.serve_connection` owns admission itself.
+
+The [POSIX example](../../examples/blood#limit-simultaneous-connections-per-address) provides the trusted lookup. The provider must read the actual peer address without retaining, closing or modifying the descriptor. A failed lookup refuses that connection. A proxy's address is shared by its clients. A forwarded header never overrides the socket identity.
+
 ## Sending Early Hints
 
 Use [`Response.early_hints`](early_hints.blood) when a page can name a resource before the final representation is ready. A call adds one Link field. Two calls on the same response add two fields to one 103. To send a second section later, call it on the fresh response in `after_hints`.

@@ -1,7 +1,11 @@
 using Http11;
 using System.Net.Sockets;
 
-var options = new ServerOptions { Port = args.Length == 0 ? 8080 : int.Parse(args[0]) };
+var options = new ServerOptions
+{
+    Port = args.Length == 0 ? 8080 : int.Parse(args[0]),
+    MaxConnectionsPerAddress = args.Length < 2 ? 0 : int.Parse(args[1])
+};
 
 try
 {

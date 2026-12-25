@@ -30,13 +30,13 @@ def port_lock(port):
         yield
 
 @contextlib.contextmanager
-def server(cmd,port):
-    with port_lock(port), _running(cmd,port) as proc:
+def server(cmd,port, *, env=None, stderr=None):
+    with port_lock(port), _running(cmd,port, env=env, stderr=stderr) as proc:
         yield proc
 
 @contextlib.contextmanager
-def _running(cmd,port):
-    proc = subprocess.Popen(cmd)
+def _running(cmd,port, *, env=None, stderr=None):
+    proc = subprocess.Popen(cmd, env=env, stderr=stderr)
     try:
         for _ in range(150):
             if proc.poll() is not None:

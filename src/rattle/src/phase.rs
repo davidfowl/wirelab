@@ -1,7 +1,7 @@
 //! Bound simultaneous connection owners and the lifetime of each read phase.
 //! The connection owns read-ahead, including any bytes for a successor.
 use std::io::{self, BufRead, BufReader, Read};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv6Addr, TcpListener, TcpStream};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -322,6 +322,60 @@ impl Door {
     }
 }
 
+// Local listener admission policy (#112, spec/CONNECTIONS.md). The peer
+// comes from accept, before waiting for a head or evicting an idle client.
+// A key lives only while at least one worker holds a connection for it.
+pub(super) struct AddressLimit {
+    limit: usize,
+    counts: Mutex<std::collections::HashMap<IpAddr, usize>>,
+}
+
+pub(super) struct AddressLease<'a> {
+    owner: &'a AddressLimit,
+    key: IpAddr,
+}
+
+impl AddressLimit {
+    pub(super) fn new(limit: usize) -> Self {
+        Self { limit, counts: Mutex::new(std::collections::HashMap::new()) }
+    }
+
+    fn reserve(&self, ip: IpAddr) -> Option<AddressLease<'_>> {
+        if self.limit == 0 { return Some(AddressLease { owner: self, key: ip }); }
+        // Canonicalize mapped IPv4 before grouping native IPv6 by /64.
+        let key = match ip.to_canonical() {
+            IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
+            v4 => v4,
+        };
+        let mut counts = self.counts.lock().unwrap();
+        let count = counts.entry(key).or_insert(0);
+        if *count >= self.limit { return None; }
+        *count += 1;
+        Some(AddressLease { owner: self, key })
+    }
+
+    pub(super) fn admit(&self, ip: IpAddr, mut peer: &TcpStream) -> Option<AddressLease<'_>> {
+        if let Some(lease) = self.reserve(ip) { return Some(lease); }
+        // Match nginx's default limit_conn status. One nonblocking attempt,
+        // outside the accounting lock. Never wait for the peer to read.
+        if peer.set_nonblocking(true).is_ok() {
+            let _ = std::io::Write::write(&mut peer,
+                b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        }
+        None
+    }
+}
+
+impl Drop for AddressLease<'_> {
+    fn drop(&mut self) {
+        if self.owner.limit == 0 { return; }
+        let mut counts = self.owner.counts.lock().unwrap();
+        let count = counts.get_mut(&self.key).unwrap();
+        *count -= 1;
+        if *count == 0 { counts.remove(&self.key); }
+    }
+}
+
 // RFC 9112 §9.3.2 orders replies on one connection. An idle keep-alive
 // occupies a single slot. At capacity one worker holds a new peer and the
 // listener queues the rest.
@@ -329,6 +383,7 @@ impl Door {
 pub fn serve(
     listener: &TcpListener,
     slots: usize,
+    addresses: &AddressLimit,
     retry_delay: Duration,
     handler: impl Fn(TcpStream, &Slot<'_>) -> Option<()> + Sync,
 ) -> io::Result<()> {
@@ -345,7 +400,8 @@ pub fn serve(
     };
     let run = |index: usize| while door.ready(index, &|| false) {
         match listener.accept() {
-            Ok((socket, _)) => {
+            Ok((socket, peer)) => {
+                let Some(lease) = addresses.admit(peer.ip(), &socket) else { continue; };
                 if !door.enter(&kick, &|| false) { continue; }
                 // Without the second descriptor the connection is still
                 // served. It cannot be closed early for another client.
@@ -356,6 +412,7 @@ pub fn serve(
                     peers[index] = None;
                     door.clear(index);
                 }
+                drop(lease);
                 door.leave();
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -417,4 +474,51 @@ fn worker_startup_is_atomic() {
     assert_eq!(calls.load(Ordering::Relaxed), 0);
     start_workers(2, || Ok(std::thread::Builder::new()), |_| run(), run).unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn address_limit_groups_and_reclaims_keys() {
+    let limits = AddressLimit::new(1);
+    let ipv4 = "192.0.2.1".parse().unwrap();
+    let mapped = "::ffff:192.0.2.1".parse().unwrap();
+    let native = "2001:db8:1:2::1".parse().unwrap();
+    let same_prefix = "2001:db8:1:2:ffff::2".parse().unwrap();
+    let other_prefix = "2001:db8:1:3::1".parse().unwrap();
+    {
+        let one = limits.reserve(ipv4).unwrap();
+        assert!(limits.reserve(mapped).is_none());
+        let _two = limits.reserve(native).unwrap();
+        assert!(limits.reserve(same_prefix).is_none());
+        let _three = limits.reserve(other_prefix).unwrap();
+        drop(one);
+        let _replacement = limits.reserve(mapped).unwrap();
+        assert!(limits.reserve(ipv4).is_none());
+    }
+    assert!(limits.counts.lock().unwrap().is_empty());
+    let disabled = AddressLimit::new(0);
+    let _a = disabled.reserve(ipv4).unwrap();
+    let _b = disabled.reserve(ipv4).unwrap();
+    assert!(disabled.counts.lock().unwrap().is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn address_limit_admits_only_the_configured_number() {
+    let limits = AddressLimit::new(2);
+    let attempted = std::sync::Barrier::new(8);
+    let ip = "127.0.0.1".parse().unwrap();
+    std::thread::scope(|scope| {
+        let mut threads = Vec::new();
+        for _ in 0..8 {
+            threads.push(scope.spawn(|| {
+                let lease = limits.reserve(ip);
+                attempted.wait();
+                lease.is_some()
+            }));
+        }
+        let admitted = threads.into_iter().map(|t| usize::from(t.join().unwrap())).sum::<usize>();
+        assert_eq!(admitted, 2);
+    });
+    assert!(limits.counts.lock().unwrap().is_empty());
 }

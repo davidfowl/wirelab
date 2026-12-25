@@ -29,9 +29,83 @@ The last GET matters. Closing A to make room for B would look like progress if t
 A slot covers a connection from acceptance through teardown, including idle reads. The TCP listen backlog can hold pending connections outside this count. A successful handshake alone says nothing about HTTP progress.
 
 * **Bound.** Never serve more than the configured number of simultaneous connections.
-* **Progress.** For one waiting client with a complete valid request that fits the available body budget, if a slot is available or becomes available, the listener must eventually accept, dispatch and finish the response without requiring another client's release. Assume a functioning transport, runnable workers that receive CPU time, a terminating handler and a client that reads. No other clients compete for the free slot in this scenario.
-* **At capacity.** A new request waits while every slot is serving one. If a connection is only waiting for its next request, all three listeners [close it](#what-if-idle-clients-hold-every-slot) and give the slot to the new client. In the older capacity test one occupied slot is released and the queued request must finish while the remaining clients stay connected.
+* **Progress.** For one waiting client eligible under the address policy with a complete valid request that fits the available body budget, if a slot is available or becomes available, the listener must eventually accept, dispatch and finish the response without requiring another client's release. Assume a functioning transport, runnable workers that receive CPU time, a terminating handler and a client that reads. No other clients compete for the free slot in this scenario.
+* **At capacity.** A new request can wait while every slot is serving one. The address policy starts at accept, after any time in the listen backlog. If a connection is only waiting for its next request, all three listeners [close it](#what-if-idle-clients-hold-every-slot) and give the slot to the new client. In the older capacity test one occupied slot is released and the queued request must finish while the remaining clients stay connected.
 * **Application state.** One connection owns its parser and buffers. Distinct connections may enter the handler concurrently. In the comparison store, once a PUT succeeds, a later GET on another connection must see the new bytes in the absence of intervening writes. The application owns synchronization. No store lock spans socket I/O.
+
+## Can one address take all the slots?
+
+Suppose a listener has eight slots and an address limit of two. A has a keep-alive connection and an upload in progress. B has no connection yet.
+
+```mermaid
+sequenceDiagram
+    participant A as Address A
+    participant L as Listener
+    participant B as Address B
+    A->>L: First GET, keep socket open
+    L-->>A: 200
+    A->>L: Second connection, begin upload
+    L-->>A: 100 Continue
+    A->>L: Third TCP connection, no HTTP bytes
+    L-->>A: 503 and close third socket
+    B->>L: GET on new connection
+    L-->>B: 200
+    A->>L: Finish upload on second socket
+    L-->>A: 200
+```
+
+A single global limit of two would keep the bound and refuse B. Counting only active requests would let A keep opening idle connections. Both choices miss a requirement.
+
+**Local policy.** [RFC 9112 §9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.4) leaves the number of simultaneous connections to deployments. Set `MaxConnectionsPerAddress` in [C#](../src/csharp/ServerOptions.cs) or `max_connections_per_address` in [Blood](../src/blood/README.md) and [Rattle](../src/rattle/README.md). Zero disables the limit. In Blood use the address-aware listener with a host peer lookup. Each hello example takes `PORT [LIMIT]`.
+
+1. Count per listener, using the TCP peer alone. Ignore the port and HTTP fields. Fold IPv4-mapped IPv6 into the matching IPv4 key. Group other IPv6 addresses by the high 64 bits. Keep address families distinct.
+2. When a listener accepts a socket with a known key, claim one place atomically if its current count is below the enabled limit. Never wait for an HTTP byte before deciding. For a socket over the limit, attempt one nonblocking [503](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) with `Connection: close` and zero content length, then dispose of it. An unread request or a write failure can mean the peer sees a reset or only part of that reply. No handler runs.
+3. Hold the place from admission through teardown, including the first head, all requests, time between requests and the final drain. Release once even on error. A request on the same socket needs no second place. No other key loses its allowance.
+
+**Deployment boundary.** Choose a positive limit below the global slot count if other addresses need room. A shared proxy or NAT can make many users look like one peer. Leave the default off behind a proxy and enforce a client limit where the actual peer is visible. Separate listeners and overlapping generations have separate counts. Caller-supplied connections require admission at their host. A full listen queue, many distinct keys and unfair scheduling can still delay a new client. In C# and Blood a queued connection can trigger ordinary idle retirement before the listener knows its address. Rattle's extra accept worker checks the address before asking for an idle slot.
+
+**Comparison.** nginx [registers its check in preaccess](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L766-L772). It [counts by a configured key in a shared zone](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L196-L290) and [defaults to 503](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L564-L570). We match that status. Our earlier check includes connections waiting for their first header. nginx can share accounting across processes and configure keys by deployment.
+
+### Which errors can a proof of the bound miss?
+
+A listener that always says no never exceeds its limit. The first [model](https://github.com/davidfowl/http11/blob/fcb3694/tla/AddressLimit.tla) required that B get in when A filled its own allowance. An independent replay found a server that still passed. It refused **every** connection from A. A reviewer changed the rule to check each refusal at the instant of the decision. At that instant the listener must already hold at least the limit for **that** key.
+
+| Deliberate change | What detects it |
+|---|---|
+| Use the count observed before a competing accept | `Bound` sees three owners for A |
+| Release before drain or forget to release on error | `Accounting` compares charges to live sockets |
+| Use a global cap or refuse A unconditionally | `Eligible` requires a reason for every refusal. Both changes pass when that property is removed. |
+
+[TLC](../tla/AddressLimit.tla) explored 1,215 distinct states for three A peers, one B peer, a cap of two and enough global slots. The unaltered model passed safety, deadlock and completion checks. Every peer attempts once. Weak fairness of the combined work action suffices because each action advances a peer toward a terminal state. This assumes even stalled peers eventually close. It establishes no time bound or fairness under continuous arrivals.
+
+[Lean](../lean/AddressLimit.lean) checks that the counters agree with a list of live keys for arbitrary admission and release orders. Closing one restores room for its key. Changing one count preserves all other counts. Correct key selection, atomic check and increment, release exactly once and the actual socket lifetime are assumptions. Neither Lean nor the Rattle theorem stage verifies the whole listener.
+
+### How to reproduce the address checks
+
+Build the [examples](../examples) and the native Rattle targets as in [verify.sh](../verify.sh). From the repository root on Linux run
+
+```sh
+source env.sh
+python -m tests.library.address_limit
+python evidence/check-address-limit.py
+python tests/server/simulation/listener.py --count 1000
+(cd src/blood && blood test -k "address quota")
+lean lean/AddressLimit.lean
+python conformance/check.py --tlc ../scratch/tla2tools.jar
+```
+
+The [shared test](../tests/library/address_limit.py) uses two loopback sources and the sequence above, then closes one socket and checks that exactly one place returns. Six competing connections to an otherwise free address must yield two usable winners. Omitting the option and setting it to zero must both admit a third connection. The [C# schedule](../tests/server/simulation/ListenerSchedules.cs) separately checks refusal before any read, IPv4-mapped peers, the /64 boundary and the final drain. IPv6 grouping was exercised with synthetic addresses. The live clients used IPv4.
+
+The [altered builds](../evidence/check-address-limit.py) admitted a third connection by moving the threshold by one in C# and Blood and bypassing refusal in native Rattle. The test requires an actual 200 for that third client to count a detection. All three changes were detected. The native Rattle run reused audited build actions and existing dependencies. The original and altered Rattle pair used [ec09e43](https://github.com/davidfowl/http11/commit/ec09e43). After merging [Early Hints](EARLY-HINTS.md), the updated Rattle example passed the address and consumer tests again. These SHA-256 values identify the tested builds.
+
+| Artifact | SHA-256 |
+|---|---|
+| C# Example.dll | `251fe25bcb36aca11f36b8707c7a7dfd1b72a78ca077e8943aa48b1e5e5ced69` |
+| C# Http11.dll | `87908c11440eb8e886c396aaa1e874564e4353f6ad1d47b09495f6565773c7ba` |
+| Blood hello | `d83f2731197ee8588297b73dc2a6078b5bf49d813ed9240803dac07a33fb8ca9` |
+| Rattle hello before Early Hints | `ae074a9a151d751a4e6453e748e2b910ab40741f2b50e94942bc459d8e25e17d` |
+| Rattle hello without refusal | `ef6996452935398f037a383c8d28d1797518b653607d623351b3cc4401c3df41` |
+| Rattle hello at [a2efb3a](https://github.com/davidfowl/http11/commit/a2efb3a) | `0c815c6afbe48a272ca0a897713fd75898f9e960bcc64edc5e57638b599f473e` |
 
 ## What do production servers bound by default?
 
@@ -103,6 +177,43 @@ What this does not solve:
 * **Busy clients on every slot keep it.** In the test the new client waited until they finished.
 * **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
+
+### Where did the second go?
+
+The C# idle test fills 128 slots with clients that have finished a GET. It then gives a new client **less than one second** from starting its connection to reading the complete, correct response. This is our service target under [RFC 9112 §9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.4). One [run took 1.1 seconds](https://github.com/davidfowl/http11/issues/114). We had only the total time. We cannot recover where that run spent it.
+
+Suppose two clients in separate runs both finish connecting at tick 1, the server accepts at tick 7 and the complete reply arrives at tick 9. At tick 5 was the slot still occupied?
+
+| Event | Slot still held | Slot already free |
+|---|---:|---:|
+| Watcher sees a queued socket | 2 | 2 |
+| Watcher selects the old peer for retirement | 3 | 3 |
+| Old slot released | **6** | **4** |
+| Replacement accepted | 7 | 7 |
+
+[Lean](../lean/AdmissionTimeline.lean) proves that no rule using just the start, connect, accept and receipt timestamps and a budget can distinguish the two cases. The missing observation is **release of the slot that actually accepted the new peer**. In a batch of 16 retired sockets the first slot selected, the first slot released and the eventual owner can all differ.
+
+The [private test build](../tests/server/admission/probe.py) records the watcher poll, successful retirement decision, release, accept and response call on Linux. The [observer](../tests/library/admission_timeline.py) joins the client's source port to the server's accept, checks that the same slot released the retired peer, then orders events by monotonic nanoseconds. A positive poll is when the watcher saw a queued socket. The kernel might have queued it earlier. In the third run below, the server observed it at 16.6 ms but the client returned from connect at 39.5 ms.
+
+| Wait inserted | Queue observed | Retirement | Release | Accept | Server response returned | Client verified reply | Pending at 1 s |
+|---|---:|---:|---:|---:|---:|---:|---|
+| None | 32.6 | 204.3 | 228.8 | 230.4 | 234.5 | 242.1 | None |
+| Before retirement | 0.4 | 1299.8 | 1311.5 | 1311.9 | 1315.2 | 1318.7 | Retirement |
+| After release | 16.6 | 207.8 | 381.0 | 1630.8 | 1637.0 | 1654.0 | Accept |
+| Before client read | 83.3 | 132.9 | 215.8 | 223.2 | 237.3 | 1259.5 | Client receipt |
+
+Times are milliseconds from the start of connect in one Linux run. Each control adds 1,250 ms. Delaying the client alone missed the target despite a completed server write. A client can also receive a reply before the server logs the write continuation. Lean therefore uses the start of response handling as the last required server marker. `agreement` relates the first pending event to elapsed intervals for every ordered trace. A release at the deadline counts as completed. A final receipt at the deadline misses the strict target.
+
+Run from the repository root with .NET 11 and Lean installed. Choose a new output directory.
+
+```sh
+source env.sh
+python -m unittest tests.library.test_admission_timeline
+python -m tests.library.admission_timeline --keep ../scratch/admission
+python -m tests.library.admission_timeline --replay ../scratch/admission/*.json
+```
+
+The test stops on a real miss and retains the first trace. Replay checks the JSON against the sibling server log and instantiates the theorem on the integer timestamps. A successful replay certifies the interval calculation even when the target was missed. The clock source, placement of the probes, single queued client and socket identities are assumptions. Instrumentation changes scheduling. The ordinary [idle test](../tests/library/idle_slots.py) also records client timings on a miss and leaves the server unchanged. Its separate [busy-client EOF](https://github.com/davidfowl/http11/issues/115) needs a different trace.
 
 ## What if the client stops reading?
 

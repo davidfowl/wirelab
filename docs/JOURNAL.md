@@ -2646,7 +2646,25 @@ It can now. `Response::early_hints(link, next)` writes a 103 with that Link, flu
 
 Pointing that observer at HTTP/1.0 found Blood sending both 103s to such a client. [#110](https://github.com/davidfowl/http11/issues/110) recorded it, and Blood and then C# changed their rule while this work was open: a dropped hint still spends a slot. Rattle follows the newer rule, and all three now give the same bytes apart from the date. Not done for Rattle: no Lean model of its hint loop, no virtual clock (the budget case waits in real time), and the altered builds use rustc, so only the unaltered build has a native verdict.
 
-## 249 · What do the three disagree on?
+## 249 · Everyone gets refused and the proof passes
+
+We set the connection limit to two per address. When A holds two connections, can B get in? A single global cap fails this test. Requiring B to succeed still left a gap. An independent reviewer changed the model to reject every connection from A. The first model passed all 135 reachable states of that change.
+
+The [new rule](../spec/CONNECTIONS.md#which-errors-can-a-proof-of-the-bound-miss) asks whether a refusal was justified by the live sockets for that key when the listener decided. It catches the blanket refusal on the sixth state generated. Removing that rule lets both mistakes through. This is why the [socket test](../tests/library/address_limit.py) checks that A gets both places, B makes progress, the original sockets still work and a closed place becomes usable again.
+
+The identity comes from the socket before any HTTP fields arrive. Blood needed a host service to supply it. The example grants the single POSIX call it uses. Behind a proxy the address can belong to the proxy, so the limit is off by default. We still need load measurements across many addresses and overlapping listener generations.
+
+An existing C# idle-slot check with the option disabled took 1.1 seconds against a one-second target. Three fresh runs on each side of the change passed. Subsequent full idle-slot runs on all three listeners also passed. We cannot tell where the first run spent that second. [#114](https://github.com/davidfowl/http11/issues/114) preserves the observation, comparison and missing measurements.
+
+## 250 · The first available slot may belong to somebody else
+
+One [C# admission](../spec/CONNECTIONS.md#where-did-the-second-go) took 1.1 seconds. The client had recorded only the total. In a later trace the watcher selected slot 1 first but the waiting client arrived on slot 4. Following the earliest retirement would have measured the wrong worker.
+
+We now match the port and slot and check the resulting interval in Lean. Moving a 1,250 ms pause from before retirement to after release changed the pending event at the deadline. Delaying the client alone produced a third result. An independent checkout of [fbabbae](https://github.com/davidfowl/http11/commit/fbabbae) reproduced all three. Changing the equality rule for release broke the agreement proof, while the two examples with distinct timestamps still passed.
+
+The reviewer noticed that a genuine miss would exit before the proof ran. We added replay and checked a forced miss through that path. The original delay remains unexplained. A later run passed the idle admission target but saw [EOF on an active client](https://github.com/davidfowl/http11/issues/115) in a separate check.
+
+## 251 · What do the three disagree on?
 
 Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies, with h11 and llhttp as outside opinions. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The outside opinions found the larger thing. All three servers took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. Go, nginx and h11 do not, and that spelling is a known disguise for smuggling.
 

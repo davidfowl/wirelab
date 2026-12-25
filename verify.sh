@@ -116,6 +116,7 @@ python -u evidence/check-forward.py
 if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
+  (cd src/blood && blood test -k "address quota")
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
@@ -267,6 +268,10 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-response-injection.py
   python -u evidence/check-framing-edges.py
   python -u evidence/check-cve-public.py
+  python -u -m tests.library.address_limit
+  python -u evidence/check-address-limit.py
+  python -m unittest tests.library.test_admission_timeline
+  python -u -m tests.library.admission_timeline
   python -u -m tests.library.idle_slots
   python -u evidence/check-idle-slots.py
   python -u -m bench.recovery --trials 1

@@ -49,10 +49,13 @@ sealed partial class Wire
         CancellationToken accepting, CancellationToken abort, CancellationToken draining)
     {
         var idle = new IdleSlots(listener, settings.MaxConnections, accepting, settings.TimeProvider);
+        var addresses = settings.MaxConnectionsPerAddress == 0 ? null :
+            new AddressLimit(settings.MaxConnections, settings.MaxConnectionsPerAddress);
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
         // socket so a slow peer holds no lock or thread while waiting for I/O.
-        async Task ConnectionSlot(IdleSlots.Slot slot)
+        async Task ConnectionSlot(int index)
         {
+            var slot = idle.Add(index);
             while (!accepting.IsCancellationRequested)
             {
                 Socket accepted;
@@ -70,14 +73,22 @@ sealed partial class Wire
                 }
                 // An error that escaped here would end the slot, not only the
                 // connection, and nobody would hear of it before shutdown.
-                idle.Take(slot, accepted);
                 try { await Serve(accepted); }
                 catch (Exception ex)
                 {
                     try { settings.ConnectionError?.Invoke(ex); }
                     catch (Exception) { }
                 }
-                finally { idle.Release(slot); }
+                finally
+                {
+                    // Only admitted peers installed a slot. Serve has already
+                    // disposed the socket, even on cancellation or failure.
+                    if (slot.Peer is not null)
+                    {
+                        idle.Release(slot);
+                        addresses?.Release(index);
+                    }
+                }
             }
 
             async Task Serve(Socket accepted)
@@ -85,6 +96,17 @@ sealed partial class Wire
                 using var socket = accepted;
                 try
                 {
+                    if (addresses is not null && !addresses.TryTake(index, socket.RemoteEndPoint))
+                    {
+                        // Like nginx limit_conn, default to 503 (RFC 9110 §15.6.4).
+                        // Count TCP peers before headers. Make a single best-effort
+                        // write without waiting for input or a slow reader (#112).
+                        socket.Blocking = false;
+                        socket.Send("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8,
+                            SocketFlags.None, out _);
+                        return;
+                    }
+                    idle.Take(slot, accepted);
                     // An inherited listener may be nonblocking. NetworkStream
                     // requires a blocking socket. Change only the accepted peer.
                     if (!socket.Blocking) socket.Blocking = true;
@@ -113,7 +135,7 @@ sealed partial class Wire
             }
         }
         var slots = new Task[settings.MaxConnections];
-        for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot(idle.Add(i));
+        for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot(i);
         await Task.WhenAll(slots);
     }
 

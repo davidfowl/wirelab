@@ -541,6 +541,9 @@ pub struct ServerOptions {
     pub observer: Option<Arc<dyn ExchangeObserver>>,
     /// Maximum simultaneous connections. Each blocking worker owns one socket.
     pub workers: usize,
+    /// Concurrent sockets per peer IPv4 address or IPv6 /64 on this listener.
+    /// Zero disables the limit. Hosts supplying connections own admission.
+    pub max_connections_per_address: usize,
     /// Backoff after a failed accept. Interrupted calls retry immediately.
     pub accept_retry_delay: Duration,
     pub max_requests: usize,
@@ -578,6 +581,7 @@ impl Default for ServerOptions {
         Self {
             observer: None,
             workers: phase::DEFAULT_WORKERS,
+            max_connections_per_address: 0,
             accept_retry_delay: Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
             max_requests: MAX_REQUESTS,
             max_body_bytes: message::MAX_BODY,
@@ -648,13 +652,19 @@ pub struct ServerProtocol {
 
 pub struct Server {
     listener: TcpListener,
+    addresses: phase::AddressLimit,
     protocol: ServerProtocol,
 }
 
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
         let protocol = ServerProtocol::new(options)?;
-        Ok(Self { listener: TcpListener::bind(address)?, protocol })
+        Ok(Self::new(TcpListener::bind(address)?, protocol))
+    }
+
+    fn new(listener: TcpListener, protocol: ServerProtocol) -> Self {
+        let addresses = phase::AddressLimit::new(protocol.options.max_connections_per_address);
+        Self { listener, addresses, protocol }
     }
 
     /// Share the handler across workers. RFC 9112 §9.3.2 orders responses
@@ -663,6 +673,7 @@ impl Server {
         phase::serve(
             &self.listener,
             self.protocol.options.workers,
+            &self.addresses,
             self.protocol.options.accept_retry_delay,
             |socket, slot| self.drive(socket, true, |request, _| handler(request), None, Some(slot)),
         )
@@ -676,6 +687,7 @@ impl Server {
     pub fn serve_streaming(&self, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
         -> io::Result<()> {
         phase::serve(&self.listener, self.protocol.options.workers,
+            &self.addresses,
             self.protocol.options.accept_retry_delay,
             |socket, slot| self.drive(socket, false, &handler, None, Some(slot)))
     }
