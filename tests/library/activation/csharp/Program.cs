@@ -6,6 +6,7 @@ using System.Net.Sockets;
 if (args is ["--check"])
 {
     await ListenerChecks.Run();
+    await ExpiredDrain.Check();
     return;
 }
 if (args is not [var descriptor, "A" or "B"]) throw new ArgumentException();

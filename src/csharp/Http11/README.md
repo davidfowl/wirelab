@@ -88,6 +88,18 @@ ShutdownResult result = await HttpServer.ListenGracefullyAsync(options, Handle, 
 
 The default grace is 30 seconds. Stop closes the listener and wakes idle connections. A request already granted 100 Continue can still reach `Handle`. A pipelined successor cannot. Await the returned task before restarting. `Drained` means the slots exited before the shared timer fired. `TimedOut` means the deadline triggered cancellation. Both results describe connection ownership. Observe the handler and writer tokens and await all writes. Synchronous work can delay shutdown and a detached task can outlive the listener.
 
+### Serving a listening socket
+
+A host that already bound a TCP socket and called `Listen` can lend it to either listener API, with a buffered or streaming handler.
+
+```csharp
+ShutdownResult result = await HttpServer.ListenGracefullyAsync(listener, options, Handle, stoppingToken);
+```
+
+Keep the socket alive until the task returns. The server owns the accepted connections and leaves the listener open, including after grace expiry. Port, address and backlog come from the socket. Worker, request and time limits still apply. To restart in process, await the old task before passing the same socket again.
+
+For [process replacement](../../../spec/ACTIVATION.md), the supervisor retains its own handle. On Linux set nonblocking mode before passing descriptors to children. Async accepts can change shared kernel flags. The [example child](../../../tests/library/activation/csharp/Program.cs) wraps its inherited descriptor in a `SafeSocketHandle` and disposes it after serving.
+
 ## Counting how exchanges end
 
 Set `ServerOptions.Metrics` to count outcomes. The [counters](../ServerMetrics.cs) hold no request content and can be read while serving or shared between listeners.

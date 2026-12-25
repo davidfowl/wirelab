@@ -1,5 +1,6 @@
 namespace activation
 
+@derive(Copy)
 priv struct Instance {
     label: u8,
 }
