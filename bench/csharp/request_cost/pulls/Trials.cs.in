@@ -1,0 +1,42 @@
+            // One destination array, identical transport and validated requests.
+            // Width zero selects the buffered handler. Balance interval order.
+            int[] widths = [0, 8192, 1024, 256];
+            int[] positions = [0, 1, 3, 2];
+#if COUNTS
+            Console.WriteLine("width,requests,data_pulls,end_pulls,transport_reads,starts,elapsed");
+            foreach (int width in widths)
+            {
+                peer.width = width;
+                Counters.Reset();
+                Sample(width != 0, 1);
+                Console.WriteLine($"{width},16,{Counters.Data},{Counters.End},{Counters.Reads},{Counters.Starts},{Counters.Elapsed}");
+            }
+#else
+            foreach (int width in widths)
+            {
+                peer.width = width;
+                Sample(width != 0, 16);
+            }
+            Console.WriteLine("trial,width,requests,managed_bytes,cpu_ticks,wall_ticks,gen0,gen1,gen2,pause_ticks,methods,jit_ticks");
+            int trials = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") == "0" ? 16 : 32;
+            const int requests = 1024;
+            for (int trial = 1; trial <= trials; trial++)
+            foreach (int offset in positions)
+            {
+                int width = widths[(trial - 1 + offset) % widths.Length];
+                peer.width = width;
+                var start = Interval.Read();
+                var cpu = process.TotalProcessorTime;
+                long started = Stopwatch.GetTimestamp();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Sample(width != 0, requests / 16);
+                long total = GC.GetAllocatedBytesForCurrentThread() - before;
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(started);
+                cpu = process.TotalProcessorTime - cpu;
+                var end = Interval.Read();
+                Console.WriteLine($"{trial},{width},{requests},{total},{cpu.Ticks},{elapsed.Ticks},{end.Since(start)}");
+            }
+#endif
+        }
+    }
+}
