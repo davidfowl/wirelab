@@ -1,0 +1,45 @@
+[Performance experiments](../README.md) / [Memory rules](../../spec/CONNECTIONS.md#what-can-a-connection-hold-besides-its-body)
+
+# Does the server give everything back?
+
+`run.py` sends a mix of traffic to one server process for 30 seconds, disconnects every client and looks at what the server still holds. It does this 20 times without restarting the server.
+
+| Lanes | What they do |
+| ---: | --- |
+| 20 | Good clients on reused connections. 70% small GETs, 15% streamed downloads up to 1 MB, 15% uploads up to 300 KB with a length or chunks. Every reply is compared in full |
+| 6 | Send a request head one byte every 100 ms. The server must cut them off at its two-second deadline |
+| 6 | Ask for 100 MB, never read it and reset after three seconds |
+| 8 | Reset in the middle of an upload or a download |
+| 16 | Upload 4 MiB each at the same moment, half of them in chunks, 64 MiB against a 32 MiB budget |
+
+Each lane has a worker, so a slow reply never means waiting for a free one. [The limits](https://github.com/davidfowl/http11/issues/42) were posted before the long run. One of them changed after the first trials, and the issue says why.
+
+## Ten minutes each at e4979c5
+
+| | Limit | C# | Blood |
+| --- | --- | ---: | ---: |
+| Good requests answered | | 3,118,913 | 6,306,312 |
+| Wrong or missing replies | 0 | 0 | 0 |
+| Uploads refused with 503 | Only uploads | 5,942 | 7,372 |
+| Resets and slow or stalled peers | | 171,252 | 166,784 |
+| Slowest small GET | 2 s | 115 ms | 43 ms |
+| Peak RSS | 176 MiB for C#, 71 MiB for Blood | 159 MiB | 54 MiB |
+| Quiet RSS, highest in the first and second half | 10% growth | 84.9, 84.9 MiB | 25.7, 26.5 MiB |
+| Body budget free after each period | All of it | All | All |
+| Extra sockets and threads after each period | 0 | 0 | 0 |
+
+[Raw samples](results.csv). C# ran with the heap limit from the [memory rule](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need), and its quiet RSS follows a forced collection.
+
+**What this does not show.** The clients, both servers and other builds shared one four-CPU machine, and clients and servers used loopback. The counts are not a speed comparison, and the C# and Blood runs did not have the same load beside them. A leak of less than 10% in five minutes would pass. The client never confirms that a stalled download was cut at the write deadline. Rattle has not run.
+
+The posted limit allowed no extra thread, and this run met it. In later runs the .NET thread pool grew by one by itself, so the driver now allows C# four. #40 changed the C# library after this run. Twelve shorter periods on both builds settled at the same 83.5 to 83.7 MiB.
+
+```sh
+source env.sh
+dotnet build bench/soak/csharp -c Release
+(cd bench/soak/blood && blood build -o soak)
+python -m bench.soak.run
+python evidence/check-soak.py
+```
+
+The last command makes four leaking builds and runs five short periods on each. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 4 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/http11/issues/43) in the C# library itself.

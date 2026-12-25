@@ -5,6 +5,7 @@ namespace Http11;
 
 public sealed record ServerOptions
 {
+    /// Bind settings (Address, Port and Backlog) are ignored for a host-supplied listener.
     public IPAddress Address { get; init; } = IPAddress.Loopback;
     public int Port { get; init; } = 8080;
     /// Each slot awaits accept or serves one connection asynchronously.
@@ -51,12 +52,15 @@ public sealed record ServerOptions
         if (timeout.TotalMilliseconds is < 1 or > int.MaxValue) throw new ArgumentOutOfRangeException(name);
     }
 
-    internal void Validate()
+    internal void Validate(bool bind)
     {
-        ArgumentNullException.ThrowIfNull(Address);
-        if (Port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(Port));
+        if (bind)
+        {
+            ArgumentNullException.ThrowIfNull(Address);
+            if (Port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(Port));
+            if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
+        }
         if (MaxConnections is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(MaxConnections));
-        if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
         if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
         if (BodyBudget is { } budget)
         {

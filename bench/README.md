@@ -1,5 +1,11 @@
 # HTTP/1.1 performance experiments
 
+[Memory per connection](connection_ceiling) fills every protocol limit on many connections at once and compares C# with Blood.
+
+[Ten minutes of mixed traffic](soak) checks that a server gives back its memory, sockets, threads and body budget.
+
+[Swapping versions under load](rollout) replaces a running server with another build and back, and accounts for every reply.
+
 [Six paused readers](occupancy) measures CPU, RSS, scheduled latency and recovery for two concurrent streams on C#, Blood, native Rattle and Kestrel. Both runs include the driver's lateness.
 
 [Matched server comparison](paired) runs the same two GET handlers against C# and Kestrel on .NET 11. It records server CPU, managed allocations, peak RSS, throughput and latency. The [byte reader comparison](paired/reader) found lower C# CPU in all 24 pairs with Kestrel. C# still allocated about three times as much per small reply. The increase in large-response p99 against the previous revision [reversed on a repeat run](paired/reader#does-the-64-kib-latency-increase-repeat).

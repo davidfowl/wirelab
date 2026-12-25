@@ -1,0 +1,51 @@
+# Can the port stay open and still lose a request?
+
+Yes. Let A send `100 Continue` on its only connection slot. Before the client sends its body, another client connects and writes a GET. The kernel can queue the second connection while A is busy. Now stop A, start B and send a fresh GET. **A successful response to the fresh GET tells us nothing about the first GET.** Check the original socket without reconnecting.
+
+```mermaid
+sequenceDiagram
+    participant P as Upload client
+    participant A as Old process
+    participant Q as Host TCP queue
+    participant G as Second client
+    participant B as Replacement
+    P->>A: POST head with Expect
+    A-->>P: 100 Continue
+    G->>Q: Connect and send GET
+    Note over A,Q: Stop accepts and keep the host descriptor open
+    Q->>B: Accept the original connection
+    B-->>G: 200 B and EOF
+    P->>A: abc
+    A-->>P: 200 Aabc and EOF
+```
+
+The upload client in this schedule waits for the other response. A supervisor that always waits for A to exit before starting B can stall both clients until a deadline fires. In a second schedule the upload finishes independently. That lets us exercise an interval with **no serving process**.
+
+## Who owns what?
+
+| State at handover | Obligation |
+|---|---|
+| Listening TCP socket | The supervisor keeps one descriptor open. Each generation gives up only its own access. Never call `shutdown` on the shared listener. |
+| Established connection still waiting in the accept queue | Leave it for the replacement. Its client must receive the replacement's response on that same connection. |
+| Connection already accepted | The accepting generation owns it. Idle sockets may close. A pipelined successor on this socket cannot move to the replacement. |
+| Request already admitted by A | Apply A's [drain deadline and ordinary phase limits](SHUTDOWN.md). B must never take over a partially read message. |
+
+[RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) governs persistence on one connection. [Section 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) governs teardown. Preserving an accept queue across a process change is an additional host policy. No HTTP rule returns an accepted socket to that queue. A successful accept can race a stop signal. The diagram excludes that race by occupying the only slot before the second client connects.
+
+## How does the host pass a socket?
+
+On Linux the supervisor binds and listens once, sets nonblocking mode and passes one duplicate to each child. Duplicates share the file status flags and the accept queue. Closing one descriptor leaves the others open. Changing the shared socket's state can affect all of them.
+
+- [C#](../src/csharp/Http11/README.md#serving-a-listening-socket) borrows a listening TCP `Socket`. Keep it alive until the task finishes. The child then disposes its own handle. A managed `Blocking` value does not establish the kernel flags on the inherited descriptor.
+- [Blood](../src/blood/README.md#serving-a-socket-opened-by-the-host) takes ownership of a dedicated descriptor. The host must supply a nonblocking listening socket. A blocking accept can prevent the worker from observing stop.
+- Native Rattle still uses its own bind path. Its [worker restart checks](WORKER-RECOVERY.md) exercise a different guarantee.
+
+The comparison came from [nginx startup](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/nginx.c#L288), [Kestrel's ListenHandle](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerOptions.cs#L631) and its [open TCP socket test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/FunctionalTests/ListenHandleTests.cs). Ownership varies. [Go's Serve](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3711-L3722) accepts a listener and documents that it closes it. A supervisor intending to retain the endpoint needs its own copy. These are source comparisons only.
+
+## What would catch a lost client?
+
+Run the [Linux process checks](../tests/library/README.md#preserving-the-accept-queue). In the control, the supervisor deliberately accepts and closes the queued peer. The port still listens, the upload completes and both later GETs succeed. Only the original client observes the loss.
+
+In [TLA+](../tla/README.md#who-serves-the-queued-request-during-a-restart) a reset is terminal. Removing just `PreserveQueue` lets that same fault satisfy the other safety and progress checks. The bounded model also checks double admission, which a wire trace alone cannot exclude. Neither Lean nor Rattle currently proves the host descriptor lifecycle.
+
+A finite backlog can fill. Client deadlines can expire. Overlapping processes need capacity for both generations. These checks use loopback, cooperative workers and a surviving supervisor. A and B identify processes running development builds. The [separate cross-version trials](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) use 24 clients and a listener backport on the older build. Overload and supervisor failure remain open.

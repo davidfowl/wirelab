@@ -136,6 +136,10 @@ budget.listen(options, app)?
 
 The pinned compiler refuses a function that serves connections and also forks itself to add workers. Fork a separate function for each worker, as the [test hosts](../../tests/library/blood/body_budget.blood) do.
 
+### How much memory should a deployment allow?
+
+Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need). Buffered request bodies over 256 KiB go back to the system after the exchange. A response body that you build in `res.body` stays with the worker thread, so use `res.stream` for large ones.
+
 ### How many workers can I ask for?
 
 Each worker holds a runtime thread for as long as it serves. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. That is 190 workers on a four-CPU machine with no lower limit.
@@ -161,6 +165,20 @@ scope {
 ```
 
 Supply the host's `wait_for_stop_signal` and handle the returned result, including bind failure. `stop()` signals the request. Use `wait_draining()` to observe listener closure. At grace expiry, the listener cancels its worker scope. Application waits must cooperate with cancellation. See the [runnable adapter](../../tests/library/blood/shutdown.blood) and [shutdown rules](../../spec/SHUTDOWN.md).
+
+### Serving a socket opened by the host
+
+A supervisor can keep a listening TCP socket open across restarts. Set it to nonblocking **before** handing out duplicates and leave it that way. On POSIX the duplicates share this setting. Blood assumes the supplied socket is listening and nonblocking. A blocking accept can prevent shutdown.
+
+Move a dedicated `std.os.Fd` into the [listener](shutdown.blood) in the serving task.
+
+```blood
+let result = wire.listen_on_gracefully(move listener, options, app, control, grace_ms)?
+```
+
+The host chooses the address and backlog. Blood ignores `options.port` and `options.backlog` here and checks the same worker, deadline and request limits as before. It closes its own descriptor on validation failure or drain. It never shuts down the shared listening socket. After `control.wait_draining()` returns true the old generation has stopped accepting. A replacement can take queued connections while earlier requests finish. The queue still has a finite backlog.
+
+Use `wire.listen_on(move listener, options, app)?` for continuous service. Both functions also exist on `RequestBodyBudget` for sharing capacity within one process. Separate processes need separate budgets. See the [two-generation test host](../../tests/library/activation/blood/main.blood) and [handoff schedule](../../spec/ACTIVATION.md).
 
 ## Counting how exchanges end
 

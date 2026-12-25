@@ -43,6 +43,18 @@ The [adapter](../../src/rattle/checks/shutdown.rs) calls the ordinary or gracefu
 
 Each trial requires a successful listen, a denied stack reservation, the exact number of earlier child launches, no accept call, a returned error and eventual retirement of every child before the host exits. The observer rebinds the port while the failed host is alive, then starts an unrestricted server and verifies the status, length, body and EOF. See [what the join guarantees](../../spec/SHUTDOWN.md#when-is-a-listener-ready).
 
+## Preserving the accept queue
+
+On Linux, run the [supervisor](../../evidence/check-listener-activation.py) from the repository root with the configured toolchains. It builds [C#](activation/csharp) and [Blood](activation/blood) in a temporary directory.
+
+```sh
+python evidence/check-listener-activation.py
+```
+
+Use `--only csharp` or `--only blood` to select one library. The full run also hands the queue from C# to Blood and back, then starts in Blood and does the reverse. Both [handover schedules](../../spec/ACTIVATION.md) require the original queued client to receive a complete response from the next generation. A control discards just that client. The C# checks also let the deadline expire with a chunked upload waiting for the replacement.
+
+By default each library runs ten extra A → B → A pairs on one socket. Each swap sends four GETs and four distinct uploads while there is no worker. All eight must connect once, receive the expected body and see EOF. A refusal, reset, wrong generation or timeout fails the run. Use `--pairs 0` to skip those batches. These labels distinguish same-build processes. The batches do not measure availability under continuous load.
+
 ## Request lines and field ownership
 
 The [C# request checks](csharp/RequestLineChecks.cs) give the server a complete buffer or one byte per read. They inspect both requests after the connection has been disposed. Method case, the encoded target, authority and opaque field bytes must survive reuse of the read buffer. The checks also cover the line length limit, malformed whitespace, EOF and a bodyless HEAD error.

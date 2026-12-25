@@ -8,6 +8,7 @@ The standalone HTTP/1.1 servers and clients live in [src](../src). This director
 - [Upgrade through nginx and Go](upgrade) checks whether replies survive a client half-close after two pipelined requests.
 - [Production HTTP engines](boundary) covers trailers, pipelined reads and writes, HEAD, 205 and 304 on Kestrel, Go, Node, nginx and the three project libraries.
 - [Kestrel](kestrel) hosts the ASP.NET Core comparison server and .NET HTTP client.
+- [Reverse proxies](proxies) puts nginx, HAProxy, Apache and Go in front of our servers and tries to smuggle requests past them.
 - [Blood HTTP](blood-http) exercises the packaged library.
 - [Blood framing](blood-frame) implements the original restricted grammar for the [boundary regression](../tests/regression.py).
 - [Response completion](eof) compares Go and h11 across 399 cuts, including a 103 and a chunked response with a trailer.

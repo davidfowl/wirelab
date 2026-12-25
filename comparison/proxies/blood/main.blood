@@ -1,0 +1,68 @@
+namespace proxied
+
+struct App { log: std.sync.Mutex<std.bytes.Bytes> = std.sync.Mutex.new<std.bytes.Bytes>(std.bytes.Bytes.new()) }
+
+// Records each request the handler gets. GET /log returns and clears it.
+// "own" says that the request lacks the field every proxy here adds.
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        let path = req.path.view_of()
+        if std.bytes.eq(path, b"/log") {
+            let entries = app.log.with { log => std.mem.replace(mut log, std.bytes.Bytes.new()) }
+            res.body.push_bytes(entries.view_of())
+            return
+        }
+        let sum: u64 = 0
+        for b in req.body.view_of() { sum = (sum * 31 + b.to_u64()) & 4294967295 }
+        let size = req.body.len()
+        let line = std.bytes.Bytes.new()
+        line.push_bytes(req.method.view_of())
+        line.push_str(" ")
+        line.push_bytes(req.target.view_of())
+        line.push_str(" $size $sum ")
+        let noted = false
+        for i in 0..req.trailers.len() {
+            if !noted && std.bytes.eq(req.trailers[i].name.view_of(), b"x-note") {
+                line.push_bytes(req.trailers[i].value.view_of())
+                noted = true
+            }
+        }
+        if !noted { line.push_str("-") }
+        let marks: u64 = 0
+        for i in 0..req.headers.len() {
+            if std.bytes.eq(req.headers[i].name.view_of(), b"x-proxied") { marks += 1 }
+        }
+        app.log.with { log =>
+            log.push_bytes(line.view_of())
+            log.push_str(if marks == 1 { " proxied\n" } else { " own\n" })
+        }
+        if std.bytes.eq(path, b"/none") {
+            res.status = 204
+        } else if std.bytes.eq(path, b"/large") {
+            for _ in 0..300000 { res.body.push_byte(108) }
+        } else if std.bytes.eq(path, b"/stream") {
+            res.stream = .Some(wire.Stream {})
+        } else {
+            res.body.push_bytes(line.view_of())
+        }
+    }
+
+    fn produce(_app: App, _req: wire.Request, write: [u8] -> bool) -> bool {
+        let block = std.bytes.Bytes.new()
+        for _ in 0..10000 { block.push_byte(115) }
+        for _ in 0..30 { if !write(block.view_of()) { return false } }
+        true
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 1 { return 2 }
+        let app = App {}
+        wire.listen(wire.ServerOptions { port: std.num.parse_u16(args[0]) ?? 0, workers: 64 }, app) ?? ()
+        let App { log } = move app
+        let _ = std.sync.Mutex.into_inner(move log)
+        1
+    }
+}

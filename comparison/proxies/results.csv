@@ -1,0 +1,515 @@
+server,proxy,group,case,result,detail
+C#,nginx,ordinary,GET,same,
+C#,nginx,ordinary,HEAD,same,
+C#,nginx,ordinary,OPTIONS,same,
+C#,nginx,ordinary,DELETE,same,
+C#,nginx,ordinary,POST nothing,same,
+C#,nginx,ordinary,POST one byte,same,
+C#,nginx,ordinary,PUT 70 KB,same,
+C#,nginx,ordinary,POST that looks like a request,same,
+C#,nginx,ordinary,chunked nothing,same,
+C#,nginx,ordinary,chunked 70 KB,same,
+C#,nginx,ordinary,"chunked, looks like a request",same,
+C#,nginx,ordinary,chunk extension,same,
+C#,nginx,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+C#,nginx,ordinary,no content,same,
+C#,nginx,ordinary,large reply,same,
+C#,nginx,ordinary,streamed reply,same,
+C#,nginx,ordinary,Expect,same,
+C#,nginx,reuse,connections,reused,33 requests on 1 connections
+C#,nginx,attack,length then chunked,not handled,client got 400
+C#,nginx,attack,chunked then length,not handled,client got 400
+C#,nginx,attack,"two lengths, short first",not handled,client got 400
+C#,nginx,attack,"two lengths, long first",not handled,client got 400
+C#,nginx,attack,length list,not handled,client got 400
+C#,nginx,attack,signed length,not handled,client got 400
+C#,nginx,attack,length with a space inside,not handled,client got 400
+C#,nginx,attack,length before the colon space,not handled,client got 400
+C#,nginx,attack,huge length,not handled,client got 400
+C#,nginx,attack,chunked spelled xchunked,not handled,client got 501
+C#,nginx,attack,"identity, chunked",not handled,client got 501
+C#,nginx,attack,"chunked, identity",not handled,client got 501
+C#,nginx,attack,chunked twice,not handled,client got 400
+C#,nginx,attack,tab before chunked,not handled,client got 501
+C#,nginx,attack,vertical tab before chunked,not handled,client got 501
+C#,nginx,attack,space before the colon,not handled,client got 400
+C#,nginx,attack,folded chunked,not handled,client got 400
+C#,nginx,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+C#,nginx,attack,bare LF hides chunked,not handled,client got 400
+C#,nginx,attack,bare CR hides chunked,not handled,client got 400
+C#,nginx,attack,NUL in chunked,not handled,client got 400
+C#,nginx,attack,HTTP/1.0 with chunked,not handled,client got 400
+C#,nginx,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+C#,nginx,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,nginx,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,nginx,attack,chunk size in 65 bits,not handled,client got 400
+C#,nginx,attack,chunk size with 0x,not handled,client got 400
+C#,nginx,attack,chunk size with a sign,not handled,client got 400
+C#,nginx,attack,chunk ends in bare LF,not handled,client got 400
+C#,nginx,attack,LF inside a chunk extension,not handled,client got 400
+C#,nginx,attack,chunk without its CRLF,not handled,client got 400
+C#,nginx,attack,chunk data too long,not handled,client got 400
+C#,nginx,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,nginx,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,nginx,attack,Expect twice,not handled,client got 400
+C#,nginx,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+C#,nginx,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,haproxy,ordinary,GET,same,
+C#,haproxy,ordinary,HEAD,same,
+C#,haproxy,ordinary,OPTIONS,same,
+C#,haproxy,ordinary,DELETE,same,
+C#,haproxy,ordinary,POST nothing,same,
+C#,haproxy,ordinary,POST one byte,same,
+C#,haproxy,ordinary,PUT 70 KB,same,
+C#,haproxy,ordinary,POST that looks like a request,same,
+C#,haproxy,ordinary,chunked nothing,same,
+C#,haproxy,ordinary,chunked 70 KB,same,
+C#,haproxy,ordinary,"chunked, looks like a request",same,
+C#,haproxy,ordinary,chunk extension,same,
+C#,haproxy,ordinary,trailer,same,
+C#,haproxy,ordinary,no content,same,
+C#,haproxy,ordinary,large reply,same,
+C#,haproxy,ordinary,streamed reply,same,
+C#,haproxy,ordinary,Expect,same,
+C#,haproxy,reuse,connections,reused,33 requests on 1 connections
+C#,haproxy,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,haproxy,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,haproxy,attack,"two lengths, short first",not handled,client got 400
+C#,haproxy,attack,"two lengths, long first",not handled,client got none
+C#,haproxy,attack,length list,not handled,client got 400
+C#,haproxy,attack,signed length,not handled,client got 400
+C#,haproxy,attack,length with a space inside,not handled,client got 400
+C#,haproxy,attack,length before the colon space,not handled,client got 400
+C#,haproxy,attack,huge length,not handled,client got 413
+C#,haproxy,attack,chunked spelled xchunked,not handled,client got 400
+C#,haproxy,attack,"identity, chunked",not handled,client got 422
+C#,haproxy,attack,"chunked, identity",not handled,client got 400
+C#,haproxy,attack,chunked twice,not handled,client got 400
+C#,haproxy,attack,tab before chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,haproxy,attack,vertical tab before chunked,not handled,client got 400
+C#,haproxy,attack,space before the colon,not handled,client got 400
+C#,haproxy,attack,folded chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,haproxy,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+C#,haproxy,attack,bare LF hides chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,haproxy,attack,bare CR hides chunked,not handled,client got 400
+C#,haproxy,attack,NUL in chunked,not handled,client got 400
+C#,haproxy,attack,HTTP/1.0 with chunked,not handled,client got 400
+C#,haproxy,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+C#,haproxy,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,haproxy,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,haproxy,attack,chunk size in 65 bits,not handled,client got 400
+C#,haproxy,attack,chunk size with 0x,not handled,client got 400
+C#,haproxy,attack,chunk size with a sign,not handled,client got 400
+C#,haproxy,attack,chunk ends in bare LF,not handled,client got 400
+C#,haproxy,attack,LF inside a chunk extension,not handled,client got 400
+C#,haproxy,attack,chunk without its CRLF,not handled,client got 400
+C#,haproxy,attack,chunk data too long,not handled,client got 400
+C#,haproxy,attack,trailer holds a length,not handled,client got 400
+C#,haproxy,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,haproxy,attack,Expect twice,not handled,client got 417
+C#,haproxy,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+C#,haproxy,attack,"absolute target, other host",not handled,client got none
+C#,apache,ordinary,GET,same,
+C#,apache,ordinary,HEAD,same,
+C#,apache,ordinary,OPTIONS,same,
+C#,apache,ordinary,DELETE,same,
+C#,apache,ordinary,POST nothing,same,
+C#,apache,ordinary,POST one byte,same,
+C#,apache,ordinary,PUT 70 KB,same,
+C#,apache,ordinary,POST that looks like a request,same,
+C#,apache,ordinary,chunked nothing,same,
+C#,apache,ordinary,chunked 70 KB,same,
+C#,apache,ordinary,"chunked, looks like a request",same,
+C#,apache,ordinary,chunk extension,same,
+C#,apache,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+C#,apache,ordinary,no content,same,
+C#,apache,ordinary,large reply,same,
+C#,apache,ordinary,streamed reply,same,
+C#,apache,ordinary,Expect,same,
+C#,apache,reuse,connections,reused,33 requests on 3 connections
+C#,apache,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,apache,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,apache,attack,"two lengths, short first",not handled,client got 400
+C#,apache,attack,"two lengths, long first",not handled,client got 400
+C#,apache,attack,length list,not handled,client got 400
+C#,apache,attack,signed length,not handled,client got 400
+C#,apache,attack,length with a space inside,not handled,client got 400
+C#,apache,attack,length before the colon space,not handled,client got 400
+C#,apache,attack,huge length,not handled,client got 400
+C#,apache,attack,chunked spelled xchunked,not handled,client got 400
+C#,apache,attack,"identity, chunked",not handled,client got 500
+C#,apache,attack,"chunked, identity",not handled,client got 400
+C#,apache,attack,chunked twice,not handled,client got 500
+C#,apache,attack,tab before chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,apache,attack,vertical tab before chunked,not handled,client got 400
+C#,apache,attack,space before the colon,not handled,client got 400
+C#,apache,attack,folded chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,apache,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+C#,apache,attack,bare LF hides chunked,not handled,client got 400
+C#,apache,attack,bare CR hides chunked,not handled,client got 400
+C#,apache,attack,NUL in chunked,not handled,client got 400
+C#,apache,attack,HTTP/1.0 with chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,apache,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+C#,apache,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,apache,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,apache,attack,chunk size in 65 bits,not handled,client got 413
+C#,apache,attack,chunk size with 0x,not handled,client got 400
+C#,apache,attack,chunk size with a sign,not handled,client got 400
+C#,apache,attack,chunk ends in bare LF,not handled,client got 400
+C#,apache,attack,LF inside a chunk extension,not handled,client got 400
+C#,apache,attack,chunk without its CRLF,not handled,client got 400
+C#,apache,attack,chunk data too long,not handled,client got 400
+C#,apache,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,apache,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,apache,attack,Expect twice,not handled,client got 417
+C#,apache,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+C#,apache,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,go,ordinary,GET,same,
+C#,go,ordinary,HEAD,same,
+C#,go,ordinary,OPTIONS,same,
+C#,go,ordinary,DELETE,same,
+C#,go,ordinary,POST nothing,same,
+C#,go,ordinary,POST one byte,same,
+C#,go,ordinary,PUT 70 KB,same,
+C#,go,ordinary,POST that looks like a request,same,
+C#,go,ordinary,chunked nothing,same,
+C#,go,ordinary,chunked 70 KB,same,
+C#,go,ordinary,"chunked, looks like a request",same,
+C#,go,ordinary,chunk extension,same,
+C#,go,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+C#,go,ordinary,no content,same,
+C#,go,ordinary,large reply,same,
+C#,go,ordinary,streamed reply,same,
+C#,go,ordinary,Expect,same,
+C#,go,reuse,connections,reused,33 requests on 1 connections
+C#,go,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,go,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,go,attack,"two lengths, short first",not handled,client got 400
+C#,go,attack,"two lengths, long first",not handled,client got 400
+C#,go,attack,length list,not handled,client got 400
+C#,go,attack,signed length,not handled,client got 400
+C#,go,attack,length with a space inside,not handled,client got 400
+C#,go,attack,length before the colon space,not handled,client got 400
+C#,go,attack,huge length,not handled,client got 400
+C#,go,attack,chunked spelled xchunked,not handled,client got 501
+C#,go,attack,"identity, chunked",not handled,client got 501
+C#,go,attack,"chunked, identity",not handled,client got 501
+C#,go,attack,chunked twice,not handled,client got 501
+C#,go,attack,tab before chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,go,attack,vertical tab before chunked,not handled,client got 400
+C#,go,attack,space before the colon,not handled,client got 400
+C#,go,attack,folded chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,go,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+C#,go,attack,bare LF hides chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,go,attack,bare CR hides chunked,not handled,client got 400
+C#,go,attack,NUL in chunked,not handled,client got 400
+C#,go,attack,HTTP/1.0 with chunked,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+C#,go,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+C#,go,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,go,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,go,attack,chunk size in 65 bits,not handled,client got 502
+C#,go,attack,chunk size with 0x,not handled,client got 502
+C#,go,attack,chunk size with a sign,not handled,client got 502
+C#,go,attack,chunk ends in bare LF,not handled,client got 502
+C#,go,attack,LF inside a chunk extension,not handled,client got 502
+C#,go,attack,chunk without its CRLF,not handled,client got 502
+C#,go,attack,chunk data too long,not handled,client got 502
+C#,go,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+C#,go,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,go,attack,Expect twice,not handled,client got 417
+C#,go,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+C#,go,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,nginx,ordinary,GET,same,
+Blood,nginx,ordinary,HEAD,same,
+Blood,nginx,ordinary,OPTIONS,same,
+Blood,nginx,ordinary,DELETE,same,
+Blood,nginx,ordinary,POST nothing,same,
+Blood,nginx,ordinary,POST one byte,same,
+Blood,nginx,ordinary,PUT 70 KB,same,
+Blood,nginx,ordinary,POST that looks like a request,same,
+Blood,nginx,ordinary,chunked nothing,same,
+Blood,nginx,ordinary,chunked 70 KB,same,
+Blood,nginx,ordinary,"chunked, looks like a request",same,
+Blood,nginx,ordinary,chunk extension,same,
+Blood,nginx,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+Blood,nginx,ordinary,no content,same,
+Blood,nginx,ordinary,large reply,same,
+Blood,nginx,ordinary,streamed reply,same,
+Blood,nginx,ordinary,Expect,same,
+Blood,nginx,reuse,connections,reused,33 requests on 1 connections
+Blood,nginx,attack,length then chunked,not handled,client got 400
+Blood,nginx,attack,chunked then length,not handled,client got 400
+Blood,nginx,attack,"two lengths, short first",not handled,client got 400
+Blood,nginx,attack,"two lengths, long first",not handled,client got 400
+Blood,nginx,attack,length list,not handled,client got 400
+Blood,nginx,attack,signed length,not handled,client got 400
+Blood,nginx,attack,length with a space inside,not handled,client got 400
+Blood,nginx,attack,length before the colon space,not handled,client got 400
+Blood,nginx,attack,huge length,not handled,client got 400
+Blood,nginx,attack,chunked spelled xchunked,not handled,client got 501
+Blood,nginx,attack,"identity, chunked",not handled,client got 501
+Blood,nginx,attack,"chunked, identity",not handled,client got 501
+Blood,nginx,attack,chunked twice,not handled,client got 400
+Blood,nginx,attack,tab before chunked,not handled,client got 501
+Blood,nginx,attack,vertical tab before chunked,not handled,client got 501
+Blood,nginx,attack,space before the colon,not handled,client got 400
+Blood,nginx,attack,folded chunked,not handled,client got 400
+Blood,nginx,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Blood,nginx,attack,bare LF hides chunked,not handled,client got 400
+Blood,nginx,attack,bare CR hides chunked,not handled,client got 400
+Blood,nginx,attack,NUL in chunked,not handled,client got 400
+Blood,nginx,attack,HTTP/1.0 with chunked,not handled,client got 400
+Blood,nginx,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+Blood,nginx,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,nginx,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,nginx,attack,chunk size in 65 bits,not handled,client got 400
+Blood,nginx,attack,chunk size with 0x,not handled,client got 400
+Blood,nginx,attack,chunk size with a sign,not handled,client got 400
+Blood,nginx,attack,chunk ends in bare LF,not handled,client got 400
+Blood,nginx,attack,LF inside a chunk extension,not handled,client got 400
+Blood,nginx,attack,chunk without its CRLF,not handled,client got 400
+Blood,nginx,attack,chunk data too long,not handled,client got 400
+Blood,nginx,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,nginx,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,nginx,attack,Expect twice,not handled,client got 400
+Blood,nginx,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+Blood,nginx,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,haproxy,ordinary,GET,same,
+Blood,haproxy,ordinary,HEAD,same,
+Blood,haproxy,ordinary,OPTIONS,same,
+Blood,haproxy,ordinary,DELETE,same,
+Blood,haproxy,ordinary,POST nothing,same,
+Blood,haproxy,ordinary,POST one byte,same,
+Blood,haproxy,ordinary,PUT 70 KB,same,
+Blood,haproxy,ordinary,POST that looks like a request,same,
+Blood,haproxy,ordinary,chunked nothing,same,
+Blood,haproxy,ordinary,chunked 70 KB,same,
+Blood,haproxy,ordinary,"chunked, looks like a request",same,
+Blood,haproxy,ordinary,chunk extension,same,
+Blood,haproxy,ordinary,trailer,same,
+Blood,haproxy,ordinary,no content,same,
+Blood,haproxy,ordinary,large reply,same,
+Blood,haproxy,ordinary,streamed reply,same,
+Blood,haproxy,ordinary,Expect,same,
+Blood,haproxy,reuse,connections,reused,33 requests on 1 connections
+Blood,haproxy,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,haproxy,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,haproxy,attack,"two lengths, short first",not handled,client got 400
+Blood,haproxy,attack,"two lengths, long first",not handled,client got none
+Blood,haproxy,attack,length list,not handled,client got 400
+Blood,haproxy,attack,signed length,not handled,client got 400
+Blood,haproxy,attack,length with a space inside,not handled,client got 400
+Blood,haproxy,attack,length before the colon space,not handled,client got 400
+Blood,haproxy,attack,huge length,not handled,client got 413
+Blood,haproxy,attack,chunked spelled xchunked,not handled,client got 400
+Blood,haproxy,attack,"identity, chunked",not handled,client got 422
+Blood,haproxy,attack,"chunked, identity",not handled,client got 400
+Blood,haproxy,attack,chunked twice,not handled,client got 400
+Blood,haproxy,attack,tab before chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,haproxy,attack,vertical tab before chunked,not handled,client got 400
+Blood,haproxy,attack,space before the colon,not handled,client got 400
+Blood,haproxy,attack,folded chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,haproxy,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Blood,haproxy,attack,bare LF hides chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,haproxy,attack,bare CR hides chunked,not handled,client got 400
+Blood,haproxy,attack,NUL in chunked,not handled,client got 400
+Blood,haproxy,attack,HTTP/1.0 with chunked,not handled,client got 400
+Blood,haproxy,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+Blood,haproxy,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,haproxy,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,haproxy,attack,chunk size in 65 bits,not handled,client got 400
+Blood,haproxy,attack,chunk size with 0x,not handled,client got 400
+Blood,haproxy,attack,chunk size with a sign,not handled,client got 400
+Blood,haproxy,attack,chunk ends in bare LF,not handled,client got 400
+Blood,haproxy,attack,LF inside a chunk extension,not handled,client got 400
+Blood,haproxy,attack,chunk without its CRLF,not handled,client got 400
+Blood,haproxy,attack,chunk data too long,not handled,client got 400
+Blood,haproxy,attack,trailer holds a length,not handled,client got 400
+Blood,haproxy,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,haproxy,attack,Expect twice,not handled,client got 417
+Blood,haproxy,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+Blood,haproxy,attack,"absolute target, other host",not handled,client got none
+Blood,apache,ordinary,GET,same,
+Blood,apache,ordinary,HEAD,same,
+Blood,apache,ordinary,OPTIONS,same,
+Blood,apache,ordinary,DELETE,same,
+Blood,apache,ordinary,POST nothing,same,
+Blood,apache,ordinary,POST one byte,same,
+Blood,apache,ordinary,PUT 70 KB,same,
+Blood,apache,ordinary,POST that looks like a request,same,
+Blood,apache,ordinary,chunked nothing,same,
+Blood,apache,ordinary,chunked 70 KB,same,
+Blood,apache,ordinary,"chunked, looks like a request",same,
+Blood,apache,ordinary,chunk extension,same,
+Blood,apache,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+Blood,apache,ordinary,no content,same,
+Blood,apache,ordinary,large reply,same,
+Blood,apache,ordinary,streamed reply,same,
+Blood,apache,ordinary,Expect,same,
+Blood,apache,reuse,connections,reused,33 requests on 3 connections
+Blood,apache,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,apache,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,apache,attack,"two lengths, short first",not handled,client got 400
+Blood,apache,attack,"two lengths, long first",not handled,client got 400
+Blood,apache,attack,length list,not handled,client got 400
+Blood,apache,attack,signed length,not handled,client got 400
+Blood,apache,attack,length with a space inside,not handled,client got 400
+Blood,apache,attack,length before the colon space,not handled,client got 400
+Blood,apache,attack,huge length,not handled,client got 400
+Blood,apache,attack,chunked spelled xchunked,not handled,client got 400
+Blood,apache,attack,"identity, chunked",not handled,client got 500
+Blood,apache,attack,"chunked, identity",not handled,client got 400
+Blood,apache,attack,chunked twice,not handled,client got 500
+Blood,apache,attack,tab before chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,apache,attack,vertical tab before chunked,not handled,client got 400
+Blood,apache,attack,space before the colon,not handled,client got 400
+Blood,apache,attack,folded chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,apache,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Blood,apache,attack,bare LF hides chunked,not handled,client got 400
+Blood,apache,attack,bare CR hides chunked,not handled,client got 400
+Blood,apache,attack,NUL in chunked,not handled,client got 400
+Blood,apache,attack,HTTP/1.0 with chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,apache,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+Blood,apache,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,apache,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,apache,attack,chunk size in 65 bits,not handled,client got 413
+Blood,apache,attack,chunk size with 0x,not handled,client got 400
+Blood,apache,attack,chunk size with a sign,not handled,client got 400
+Blood,apache,attack,chunk ends in bare LF,not handled,client got 400
+Blood,apache,attack,LF inside a chunk extension,not handled,client got 400
+Blood,apache,attack,chunk without its CRLF,not handled,client got 400
+Blood,apache,attack,chunk data too long,not handled,client got 400
+Blood,apache,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,apache,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,apache,attack,Expect twice,not handled,client got 417
+Blood,apache,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+Blood,apache,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,go,ordinary,GET,same,
+Blood,go,ordinary,HEAD,same,
+Blood,go,ordinary,OPTIONS,same,
+Blood,go,ordinary,DELETE,same,
+Blood,go,ordinary,POST nothing,same,
+Blood,go,ordinary,POST one byte,same,
+Blood,go,ordinary,PUT 70 KB,same,
+Blood,go,ordinary,POST that looks like a request,same,
+Blood,go,ordinary,chunked nothing,same,
+Blood,go,ordinary,chunked 70 KB,same,
+Blood,go,ordinary,"chunked, looks like a request",same,
+Blood,go,ordinary,chunk extension,same,
+Blood,go,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+Blood,go,ordinary,no content,same,
+Blood,go,ordinary,large reply,same,
+Blood,go,ordinary,streamed reply,same,
+Blood,go,ordinary,Expect,same,
+Blood,go,reuse,connections,reused,33 requests on 1 connections
+Blood,go,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,go,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,go,attack,"two lengths, short first",not handled,client got 400
+Blood,go,attack,"two lengths, long first",not handled,client got 400
+Blood,go,attack,length list,not handled,client got 400
+Blood,go,attack,signed length,not handled,client got 400
+Blood,go,attack,length with a space inside,not handled,client got 400
+Blood,go,attack,length before the colon space,not handled,client got 400
+Blood,go,attack,huge length,not handled,client got 400
+Blood,go,attack,chunked spelled xchunked,not handled,client got 501
+Blood,go,attack,"identity, chunked",not handled,client got 501
+Blood,go,attack,"chunked, identity",not handled,client got 501
+Blood,go,attack,chunked twice,not handled,client got 501
+Blood,go,attack,tab before chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,go,attack,vertical tab before chunked,not handled,client got 400
+Blood,go,attack,space before the colon,not handled,client got 400
+Blood,go,attack,folded chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,go,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Blood,go,attack,bare LF hides chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,go,attack,bare CR hides chunked,not handled,client got 400
+Blood,go,attack,NUL in chunked,not handled,client got 400
+Blood,go,attack,HTTP/1.0 with chunked,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Blood,go,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+Blood,go,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,go,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,go,attack,chunk size in 65 bits,not handled,client got 502
+Blood,go,attack,chunk size with 0x,not handled,client got 502
+Blood,go,attack,chunk size with a sign,not handled,client got 502
+Blood,go,attack,chunk ends in bare LF,not handled,client got 502
+Blood,go,attack,LF inside a chunk extension,not handled,client got 502
+Blood,go,attack,chunk without its CRLF,not handled,client got 502
+Blood,go,attack,chunk data too long,not handled,client got 502
+Blood,go,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Blood,go,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Blood,go,attack,Expect twice,not handled,client got 417
+Blood,go,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+Blood,go,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,none,attack,length then chunked,refused,400 closed
+C#,none,attack,chunked then length,refused,400 closed
+C#,none,attack,"two lengths, short first",refused,400 closed
+C#,none,attack,"two lengths, long first",refused,400 closed
+C#,none,attack,length list,refused,400 closed
+C#,none,attack,signed length,refused,400 closed
+C#,none,attack,length with a space inside,refused,400 closed
+C#,none,attack,length before the colon space,refused,400 closed
+C#,none,attack,huge length,refused,413 closed
+C#,none,attack,chunked spelled xchunked,refused,400 closed
+C#,none,attack,"identity, chunked",refused,400 closed
+C#,none,attack,"chunked, identity",refused,400 closed
+C#,none,attack,chunked twice,refused,400 closed
+C#,none,attack,tab before chunked,refused,400 closed
+C#,none,attack,vertical tab before chunked,refused,400 closed
+C#,none,attack,space before the colon,refused,400 closed
+C#,none,attack,folded chunked,refused,400 closed
+C#,none,attack,underscore name,one request,200 open
+C#,none,attack,bare LF hides chunked,refused,400 closed
+C#,none,attack,bare CR hides chunked,refused,400 closed
+C#,none,attack,NUL in chunked,refused,400 closed
+C#,none,attack,HTTP/1.0 with chunked,refused,400 closed
+C#,none,attack,GET with a length,one request,200 open
+C#,none,attack,length named hop-by-hop,one request,200 open
+C#,none,attack,chunked named hop-by-hop,one request,200 open
+C#,none,attack,chunk size in 65 bits,refused,413 closed
+C#,none,attack,chunk size with 0x,refused,400 closed
+C#,none,attack,chunk size with a sign,refused,400 closed
+C#,none,attack,chunk ends in bare LF,refused,400 closed
+C#,none,attack,LF inside a chunk extension,refused,400 closed
+C#,none,attack,chunk without its CRLF,refused,400 closed
+C#,none,attack,chunk data too long,refused,400 closed
+C#,none,attack,trailer holds a length,refused,400 closed
+C#,none,attack,Expect with a hidden body,one request,100 200 open
+C#,none,attack,Expect twice,refused,417 closed
+C#,none,attack,HEAD with a body,one request,200 open
+C#,none,attack,"absolute target, other host",one request,200 open
+Blood,none,attack,length then chunked,refused,400 closed
+Blood,none,attack,chunked then length,refused,400 closed
+Blood,none,attack,"two lengths, short first",refused,400 closed
+Blood,none,attack,"two lengths, long first",refused,400 closed
+Blood,none,attack,length list,refused,400 closed
+Blood,none,attack,signed length,refused,400 closed
+Blood,none,attack,length with a space inside,refused,400 closed
+Blood,none,attack,length before the colon space,refused,400 closed
+Blood,none,attack,huge length,refused,413 closed
+Blood,none,attack,chunked spelled xchunked,refused,400 closed
+Blood,none,attack,"identity, chunked",refused,400 closed
+Blood,none,attack,"chunked, identity",refused,400 closed
+Blood,none,attack,chunked twice,refused,400 closed
+Blood,none,attack,tab before chunked,refused,400 closed
+Blood,none,attack,vertical tab before chunked,refused,400 closed
+Blood,none,attack,space before the colon,refused,400 closed
+Blood,none,attack,folded chunked,refused,400 closed
+Blood,none,attack,underscore name,one request,200 open
+Blood,none,attack,bare LF hides chunked,refused,400 closed
+Blood,none,attack,bare CR hides chunked,refused,400 closed
+Blood,none,attack,NUL in chunked,refused,400 closed
+Blood,none,attack,HTTP/1.0 with chunked,refused,400 closed
+Blood,none,attack,GET with a length,one request,200 open
+Blood,none,attack,length named hop-by-hop,one request,200 open
+Blood,none,attack,chunked named hop-by-hop,one request,200 open
+Blood,none,attack,chunk size in 65 bits,refused,413 closed
+Blood,none,attack,chunk size with 0x,refused,400 closed
+Blood,none,attack,chunk size with a sign,refused,400 closed
+Blood,none,attack,chunk ends in bare LF,refused,400 closed
+Blood,none,attack,LF inside a chunk extension,refused,400 closed
+Blood,none,attack,chunk without its CRLF,refused,400 closed
+Blood,none,attack,chunk data too long,refused,400 closed
+Blood,none,attack,trailer holds a length,refused,400 closed
+Blood,none,attack,Expect with a hidden body,one request,100 200 open
+Blood,none,attack,Expect twice,refused,417 closed
+Blood,none,attack,HEAD with a body,one request,200 open
+Blood,none,attack,"absolute target, other host",one request,200 open

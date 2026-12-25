@@ -2192,3 +2192,32 @@ We added the observation at the callback to [the model](../tla/README.md#can-a-r
 All four TCP connections opened. Only three clients received 100 Continue. The fourth waited until another upload finished. We had deliberately retired one worker after its first connection in [temporary Blood and native Rattle builds](../spec/WORKER-RECOVERY.md). One successful health check would have missed the change.
 
 The original listeners served four simultaneous uploads again after all four response producers failed partway through their replies. A fatal application assertion or panic ended the whole process. The test parent restarted it on the same port and checked all four slots. This shows recovery after a restart. It leaves open what happens to connections queued during replacement.
+
+## 190 · How much memory does a server need?
+
+We filled every limit on 160 connections and divided. C# needed 512 KiB of heap for each, so we added that to the body budget and called it a plan.
+
+Then we sent [a mix of good, slow and broken clients](../bench/soak). C# reached 263 MiB where the plan said 107. Nothing had leaked. The collector was in no hurry to pick up dead objects, and a test that holds everything in use can't show that. With a heap limit it stayed inside [the corrected rule](../spec/CONNECTIONS.md#how-much-memory-does-a-server-need) for ten minutes. We changed that rule before the long run and said so on [the issue](https://github.com/davidfowl/http11/issues/42).
+
+## 191 · Did every reply survive the upgrade?
+
+[Twenty times](../bench/rollout) we stopped a server under load and started a different build on the same port. Each build counted how often its handler ran, and the clients counted complete replies. The numbers matched for C# and Blood.
+
+Our first run said C# had lost four. The clients were still reading 8 MiB replies from their socket buffers when we compared. Smaller replies had the opposite problem. They fit in those buffers, so a Blood server with no grace period lost none and our control passed.
+
+We designed this test before reading the pinned servers. They showed what it was missing. nginx, Go and Kestrel can start from a port that is already open. Ours cannot, so new connections are refused during every swap. That is now [#48](https://github.com/davidfowl/http11/issues/48).
+
+## 192 · Whose request was that?
+
+We had tested our servers against careful clients and hostile ones, but never behind a real proxy. That is where a disagreement about length hurts somebody else.
+
+[Four proxies](../comparison/proxies) sent 37 disguised requests each to C# and Blood. No hidden request reached a handler. The proxies did much of that work, by refusing most of them and rewriting others.
+
+So we broke our servers to see if the test could tell. When they ignored the length of a GET, the hidden request ran behind all four. Only one of the 37 cases noticed. A long list of attacks is still a list, and each mistake needs its own entry.
+## 193 · A port can stay open while a request disappears
+
+A supervisor kept the listener open. We deliberately accepted a queued GET and discarded the connection. The upload already in progress completed. A fresh GET succeeded. Only the original client could tell that its request was gone.
+
+In [TLA+](../tla/README.md#who-serves-the-queued-request-during-a-restart), a reset counts as a terminal outcome. Remove just `PreserveQueue` and the faulty model passes the remaining checks in 136 distinct states. We now check the [original connection](../spec/ACTIVATION.md) and distinguish losing a first reply from losing a request on a reused socket.
+
+The [version swaps](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) ran twenty times each on C# and Blood with a listener backport on the old build. All 40 queued GETs reached the expected replacements. All 1,019 ordinary connections got a first response. Yet 955 attempts on reused connections went unanswered. In one swap the first ordinary reply arrived 1,449.6 ms after the old process exited. A supervisor can preserve the queue while a client still runs out of time.
