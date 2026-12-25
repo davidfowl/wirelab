@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +10,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     // How often a full listener looks for a waiting client, and how long a
     // connection must have been idle before it can be closed for one.
     const int IntervalMs = 100;
+    const int MaxBatch = 32;
     readonly Slot[] slots = new Slot[capacity];
     int taken, watching;
 
@@ -58,6 +58,8 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         if (Interlocked.Exchange(ref watching, 1) == 0) _ = Watch();
     }
 
+    bool HasWaiter() => Volatile.Read(ref taken) == capacity && listener.Poll(0, SelectMode.SelectRead);
+
     async Task Watch()
     {
         try
@@ -67,7 +69,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
                 await Task.Delay(IntervalMs, accepting);
                 // A readable listener has a client in its queue. Without one,
                 // idle connections cost nobody anything.
-                if (Volatile.Read(ref taken) == capacity && listener.Poll(0, SelectMode.SelectRead)) CloseLongestIdle();
+                if (HasWaiter()) CloseLongestIdle();
             }
         }
         // The next connection to fill the listener starts another watcher.
@@ -76,15 +78,35 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         if (Volatile.Read(ref taken) == capacity && !accepting.IsCancellationRequested) Start();
     }
 
-    // Close up to an eighth of the idle connections at once, as nginx does in
-    // ngx_drain_connections, so a long queue does not wait one interval each.
+    // Like nginx's ngx_drain_connections, close at most 32 of the longest
+    // waiting eighth. A single queued client at 10,000 slots should not
+    // displace 1,250 peers. See spec/CONNECTIONS.md and RFC 9112 §9.5.
     void CloseLongestIdle()
     {
+        static int Compare((long Since, int Index) a, (long Since, int Index) b) => a.Since.CompareTo(b.Since);
+
         long latest = Environment.TickCount64 - IntervalMs;
-        var idle = new List<(long Since, Slot Slot)>();
-        foreach (var slot in slots)
-            if (slot.Since is >= 0 and var since && since <= latest) idle.Add((since, slot));
-        idle.Sort(static (a, b) => a.Since.CompareTo(b.Since));
-        for (int i = 0; i < Math.Max(1, idle.Count / 8) && i < idle.Count; i++) idle[i].Slot.Close(idle[i].Since);
+        // Count every eligible peer, but retain only the oldest batch, in
+        // order. Entries refer to stable slots and Close rechecks the stamp.
+        Span<(long Since, int Index)> oldest = stackalloc (long, int)[MaxBatch];
+        int eligible = 0;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            long since = slots[i].Since;
+            if (since < 0 || since > latest) continue;
+            var candidate = (since, i);
+            int at = Math.Min(eligible++, MaxBatch);
+            while (at > 0 && Compare(candidate, oldest[at - 1]) < 0)
+            {
+                if (at < MaxBatch) oldest[at] = oldest[at - 1];
+                at--;
+            }
+            if (at < MaxBatch) oldest[at] = candidate;
+        }
+
+        // Scanning thousands of slots can outlast the queue or a busy peer.
+        if (eligible == 0 || !HasWaiter()) return;
+        int count = Math.Clamp(eligible / 8, 1, MaxBatch);
+        for (int i = 0; i < count; i++) slots[oldest[i].Index].Close(oldest[i].Since);
     }
 }
