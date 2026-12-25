@@ -2986,3 +2986,17 @@ An optional leading CRLF added a second request-line read. The old [EOF extracto
 At 86efbac, observer_review changed one line in a disposable build. The server treated every request after the second as though its response had already started. Both assembly proofs and 208 loopback checks passed. After two complete GETs followed by a single G and EOF, the changed server silently dropped the third response. The original returned 200, 200, 400.
 
 [The revised check](../spec/STREAMING.md#an-incomplete-request-head) follows the successful quota branch. Lean checks that the assembly clears the very flag the outer error handler reads. The controlled change now fails HeadEOF.admitted. Both stock assemblies pass and the direct listener passes 312 cuts. The other four controls cover all three arguments and the branch that skips an empty line. The reset check alone cannot rule out a later change to the flag.
+
+## 293 · Did the reader stop early or did the observer wake late?
+
+[Shutdown traces](../tests/server/shutdown/read_origin) paired a 750 ms
+control with the normal 1,000 ms timer. Delaying observation to 1,100 ms
+made both inconclusive. For fixed bodies the server caught cancellation
+757.0 and 999.5 ms after arming. The catch bounds the cancellation time
+from above. The client timestamp alone cannot distinguish those histories.
+
+All 24 ordinary integration trials passed. The first capture still fails
+at 1,404.9 and 1,423.8 ms against the unchanged 1,350 ms limit. In the
+second miss the server had already crossed the limit at the catch. In the
+first the publication interval straddled it. Replay now rejects a shortened
+silence interval and contradictory times for the same observation.
