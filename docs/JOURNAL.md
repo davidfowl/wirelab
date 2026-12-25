@@ -2429,3 +2429,11 @@ Rattle needed a way to notice a client when every worker is busy. Our first vers
 We blamed the idle marks, then the second descriptor, then a short sleep. Builds without each one were just as slow. A build with [no extra worker](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) matched the old speed. A worker that waits in `accept` takes the next client on a cold thread, and that was the whole cost. The extra worker now stays out of `accept` until the listener is full and a connection has been idle for 100 ms. In 16 paired runs the median was 2.5% lower, inside the spread.
 
 Our load tool had also been sending a request after `Connection: close`. It counted the failure as a server error on old and new builds alike. The tool was wrong and Rattle was right.
+
+## 219 · A clean drain can still leave a client guessing
+
+In [twenty native Rattle swaps](../bench/rollout/README.md#what-happened-on-native-rattle), all 21 processes reported Drained. Handler calls and validated replies both totalled 20,868. The same run recorded 1,785 refused connection attempts and 480 unanswered attempts on reused connections. A process can finish every handler it started while clients are sending their next request. Without a reply, a client cannot tell whether its POST took effect.
+
+The observer also needed a stronger rule. Matching zero handler calls to zero replies would let an initial process that served no ordinary traffic pass. The [replay](../bench/rollout/rattle/test_accounting.py) now requires actual work before the first swap, excludes the queued readiness marker from that check, and counts the last in-flight reply before comparing both generations. A timeout while connecting counts as an error but no longer inflates the refusal count.
+
+Each Rattle process owned its port. The [inherited-listener check](../spec/ACTIVATION.md) needs a separate guarantee. A request queued while the old process is gone must receive its reply on the same socket from the replacement. That remains open for native Rattle.
