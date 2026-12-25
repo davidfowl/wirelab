@@ -2108,3 +2108,11 @@ The altered build that returns a charge twice was caught on every run, but by a 
 We [published the nine comparison trees](../comparison/sources) as optional Git submodules. A fresh checkout caught a broken Kestrel link. The [final-coding test](../spec/FRAMING.md) was under `Core/test`, one directory deeper than the citation. It also exposed three runtime links whose source belongs to the separate Rattle toolchain. The [audit](../evidence/TESTS.md#auditing-the-upstream-citations) now distinguishes those from HTTP comparison code.
 
 A deliberately changed Git link failed the offline pin check. Fetching all nine references left the same 923 project input hashes in the fresh and uninitialized trees. The [sparse helper](../evidence/clone-sources.sh) fetches a missing pin at depth one. Asking a partial clone whether an object exists had triggered a large automatic download before we even requested a checkout.
+
+## 179 · Who owns the budget in Blood?
+
+C# takes a shared budget as an option. We wrote Blood the same way, with the options borrowing the budget. The pinned compiler refused to move options that hold a borrow, and every existing caller would have had to change.
+
+So we turned it around. The [budget starts the servers](../src/blood/README.md), with `budget.listen(options, app)` and two relatives for graceful stops and custom hosts. The old entry points make a budget of their own and call the new ones. The compiler still checks that a budget outlives its servers.
+
+[One driver](../tests/library/body_budget.py) runs the C# schedules over plain HTTP against six servers in one process. A Rattle probe can reuse it. Six altered builds each fail with the message we predicted.
