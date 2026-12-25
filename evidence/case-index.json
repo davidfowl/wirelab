@@ -1573,7 +1573,7 @@
       "standalone_antt": null,
       "tla": {
         "bounded": true,
-        "log": "evidence/after-final.log",
+        "log": "evidence/after-final-tlc.log",
         "mutation": "skip",
         "property": "Written",
         "regression": "tests/models/after_final_checks.py",

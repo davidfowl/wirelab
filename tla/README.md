@@ -81,7 +81,7 @@ RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.models.pipeline_model_check
 The runner fetches TLC 1.7.4 on first use and checks the release SHA-256.
 TLC 1.8.0 is a rolling prerelease that replaces its own download, so an earlier
 pin to it stopped resolving. Logs recorded with that build name its version.
-[1.7.4 reaches the same states and transitions](../docs/JOURNAL.md#168--which-tlc-did-we-pin).
+[1.7.4 reaches the same states and transitions](../docs/JOURNAL.md#169--which-tlc-did-we-pin).
 The live test needs loopback port 18093. The model abstracts whole replies.
 Byte parsing, loss, closure, retries, Expect, protocol switches and unbounded
 pipelines are outside this check. The second formalization shares an author

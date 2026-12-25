@@ -168,3 +168,23 @@ for revision in 1e46568 c1c3f12 c1c3f12 1e46568 c1c3f12 1e46568 1e46568 c1c3f12 
     DOTNET_TieredCompilation=0 dotnet "$work/$revision/bench/csharp/bin/Release/net11.0/AllocationProbe.dll" --request-bodies > "$work/$revision-$i.csv"
 done
 ```
+## Cost of the elapsed-time check
+
+[Issue #22](https://github.com/davidfowl/http11/issues/22) adds a monotonic sample alongside the cancellation signal. The [rule and evidence](../../spec/TEARDOWN.md#can-the-last-byte-be-too-late-before-the-timer-fires) explain why the signal alone is insufficient. We used the [same protocol as #19](#cost-of-checking-for-cancellation-after-a-read), substituting e33088d for A and b0b11ad for B in both loops. The new baseline already includes #19.
+
+[Raw results](request-clock.csv) cover six pairs on Linux x86-64, .NET SDK 11.0.101, tiered compilation disabled and four CPUs of quota. CPU is the median of six process medians in milliseconds per 256 MiB trial. The final two columns report median managed bytes allocated per request across the 30 trials, rounded to a byte.
+
+| KiB | Framing | Handler | A CPU ms | B CPU ms | Pairs with higher B CPU | A bytes | B bytes |
+|---:|---|---|---:|---:|---:|---:|---:|
+| 64 | Chunked | Buffered | 80.95 | 92.78 | 5/6 | 67032 | 67048 |
+| 64 | Chunked | Reader | 37.48 | 47.38 | 5/6 | 1368 | 1384 |
+| 64 | Fixed | Buffered | 86.97 | 85.02 | 2/6 | 66928 | 66944 |
+| 64 | Fixed | Reader | 36.11 | 41.66 | 3/6 | 1264 | 1280 |
+| 1024 | Chunked | Buffered | 205.32 | 246.40 | 3/6 | 1050466 | 1050569 |
+| 1024 | Chunked | Reader | 27.15 | 30.99 | 4/6 | 1376 | 1392 |
+| 1024 | Fixed | Buffered | 243.37 | 205.21 | 3/6 | 1050196 | 1050203 |
+| 1024 | Fixed | Reader | 27.35 | 33.91 | 5/6 | 1272 | 1288 |
+
+The streaming path allocated 16 more bytes per request in every case. This probe uses one request per connection, so it cannot distinguish per-request costs from the additional state on each connection. Streaming CPU medians rose in all four cases, with higher CPU in three to five of the six pairs depending on the workload. Buffered results varied by framing.
+
+The probe scans real decoded bytes but completes reads inline. It excludes network I/O, timer wakeups and asynchronous suspension. These are paired measurements of two builds on a shared host. They cannot isolate the cost of a single clock sample.

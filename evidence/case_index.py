@@ -153,7 +153,7 @@ def multi_actor(key):
     name,prop,fault,replay,scope=cases[key]
     source=f'tla/{name}.tla'
     digest=hashlib.sha256((PROJECT/source).read_bytes()).hexdigest()
-    log={'ExpectPool':'pool-tlc.log','AfterFinal':'after-final.log'}.get(name,'tlc.log')
+    log={'ExpectPool':'pool-tlc.log','AfterFinal':'after-final-tlc.log'}.get(name,'tlc.log')
     blocks=(ROOT/log).read_text().split('Model source '+name+' '+digest+'\n')[1:]
     blocks=[b.split('Model source ')[0] for b in blocks]
     require(any('Fault = "none"' in b and 'No error has been found' in b and
@@ -161,15 +161,22 @@ def multi_actor(key):
     require(any(f'Fault = "{fault}"' in b and f'Invariant {prop} is violated' in b
                 for b in blocks),source+' control '+fault)
     if name=='AfterFinal':
-        inputs=(ROOT/'after-final.inputs').read_text().splitlines()
-        for f in ('lean/FixedDrain.lean','lean/AfterFinal.lean','tla/AfterFinal.cfg','tla/after_final_bridge.py',
-                  'tla/check-after-final.py',replay,'comparison/after_final.go'):
-            require(hashlib.sha256((PROJECT/f).read_bytes()).hexdigest()+' '+f in inputs,f)
+        # The model run and the replays were recorded separately. Match each
+        # log to the files it used.
+        shared=('lean/FixedDrain.lean','lean/AfterFinal.lean','tla/AfterFinal.cfg')
+        for kept,files in (('after-final-tlc.inputs',(*shared,'tla/after_final_bridge.py','tla/state_graph.py',
+                                                      'tla/check-after-final.py')),
+                           ('after-final.inputs',(*shared,replay,'comparison/after_final.go'))):
+            inputs=(ROOT/kept).read_text().splitlines()
+            for f in files:
+                require(hashlib.sha256((PROJECT/f).read_bytes()).hexdigest()+' '+f in inputs,f)
         require(any('Fault = "none"' in b and 'Lean checked 52 TLC states, 45 available move sets' in b
                     and 'One-way inclusion accepted' in b and 'sorryAx' not in b for b in blocks),'move comparison')
         for changed in ('wait','suppress'):
             require(any('Changed schedule '+changed in b and 'Deadlock reached' in b for b in blocks),changed)
-        require('Go comparison, six early empty responses' in (ROOT/log).read_text(),'missing Go comparison')
+        replays=(ROOT/'after-final.log').read_text()
+        require('Go comparison, six early empty responses' in replays,'missing Go comparison')
+        require(replays.count('16 stream exchanges, four acknowledged prefixes')==3,'missing server replay')
     if name=='ExpectPool':
         view=hashlib.sha256((PROJECT/'lean/PoolView.lean').read_bytes()).hexdigest()
         require(any('Fault = "none"' in b and 'Lean source PoolView '+view in b and

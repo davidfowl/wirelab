@@ -2007,7 +2007,15 @@ We [specified when the result becomes visible](../spec/TEARDOWN.md#what-if-a-can
 
 Two questions remain. A clock can reach its deadline before a timer delivers cancellation. [Blood's related finding](https://github.com/davidfowl/http11/issues/20) makes this distinction concrete. And the new C# build used more CPU for a fixed 64 KiB streaming request in six of six [process pairs](../bench/csharp/README.md#cost-of-checking-for-cancellation-after-a-read). [#21](https://github.com/davidfowl/http11/issues/21) tracks whether that result survives identical-binary controls.
 
-## 167 · Was the read still in time?
+## 167 · Which happens first, expiry or the callback?
+
+[The previous cancellation rule](#166--did-the-handler-see-the-last-byte) checked a signal. A successful read can arrive after the budget expires but before the callback delivers that signal. The [production sources](../spec/TEARDOWN.md#what-did-the-reference-implementations-contribute) suggested checking after the await, testing an attempted success after failure and preserving a pipelined successor in the same read.
+
+The C# server now checks elapsed time before publishing the result. In a temporary build we moved a controlled clock to the last tick before the limit, the exact limit and one tick beyond it, without waking the timer. Allowing equality failed the Lean comparison and 15 schedules. Ignoring elapsed time failed 30. Review also caught a separate transition on empty requests. They still need to replace the header timer even when there is no body to time.
+
+The [cost probe](../bench/csharp/README.md#cost-of-the-elapsed-time-check) measured 16 extra managed bytes per streamed request with one request per connection. All four streaming CPU medians rose. Whether a different clock representation or fewer samples can recover that cost while preserving the checks remains open.
+
+## 168 · Was the read still in time?
 
 [The C# finding](#166--did-the-handler-see-the-last-byte) made us ask the same of Blood. Its server checks the clock and cancellation before it reads a body, but it trusted any read that then succeeded. We moved a virtual clock past the deadline inside the read that returns the last bytes. A streaming handler received them, and a buffered handler ran on a request whose time was up. Draining already refused.
 
@@ -2017,7 +2025,7 @@ The server now [checks both again](../src/blood/request_body.blood) after a succ
 
 The schedules run on a scripted socket with one connection. They do not show how often a real kernel read finishes in this window.
 
-## 168 · Which TLC did we pin?
+## 169 · Which TLC did we pin?
 
 We pinned the TLA+ tools by hash and downloaded them from the 1.8.0 release. That release is a rolling prerelease. Its file was replaced, so a clean checkout could no longer fetch the build we had tested, and `verification/prove.sh` stopped there. The hash did its job. The address was the mistake.
 
