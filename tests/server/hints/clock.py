@@ -78,7 +78,7 @@ def check(work):
     print(f"Blood passed {len(cases)} schedules including all {len(FIRST)} byte cuts.", flush=True)
 
     # Change both final paths, keeping the original hint clock in place.
-    select = "let until = hint_until ?? deadline(options.write_timeout_ms)"
+    select = "hint_until ?? deadline(options.write_timeout_ms)"
     source = work / "src/blood/application.blood"
     original = source.read_text()
     if original.count(select) != 2:

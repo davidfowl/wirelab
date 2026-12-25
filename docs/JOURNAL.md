@@ -2397,3 +2397,11 @@ The [seven-server comparison](../bench/servers) changed another assumption. Bloo
 A [Go and Node issue we track](../evidence/METADATA.md) led to a separate budget for chunk framing. The old .NET 11 implementation passed the boundary tests and still allocated a string for every chunk-size line. Holding the application payload at 128 bytes exposed the cost. Dividing it into 128 chunks added 3,040 managed bytes compared with one chunk. [The new reader](../bench/csharp/chunk_lines) borrows each line until the next refill. The difference fell to zero in four pairs. The processor still has to parse every chunk.
 
 We also changed the experiment. The streaming handler reads one byte, then drains the rest. All three servers accepted the exact limit with a trailer and a queued GET. One extra framing byte gave a closing 400. The [original Lean theorem](../lean/Metadata.lean) used an empty trailer section. The new theorem counts field lines separately and includes the final blank line in both budgets. A control that omitted that second charge failed. Connecting these lengths to the actual readers remains open.
+
+## 215 · Did the reply finish twice?
+
+Our [Blood duplex test](../spec/DUPLEX-RESPONSE.md#what-does-blood-guarantee) asks a client to send one record and wait for its echo. The hosted version passed by writing first. It could still stall with two full socket queues. The listener now runs one scoped writer alongside the input cursor. A test waits for the first response byte, then uploads 8 MiB before reading the rest. Review at a4da8c7 also found the listener budget counted only the reader. [Five workers fit ten available carriers](../bench/blood/duplex/). A sixth is refused when duplex is enabled.
+
+We removed the input completion check in a temporary build. Lean predicted that every complete upload would still pass. The changed server sent the terminal chunk too early. With chunked input it then mistook the first chunk's remaining delimiter for a new request line and sent a second status. The TCP control now checks for both effects. The proof still relies on the reader and the failure flags.
+
+A new response field renumbered an unrelated temporary in the [Early Hints check](../tests/server/hints/ir.py). The check now follows both references back to the same result pointer. Moving that pointer eight bytes fails the check.

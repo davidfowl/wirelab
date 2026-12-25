@@ -13,8 +13,22 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 
 
+def refusal_pointer(body):
+    # The compiler renumbers temporaries when Response changes. Bind both
+    # stores to the same result and check where that pointer came from.
+    stores = re.findall(r"^bb_12:\n  store i8 0, ptr (%areg_\d+), align 1$", body, re.M)
+    if len(stores) != 1:
+        raise ValueError("Expected one Early Hints refusal")
+    pointer = stores[0]
+    address = f"  {pointer} = getelementptr inbounds i8, ptr %__sret, i64 0"
+    if body.splitlines().count(address) != 1:
+        raise ValueError("Unexpected Early Hints result pointer")
+    return pointer
+
+
 def decode(body, encoder):
     template = (HERE / "guard.template").read_text().rstrip().replace("$ENCODER", "$" + encoder)
+    template = template.replace("$REFUSAL", refusal_pointer(body))
     pattern = re.escape(template).replace("PRED", "(eq|ne)").replace("INVERT", "(true|false)")
     # Require both exits, including the path that skips the encoder at
     # exhaustion. Unknown control flow requires a new interpretation.
@@ -36,6 +50,14 @@ def extract(modules):
     [guard] = {decode(m[0], encoder) for m in copies}
     # Change one operation at a time, retaining the branch targets.
     body = copies[0][0]
+    location = refusal_pointer(body) + " = getelementptr inbounds i8, ptr %__sret, i64 "
+    try:
+        decode(body.replace(location + "0", location + "8"), encoder)
+    except ValueError as error:
+        if str(error) != "Unexpected Early Hints result pointer":
+            raise
+    else:
+        raise AssertionError("Accepted an offset result pointer")
     wrong_cap = decode(body.replace("icmp eq i64 %r_2, %r_3", "icmp ne i64 %r_2, %r_3"), encoder)
     wrong_fields = decode(body.replace("xor i1 %r_6, true", "xor i1 %r_6, false"), encoder)
     return f"""import BloodEarlyHints
