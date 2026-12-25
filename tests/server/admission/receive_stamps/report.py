@@ -35,7 +35,9 @@ def intervals(trace):
     progress.timeline.ordered(trace["start_ns"], before[0], before[2], after[0], after[2], trace["end_ns"])
     if "error" not in waiter:
         stamp, = packets[str(waiter["port"])]
-        bounds(before, after, stamp, waiter["sent"], waiter["received"])
+        # A fast response may arrive before sendall returns. The waiter
+        # records only connection and send completion, so use the former.
+        bounds(before, after, stamp, waiter["connected"], waiter["received"])
     for index, peer in enumerate(peers):
         stamps = packets[str(peer["port"])]
         starts = peer["sends"]
