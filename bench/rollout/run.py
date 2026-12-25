@@ -85,6 +85,7 @@ class Traffic:
         self.expected = None
         self.connections = self.fresh_unanswered = self.gap_connections = 0
         self.replacing = False
+        self.replacement = None
         self.last_reply = dict.fromkeys("on", 0.0)
         self.replies = dict.fromkeys("on", 0)
         self.closed = dict.fromkeys(("GET", "POST"), 0)
@@ -97,6 +98,7 @@ class Traffic:
         while self.running:
             fresh = writer is None
             in_gap = fresh and self.replacing
+            gap_owner = self.replacement if in_gap else None
             if fresh:
                 owner = None
                 try:
@@ -137,6 +139,8 @@ class Traffic:
                 wanted = body[:1] * LARGE if large else body[:1] + suffix
                 if who not in ("o", "n") or body != wanted:
                     self.wrong.append(f"{method}: {head[:20]} {body[:60]}")
+                elif gap_owner and who != gap_owner:
+                    self.wrong.append(f"{method}: gap connection answered by {who}, expected {gap_owner}")
                 elif self.expected and who != self.expected:
                     self.wrong.append(f"{method}: answered by {who}, expected {self.expected}")
                 elif owner and who != owner:
@@ -165,6 +169,16 @@ class Traffic:
                 writer = None
         if writer:
             writer.close()
+
+
+def valid_marker(data, who):
+    head, boundary, body = data.partition(b"\r\n\r\n")
+    fields = head.lower().split(b"\r\n")[1:]
+    lengths = [line.partition(b":")[2].strip() for line in fields if line.startswith(b"content-length:")]
+    return (head.startswith(b"HTTP/1.1 200 ") and bool(boundary)
+            and body == who.encode() + b"?ready0" and lengths == [b"8"]
+            and not any(line.startswith(b"transfer-encoding:") for line in fields)
+            and b"connection: close" in fields)
 
 
 def account(row, traffic, ran, previous):
@@ -218,10 +232,7 @@ async def exercise(name, commands, swaps, note, port, listener):
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
             if listener:
                 data = await asyncio.wait_for(reader.read(), 10)
-                head, _, body = data.partition(b"\r\n\r\n")
-                fields = head.lower().split(b"\r\n")[1:]
-                if (not head.startswith(b"HTTP/1.1 200 ") or body != who.encode() + b"?ready0"
-                        or b"content-length: 8" not in fields or b"connection: close" not in fields):
+                if not valid_marker(data, who):
                     raise RuntimeError(f"{who}: missing or wrong queued reply {data[:120]!r}")
                 traffic.replies[who] += 1
                 return child
@@ -274,6 +285,7 @@ async def exercise(name, commands, swaps, note, port, listener):
             if result != "Drained":
                 missed.append(f"swap {swap}: the stop ended as {result}")
             who = "n" if who == "o" else "o"
+            traffic.replacement = who
             traffic.replacing = listener is not None
             server = await start(who)
             traffic.replacing = False
@@ -309,8 +321,11 @@ async def exercise(name, commands, swaps, note, port, listener):
         if result != "Drained":
             missed.append(f"at the end: the stop ended as {result}")
         missed.extend("at the end: " + error for error in mismatches(ran, traffic))
-        if listener and traffic.connect_failures:
-            missed.append(f"{len(traffic.connect_failures)} connection attempts failed")
+        if listener:
+            # An ordinary connect begun during handover can finish in gather.
+            rows[-1]["gap_connections"] = traffic.gap_connections
+            if traffic.connect_failures:
+                missed.append(f"{len(traffic.connect_failures)} connection attempts failed")
         rows[-1]["final_stop_result"] = result
         account(rows[-1], traffic, ran, previous)
         note(rows[-1])

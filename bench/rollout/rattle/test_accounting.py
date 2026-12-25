@@ -89,6 +89,15 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fake.started, [("previous", "o"), ("current", "n"), ("previous", "o")])
         return result
 
+    def test_queued_marker_checks_exactly_one_length_generation_and_eof(self):
+        valid = b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 8\r\n\r\nn?ready0"
+        self.assertTrue(run.valid_marker(valid, "n"))
+        self.assertFalse(run.valid_marker(valid, "o"))
+        for other in (valid + b"x", valid[:-1],
+                      valid.replace(b"Content-Length", b"Content-Length: 8\r\nContent-Length"),
+                      valid.replace(b"Content-Length", b"Transfer-Encoding: chunked\r\nContent-Length")):
+            self.assertFalse(run.valid_marker(other, "n"))
+
     async def test_rollback_includes_inflight_reply_and_terminal_report(self):
         rows, missed = await self.replay()
         self.assertEqual(missed, [])
