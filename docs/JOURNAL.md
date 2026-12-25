@@ -2371,3 +2371,9 @@ The [proxy model](../spec/HANDOFF.md#what-can-a-proxy-observe) can deadlock afte
 The [old API](https://github.com/davidfowl/http11/blob/14821be/src/rattle/README.md#supplying-a-transport) explicitly required ordinary writes to become visible immediately. TCP had satisfied that assumption all along. We expanded the [public API](../src/rattle/README.md#supplying-a-transport) to handle buffering. Now the peer also waits for each final response before sending the next request. The [same observer](../src/rattle/checks/server_handoff.rs) catches either missing flush. A streamed response still needs just one final flush across multiple chunks.
 
 The native compiler produced a verdict for both libraries with the same test code. The old one then stopped at the first body read. The [clock proof](../lean/ClockBridge.lean) had checked the arithmetic for a timed operation. It could say nothing about an operation we never called. The new server passed the transcript and [kept the direct TCP syscall counts](../bench/rattle/flush-calls.csv). The transport must still honor its timeout.
+
+## 211 · Three servers, one hash
+
+The Rattle compiler finished on this machine after being stopped twice. Its hash is the [recorded one](../evidence/rattle-bootstrap.log). Stages 4 and 5 are equal byte for byte. We resumed it with a local script that kept finished work, so it still doesn't count as the uninterrupted run that [#11](https://github.com/davidfowl/http11/issues/11) asks for.
+
+First we built the server as it was and ran its checks. Then we [removed the limit of eight late reads](../src/rattle/src/phase.rs), as C# and Blood had done. The old native build fails the [1 MiB late upload](../tests/library/teardown.py) with a broken pipe and the new one passes. We also built a version that never stops reading. It kept a client that never stops sending for five seconds, and the same test caught it.
