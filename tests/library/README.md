@@ -412,6 +412,10 @@ Build the Blood test program, then run `python -m tests.library.body_budget`. Th
 
 `python evidence/check-retained-body.py` sends 16 MiB on each of 8 and then 40 connections, one upload at a time, and leaves them open. Each connection may keep at most 1 MiB. It then removes the reservation from a temporary copy, which must break the limit. The recorded run kept 205 KiB with it and 15,581 KiB without. Linux and glibc only.
 
+## Blood worker threads
+
+`python evidence/check-blood-threads.py` lowers the real process limit. With 64 processes allowed, ten workers must start and serve ten open connections at once, and eleven must be refused. The same holds for 36 and 37 under a limit of 200, and for the default of eight under 52 and 48. The graceful listener must also act on a stop while every worker is busy. Two altered builds accept eleven workers and must be caught. Linux only.
+
 ## Late body reads in Blood
 
 A body read can start in time and succeed after the deadline, or after the host cancels the task. Run `python evidence/check-late-read.py` to check that its result is discarded.

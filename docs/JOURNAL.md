@@ -2132,3 +2132,11 @@ Thirty-two Blood connections each sent 16 MiB, one after another. The body budge
 Nothing had leaked. The runtime tells the allocator to keep freed blocks up to 32 MiB with the thread that used them. Asking the allocator to trim only got us to 343 MiB, because it never trims the top of a worker thread's heap.
 
 So the library now makes a large body too big to keep. Past 256 KiB it [reserves 34 MiB of address space](../spec/CONNECTIONS.md#does-returning-the-charge-return-the-memory), and only pages with data in them use memory. The same uploads end near 10 MiB. A 1 MiB upload costs about twice the CPU. [The check](../evidence/check-retained-body.py) removes the reservation and must see the memory stay.
+
+## 182 · Why did four clients never get an answer?
+
+We asked Blood for 258 workers and 254 clients were served. The other four connected and waited. Nothing failed, because the runtime simply has no thread to give the last workers.
+
+The listener now asks the runtime for its limit and [refuses a larger count](../src/blood/README.md#how-many-workers-can-i-ask-for) before it binds the port. We first left one thread for the host. The test then served 11 clients of 13, because the host was running tasks of its own. Leaving a quarter, as Blood's own HTTP server does, worked.
+
+[The check](../evidence/check-blood-threads.py) lowers the real process limit, fills every allowed worker with an open connection, and then asks for a stop.
