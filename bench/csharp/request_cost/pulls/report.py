@@ -44,8 +44,9 @@ def extra_cost(cpu, pulls, width, builds=BUILDS):
 def describe(label, groups):
     change, signal, clock = zip(*groups)
     above = sum(delta > max(a, b) for delta, a, b in groups)
+    below = sum(-delta > max(a, b) for delta, a, b in groups)
     print(f"{label:18} change {median(change):+8.3f}   gaps {median(signal):7.3f} {median(clock):7.3f}"
-          f"   higher {sum(x > 0 for x in change)}/{GROUPS}   above both {above}/{GROUPS}")
+          f"   higher {sum(x > 0 for x in change)}/{GROUPS}   above both {above}/{GROUPS}   below both {below}/{GROUPS}")
 
 
 def summarize(rows, pulls, tier, last, builds=BUILDS):

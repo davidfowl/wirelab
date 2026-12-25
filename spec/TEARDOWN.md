@@ -253,6 +253,24 @@ Suppose the deadline is tick 30 and the token remains live. The input contains t
 
 In C#, the body clock starts before any 100 Continue. The buffered handler has a separate handler budget after input finishes. A streaming handler shares the shorter of the handler and body budgets. A tie is counted as a body timeout. This is a local choice under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). The monotonic check governs publication. It cannot force a transport to return or preempt synchronous code.
 
+### Which clock check can the C# reader skip?
+
+The handler reads `a` from a three-byte fixed-length body. The deadline expires while it is processing that byte. Its second read asks for `bc`. The answer depends on the deadline even when all three bytes arrived together.
+
+| Input at the second pull | Before requesting decoded data | Before copying into the handler's buffer |
+|---|---|---|
+| `bc` already in memory | No wait possible, skip the first clock check | Check cancellation and elapsed time |
+| Input exhausted | Check before starting a transport wait | Check again after a successful refill |
+| Chunked body with unread input | Keep the check because completing a chunk or trailers can require a refill | Check again before publishing data or completion |
+
+In all three cases the application keeps `a`. At expiry it gets no more bytes and cannot authorize a reply or a successor. A decision to publish uses the **later** observation. Moving the check to the start of the call would lose that guarantee.
+
+[The entry schedules](../tests/library/csharp/RequestDeadlineChecks.cs) put the clock one tick before, exactly at and one tick after expiry, with either a shorter body budget, a shorter handler budget or a tie. They track transport reads and the handler's destination separately. A reply alone cannot reveal whether the server began a late wait or copied late bytes.
+
+[ReadCompletion.skipOnlyBuffered](../lean/ReadCompletion.lean) interprets the branch instructions from [the Release assembly](../evidence/check-request-deadline.py). It identifies the only skipped case as fixed mode with an unread input byte. `publication` checks that the call to the same clock helper remains after the cancellation guard. `bufferedDecision` proves that with monotone observations and a fixed limit, testing both times gives the same admission decision as testing just the later time **at the same publication instant**. This does not predict how long either implementation runs.
+
+The extractor resolves the receiver, fields, branch targets and normal await continuation. We trust that mapping, the value of [Mode.Fixed](../src/csharp/Policy.g.cs) and the [payload routine](../src/csharp/Server.cs) returning from existing fixed input without waiting. The [measurement](../bench/csharp/request_cost/buffered_clock/README.md) counts clock observations and transport reads independently.
+
 ### Does Blood follow the same rule?
 
 Yes. [One function](../src/blood/request_body.blood) samples cancellation and the clock after a successful body read, before the server publishes bytes or trailers or dispatches a buffered request. A tie is late and counts as a body timeout. Blood handlers have no deadline of their own, so only the body budget applies. [36 schedules and six altered builds](../tests/library/README.md#late-body-reads-in-blood) test this. No proof connects it to the compiled code. For the separate budgets used to send 100 Continue, see [write completion](#what-if-the-last-write-succeeds-too-late).
