@@ -1,8 +1,13 @@
-"""Require each 103 on the wire before allowing the handler to continue."""
+"""Require each 103 on the wire before allowing the handler to continue.
+
+Run with python -m tests.library.early_hints [csharp] [blood] [rattle]."""
+from contextlib import contextmanager
 from email.utils import format_datetime, parsedate_to_datetime
+import os
 import select
 import socket
 import subprocess
+import sys
 
 from conformance.run import HOST, TIMEOUT, child, equal, line, read_exact
 from tests.library.consumers import request
@@ -13,6 +18,7 @@ NEXT = request(b"GET", b"/next", b"Connection: close\r\n")
 HINTS = ((b"</style.css>; rel=preload; as=style", b"next\n"),
          (b"</app.js>; rel=preload; as=script", b"finish\n"))
 QUIET_SECONDS = 0.1
+BLOOD_HOST = os.environ.get("BLOOD_HINTS", "tests/server/hints/blood/hints")
 
 
 def check_date(reader):
@@ -55,18 +61,77 @@ def exchange(peer, reader, control, method):
     equal(reader.read(1), b"", "EOF")
 
 
-def check(method):
-    port = free_port()
-    command = [*APPS["csharp"][0], "--early-hints", str(port)]
+def rattle_command(library):
+    # "rust" is the rustc build named by RUST_CHECKS, as in tests/library/handlers.py.
+    return [*APPS[library][0], "--early-hints"]
+
+
+@contextmanager
+def host(library, mode="normal", limit=2):
+    """Start one test host. C# listens on a port we choose. The others print theirs."""
+    port = free_port() if library == "csharp" else 0
+    if library == "csharp":
+        command = [*APPS["csharp"][0], "--early-hints", str(port)]
+    elif library == "blood":
+        command = [BLOOD_HOST, mode, str(limit)]
+    else:
+        command = [*rattle_command(library), mode, str(limit)]
     with child(command, port, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as proc, proc.stdin:
         if not select.select([proc.stdout], [], [], TIMEOUT)[0]:
             raise TimeoutError("waiting for early hints listener")
-        equal(proc.stdout.readline(128), b"ready\n", "listener startup")
+        first = proc.stdout.readline(128)
+        if library == "csharp":
+            equal(first, b"ready\n", "listener startup")
+        else:
+            port = int(first)
+        yield proc, port
+
+
+def check(method, library="csharp"):
+    with host(library, limit=3 if method == b"POST" else 2) as (proc, port):
         with socket.create_connection((HOST, port), TIMEOUT) as peer, peer.makefile("rb", buffering=0) as reader:
             exchange(peer, reader, proc.stdin, method)
 
 
-if __name__ == "__main__":
+def legacy(library):
+    # RFC 9110 §15.2. An HTTP/1.0 client cannot read a 1xx reply. The handler
+    # still runs every step, so the C# releases are written before the request.
+    with host(library, "normal" if library == "csharp" else "legacy") as (proc, port):
+        with socket.create_connection((HOST, port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+            peer.sendall(b"GET /hints HTTP/1.0\r\nHost: example.org\r\n\r\n")
+            if library == "csharp":
+                proc.stdin.write(b"next\nfinish\n")
+                proc.stdin.flush()
+            reply = reader.read()
+        if b" 103 " in reply:
+            raise ValueError(f"a 103 reached an HTTP/1.0 client: {reply[:80]!r}")
+        head, _, body = reply.partition(b"\r\n\r\n")
+        lines = head.split(b"\r\n")
+        equal(lines[0], b"HTTP/1.1 200 OK", "final status for HTTP/1.0")
+        if not lines[1].startswith(b"Date: "):
+            raise ValueError(f"expected Date, got {lines[1]!r}")
+        equal(lines[2:], [b"Connection: close", b"Content-Length: 5"], "fields for HTTP/1.0")
+        equal(body, b"hello", "one final body, then EOF")
+        if library != "csharp":
+            equal(proc.wait(timeout=TIMEOUT), 0, "host exit")
+            equal(list(map(int, proc.stdout.read().split())), [2, 1, 1, 0, 0], "callbacks, flushes and outcomes")
+    return "sent HTTP/1.0 the final reply alone, the same bytes apart from Date"
+
+
+def run(library):
     for verb in (b"GET", b"HEAD", b"POST"):
-        check(verb)
-        print(verb.decode("ascii"), "passed two gated 103s, one final response, pipelined 204 and EOF")
+        check(verb, library)
+        print(library, verb.decode("ascii"), "passed two gated 103s, one final response, pipelined 204 and EOF", flush=True)
+    print(library, legacy(library), flush=True)
+    if library != "csharp":
+        # The C# refusals run in tests/library/csharp/EarlyHintsChecks.cs, without a socket.
+        from tests.server.hints import run as faults
+        if library == "blood":
+            faults.suite([BLOOD_HOST], b"HTTP/1.1 500 ")
+        else:
+            faults.suite(rattle_command(library), b"HTTP/1.1 500 Internal Server Error", rattle=True)
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:] or ["csharp"]:
+        run(name)
