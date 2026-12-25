@@ -309,9 +309,9 @@ def waiting(peers, seconds, expected):
         return ready[0]
 
 
-def recover(case, address, large, small, first, drains):
-    """Two occupied writers give up one slot at a time. No FIFO assumption."""
-    quiet_time = case["quietMs"] / 1000
+@contextmanager
+def pressure_queue(case, address, large, small, drains):
+    """Hold every slot and queue two replacements. Also used by the #103 timing probe."""
     with ExitStack() as owners:
         def connect():
             peer = owners.enter_context(socket.create_connection(address, TIMEOUT))
@@ -335,7 +335,13 @@ def recover(case, address, large, small, first, drains):
             peer, reader = connect()
             peer.sendall(fetch(b"/small"))
             queued[peer] = reader
+        yield live, stalled, queued
 
+
+def recover(case, address, large, small, first, drains):
+    """Two occupied writers give up one slot at a time. No FIFO assumption."""
+    quiet_time = case["quietMs"] / 1000
+    with pressure_queue(case, address, large, small, drains) as (live, stalled, queued):
         for index in (first, 1 - first):
             finish(live[0], small)
             hold(live[0])
