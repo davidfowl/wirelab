@@ -102,6 +102,26 @@
       "phase": "mixed", "expire": true, "resume": [2, 3]
     },
     {
+      "id": "shutdown.olderFixed.finish", "rfc": ["9112#8", "9112#9.3", "9112#9.6"],
+      "rule": "Hold a fixed body for half its budget before two more uploads enter. Finish reader 2 before the old body expires. Finish reader 3 after it. The host drains.",
+      "phase": "olderFixed", "expire": false
+    },
+    {
+      "id": "shutdown.olderFixed.expire", "rfc": ["9112#8", "9112#9.3", "9112#9.6"],
+      "rule": "Hold a fixed body for half its budget before two more uploads enter. Finish reader 2 after the old body expires. Only reader 3 reaches grace expiry.",
+      "phase": "olderFixed", "expire": true
+    },
+    {
+      "id": "shutdown.olderTrailers.finish", "rfc": ["9112#8", "9112#9.3", "9112#9.6"],
+      "rule": "Hold a partial trailer for half its budget before two more uploads enter. Finish reader 2 before the old body expires. Finish reader 3 after it. The host drains.",
+      "phase": "olderTrailers", "expire": false
+    },
+    {
+      "id": "shutdown.olderTrailers.expire", "rfc": ["9112#8", "9112#9.3", "9112#9.6"],
+      "rule": "Hold a partial trailer for half its budget before two more uploads enter. Finish reader 2 after the old body expires. Only reader 3 reaches grace expiry.",
+      "phase": "olderTrailers", "expire": true
+    },
+    {
       "id": "pressure.progress",
       "rfc": ["9112#6.3", "9112#9.3.2", "9112#9.4"],
       "rule": "While one client withholds reads, serve a second. After resumption check every pipelined response. After either completion or disconnect, serve a fresh connection and reuse the second. At three or more declared slots, release two paused writers one at a time. Admit exactly one replacement per release and reuse every remaining connection.",

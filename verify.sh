@@ -142,6 +142,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-rollout.py
   python evidence/check-stop-window.py
   python evidence/check-shutdown.py
+  python -u evidence/check-reader-deadlines.py
   python evidence/check-shutdown-action.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll pipeline
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll retirement

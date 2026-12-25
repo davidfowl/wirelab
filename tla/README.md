@@ -602,3 +602,28 @@ The [configuration](Activation.cfg) checks safety, deadlock and eventual complet
 **What can a weaker specification miss?** Counting a reset as a terminal outcome lets the system make progress without serving the queued client. Delete only `PreserveQueue` and the queue reset passes every remaining check in 136 distinct states. A successful restart and an open port alone cannot establish continuity.
 
 Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the repository root. The [portable runner](../conformance/check.py) checks both the queue-loss and deadlock traces. The exported kit includes the model, configuration and controls. The socket replay lives in the project.
+
+## Does the first expired upload stop the other two?
+
+[ReaderDeadlines](ReaderDeadlines.tla) checks three concurrent uploads on separate connections. A body has eight ticks from admission, including time before stop. The host stops admission at tick 4 and gives all readers together six more ticks. Reader 1 started at zero. It receives a partial fragment at tick 2, 4 or 6, then stalls. Readers 2 and 3 start just before the stop at tick 4. Their body deadlines fall at tick 12, beyond the common deadline at 10.
+
+| Schedule | Before reader 1 expires | Tick 8 | Tick 9 | Host outcome |
+|---|---|---|---|---|
+| Finish | Reader 2 finishes at tick 5, 6 or 7 | Reader 1 fails | Reader 3 finishes | Drained at 9 |
+| Expire | Both younger readers wait | Reader 1 fails | Reader 2 finishes | Reader 3 fails at 10 and the host reports TimedOut |
+
+A tick represents 300 ms in the [socket checks](../spec/READER-DEADLINES.md). The three event times and four completion schedules give twelve plans. Due events in a tick can occur in either order. A completion stands for receipt of the entire remaining fixed body or the end of trailers and a successful reply. A failed read suppresses the handler's attempted success. Framing, actual EOF, successor suppression, restart, timer precision and delivery of cancellation to a blocked system call need separate evidence.
+
+[The configuration](ReaderDeadlines.cfg) checks deadlines against the original times, the readers that finish, publication, the host report, deadlock and eventual termination. The clock advances after every event due in the current tick. This assumes the handler and transport steps can finish within their assigned tick. Weak fairness of the disjunction of work steps excludes indefinite stuttering. Each plan has finitely many such steps. Only the terminal state explicitly idles.
+
+| Change | What TLC detected |
+|---|---|
+| Cancel every pending reader on the first body timeout | `Independent` fails at 8. All three readers fail while readers 2 and 3 still have two ticks of grace. |
+| Restart the oldest body timer on a partial read | `OriginalBudget` fails at 9 with reader 1 still pending. |
+| Give the remaining readers fresh grace after each completion | `OneGrace` fails at 11 while reader 3 waits. |
+| Send a successful response after a failed read | `Publication` fails at 8. |
+| Count an individual body timeout as host expiry | `Accounting` fails when the last reader finishes at 9. |
+
+The first fault has no effect with a single pending reader. In the three-reader expire schedule it prevents reader 2's reply and ends reader 3 early. Remove only `Independent` and the changed model passes in 170 distinct states. It terminates on time and reports a drain before the deadline, even though it cancelled both healthy peers.
+
+Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The pinned TLC run generated 268 states, 200 distinct, for the unmodified model. These bounds describe the schedules above. They do not establish a general bound on how many simultaneous readers a server can support.

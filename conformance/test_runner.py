@@ -4,6 +4,7 @@ import json
 import socket
 import subprocess
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import framing
@@ -287,16 +288,48 @@ class ObserverTests(unittest.TestCase):
 
     def test_shutdown_control(self):
         cases = [c for c in self.cases.values() if c["id"].startswith("shutdown.")]
-        self.assertEqual(len(cases), 20)
+        self.assertEqual(len(cases), 24)
         with patch("shutdown.schedule", return_value={"stop_ms": 1, "restart": True}) as schedule:
             events = list(suite.run.observe("shutdown", cases, ["host"], 0))
             self.assertTrue(all(e["passed"] for e in events))
-            self.assertEqual(schedule.call_count, 20)
+            self.assertEqual(schedule.call_count, 24)
             schedule.reset_mock()
             wrong = dict(cases[0], expire=True)
             [failure] = suite.run.observe("shutdown", [wrong], ["host"], 0)
             self.assertFalse(failure["passed"])
             schedule.assert_not_called()
+
+    def test_staggered_readers(self):
+        for phase, kinds in shutdown.STAGGERED.items():
+            self.assertEqual(len(kinds), 3)
+            self.assertNotEqual(kinds[0], kinds[1])
+            for ending, expire in (("finish", False), ("expire", True)):
+                case = self.cases[f"shutdown.{phase}.{ending}"]
+                self.assertEqual((case["phase"], case["expire"]), (phase, expire))
+                for wrong in (dict(case, deadline=True), dict(case, expire=not expire)):
+                    with patch("shutdown.schedule") as runner:
+                        [failure] = shutdown.observe_cases([wrong], ["host"], 0)
+                        self.assertFalse(failure["passed"])
+                        runner.assert_not_called()
+
+    def test_reader_windows_must_be_distinct(self):
+        self.assertAlmostEqual(shutdown.check_reader_windows(1.2, .01, (2.4, 2.42, 3.6)), 3.0)
+        for bounds in ((2.4, 2.7, 3.6), (2.4, 2.42, 3.2), (1.2, 2.4, 3.6)):
+            with self.assertRaisesRegex(TimeoutError, "inconclusive"):
+                shutdown.check_reader_windows(1.2, .01, bounds)
+
+    def test_survivors_cannot_disappear_silently(self):
+        for position in (0, 1):
+            left, right = socket.socketpair()
+            other, peer = socket.socketpair()
+            with left, right, other, peer, patch("shutdown.time.monotonic", return_value=2):
+                host = SimpleNamespace(stdout=peer)
+                right.close()
+                sockets = [left, other] if position == 0 else [other, left]
+                with self.assertRaisesRegex(ValueError, "younger reader failed"):
+                    shutdown.check_survivors(host, sockets, 3)
+                with self.assertRaisesRegex(TimeoutError, "inconclusive"):
+                    shutdown.check_survivors(host, sockets, 2)
 
     def test_shutdown_body_deadline(self):
         for updates in (dict(expire=True), dict(phase="held", id="shutdown.held.deadline"),

@@ -190,6 +190,102 @@ def read_result(proc, sock, phase, failed):
         observe(proc, f"complete {count}")
 
 
+# The first reader spends half its budget before the next two start.
+# Each reader must still respect its own clock during the shared grace.
+STAGGERED = {
+    "olderFixed": ("read", "trailers", "read"),
+    "olderTrailers": ("trailers", "read", "trailers"),
+}
+READ_BUDGET_MS, READ_AGE_MS, READ_GRACE_MS = 2400, 1200, 1800
+EARLY_SLACK, LATE_SLACK = .05, .30  # observer tolerances in seconds
+
+
+def reader_barrier(proc, connect, kinds):
+    def begin(kind):
+        sock, reader = connect()
+        sent = time.monotonic()
+        pause(proc, sock, reader, kind)
+        return (sock, reader, kind), sent
+
+    old, middle, last = kinds
+    first, sent = begin(old)
+    # Bound the start of the body clock between send and the first
+    # successful read. The progress byte must not reset that clock.
+    earliest = sent + READ_BUDGET_MS / 1000
+    latest = time.monotonic() + READ_BUDGET_MS / 1000
+    check_grace([first[0]], proc.stdout, READ_AGE_MS / 1000, "aging oldest reader", sent, earliest)
+    first[0].sendall(READS[old][1])
+    second, younger_sent = begin(middle)
+    third, _ = begin(last)
+    # Reader 2 started before reader 3. A delay opening the last slot
+    # must not turn the test into another race against a body timeout.
+    bounds = earliest, latest, younger_sent + READ_BUDGET_MS / 1000
+    return (first, second, third), bounds
+
+
+def check_reader_windows(start, draining, bounds):
+    earliest, latest, younger = bounds
+    grace = start + READ_GRACE_MS / 1000
+    if (start >= earliest - EARLY_SLACK or latest + LATE_SLACK >= grace - EARLY_SLACK
+            or grace + draining + LATE_SLACK >= younger):
+        raise TimeoutError("inconclusive: reader setup consumed the deadline separation")
+    return grace
+
+
+def check_survivors(proc, peers, cutoff):
+    # An unnumbered "failed" event alone cannot tell us which reader died.
+    # Demand silence on *each* younger socket, then verify its own reply.
+    ready = select.select([*peers, proc.stdout], [], [], .10)[0]
+    if time.monotonic() >= cutoff:
+        raise TimeoutError("inconclusive: no observation window between body and grace deadlines")
+    for item in ready:
+        if item is proc.stdout:
+            failed = control_line(proc, "quiet younger readers") == b"failed"
+        else:
+            failed = item.recv(1, socket.MSG_PEEK) == b""
+        if failed:
+            raise ValueError("younger reader failed at the older body deadline")
+        raise ValueError("unexpected output from a paused younger reader")
+
+
+def staggered_result(proc, active, expire, start, draining, bounds):
+    first, second, third = active
+    grace = check_reader_windows(start, draining, bounds)
+    earliest, latest, _ = bounds
+
+    def complete(peer):
+        sock, reader, phase = peer
+        read_result(proc, sock, phase, False)
+        finish(sock, reader, phase, False)
+
+    def fail(peer, waiting, lower, upper, label):
+        sock, reader, phase = peer
+        check_grace([p[0] for p in waiting], proc.stdout, lower - EARLY_SLACK - time.monotonic(),
+                    label, start, lower)
+        read_result(proc, sock, phase, True)
+        finish(sock, reader, phase, True)
+        now = time.monotonic()
+        if now > upper + LATE_SLACK:
+            raise TimeoutError(f"{label} exceeded its observation window by {(now - upper) * 1000:.1f} ms")
+        return round((now - start) * 1000, 1)
+
+    # In one plan a younger reader leaves before the older one. In the other
+    # both younger readers must remain independently usable at first expiry.
+    if not expire:
+        check_grace([p[0] for p in active], proc.stdout, .30, "before first completion", start, earliest)
+        complete(second)
+    first_ms = fail(first, active if expire else (first, third), earliest, latest, "old body deadline")
+    survivors = (second, third) if expire else (third,)
+    check_survivors(proc, [p[0] for p in survivors], grace - EARLY_SLACK)
+    if expire:
+        complete(second)
+        third[0].sendall(READS[third[2]][1])
+        fail(third, (third,), grace, grace + draining, "shared grace deadline")
+    else:
+        complete(third)
+    return first_ms
+
+
 def writer_plan(phase, expire, resume):
     if phase not in ("writers", "mixed"):
         if resume is not None:
@@ -208,10 +304,13 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
     with socket.socket() as reserve:
         reserve.bind((HOST, port))
         address = reserve.getsockname()
-    grace = 1000 if expire else 5000
+    staggered = phase in STAGGERED
+    grace = READ_GRACE_MS if staggered else (1000 if expire else 5000)
     port = address[1]
     args = [str(port), str(grace)]
-    if phase in READS:
+    if staggered:
+        args.append(str(READ_BUDGET_MS))
+    elif phase in READS:
         args.append(str(BODY_MS if deadline else 2 * grace))
     with child(command + args, port, stdin=subprocess.PIPE,
                stdout=subprocess.PIPE, bufsize=0) as proc, proc.stdin, ExitStack() as stack:
@@ -230,7 +329,9 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         idle = []
         active = []
         numbered = phase in ("writers", "mixed")
-        if not numbered and phase not in ("empty", "full"):
+        if staggered:
+            active, bounds = reader_barrier(proc, connect, STAGGERED[phase])
+        elif not numbered and phase not in ("empty", "full"):
             # A completed round trip distinguishes an idle slot from a TCP
             # connection waiting in the kernel backlog.
             for suffix in (b"", b"GET /next HTTP/1.1\r\nHost:"):
@@ -238,7 +339,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                 sock.sendall(fetch(b"/probe") + suffix)
                 reply(reader, {"status": 200, "length": 2, "data": "ok"})
                 idle.append(reader)
-        if phase != "empty":
+        if not staggered and phase != "empty":
             phases = {"full": ("stream",) * 3, "writers": ("write",) * 3,
                       "mixed": ("write",) * 3}.get(phase, (phase,))
             for i, kind in enumerate(phases, 1):
@@ -278,7 +379,9 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             queues["draining"] = send_queues(active)
         signal(proc, "wait" if expire or deadline else "release")
         received = {}
-        if numbered:
+        if staggered:
+            first_ms = staggered_result(proc, active, expire, start, draining, bounds)
+        elif numbered:
             # Only open one window at a time. A worker waiting for an
             # earlier connection to make progress cannot pass this check.
             for i in resume:
@@ -291,7 +394,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         if deadline:
             check_grace(waiting, proc.stdout, expires - 0.05 - time.monotonic(),
                         "body deadline", sent, expires)
-        if expire:
+        if expire and not staggered:
             if phase in READS:
                 check_grace(waiting, proc.stdout, start + grace / 2000 - time.monotonic(),
                             "before progress in grace", start, expires)
@@ -300,7 +403,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                         "grace deadline", start, expires)
         if numbered:
             interruptions(proc, blocked)
-        else:
+        elif not staggered:
             for sock, reader, kind in active:
                 if kind in READS:
                     read_result(proc, sock, kind, expire or deadline)
@@ -337,6 +440,8 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         equal(proc.wait(timeout=TIMEOUT), 0, "adapter exit")
         equal(proc.stdout.read(1), b"", "unexpected host events")
         report = {"stop_ms": round(elapsed * 1000, 1), "restart": True}
+        if staggered:
+            report["old_failure_ms"] = first_ms
         if phase in READS:
             report["read_ms"] = round(read_ms, 1)
         if numbered:
