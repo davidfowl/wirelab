@@ -2725,3 +2725,13 @@ We ran 1,000 [simulated listener schedules](../spec/SIMULATION.md) and detected 
 [Lean](../lean/BusyProgress.lean) checks both the final bytes and every nonfinal write boundary. A complete GET per write satisfies the first property alone. Duplicating the G in the final suffix breaks only the final-byte proof. These claims concern the write schedule. They do not prove socket arrival times.
 
 At b723562, progress120_review replayed the first capture and found that an impossible EOF time and a measurement window outside the workload could both pass. At 1444727 the reviewer independently reproduced 28 passing tests and rejection of both alterations. A 29th test separates the millisecond clock sample from the later candidate log. In the third trace, nine send calls returned before that sample and three more before the log. [#121](https://github.com/davidfowl/http11/issues/121) asks which sockets were readable at selection. The original build lacks those markers.
+
+## 258 · A pending read can have a byte waiting
+
+The earlier listener protected a completed read. It could still cancel a pending receive with a byte buffered on the socket. A [controlled schedule](../spec/CONNECTIONS.md#what-if-a-byte-is-waiting-in-the-socket) failed on the original listener. The C# watcher now checks the selected socket and leaves readable peers to their workers. If it skips the oldest peer it can still give a waiting client another slot in the same scan. The list remains bounded at 32.
+
+Using the listener poll in addition to the millisecond scan stamp strengthens the bound in entry 257. Eleven of twelve sends definitely returned before the scan. The other preceded the candidate log. We cannot reconstruct how many bytes were available on those sockets.
+
+At 287115d, read121_review independently reproduced five seeded simulations and both new schedules. Our run covered 1,000 seeds and detected six deliberate changes. Three loopback checks preserved a queued byte, and all five previous ordering controls passed. The separate admission checks classified all four intervals correctly.
+
+The full busy workload is still a release gap under [#4](https://github.com/davidfowl/http11/issues/4). The measured example missed one reply. The private build missed nine. In a separate ordinary run client 2 saw EOF on follow-up 35 after a 226 ms pause. That run has no socket observations. Both active controls completed every reply.
