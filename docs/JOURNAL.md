@@ -2827,3 +2827,19 @@ In [Blood](../bench/blood/scans#native-blood-benchmark), a change to the set of 
 In [Rattle](../bench/rattle/fields/hyperfine), the new writer finished a batch faster in both launch orders. Three of the fifteen response fields were at least 4 KiB. Looking [only at fields below 128 bytes](../bench/rattle/fields#why-the-repeat-changed-the-decision), median throughput fell from 306,227 to 267,734 exchanges per second in the repeat. We kept the scalar writer. [Lean](../lean/ResponseFieldScan.lean) checks that scanning in blocks plus a tail preserves the response alphabet in the model. That proof says nothing about how frequently applications write long fields.
 
 For [C#](../bench/dotnet), BenchmarkDotNet and the allocation probe now run the same checked exchanges. They agree on managed bytes per request for all nine inputs before and after the span changes. Keep the inputs separate, repeat uncertain results in reverse order and use a [shared socket workload](../bench/servers) for comparisons between servers.
+
+## 272 · Was the one-byte read slowdown real?
+
+With default .NET 11 tiering, the span build lost on both process CPU and elapsed time in six of eight pairs. Turning tiering off changed that to two of eight. In the quieter follow-up the median elapsed time for the default build went from 3.971 to 3.838 µs. The full-read control also moved. We cannot attribute the first result to segmentation alone or claim equal performance.
+
+[The 40 BenchmarkDotNet launches](../bench/dotnet/split) measured 15,728,640 requests. All 80 workload results reported 672 managed bytes per request. We kept the sample that overlapped a CPU quota throttle and reported the quieter run separately. The small-response target in [#5](https://github.com/davidfowl/http11/issues/5) is still open.
+
+## 273 · One client, two scans, 30 connections closed
+
+[The test](../tests/library/idle_slots.py) counted closures per arrival. The C# listener limited them per scan. A single waiting client can span several scans. With 128 idle connections and one waiter, the watcher could select 16, see the same waiter again and select 14 more. We reproduced that count in the old source with a delayed read. No trace survives to establish the exact order in the original failure.
+
+[The reader and watcher](../spec/CONNECTIONS.md#why-did-one-waiter-displace-30-peers) now keep the selection visible until either a read returns data or a worker publishes a vacancy. The [model](../tla/IdleBatch.tla) exposed one more window between freeing capacity and clearing the selection. A temporary build that reversed the writes and ran a scan between them retired 15 peers where one should have closed. The same schedule with the current order passed.
+
+[Lean](../lean/IdleBatch.lean) proves a bound for any capacity given the visibility rule. [TLC](../tla/README.md#how-many-idle-peers-can-one-arriving-client-displace) checks progress and publication order at 128 slots. The [recorded loopback run](../tests/server/admission/fixtures/idle-batch.json) confirms the second scan preceded release and the waiting client received its reply after 111.246 ms. Only the model has the universal bound.
+
+**Busy clients remain open under [#4](https://github.com/davidfowl/http11/issues/4).** Under build load, client 4 saw EOF on follow-up 16 after 154.01 ms between observing the previous reply and starting the next send. A quiet rerun passed with the original deadlines. In a separate [busy progress](../tests/library/busy_progress.py) run, ordinary traffic completed 5,248 replies. The instrumented run completed 5,207 with two misses and 39 requests left unattempted. Client 79 sent after send shutdown and client 37 after the retirement decision. Their slots had waited 107 and 132 whole ticks respectively. Both split-request controls completed all 5,248 replies. Instrumentation changes scheduling and cannot explain a different run.
