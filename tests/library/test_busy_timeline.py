@@ -68,3 +68,35 @@ class Timeline(TestCase):
     def test_send_before_close_is_not_late_control(self):
         self.trace["clients"][0]["sends"][1] = 111 * MS
         self.reject()
+
+    def split(self):
+        self.trace = dict(
+            mode="split", policy="cancel-read", waiter=dict(port=8102),
+            clients=[dict(port=8101, sends=[MS, 108 * MS, 118 * MS],
+                          replies=[7 * MS, 117 * MS, 123 * MS], suffix=113 * MS)])
+        self.rows = [e for e in self.rows if e.ns < 108 * MS] + [
+            event(109, "read", 1), event(110, "retire", 6, 6), event(111, "cancelled"),
+            event(112, "resume"), event(114, "respond"), event(116, "replied"),
+            event(117, "idle", 117), event(119, "read", 37), event(120, "resume"),
+            event(121, "respond"), event(122, "replied"), event(124, "close"), event(125, "release"),
+            Event(126 * MS, 0, 8102, "accept", 0, 0), Event(127 * MS, 0, 8102, "respond", 0, 0),
+        ]
+
+    def test_first_byte_then_cancel_then_suffix(self):
+        self.split()
+        self.assertEqual(inspect(self.trace, self.rows)["suffix"], 113 * MS)
+        self.trace["clients"][0]["suffix"] = 109 * MS
+        self.reject()
+
+    def test_reuse_reply_cannot_finish_after_close(self):
+        self.split()
+        self.rows = [replace(e, ns=125 * MS) if e.name == "replied" and e.ns == 122 * MS else e
+                     for e in self.rows]
+        self.reject()
+
+    def test_deferred_cancel_needs_a_fresh_wait(self):
+        self.split()
+        self.trace["mode"] = "defer"
+        self.reject()
+        self.change("cancelled", ns=117 * MS + 1)
+        self.assertEqual(inspect(self.trace, self.rows)["fresh"], 117 * MS)

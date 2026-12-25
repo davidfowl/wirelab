@@ -16,6 +16,8 @@ SLOTS = {"csharp": 128, "blood": 8, "rattle": 8}
 GET = request(b"GET", b"/")
 LIMIT = 1.0
 IDLE_MS = 100
+BUSY_ROUNDS = 40
+BUSY_PAUSE_MS = 30
 # Closes chosen for one new client can reach their clients just after its reply.
 SETTLE = .3
 
@@ -137,51 +139,85 @@ def started(port, slots, clock_tick_ms):
     return took, elapsed_ms
 
 
-def busy(port, slots, *, trace=None):
-    """Request a 30 ms pause. A scheduled sleep does not bound the idle gap."""
+def busy(port, slots, *, trace=None, split=False):
+    """Request a 30 ms pause. A scheduled sleep does not bound the idle gap.
+
+    The split control (#120) includes the next GET's G in each write except
+    the last. Keep the pause, but give the server a request to wait for.
+    """
+    initial_get = GET + GET[:1] if split else GET
+    follow_up = GET[1:] if split else GET
+    with_next = follow_up + GET[:1] if split else GET
     clients = [Client(port) for _ in range(slots)]
     if trace is not None:
         from threading import Lock
 
         failures = Lock()
-        trace["clients"] = [dict(port=c.peer.getsockname()[1], sends=[], sent=[], replies=[]) for c in clients]
+        trace["clients"] = [dict(port=c.peer.getsockname()[1], sends=[], sent=[], replies=[], sleep=[])
+                            for c in clients]
+        if split:
+            for row in trace["clients"]:
+                row["prefix"] = []
         trace["waiter"] = {}
         trace.pop("first", None)
+
+    def record_failure(index, number, now, error):
+        failure = dict(index=index, number=number, failed=now, error=repr(error))
+        trace["clients"][index]["failure"] = failure
+        # Workers can report failures out of timestamp order.
+        with failures:
+            if "first" not in trace or now < trace["first"]["failed"]:
+                trace["first"] = failure
+
     initial = []
     for index, client in enumerate(clients):
         sent = time.monotonic_ns()
-        client.get()
+        if trace is not None:
+            row = trace["clients"][index]
+            row["sends"].append(sent)
+            if split:
+                row["prefix"].append(sent)
+        try:
+            client.get(initial_get)
+        except (AssertionError, OSError) as error:
+            if trace is not None:
+                record_failure(index, 0, time.monotonic_ns(), error)
+            for peer in clients:
+                peer.close()
+            raise
         replied = time.monotonic_ns()
         initial.append((sent, replied))
         if trace is not None:
-            trace["clients"][index]["sends"].append(sent)
-            trace["clients"][index]["replies"].append(replied)
+            row["replies"].append(replied)
 
     def work(index, client):
         previous, replied = initial[index]
         row = trace["clients"][index] if trace is not None else None
         longest = 0
         try:
-            for number in range(1, 41):
+            for number in range(1, BUSY_ROUNDS + 1):
+                data = with_next if number < BUSY_ROUNDS else follow_up
                 sent = time.monotonic_ns()
                 pause = (sent - replied) / 1_000_000
                 longest = max(longest, pause)
                 if row is not None:
+                    # In split mode sends[number] starts this suffix and
+                    # prefix[number] starts the next request in the same write.
+                    # An attempt alone cannot establish how many bytes arrived.
                     row["sends"].append(sent)
+                    if split and number < BUSY_ROUNDS:
+                        row["prefix"].append(sent)
                 try:
                     if row is None:
-                        client.get()
+                        client.get(data)
                     else:
-                        client.peer.sendall(GET)
+                        client.peer.sendall(data)
                         row["sent"].append(time.monotonic_ns())
                         client.reply()
                 except (AssertionError, OSError) as error:
                     now = time.monotonic_ns()
                     if trace is not None:
-                        # Workers can report failures out of timestamp order.
-                        with failures:
-                            if "first" not in trace or now < trace["first"]["failed"]:
-                                trace["first"] = dict(index=index, number=number, failed=now, error=repr(error))
+                        record_failure(index, number, now, error)
                     raise AssertionError(
                         f"busy client {index}, follow-up {number}: {error!r}, "
                         f"{pause:.2f} ms from reply to send, "
@@ -191,15 +227,27 @@ def busy(port, slots, *, trace=None):
                 previous, replied = sent, time.monotonic_ns()
                 if row is not None:
                     row["replies"].append(replied)
-                time.sleep(.03)
+                    before = time.monotonic_ns()
+                time.sleep(BUSY_PAUSE_MS / 1000)
+                if row is not None:
+                    row["sleep"].append([before, time.monotonic_ns()])
             return longest
         finally:
             client.close()
 
+    def wait_for_slot():
+        timing = trace["waiter"] if trace is not None else None
+        try:
+            return admitted(port, trace=timing)
+        except (AssertionError, OSError) as error:
+            if timing is not None:
+                timing.update(failed=time.monotonic_ns(), error=repr(error))
+            raise
+
     with ThreadPoolExecutor(slots + 1) as pool:
         jobs = [pool.submit(work, i, client) for i, client in enumerate(clients)]
         time.sleep(.2)
-        waiter = pool.submit(admitted, port, trace=trace["waiter"] if trace is not None else None)
+        waiter = pool.submit(wait_for_slot)
         longest = max(job.result() for job in jobs)
         return waiter.result(), longest
 

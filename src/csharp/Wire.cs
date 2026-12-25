@@ -51,8 +51,16 @@ sealed partial class Wire(Stream transport, CancellationToken token,
         pos = 0;
         // Only a connection between requests may be closed for another client.
         var waiting = !active && phase == Http11.ExchangeOutcome.HeaderTimeout ? idleSlot : null;
-        waiting?.Wait();
-        try { end = await transport.ReadAsync(ReadWindow, token); }
+        var readToken = waiting?.Wait(token) ?? token;
+        try { end = await transport.ReadAsync(ReadWindow, readToken); }
+        catch (OperationCanceledException) when (waiting is not null &&
+            readToken.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            // Only idle retirement is EOF. Keep shutdown and header deadline
+            // cancellation on the ordinary connection path (#119).
+            waiting.EndIdleRead();
+            end = 0;
+        }
         finally { waiting?.Resume(); }
         if (end == 0) throw new EndOfStreamException();
         Arrive();

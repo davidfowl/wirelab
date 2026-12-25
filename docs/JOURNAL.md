@@ -2708,7 +2708,25 @@ Every parser test so far was a case someone thought of. The [differential fuzzer
 
 The owner then settled a question we had carried for a while: we have no old clients to keep working. Kestrel, Go and nginx each keep a lenient path only for compatibility, and we do not need one. So a request may carry one `Transfer-Encoding` line, and no chunk extension at all, which is Kestrel's default since its smuggling fix. That fix also gave the two ASP.NET Core records their rule: the 19 inputs of Kestrel's own tests are now rows in our [public CVE test](../tests/library/cve_public.py). The tie between the second record and its rule is our reading of the source, and the test says so.
 
-## 256 · Which tests does nobody run?
+## 256 · Cancelling a read and ending input are different operations
+
+We split a GET after `G` and held the worker after its first read. Under slot pressure, the old C# listener sent 400 before the client sent the suffix. The [new listener](../spec/CONNECTIONS.md#who-can-end-a-pending-read) cancels the selected wait. When the read already has a byte, the worker finishes the request. The split request, a second GET on the same socket and the queued peer all received 200.
+
+One more ordering mattered. What happens when the worker starts a new wait before the watcher gets to cancel the old one? The deferred control pauses the watcher exactly there. A second check blocks a cancellation callback across slot reuse. At 0cab3f1, idle119_review independently reproduced the five controlled replays, six Lean arithmetic checks, 18 observer tests and [allocation measurements](../tests/server/admission/cost/Program.cs). The reviewer also showed that a reply logged after close slipped through the first replay. The revised checker rejects it.
+
+We ran 1,000 [simulated listener schedules](../spec/SIMULATION.md) and detected all four altered listeners. The 128-slot admission check saw one queued peer on two polls. Timing from the first poll recovered the original 309 ms result. The next run finished in 26.5 ms and classified each inserted delay correctly.
+
+[The full busy schedule](https://github.com/davidfowl/http11/issues/120) still failed on the ordinary build and two private builds. In the last trace the client sent after the server closed. The observation cannot explain the ordinary build's failure. We kept the threshold and all failed verdicts.
+
+## 257 · Same bytes, different work during a pause
+
+[The two busy schedules](../spec/CONNECTIONS.md#does-the-server-keep-working-when-all-128-clients-pause) move one byte across each pause. Once the server has read the first byte of a new request, the idle watcher owes the peer different behavior. All six active runs completed 5,248 incumbent replies each. All three ordinary example runs lost at least one reply with the original writes. We recorded 18 missed attempts in those three runs, separately from the 13 misses in private builds. We kept the full test failing.
+
+[Lean](../lean/BusyProgress.lean) checks both the final bytes and every nonfinal write boundary. A complete GET per write satisfies the first property alone. Duplicating the G in the final suffix breaks only the final-byte proof. These claims concern the write schedule. They do not prove socket arrival times.
+
+At b723562, progress120_review replayed the first capture and found that an impossible EOF time and a measurement window outside the workload could both pass. At 1444727 the reviewer independently reproduced 28 passing tests and rejection of both alterations. A 29th test separates the millisecond clock sample from the later candidate log. In the third trace, nine send calls returned before that sample and three more before the log. [#121](https://github.com/davidfowl/http11/issues/121) asks which sockets were readable at selection. The original build lacks those markers.
+
+## 258 · Which tests does nobody run?
 
 Before pushing the stricter framing rules we ran every `tests.*` line of `verify.sh` in sequence, which none of our gate scripts do. Eleven failed. Five still sent a chunk extension or a list of codings in a request, as expected. One had been failing on `main` since the morning, when a repeated `Content-Length` became an error and nobody ran `tests.direct_checks`. Two more fail on a clean `main` for reasons that are not ours, and are filed as [#118](https://github.com/davidfowl/http11/issues/118) and [#122](https://github.com/davidfowl/http11/issues/122). Six cannot run here at all, because an older comparison fixture does not build in this environment.
 

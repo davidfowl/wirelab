@@ -28,7 +28,7 @@ def build(work: Path) -> Path:
     instrument(library / "IdleSlots.cs", [
         ("internal Socket? Peer;", "internal Socket? Peer;\n        internal required AdmissionTrace Trace;"),
         ("slots[index] = new(clock);", "slots[index] = new(clock) { Trace = new AdmissionTrace(index) };"),
-        ("try { peer?.Shutdown", 'Trace.Retire();\n            try { peer?.Shutdown'),
+        ("using (read) read!.Cancel();", "Trace.Retire();\n            using (read) read!.Cancel();"),
         ("bool HasWaiter() => Volatile.Read(ref taken) == capacity && listener.Poll(0, SelectMode.SelectRead);",
          """bool HasWaiter(bool trace = false)
     {

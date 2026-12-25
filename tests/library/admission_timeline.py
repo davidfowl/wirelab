@@ -69,7 +69,12 @@ def correlate(client, rows):
         raise ValueError("retirement and release must refer to the same incumbent")
     # No other connection may take that slot between retirement and admission.
     one(slot, "accept")
-    queued = one(window, "queued")
+    # One queued client can survive more than one watcher tick while
+    # retiring workers release their slots. Start at the first observation.
+    polls = [r for r in window if r.name == "queued"]
+    if not polls or any(r.ns > accepted.ns or r.slot != -1 or r.port != 0 for r in polls):
+        raise ValueError("missing or unrelated queue observation")
+    queued = polls[0]
     old_polls = [r.ns for r in rows if r.name == "poll" and r.ns <= queued.ns]
     response = one((r for r in slot if r.port == accepted.port), "respond")
     t = dict(client, slot=accepted.slot, replaced=release.port, queued=queued.ns,

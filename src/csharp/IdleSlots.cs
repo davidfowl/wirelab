@@ -19,24 +19,52 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
 
     internal sealed class Slot(TimeProvider clock)
     {
-        const long Busy = -1;
+        const long Busy = -1, Retiring = -2;
+        CancellationTokenSource? pending;
         internal Socket? Peer;
         long since = Busy;
 
         internal long Since => Volatile.Read(ref since);
-        internal void Wait() => Volatile.Write(ref since, Now(clock));
-        internal void Resume() => Volatile.Write(ref since, Busy);
+        // RFC 9112 §9.5 permits an idle close. Our first-byte policy (#119)
+        // protects a read that already returned, even before Resume runs.
+        // Reuse one linked source across uncontested waits on this socket.
+        internal CancellationToken Wait(CancellationToken lifetime)
+        {
+            pending ??= CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+            var token = pending.Token;
+            Volatile.Write(ref since, Now(clock));
+            return token;
+        }
 
-        // Ending input makes the pending read return EOF. Bytes that already
-        // arrived are still delivered, so a request that got here first is
-        // served and the connection closes after it.
+        internal void Resume()
+        {
+            // If the watcher won it now owns the old source, even if it
+            // hasn't called Cancel yet. Never pass that token to a later read.
+            if (Interlocked.Exchange(ref since, Busy) == Retiring) pending = null;
+        }
+
+        internal void Release()
+        {
+            Resume();
+            pending?.Dispose();
+            pending = null;
+            Peer = null;
+        }
+
         internal void Close(long seen)
         {
-            // Read the peer first. After the exchange the slot can already
-            // belong to a new connection.
-            var peer = Peer;
-            if (Interlocked.CompareExchange(ref since, Busy, seen) != seen) return;
-            try { peer?.Shutdown(SocketShutdown.Receive); }
+            // The scan read Since with acquire semantics. Capture the source
+            // BEFORE claiming that stamp. The worker can advance immediately.
+            var read = pending;
+            if (Interlocked.CompareExchange(ref since, Retiring, seen) != seen) return;
+            using (read) read!.Cancel();
+        }
+
+        // Only the worker that observed a cancelled read may end input.
+        // Otherwise a split request could lose its suffix and get a 400.
+        internal void EndIdleRead()
+        {
+            try { Peer?.Shutdown(SocketShutdown.Receive); }
             catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { }
         }
     }
@@ -51,8 +79,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
 
     internal void Release(Slot slot)
     {
-        slot.Resume();
-        slot.Peer = null;
+        slot.Release();
         Interlocked.Decrement(ref taken);
     }
 
