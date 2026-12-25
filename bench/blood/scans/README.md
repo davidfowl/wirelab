@@ -65,6 +65,16 @@ python -m bench.blood.scans.report "$out/probe.csv" "$out/paired.csv"
   This is one serial loopback client. Arrival-rate saturation, concurrent
   admission and long-lived memory behavior need separate experiments.
 
+The [request parser](../../../src/blood/request.blood#L116-L120) checks the
+whole target with `component`, then walks the path again to find `?`.
+Only the first pass appears in the standalone probe. The public host runs
+the [default eight workers](../../../src/blood/listener.blood#L20-L24)
+on a single CPU. Other worker activity within each timing interval counts
+as host CPU. Snapshot boundaries follow client-observed EOF, so a worker
+[finishing its read-side drain](../../../src/blood/transport.blood#L113-L123)
+can still run after the last snapshot. No teardown barrier guarantees that
+every CPU cycle belongs to a particular exchange.
+
 ## Decision on 2026-12-25
 
 **Keep the scalar implementation.** The scanner got much faster on long

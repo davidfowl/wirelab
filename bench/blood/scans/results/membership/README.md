@@ -69,3 +69,31 @@ shared the CPU quota. A seven-nanosecond saving on a short path would be
 small beside a 25-microsecond exchange even if the compiler generated the
 same scan in the host. No causal slowdown or reliable server gain can be
 inferred from these noisy timings. Retain the losses in any follow-up.
+
+## Repeat with the other builds paused
+
+The [repeat](window.csv) used the same binaries, CPU affinities, case
+order, warmup and sample count on 2026-12-25 from 19:36:18.901 to
+19:36:36.541 UTC. Reading `/sys/fs/cgroup/cpu.stat` before and after the
+command showed 1,979,511 → 1,979,687 periods with `nr_throttled` unchanged
+at 482,766. The four-CPU quota in `cpu.max` was `400000 100000`.
+Zero throttled periods does not imply a dedicated physical machine.
+
+| Case | Host CPU (µs) | Lower CPU | Wall (µs) | p99 (µs) | Paired p99 change |
+|---|---:|---:|---:|---:|---:|
+| Short | 20.10 → 18.08 | 7/12 | 49.02 → 43.66 | 246 → 136 | −4.8% |
+| Long | 47.71 → 38.92 | 10/12 | 79.50 → 68.34 | 332 → 196 | −2.0% |
+| Split | 47.26 → 43.23 | 8/12 | 77.11 → 71.38 | 262 → 258 | +17.9% |
+| Early | 45.18 → 41.41 | 10/12 | 74.45 → 72.67 | 220 → 265 | −3.3% |
+| Late | 45.88 → 39.23 | 9/12 | 78.40 → 66.71 | 237 → 165 | −21.1% |
+| Dense | 40.44 → 34.95 | 10/12 | 74.29 → 63.28 | 393 → 197 | −16.3% |
+
+These are 12 independent host starts per build. Six cases in one process
+share conditions. Sum each host's six CPU samples and divide by its
+6,144 measured requests before comparing hosts. This gives 41.14 → 37.48 µs
+CPU per GET, with lower CPU in 11/12 pairs and a median paired change of
+−12.6%. Wall time measured 78.01 → 67.53 µs and improved in 10/12 pairs.
+RSS medians ranged from 2,428 to 2,498 KiB. The first host run's aggregate
+CPU was lower in only 6/12 pairs. Treat this as a candidate for independent
+replay. Split-write p99 got worse in 7/12 pairs and early-escape p99 went
+up when comparing the separate medians.
