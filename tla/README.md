@@ -410,6 +410,8 @@ Run `python tla/offers.py` with the pinned jar. The [checker](offers.py) reads e
 
 [Isolation](Isolation.tla) keeps release of idle clients optional. Run `python tla/check-isolation.py` to compare progress after release with progress while another connection stays idle. The [guide](../spec/CONNECTIONS.md) explains the fairness assumptions and native tests.
 
+[IdleSlots](IdleSlots.tla) checks that Blood workers deciding separately close one idle connection per waiting client. Run `python tla/check-idle-slots.py`. See [the rule](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot).
+
 [WaitingRoom](WaitingRoom.tla) follows four competing clients through a single available slot. The [same checker](check-isolation.py) compares one reply with full recovery and checks the deliberately stalled teardown. See the [native replay](../bench/RECOVERY.md).
 
 ## Can the timer and a 100 both start the body?

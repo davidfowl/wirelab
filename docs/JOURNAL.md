@@ -2377,3 +2377,9 @@ The native compiler produced a verdict for both libraries with the same test cod
 The Rattle compiler finished on this machine after being stopped twice. Its hash is the [recorded one](../evidence/rattle-bootstrap.log). Stages 4 and 5 are equal byte for byte. We resumed it with a local script that kept finished work, so it still doesn't count as the uninterrupted run that [#11](https://github.com/davidfowl/http11/issues/11) asks for.
 
 First we built the server as it was and ran its checks. Then we [removed the limit of eight late reads](../src/rattle/src/phase.rs), as C# and Blood had done. The old native build fails the [1 MiB late upload](../tests/library/teardown.py) with a broken pipe and the new one passes. We also built a version that never stops reading. It kept a client that never stops sending for five seconds, and the same test caught it.
+
+## 212 · Could we have found the double close without a busy machine?
+
+The Blood double close showed up in 7 of 968 trials, and only under load. We wrote the [rule as a model](../tla/IdleSlots.tla) afterwards. With the closing mark left out, TLC found two closes for one client in seconds. It found the same when the slot is freed after the count, an order we had not tried in code. The fixed rule passed all 44,349 states.
+
+We now model a rule like this before running it under load. A rule that several workers apply separately gets a model with its altered versions. The model doesn't replace the socket test, since it has no clock and trusts that the code follows its steps.

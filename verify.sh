@@ -26,6 +26,7 @@ python -u tla/check-duplex.py
 python -u tla/check-pool.py
 python -u tla/check-effects.py
 python -u tla/check-isolation.py
+python -u tla/check-idle-slots.py
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
 bash evidence/check-metadata.sh
