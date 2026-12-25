@@ -14,6 +14,8 @@ from tests.server.shutdown.competition import competition
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "conformance"))
 import shutdown
 
+GRACE_NS = 1_000_000_000  # shutdown.schedule, mixed.expire
+
 
 def sockets(peers):
     """Match Linux server socket inodes at the barrier, never by accept order."""
@@ -75,7 +77,7 @@ def interruption(events, writer):
     raise ValueError("missing writer interruption")
 
 
-def check_events(events, row):
+def check_events(events, row, counters):
     if not events or events[0] != [0, 0, "RD"]:
         raise ValueError("missing listener shutdown")
     previous = 0
@@ -84,6 +86,12 @@ def check_events(events, row):
         if ns < previous or writer not in actions or how not in ("WR", "RDWR"):
             raise ValueError("invalid peer event")
         previous = ns
+        if how in actions[writer]:
+            raise ValueError("duplicate socket shutdown")
+        # The timer starts before listener shutdown. The first reader sample
+        # follows draining, so it bounds how much of grace the trace omitted.
+        if how == "RDWR" and counters and ns + counters["2"][0][0] < GRACE_NS:
+            raise ValueError("interruption too early even allowing for timer start")
         actions[writer].append(how)
     if any("WR" not in calls for calls in actions.values()):
         raise ValueError("incomplete peer shutdown trace")
@@ -101,7 +109,7 @@ def queued_during_grace(counters):
     queued = last[2] - first[2]
     # Origin precedes stop. Last timestamp follows its counter sample.
     # Even time spent in error handling after EOF is covered by this tail.
-    tail = max(0, last[0] - 1_000_000_000)
+    tail = max(0, last[0] - GRACE_NS)
     return max(0, queued - tail)
 
 
@@ -156,7 +164,7 @@ def trial(adapter, server_cpu, nice, trace):
         try:
             events = timeline(trace.read_text().splitlines(), ids)
             extra["events"] = events
-            interrupted = check_events(events, row)
+            interrupted = check_events(events, row, counters)
             if interrupted is not None:
                 extra["interrupt_ns"] = interrupted
         except (ValueError, OSError) as error:

@@ -34,14 +34,24 @@ class Trace(TestCase):
             "15 0.000000004 shutdown(9<TCP:[33]>, SHUT_WR) = 0",
             "11 0.000000005 shutdown(4<TCP:[44]>, SHUT_RD) = 0",
         ], self.peers)
-        self.assertEqual(mixed.check_events(events, {"passed": False, "writer": 2}), 1_000_000_001)
+        self.assertEqual(mixed.check_events(events, {"passed": False, "writer": 2}, {"2": [[10_000_000]]}), 1_000_000_001)
         with self.assertRaises(ValueError):
-            mixed.check_events(events, {"passed": True})
+            mixed.check_events(events, {"passed": True}, {"2": [[10_000_000]]})
 
     def test_listener_only_cannot_confirm_a_pass(self):
         events = mixed.timeline([self.listener], self.peers)
         with self.assertRaises(ValueError):
-            mixed.check_events(events, {"passed": True})
+            mixed.check_events(events, {"passed": True}, {"2": [[10_000_000]]})
+
+    def test_duplicate_and_impossible_interruption(self):
+        calls = [[0, 0, "RD"], [1, 2, "WR"], [2, 3, "WR"],
+                 [990_000_000, 1, "RDWR"], [10**9, 1, "WR"]]
+        row = {"passed": True}
+        mixed.check_events(calls, row, {"2": [[10_000_000]]})
+        with self.assertRaisesRegex(ValueError, "too early"):
+            mixed.check_events(calls, row, {"2": [[9_999_999]]})
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            mixed.check_events(calls + [[10**9, 1, "RDWR"]], row, {"2": [[10_000_000]]})
 
     def test_unmatched_failed_and_incomplete_calls(self):
         for bad in (self.first.replace("[11]", "[99]"), self.first.replace("RDWR", "RD"),
@@ -66,7 +76,7 @@ class Recorded(TestCase):
             self.assertNotIn("trace_error", row)
             self.assertEqual(p["id"], "shutdown.mixed.expire")
             if "events" in row:
-                self.assertEqual(mixed.check_events(row["events"], p), row.get("interrupt_ns"))
+                self.assertEqual(mixed.check_events(row["events"], p, row["reader_ns"]), row.get("interrupt_ns"))
             if p["passed"]:
                 self.assertTrue(p["restart"])
                 self.assertEqual(p["bodyBytes"][1:], [2**24, 2**24])

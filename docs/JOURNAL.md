@@ -2855,3 +2855,11 @@ All 36 ordinary stops met the original limit, including 16 with deliberate CPU c
 [One controlled connection](../tests/server/idle_reuse) gave us three different answers to whether a request happened. The client's write completed. The server socket held all 27 bytes of the second GET. The handler ran only once. Holding the worker after idle expiry and before disposal reproduced a reset. A request sent before expiry received a second 200, and a passive reader saw orderly EOF.
 
 The peers start their clocks at different events. A client checking for EOF just before sending cannot establish whether the server is still accepting a request. We can reproduce this ordering now. Earlier resets lack the worker timestamps needed to attribute them to it.
+
+## 276 · Who waited during the missing second?
+
+[Rattle's mixed shutdown experiment](../spec/SHUTDOWN.md#can-the-client-run-often-enough-to-finish-two-reads) starts with three writers. One reader stays paused. The other two take turns on one thread. Reader 2 resumed just 22.3 ms after stop in one trial, yet received only 11,108,352 bytes of 16 MiB. Its socket was interrupted after the full second. The reader spent at least 957 ms of grace queued for CPU under the [counter assumptions](../lean/ReaderProgress.lean).
+
+All 32 controls passed. Lowering the reader's priority and adding competition on its CPU produced 15 short replies and one inconclusive failure. We kept all 16 failures. Client scheduling can consume the budget even when the client starts reading promptly. The original [#97](https://github.com/davidfowl/http11/issues/97) report has no timing to establish that this happened then.
+
+Independent replay caught a problem in our measurements. A trace containing only listener shutdown could pass on a complete response. The [checks](../tests/server/shutdown/test_mixed.py) now require the three peer histories. We also keep the portable result when a trace cannot be decoded.
