@@ -2986,3 +2986,55 @@ An optional leading CRLF added a second request-line read. The old [EOF extracto
 At 86efbac, observer_review changed one line in a disposable build. The server treated every request after the second as though its response had already started. Both assembly proofs and 208 loopback checks passed. After two complete GETs followed by a single G and EOF, the changed server silently dropped the third response. The original returned 200, 200, 400.
 
 [The revised check](../spec/STREAMING.md#an-incomplete-request-head) follows the successful quota branch. Lean checks that the assembly clears the very flag the outer error handler reads. The controlled change now fails HeadEOF.admitted. Both stock assemblies pass and the direct listener passes 312 cuts. The other four controls cover all three arguments and the branch that skips an empty line. The reset check alone cannot rule out a later change to the flag.
+
+## 293 · Did the reader stop early or did the observer wake late?
+
+[Shutdown traces](../tests/server/shutdown/read_origin) paired a 750 ms
+control with the normal 1,000 ms timer. Delaying observation to 1,100 ms
+made both inconclusive. For fixed bodies the server caught cancellation
+757.0 and 999.5 ms after arming. The catch bounds the cancellation time
+from above. The client timestamp alone cannot distinguish those histories.
+
+All 24 ordinary integration trials passed. The first capture still fails
+at 1,404.9 and 1,423.8 ms against the unchanged 1,350 ms limit. In the
+second miss the server had already crossed the limit at the catch. In the
+first the publication interval straddled it. Replay now rejects a shortened
+silence interval and contradictory times for the same observation.
+
+## 294 · Can a proof see through a property getter?
+
+The [private UTF-8 writer](../bench/dotnet-error-writes/proof) calls a
+getter to recover an explicit rejection status. At cccfbbc a reviewer
+changed that getter to add one. All three Lean modules still passed.
+The server returned 418 instead of 417 on a fresh connection and after
+a 200. An incomplete upload still returned 400 because it bypassed the
+getter.
+
+Checking the call token established which method ran. We also needed
+to check what value it returned. At 46a7c49 the reader binds the
+constructor's store and the getter's load to the same field. Lean
+rejects that same altered assembly at WriterIL.getter. A second reviewer
+reproduced all five controls. This covers the private build under the
+documented assumptions about field lifetime, formatting, pooled storage
+and the runtime. The shipping writer is unchanged.
+
+## 295 · Where did 265 ms go between two GETs?
+
+In the [third Linux capture](../tests/server/admission/receive_stamps#integration-capture)
+the previous reply reached the client receive path within 1.281 ms.
+Verification took another 71.961 ms and the client waited 191.931 ms
+before its next attempt. The requested sleep was 30 ms. That attempt
+saw EOF. The earlier captures had at most 3.388 ms from receipt to
+verification among stamped losses. That observation did not generalize.
+
+All 16 waiters got replies. Four incumbent requests saw EOF and 105
+were never attempted. The original thresholds and failed exits stand.
+Lean checks the interval arithmetic given ordered events and a receipt
+inside the bounds. The clock conversion assumes a constant offset.
+We still lack the worker decision in this experiment.
+
+A reviewer placed a verified reply on the exact request a peer lost.
+The saved summary passed until we checked the request number against
+the peer's last attempt. A second review found a five-second waiter
+in a shorter launch could also pass. Replay now checks both constraints
+on the selected records. Reconstructing every exchange needs a raw trace.

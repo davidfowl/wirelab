@@ -28,7 +28,7 @@ The driver also suspends each final write, checks that the caller is waiting and
 
 The [stock reader](../../verification/eof_path.py) and [Lean decoder](../../lean/EOFIL.lean) bind the outer error handler to a sequence that includes Start, Concat and Write. With the private DLL, the old reader looks for Start at IL_11b4. That location is inside the operand of WriteError at IL_11b3. The [check](check_eof.py) identifies this precise failure **before Lean runs**. A successful byte comparison cannot restore this connection.
 
-Before shipping, bind the status and close decision to the new call, verify the helper's actual output and lifetime, and reconnect the EOF and [head EOF](../../evidence/check-head-eof.py) checks. Update the string-specific altered reply in [framing edges](../../evidence/check-framing-edges.py). Re-run these checks on both public and fixture assemblies. Separately, [#164](https://github.com/davidfowl/http11/issues/164) tracks the stock head reader's call count. None of these results verifies the runtime, GC, pool, formatter or socket implementation.
+The [private proof experiment](proof) now binds WriteError to the status, close flag, field block and awaited output on both Release assemblies. It reuses the updated [head EOF checks](../../evidence/check-head-eof.py) from [#164](https://github.com/davidfowl/http11/issues/164). Before shipping, integrate that evidence with the release checks, update the string-specific altered reply in [framing edges](../../evidence/check-framing-edges.py) and investigate the throwing-handler CPU result below. The private decoder leaves runtime, buffer and transport assumptions explicit.
 
 ## Measurements
 
