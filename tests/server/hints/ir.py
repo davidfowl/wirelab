@@ -1,4 +1,5 @@
 """Check the Blood host's interim admission branch before optimization."""
+import argparse
 from pathlib import Path
 import re
 import shutil
@@ -48,11 +49,34 @@ theorem invalid : ¬Exact {wrong_fields} := by rw [characterize]; decide
 """
 
 
-def check(work):
-    ir = work / "ir"
-    subprocess.run(["blood", "build", "--emit", "ir", "-o", ir], cwd=HERE / "blood",
-                   timeout=300, check=True)
-    (work / "Extracted.lean").write_text(extract({p: p.read_text() for p in ir.glob("*.ll")}))
+def read_export(ir):
+    # The guard can be present even if the entry module was lost. Check
+    # inventory independently of the proof. Trust the compiler's manifest.
+    lines = (ir / "MANIFEST.txt").read_text().splitlines()
+    if lines[:2] != ["schema: b2.seed.ir.v1", "entry: hints.main"]:
+        raise ValueError("Expected a Blood v1 hints.main export")
+    expected = {}
+    for row in lines[2:]:
+        if row.startswith(("target: ", "cc: ", "cc-path: ", "cflags: ")):
+            continue
+        name, size, _ = row.split()
+        if name in expected or not name.endswith(".ll"):
+            raise ValueError(f"Unexpected manifest member {name}")
+        expected[name] = int(size)
+    modules = {path.name: path.read_bytes() for path in ir.glob("*.ll")}
+    if {name: len(data) for name, data in modules.items()} != expected:
+        raise ValueError("LLVM files or lengths differ from the Blood manifest")
+    if sum(len(re.findall(rb"^define i32 @main\(", data, re.M)) for data in modules.values()) != 1:
+        raise ValueError("Expected one native entry point")
+    return {name: data.decode() for name, data in modules.items()}
+
+
+def check(work, ir=None):
+    if ir is None:
+        ir = work / "ir"
+        subprocess.run(["blood", "build", "--emit", "ir", "-o", ir], cwd=HERE / "blood",
+                       timeout=300, check=True)
+    (work / "Extracted.lean").write_text(extract(read_export(ir)))
     for module in ("EarlyHints", "BloodEarlyHints"):
         shutil.copy(ROOT / "lean" / (module + ".lean"), work)
         compile_lean(work, module)
@@ -60,5 +84,8 @@ def check(work):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--modules", type=Path, help="check an existing IR export without rebuilding")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        check(Path(directory))
+        check(Path(directory), args.modules)

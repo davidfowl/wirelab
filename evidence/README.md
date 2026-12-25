@@ -41,6 +41,16 @@ Require independent review of the wire grammar and recovery policy, implementati
 
 To test the hypothesis about defect prevention, preregister a separate held-out set of historical fixes. Have reviewers classify the underlying failures blind to checker results. Apply the unchanged predicates to corresponding pre-fix and post-fix code or faithful isolated models. Track detected violations, missed defects, false alarms, review effort and out-of-scope cases. Mutations designed alongside proofs are useful demonstrations but cannot substitute for independent evaluation.
 
+### Which Blood program did we check?
+
+[Two builds of the Early Hints server](blood_build/README.md) exported the same 46 LLVM modules but produced different executables. A Lean check on those exports alone could never tell us which binary handled the requests.
+
+The pinned Blood 0.0.19 compiler explains why command order matters. This is source review alongside our own build experiment. We did not run the compiler's upstream tests.
+
+1. A [first executable build](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/compiler/drive/session/execute.blood#L473-L495) can create a private history. After `check` or `lint` a build can [borrow the workspace history](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/compiler/drive/session/execute.blood#L525-L547). A usable private history takes precedence on later ordinary builds.
+2. The histories [use different writers](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/compiler/query/schema.blood#L142-L143). The [store allocates definition IDs](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/compiler/store_v2/disk/admit.blood#L343-L350) using the writer and a counter. The [specialization key](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/compiler/link/instances.blood#L22-L46) includes definitions. The compiler [passes the instance ID](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/compiler/query/close.blood#L257-L260) into [specialized names](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/compiler/query/close.blood#L185-L203). A separate pair of builds with symbols exposed different suffixes on `wire.send_hints`.
+3. The [LLVM export](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/compiler/drive/qv2/artifacts.blood#L809-L827) emits text through a separate path. We compare the exports and executables independently and exercise every binary on loopback. The link through optimization and native code generation remains open.
+
 ## Presentation checks
 
 Run `node evidence/check-walkthrough.cjs` with Playwright and Chromium

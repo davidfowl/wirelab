@@ -2325,3 +2325,13 @@ One Blood client got EOF instead of a status line. Our test said clients sent ev
 We [paused one client after its seventh follow-up](https://github.com/davidfowl/http11/issues/62#issuecomment-8058743159) while seven kept going and another waited for a slot. In three runs the server measured 100.19–101.36 ms through its decision to give up a slot. The paused client came back after 250–253 ms and saw EOF every time. That explains how a correct listener can produce the symptom. We cannot reconstruct the original gap.
 
 The [revised test](../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon) records the gaps and still fails on a missing reply. It also arranges for exactly one connection to be eligible. Measuring from before its last GET to EOF overestimates the idle time, which makes an early close particularly telling. We cut the interval to 10 ms in temporary builds. Blood failed at 11.48 ms and C# at 59.63 ms. Neither could have waited the required 100 ms.
+
+## 206 · Same proof input, different server
+
+Two Blood servers passed the same 17 exchanges. Their executables differed by 896 bytes. We exported the code that feeds our Lean check. All 46 LLVM files were byte-for-byte identical.
+
+The clue was [which command ran first](../evidence/README.md#which-blood-program-did-we-check). A direct build can give itself a private history. A check or lint can establish a workspace history that the build then borrows. Those histories assign different IDs to definitions. In the same directory, we moved the checked store aside and recovered the first executable. Restoring the store brought back the second. Exporting LLVM takes another path.
+
+The [replay](../evidence/blood_build/README.md) now starts in two fresh trees, fixes command order, compares binary hashes and exercises each server. It also sends every hints export through Lean. A reviewer removed the entry module and the proof still passed. We had asked whether a particular branch made the right decision. The entry point played no role in that theorem.
+
+We now reject incomplete exports before running Lean. Whether the native execution reaches that branch and preserves its semantics through optimization remains open.
