@@ -53,7 +53,10 @@ def expect_event(proc, expected):
 
 
 def response(reader, expected, close=False):
-    status = reader.readline()
+    try:
+        status = reader.readline()
+    except ConnectionResetError as error:
+        raise ValueError(f"Connection reset while reading expected status {expected}") from error
     if not status.startswith(f"HTTP/1.1 {expected} ".encode()) or not status.endswith(b"\r\n"):
         raise ValueError(f"Unexpected status {status!r}, expected {expected}")
     fields = []

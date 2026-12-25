@@ -563,11 +563,11 @@
   "profile": "requestBody",
   "verdict": "decision",
   "schedule": "requestBody: drain (fixed|chunked) EOF after \\d+",
-  "observed": "^Unexpected status b'', expected 400$",
+  "observed": "^(Unexpected status b'', expected 400|Connection reset while reading expected status 400)$",
   "rfc": [
    "9112#8"
   ],
-  "why": "The client saw EOF instead of a status line on a truncated streaming upload. As for the buffered cases, the RFC permits closing without a response.",
+  "why": "On a truncated upload the status read ended in EOF or a TCP reset. No complete status line was observed. RFC 9112 section 8 permits closure without sending 400. A reset does not establish whether a reply was attempted. A reset in an unknown phase remains unexplained.",
   "source": [
    "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L244-L256"
   ]

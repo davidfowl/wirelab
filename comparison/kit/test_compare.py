@@ -5,6 +5,7 @@ import socket
 import sys
 import threading
 import unittest
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import compare as kit  # noqa: E402
@@ -100,6 +101,19 @@ class ExplanationTests(unittest.TestCase):
         row = dict(profile="pressure", schedule="pressure.progress: resume")
         server = {"profiles": {"pressure": []}}
         self.assertEqual(len(kit.coverage("X", server, [row, row])), 2)
+
+    def test_unlocated_reset_does_not_count_as_a_missing_status(self):
+        entries = kit.load_entries(kit.HERE / "differences.json")
+        entry = next(e for e in entries if e["id"] == "silent-eof-request-body")
+        row = dict(profile="requestBody", schedule="requestBody: drain fixed EOF after 1",
+                   verdict="decision", observed="[Errno 104] Connection reset by peer")
+        self.assertTrue(kit.explain("Kestrel", [row], [entry]))
+        reader = Mock()
+        reader.readline.side_effect = ConnectionResetError()
+        with self.assertRaisesRegex(ValueError, "while reading expected status 400") as observed:
+            kit.request_body.response(reader, 400, True)
+        row["observed"] = str(observed.exception)
+        self.assertEqual(kit.explain("Kestrel", [row], [entry]), [])
 
     def test_recorded_schedules_and_explanations(self):
         manifest = json.loads((kit.HERE / "servers.json").read_text())

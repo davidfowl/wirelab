@@ -13,9 +13,9 @@ We run the server side of the [conformance kit](../../conformance) on loopback a
 
 **Read these as counts of observations.** The profiles include our own policies, such as an empty 400, and one behavior can account for many schedules. Read the differences instead.
 
-- **Same**: the kit's own check passes.
-- **Details differ**: same statuses, content and close. A field, a length or an error page differs from what the profile asks.
-- **Decision differs**: the server accepted, refused, answered or closed differently.
+- **Same** means the kit’s check passes.
+- **Details differ** means the wire check saw the same statuses, non-error content and completeness. It groups orderly EOF and TCP reset as closed, and records resets separately. Error pages, fields or lengths can differ.
+- **Decision differs** means the wire check saw a different outcome or a scripted check stopped early.
 
 Go, Node and nginx ran on one Linux x86-64 machine. Kestrel ran separately on Linux x86-64 with the .NET 11 SDK. The results record the loaded Kestrel assembly version. The installed Go, Node and Kestrel builds differ from the [source revisions](../../evidence/sources.lock) used for reading code and tests.
 
@@ -61,6 +61,31 @@ The runner checks every expected schedule appears exactly once. The command fail
 - **Shutdown.** The [fixture](kestrel/Shutdown.cs) sets a three-connection limit and imposes the requested absolute body deadline with a handler timer. Kestrel owns graceful stop and the transport. The timer demonstrates an application policy. It cannot establish a default Kestrel guarantee.
 
 Of the 24 shutdown schedules, three matched. Fourteen stopped at a reset on the partial next head, one at a reset on a paused stream and four at a reset when the adapter aborted the oldest reader. The last two observed a write complete where the kit expected interruption. Kestrel [can suppress request cancellation](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L920-L931) on a final fixed-length write. These observations establish neither delivery nor loss of the remaining bytes.
+
+### What changed on replay
+
+The first full replay of [5acc5bf](https://github.com/davidfowl/http11/commit/5acc5bf) failed classification on one of 410 schedules. On `requestBody: drain fixed EOF after 1`, the archived run saw EOF while reading the expected 400. The replay saw `[Errno 104] Connection reset by peer`. That message lost the step, so we could not attribute it to a status read. The only other change was which writer reported completion first in `shutdown.writers.expire`.
+
+The [observer](../../conformance/request_body.py) now records a reset during the status read separately from a reset after the response. The [control](test_compare.py) requires the original unlocated reset to stay unexplained. A focused replay of all 48 streaming request schedules saw orderly EOF on all 28 truncated uploads. The new status-reset path was exercised with a test double. The archived results above are unchanged.
+
+### Why a reset can hide a result
+
+In `shutdown.held.finish` the test has three connections. It waits for the first two to close before it tells the handler on the third one to finish.
+
+```mermaid
+sequenceDiagram
+    participant T as Observer
+    participant I as Idle connection
+    participant P as Partial next head
+    participant H as Active handler
+    H-->>T: Request entered and paused
+    T->>T: Begin graceful stop
+    I-->>T: Orderly EOF
+    P-->>T: TCP reset
+    Note over T,H: The observer stops before releasing the handler
+```
+
+A useful comparison needs two answers. Did the partial request close cleanly? Did the active request finish? The first answer was no. The second remains unknown. The [project shutdown check](../../conformance#graceful-shutdown-adapter) still requires both.
 
 ## What the kit asks that these servers cannot give
 
