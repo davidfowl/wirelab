@@ -35,6 +35,7 @@ python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
 python -m tests.server.idle_reuse.run --replay tests/server/idle_reuse/fixture
 lean lean/IdleBatch.lean
+lean lean/IdleSweep.lean
 lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
@@ -143,6 +144,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
+  dotnet run --project tests/server/admission/idle_sweep -c Release
   python -u evidence/check-simulation.py
   python -u evidence/check-request-deadline.py
   python -u evidence/check-read-publication.py
