@@ -11,13 +11,15 @@ GUARD = '''        if (pending != null)
 '''
 DRIVER = '''using Http11;
 foreach (var cause in new[] { ExchangeOutcome.TransportFailed, ExchangeOutcome.ResponseTimeout, ExchangeOutcome.Cancelled })
-foreach (string mode in new[] { "await", "abandon", "before", "caught" })
+foreach (string mode in new[] { "await", "abandon", "before", "caught", "throw", "cancelled" })
 {
-    if (mode == "before" && cause == ExchangeOutcome.TransportFailed) continue;
+    if (cause == ExchangeOutcome.TransportFailed && mode is "before" or "throw" or "cancelled") continue;
     if (mode == "caught" && cause != ExchangeOutcome.TransportFailed) continue;
     try
     {
-        await MetricsChecks.BlockedWrite(cause, mode is "abandon" or "before", mode == "before", mode == "caught");
+        bool self = mode is "throw" or "cancelled";
+        await MetricsChecks.BlockedWrite(cause, self || mode is "abandon" or "before",
+            mode == "before", mode == "caught", self, mode == "cancelled");
         Console.WriteLine($"{cause} {mode} ok");
     }
     catch (InvalidDataException e) { Console.WriteLine($"{cause} {mode} {e.Message}"); }
@@ -34,7 +36,12 @@ def check(variant):
         app = work / "tests/library/csharp"
         (app / "Program.cs").write_text(DRIVER)
         source = work / "src/csharp/HttpResponseBody.cs"
-        if variant == "previous":
+        if variant == "late":
+            text = source.read_text()
+            start = text.index("        catch (OperationCanceledException error) when (input == null")
+            end = text.index("        catch (Exception error)", start)
+            instrument(source, [(text[start:end], "")])
+        elif variant == "previous":
             instrument(source, [(GUARD, "")])
         elif variant == "all":
             instrument(source, [(GUARD, GUARD.replace("pending != null", "failed"))])
@@ -44,13 +51,18 @@ def check(variant):
             raise ValueError(build.stdout + build.stderr)
         result = subprocess.check_output(["dotnet", app / "bin/Release/net11.0/Checks.dll"], text=True, timeout=30)
     lines = result.splitlines()
-    expected = {"previous": 3, "all": 1, "current": 0}[variant]
+    expected = {"previous": 3, "all": 1, "late": 4, "current": 0}[variant]
     failures = [line for line in lines if not line.endswith(" ok")]
-    if len(lines) != 9 or len(failures) != expected:
+    if len(lines) != 13 or len(failures) != expected:
         raise ValueError(result)
     if variant == "previous":
         for cause, line in zip(("TransportFailed", "ResponseTimeout", "Cancelled"), failures, strict=True):
             if not line.startswith(cause + " abandon ") or not line.endswith("All: " + cause + "=1"):
+                raise ValueError(result)
+    if variant == "late":
+        late = [(cause, mode) for cause in ("ResponseTimeout", "Cancelled") for mode in ("throw", "cancelled")]
+        for (cause, mode), line in zip(late, failures, strict=True):
+            if not line.startswith(f"{cause} {mode} ") or not line.endswith("All: " + cause + "=1"):
                 raise ValueError(result)
     if variant == "all" and not (failures[0].startswith("TransportFailed caught ") and
                                  failures[0].endswith("All: ApplicationFailed=1")):
@@ -59,5 +71,5 @@ def check(variant):
 
 
 if __name__ == "__main__":
-    for name in ("current", "previous", "all"):
+    for name in ("current", "previous", "all", "late"):
         check(name)

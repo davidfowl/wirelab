@@ -191,6 +191,14 @@ public sealed class HttpResponseBody
             }
             deadline.Check();
         }
+        catch (OperationCanceledException error) when (input == null &&
+            error.CancellationToken != deadline.Token && !deadline.Token.IsCancellationRequested)
+        {
+            // Preserve producer cancellation across cleanup without replacing
+            // the exception observed by the owner of a borrowed stream.
+            wire.Settle(ExchangeOutcome.ApplicationFailed);
+            throw;
+        }
         catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && broken))
         {
             // The head has already reached the transport. Never write a new status.

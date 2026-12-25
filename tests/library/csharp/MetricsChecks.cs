@@ -114,7 +114,12 @@ static class MetricsChecks
         {
             yield return BlockedWrite(cause, abandon: true);
             yield return BlockedWrite(cause, abandon: false);
-            if (cause != transport) yield return BlockedWrite(cause, abandon: true, beforeReturn: true);
+            if (cause != transport)
+            {
+                yield return BlockedWrite(cause, abandon: true, beforeReturn: true);
+                yield return BlockedWrite(cause, abandon: true, cancelProducer: true);
+                yield return BlockedWrite(cause, abandon: true, cancelProducer: true, asynchronous: true);
+            }
         }
         yield return BlockedWrite(transport, abandon: false, swallow: true);
         yield return Run("caller cancels", Get, Wait, abort: true, expect: [ExchangeOutcome.Cancelled]);
@@ -143,9 +148,9 @@ static class MetricsChecks
     }
 
     internal static async Task BlockedWrite(ExchangeOutcome cause, bool abandon,
-        bool beforeReturn = false, bool swallow = false)
+        bool beforeReturn = false, bool swallow = false, bool cancelProducer = false, bool asynchronous = false)
     {
-        string name = $"blocked write {cause}, abandon={abandon}, beforeReturn={beforeReturn}, swallow={swallow}";
+        string name = $"blocked write {cause}, abandon={abandon}, beforeReturn={beforeReturn}, swallow={swallow}, cancelProducer={cancelProducer}, asynchronous={asynchronous}";
         var clock = new Simulation.ManualClock();
         var metrics = new ServerMetrics();
         using var stop = new CancellationTokenSource();
@@ -173,6 +178,11 @@ static class MetricsChecks
             {
                 write = body.WriteAsync(3, span => { "abc"u8.CopyTo(span); return 3; }).AsTask();
                 if (beforeReturn) Interrupt();
+                if (cancelProducer)
+                {
+                    if (asynchronous) return ValueTask.FromCanceled(new CancellationToken(true));
+                    throw new OperationCanceledException("Producer stopped");
+                }
                 if (swallow) return IgnoreFailure(write);
                 return abandon ? ValueTask.CompletedTask : new ValueTask(write);
             }));
@@ -188,6 +198,8 @@ static class MetricsChecks
         catch (Exception error) when (error is IOException or OperationCanceledException) { }
         try { await serving.WaitAsync(TimeSpan.FromSeconds(10)); }
         catch (Exception error) when (error is IOException or OperationCanceledException) { }
+        if (cancelProducer && !serving.IsCanceled)
+            throw new InvalidDataException($"{name}: lost producer cancellation on borrowed stream");
         if (write.IsCompletedSuccessfully || serving.IsCompletedSuccessfully || !stream.LeaseIntact ||
             calls != 1 || stream.Writes != 2)
             throw new InvalidDataException($"{name}: premature reuse, missing failure or successor");
