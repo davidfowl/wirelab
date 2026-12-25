@@ -2757,3 +2757,17 @@ The [new check](../tests/library#independent-connections) separates free slots, 
 A quarter-second quiet period can miss delayed service. This checks an observable schedule. It cannot reconstruct the instant a worker claimed a slot or qualify busy-client progress under load.
 
 The server-only suite passed Blood and native Rattle. [C# shutdown](https://github.com/davidfowl/http11/issues/128) took 2,221.9 ms with a 2,000 ms allowance on the first run. All 24 shutdown schedules passed on the isolated C# repeat. The first miss remains open.
+
+## 262 · Which files belong in a reproducible build?
+
+An isolated copy of the Blood package compiled, but lint lost sight of its callers. Copying the package into a one-member workspace still reported nine unwired exports. Keeping the [listener checks](../tests/library/blood) as a second member cleared every warning without changing the library or suppressing lint.
+
+At bdd0c59, blood122 ran [all five build histories](../evidence/check-blood-order.py) with the same callers in fresh workspaces. All three lint runs passed. All five executables were 564,904 bytes with SHA-256 `7c9f3b70e3bc10064c85f4d10cc8a47c7ca5d1195f4b69a1e1e125ad4cc0c9de`. This records one toolchain and source revision. The earlier observations of different hashes still stand for those earlier builds.
+
+## 263 · A drained listener can have sent an incomplete stream
+
+[Six short runs](../bench/live) served 36 event streams. The mixed workload kept a stalled reader on an upgraded connection. A paired client waited for each duplex echo before sending another piece in C# and Blood. Rattle still needs [#83](https://github.com/davidfowl/http11/issues/83). All three hosts completed event streams with a final chunk during graceful stop. At 1154a12, challenge118 repeated all six runs from a separate checkout using the same executables.
+
+What happens if a client keeps reading? live85_probe checked for an event every 100 ms. All three hosts reached the absolute write deadline. We repeated this [longer schedule](../bench/live#the-failing-case) serially. The readers received 278, 282 and 289 complete events, then EOF without the last chunk. A new poll succeeded and each listener reported a clean drain. Each prior response was incomplete. [#127](https://github.com/davidfowl/http11/issues/127) tracks the distinction between a total lifetime limit and a stalled writer.
+
+The application builds used .NET SDK 11.0.101, Blood and the native Rattle compiler. We replayed the native compiler actions for the new entry point using cached dependencies and matched the published program to its verdict. This exercises those binaries. The event delivery schedule itself has no formal proof.

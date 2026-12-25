@@ -89,3 +89,12 @@ rattle_binary(
     srcs = ["checks/activation.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
+
+rattle_binary(
+    proofs = [],
+    name = "live",
+    proved = True,
+    root = "examples/live.rs",
+    srcs = ["examples/live.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)

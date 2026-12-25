@@ -1,5 +1,7 @@
 # HTTP/1.1 performance experiments
 
+[Live connections](live) checks event delivery, polling, duplex echo, backpressure and graceful stop. A separate reading client exposes the 30-second write deadline.
+
 [Memory per connection](connection_ceiling) fills every protocol limit on many connections at once and compares C# with Blood.
 
 [Ten minutes of mixed traffic](soak) checks that a server gives back its memory, sockets, threads and body budget.

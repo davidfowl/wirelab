@@ -103,6 +103,18 @@ flowchart LR
 - **Handlers** run on the worker thread and block it. A handler can [send Early Hints](../src/rattle/README.md#sending-early-hints) before its final response. Each step after a hint also runs on that worker.
 - **Who owns a switch during shutdown?** [Go's Shutdown](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3466-L3474) leaves hijacked connections to their owners. Its [shutdown test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6023-L6053) waits for a stop signal inside a running handler. We used that ordering in [two Upgrade cases](../tests/library/README.md#how-did-each-exchange-end). Rattle keeps the worker responsible through the protocol callback. Once it observes stop it declines a new switch. This gives the host one place to observe completion but leaves fewer workers for HTTP while upgraded connections stay open. We read the Go sources and ran the Rattle cases.
 
+## What keeps a live stream open?
+
+The [same application](../examples/live) publishes one message at a time. A subscriber has its own event counter. Each connection consumes one slot, including while the subscriber waits. Eight event streams on an eight-slot listener leave no room for a publisher. Reserve headroom for polls and updates when choosing the slot budget.
+
+| Host | While waiting between events | When the operator requests stop |
+| --- | --- | --- |
+| [C#](../examples/live/csharp/Program.cs) | An asynchronous delay releases the thread. The producer awaits writes and flushes. | A linked token wakes the delay. The producer returns so the writer can send its last chunk. |
+| [Blood](../examples/live/blood/main.blood) | A scoped task waits on a flag. Duplex mode budgets a second carrier per slot. | The host signals the event wait and any outstanding polls. |
+| [Native Rattle](../src/rattle/examples/live.rs) | Each stream holds a worker. A condition variable releases the message lock during the wait. | The host changes the stop flag under the lock and wakes all waiters. Duplex still needs [#83](https://github.com/davidfowl/http11/issues/83). |
+
+The [live workload](../bench/live) checks the terminal chunk independently of the listener outcome. All three drained successfully after a short stream. Each also reported a successful drain after a continuously reading client had already seen its stream cut short by the absolute write deadline. A stopped listener can tell us that no work remains. It cannot tell us whether an earlier response finished.
+
 ## How does this compare with the servers we study?
 
 "Same" means we follow the same idea. "Behind" means the production server does more.
