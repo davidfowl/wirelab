@@ -290,6 +290,81 @@ static class ListenerSchedules
             throw new InvalidDataException("address ownership survived shutdown");
     }
 
+    // #145. Give the first selected reads and the socket drains separate
+    // gates. A second scan must not spend another batch on the same arrival.
+    static void DelayedBatch(int slots, int batch, int readsWon)
+    {
+        var clock = new ManualClock();
+        var context = new ScheduleContext();
+        var random = new Random(145);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var peers = Enumerable.Range(0, slots).Select(_ => listener.Connect()).ToArray();
+        foreach (var peer in peers.Take(batch))
+        {
+            peer.FirstRead = new();
+            peer.HoldDrain = true;
+        }
+        var options = new ServerOptions
+        {
+            MaxConnections = slots, TimeProvider = clock, DrainTimeout = TimeSpan.FromSeconds(1)
+        };
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Tick() => Step(() => clock.Advance(TimeSpan.FromMilliseconds(100)));
+        int Retired() => peers.Sum(p => p.Retirements);
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        var waiting = listener.Connect();
+        waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+        waiting.Stream.End();
+        Tick();
+        if (listener.Queued != 1 || peers.Take(batch).Any(p => !p.FirstToken.IsCancellationRequested) ||
+            Retired() != 0) throw new InvalidDataException("wrong initial selection");
+
+        // Keep every cancellation unresolved for another scan, then let
+        // the reads either return a byte or acknowledge cancellation.
+        Tick();
+        Step(() =>
+        {
+            for (int i = 0; i < batch; i++)
+                if (i < readsWon) peers[i].FirstRead!.SetResult(1);
+                else peers[i].FirstRead!.SetCanceled(peers[i].FirstToken);
+        });
+        int closing = batch - readsWon;
+        if (Retired() != closing || listener.Queued != 1)
+            throw new InvalidDataException($"repeated selection during reads: {Retired()} retired, expected {closing}");
+        Tick();
+        if (closing > 0)
+        {
+            if (Retired() != closing || listener.Queued != 1 || peers.Any(p => p.Disposals != 0))
+                throw new InvalidDataException($"repeated selection during drain: {Retired()} retired, expected {closing}");
+            Step(() => { foreach (var peer in peers.Skip(readsWon).Take(closing)) peer.Stream.End(); });
+        }
+        // When every read won, the next idle peer must give up its slot.
+        if (waiting.Disposals != 1 || !waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) ||
+            listener.Accepts != slots + 1 || Retired() != Math.Max(1, closing))
+            throw new InvalidDataException("waiting client stranded after selection");
+        Step(() =>
+        {
+            foreach (var peer in peers.Take(readsWon))
+                peer.Stream.Feed("ET /next HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+        });
+        if (peers.Take(readsWon).Any(p => !p.Stream.Written.AsSpan().EndsWith("\r\n\r\n/next"u8)))
+            throw new InvalidDataException("lost positive read during selection");
+        Step(() => { foreach (var peer in peers) peer.Stream.End(); });
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained ||
+            peers.Any(p => p.Disposals != 1)) throw new InvalidDataException("delayed batch failed to drain");
+    }
+
     static int Main(string[] args)
     {
         var totals = new Coverage();
@@ -300,6 +375,10 @@ static class ListenerSchedules
             Addresses();
             Readable(spare: false);
             Readable(spare: true);
+            DelayedBatch(128, 16, 0);
+            DelayedBatch(128, 16, 13); // TLC counterexample when drain forgets its selection.
+            DelayedBatch(128, 16, 15);
+            DelayedBatch(8, 1, 1);
             if (count >= 100 && (totals.Retired != count || totals.Drained == 0 || totals.Forced == 0 ||
                 totals.Retried == 0 || totals.Reused == 0 || totals.Borrowed == count))
                 throw new InvalidDataException("incomplete listener coverage");

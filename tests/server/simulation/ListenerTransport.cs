@@ -11,6 +11,10 @@ public sealed class ScriptedSocket : IDisposable
     readonly Queue<TaskCompletionSource<ScriptedSocket>> pending = [];
     internal readonly ScriptedStream Stream = new();
     internal bool FailNextAccept;
+    // Let the test hold an already selected read across watcher ticks.
+    internal TaskCompletionSource<int>? FirstRead;
+    internal CancellationToken FirstToken;
+    internal bool HoldDrain;
     internal int Attempts, Accepts, Disposals, Retirements, Fin, ReadAttempts;
     internal int Queued => backlog.Count;
 
@@ -88,7 +92,7 @@ public sealed class ScriptedSocket : IDisposable
         if (how == SocketShutdown.Receive)
         {
             Retirements++;
-            Stream.End();
+            if (!HoldDrain) Stream.End();
         }
         else if (how == SocketShutdown.Send) Fin++;
         else throw new NotSupportedException();
@@ -105,6 +109,12 @@ sealed class ScriptedNetworkStream(ScriptedSocket socket, bool ownsSocket) : Str
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
     {
         socket.ReadAttempts++;
+        if (socket.ReadAttempts == 1 && socket.FirstRead is { } first)
+        {
+            socket.FirstToken = token;
+            buffer.Span[0] = (byte)'G'; // Visible to the parser only if the read returns 1.
+            return new(first.Task);
+        }
         return socket.Stream.ReadAsync(buffer, token);
     }
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token) =>

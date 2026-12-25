@@ -19,7 +19,9 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
 
     internal sealed class Slot(TimeProvider clock)
     {
-        const long Busy = -1, Retiring = -2;
+        const long Busy = -1;
+        internal const long Retiring = -2;
+        bool closing;
         CancellationTokenSource? pending;
         internal Socket? Peer;
         long since = Busy;
@@ -40,11 +42,14 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         {
             // If the watcher won it now owns the old source, even if it
             // hasn't called Cancel yet. Never pass that token to a later read.
-            if (Interlocked.Exchange(ref since, Busy) == Retiring) pending = null;
+            // #145. A positive read returns to Busy. A cancelled idle
+            // read holds its selection through teardown until Release.
+            if (Interlocked.Exchange(ref since, closing ? Retiring : Busy) == Retiring) pending = null;
         }
 
         internal void Release()
         {
+            closing = false;
             Resume();
             pending?.Dispose();
             pending = null;
@@ -77,6 +82,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         // Otherwise a split request could lose its suffix and get a 400.
         internal void EndIdleRead()
         {
+            closing = true;
             try { Peer?.Shutdown(SocketShutdown.Receive); }
             catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { }
         }
@@ -92,8 +98,10 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
 
     internal void Release(Slot slot)
     {
-        slot.Release();
+        // Publish the vacancy before clearing Retiring. A scan that
+        // sees the cleared stamp must also recheck capacity in HasWaiter.
         Interlocked.Decrement(ref taken);
+        slot.Release();
     }
 
     void Start()
@@ -136,6 +144,9 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         for (int i = 0; i < slots.Length; i++)
         {
             long since = slots[i].Since;
+            // Poll cannot tell a new arrival from the previous waiter.
+            // Do not select another batch until the first one resolves.
+            if (since == Slot.Retiring) return;
             if (since < 0 || since > latest) continue;
             var candidate = (since, i);
             int at = Math.Min(eligible++, MaxBatch);
