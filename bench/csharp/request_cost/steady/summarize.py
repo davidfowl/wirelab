@@ -36,6 +36,7 @@ def read(path, trials):
 def summarize(samples):
     values = {}
     totals = defaultdict(list)
+    compiling = defaultdict(set)
     for key, rows in samples.items():
         if len(rows) != 5:
             raise ValueError("Expected five trials per handler")
@@ -43,7 +44,12 @@ def summarize(samples):
                        median(int(r["managed_bytes"]) / int(r["requests"]) for r in rows))
         # Sum counters across the five intervals for this process and handler.
         totals[key[1:3]].append([sum(int(r[c]) for r in rows) for c in COUNTERS])
+        if any(int(r["methods"]) or int(r["jit_ticks"]) for r in rows):
+            compiling[key[1]].add(key[3:])
     comparisons(values)
+    for tier in sorted({k[1] for k in samples}):
+        print(f"  {tier}, processes showing JIT activity during either handler: "
+              f"{len(compiling[tier])}/{len(totals[tier, 'buffered'])}")
     for (tier, mode), processes in sorted(totals.items()):
         print(f"  {tier} {mode}, {len(processes)} processes, five intervals per process")
         for name, samples in zip(COUNTERS, zip(*processes)):
