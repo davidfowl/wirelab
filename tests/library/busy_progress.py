@@ -133,7 +133,7 @@ def observe(trace, rows, failures):
     return results
 
 
-def workload(folder, *, split, hook=None, probe=None, server_cpu=None):
+def workload(folder, *, split, hook=None, probe=None, server_cpu=None, before_send=None):
     folder.mkdir()
     trace = dict(mode="busy", split=split, policy="cancel-read")
     if probe:
@@ -153,13 +153,13 @@ def workload(folder, *, split, hook=None, probe=None, server_cpu=None):
                 if trace["server_cpus"] != [server_cpu]:
                     raise RuntimeError("wrong server affinity")
             if probe:
-                idle_slots.busy(PORT, SLOTS, trace=trace, split=split)
+                idle_slots.busy(PORT, SLOTS, trace=trace, split=split, before_send=before_send)
             else:
                 with monitor.measure(app.pid, folder) as metrics:
                     trace["metrics"] = metrics
                     trace["start_ns"] = time.monotonic_ns()
                     try:
-                        idle_slots.busy(PORT, SLOTS, trace=trace, split=split)
+                        idle_slots.busy(PORT, SLOTS, trace=trace, split=split, before_send=before_send)
                     finally:
                         trace["end_ns"] = time.monotonic_ns()
     except (AssertionError, OSError) as error:

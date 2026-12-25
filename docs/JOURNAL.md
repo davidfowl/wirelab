@@ -2905,3 +2905,25 @@ An offered trailer with a prepared handler response cost 536 managed bytes per r
 [Lean](../lean/FieldValue.lean) now covers any list of known spellings. The [control](../evidence/check-buffered-line.py) checks the precise example that distinguishes an exact match from a prefix. A separate chunk-line test still expected a request with extensions to succeed. Both the original and new builds refused it. [The updated test](../tests/library/csharp/ChunkLineChecks.cs) keeps the full-width positive case and exercises the [different extension policies](../spec/FRAMING.md) in each direction.
 
 The [paired measurements](../bench/dotnet/field-names) changed our reading of the first two jobs. The chunked slowdown disappeared. Host-only GETs still took more CPU and elapsed time in five of eight default-tiering pairs. We saved 200 B on four common headers and nothing on the Host-only control. The remaining CPU question stays with [#5](https://github.com/davidfowl/http11/issues/5).
+
+## 282 · Can 32 readable sockets hide a silent one?
+
+Yes. With a full listener and a client in the accept queue, we kept choosing the same 32 peers. Each had bytes waiting for its reader. [The TCP check](../tests/server/admission/idle_sweep) held those readers and advanced the clock ten times. Slot 33 was still waiting at 7331e8a. The [watcher](../src/csharp/IdleSlots.cs) now remembers where a completely unsuccessful page ended. It reached slots 32, 33 and 128 on polls 1, 2 and 4 respectively. The queued bytes survived.
+
+Two different mistakes slipped past our first checks. [Lean](../lean/IdleSweep.lean) proved progress for a list split into pages even if we forgot how to distinguish equal timestamps in the cursor. We added a proof that the cursor keeps exactly the unvisited suffix. A reviewer then gave the second page the maximum retirement budget and the listener tests still passed. The [40-peer case](../tests/server/simulation/ListenerSchedules.cs) now requires exactly one retirement among the last eight. A separate checkout reproduced the failure on that altered build.
+
+The [bound](../spec/CONNECTIONS.md) assumes stable candidates and scheduled polls. In a separate public listener run all 128 queued clients got replies within 107 ms. The ordinary busy-client check lost a reply twice, including a retry in isolation. The [instrumented whole-request workload](../tests/server/admission/idle_sweep/progress.json) lost two replies with just two readable peers skipped across the entire run. A full page cannot explain those misses. [#4](https://github.com/davidfowl/http11/issues/4) stays open.
+
+We reran TLC on [IdleBatch](../tla/IdleBatch.tla) and [IdleSlots](../tla/IdleSlots.tla). Both passed at the existing bounds, with 22,840 and 44,349 distinct states respectively. Neither model includes the new cursor. The coverage claim relies on the Lean result and the stated assumptions about how C# selects and probes a page.
+
+## 283 · Was EOF visible before the send?
+
+A nonblocking read can establish that the client already saw EOF. In the [ordinary server control](../tests/server/admission/before_send) it did, just before the next GET and only 30.196 ms after the client verified a 200. A read that would block says less. The runtime can suspend the client before it records the return, and the server can close during that gap.
+
+Our first 16 launches passed. Reviewer `measure` reproduced the control in a second checkout at 69d8072 and saw three EOFs in 16 more launches under shared load. One client ran without a probe. Both other reads would have blocked, one inside a 37.796 ms observation window. We kept [both](../tests/server/admission/before_send/results/reviewer150.jsonl) [failures](../tests/server/admission/before_send/results/reviewer150b.jsonl) of the workload and the 76 follow-ups they prevented. The reviewer also showed that replay accepted an error number on a pending read and confirmed that 33a184a rejects it. No timing limit changed. The worker decisions remain unknown and #4 stays open.
+
+## 284 · Can a complete GET arrive after cancellation?
+
+The worker cancelled its idle read. Before receive shutdown a [private probe](../tests/server/admission/cancel_window) saw all 37 bytes of the next GET. The client saw EOF and the waiter received its reply. With one byte waiting before selection the worker instead served both requests. The probe makes the ordering reproducible. It cannot attribute the ordinary losses in #150.
+
+TLC found this order in a one-slot model. Lean bounds arrival using the exact peek and shows why the remaining clocks alone cannot settle the order. In a second checkout reviewer `replay151` saw the complete GET 4.293 ms before the client recorded send completion. Replay now rejects premature slot release, an impossible read and missing waiter evidence. No server rule or timeout changed.
