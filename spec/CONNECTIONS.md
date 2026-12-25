@@ -178,6 +178,44 @@ What this does not solve:
 * **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
 
+### Were two Rattle connections served at once?
+
+A readiness snapshot cannot count simultaneous owners. In [#103](https://github.com/davidfowl/http11/issues/103) two writers stalled and two clients queued behind them. After releasing one writer, we found **both** queued sockets readable. That observation fits two different histories.
+
+| What happened after one writer left? | First replacement | Second replacement |
+|---|---|---|
+| A ninth owner slipped in | Still owns a slot | Already admitted |
+| The client read its first reply late | Reply still queued in the client kernel, server has retired its idle wait | Admitted after the first owner left |
+
+The [timing probe](../tests/server/admission/rattle_timing.py) shares the [pressure setup](../conformance/run.py) with the ordinary suite. Six clients have each started the next GET. One stalled writer will drain, the other disconnects first. The ordinary run still requires exactly one readable replacement, reuses it and holds the slot with a partial request. In the delayed control we leave its reply unread and watch **only the other socket** for up to 800 ms. We require a complete first reply followed by EOF, a complete second reply and successful reuse of the second connection.
+
+[Temporary instrumentation](../tests/server/admission/rattle_probe.py) records each worker's accept with the client's TCP port, entry after taking a slot, first successful read or buffered input, idle mark, successful retirement and exit before returning the slot. We join events by worker and port, then compare timestamps on the listener's monotonic clock. A retirement must consume the current idle mark with no intervening read and at least 100 ms elapsed. This is a local policy under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). An accepted connection can still be waiting for a slot.
+
+The same distinction matters when a busy client sees EOF. On the uninstrumented native build at `9ff9324` under concurrent compilation, one run completed 328 exchanges. Another completed 321. Client 4 spent 131.799 ms between sending its previous request and reading the reply, then only 39.791 ms before sending again. It saw EOF on follow-up 34. The split schedule completed all 328 exchanges. Client timestamps alone cannot establish when the server began waiting or why it closed.
+
+Here is what the **server** saw on three private native runs built from the same revision. Times are milliseconds since each listener opened, rounded to three decimals. Client ports identify this run alone.
+
+| Run | Old → waiting port | Last first-byte read | Idle mark | Waiter accepted | Retired | Owner left | Waiter entered | Idle elapsed |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Late reader | 50898 → 50908 | 50.484 | 50.514 | 200.393 | 200.441 | 202.496 | 202.544 | 149.928 |
+| Two paused writers | 57920 → 57924 | 188.259 | 188.331 | 304.783 | 311.065 | 312.992 | 313.031 | 122.734 |
+| Busy under load | 36342 → 36372 | 380.166 | 380.748 | 504.537 | 506.625 | 510.882 | 511.014 | 125.877 |
+
+All eight expected ports still owned slots at the sampled retirement, and the selected peer had the oldest observed idle mark. Each replacement was accepted before retirement and entered after release. In the second run the client saw the two replies 131.435 ms apart. Delaying observation made consecutive owners look simultaneous.
+
+The busy run **failed** at 296 of 328 replies. Client 5 attempted follow-up 9 just 38.925 ms after reading its preceding reply. The listener had observed only nine request starts including the initial GET. Its 125.877 ms wait satisfied the timer. The send itself took 32.510 ms. These separate clocks cannot tell us whether the next byte had already entered the kernel receive queue before retirement. In a separate split run the preceding write included the first byte of the next request. All 328 replies arrived.
+
+Build the native `:hello` and `:store` targets. Use fresh output directories. The first live command captures only wire observations. The second uses the checked Rattle build actions on disposable instrumented sources and two altered listeners. Both retain the 40 follow-ups and requested 30 ms pause. A busy-client miss fails the run and preserves the trace.
+
+```sh
+python -m unittest tests.server.admission.rattle_timing_test
+python -m tests.server.admission.rattle_timing ../scratch/rattle-public --public \
+  src/rattle/bazel-bin/hello src/rattle/bazel-bin/store
+python -m tests.server.admission.rattle_timing ../scratch/rattle-timing
+```
+
+These samples cover public listeners using their own sockets. The first-byte event records when the worker observed data, which may be later than kernel delivery. Slot entry and exit samples lie inside the actual ownership intervals, so they can miss a short overlap. Logging also changes scheduling. The traces cannot recover the exact ordering of a past uninstrumented failure or establish a bound on tail latency.
+
 ### Where did the second go?
 
 The C# idle test fills 128 slots with clients that have finished a GET. It then gives a new client **less than one second** from starting its connection to reading the complete, correct response. This is our service target under [RFC 9112 §9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.4). One [run took 1.1 seconds](https://github.com/davidfowl/http11/issues/114). We had only the total time. We cannot recover where that run spent it.

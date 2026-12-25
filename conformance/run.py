@@ -328,8 +328,8 @@ def pressure_queue(case, address, large, small, drains):
         stalled = []
         for drain in drains:
             stack = owners.enter_context(ExitStack())
-            stack.enter_context(paused(address, large, small, case["pairs"], drain=drain))
-            stalled.append(stack)
+            writer = stack.enter_context(paused(address, large, small, case["pairs"], drain=drain))
+            stalled.append((stack, writer))
         queued = {}
         for _ in stalled:
             peer, reader = connect()
@@ -348,7 +348,8 @@ def recover(case, address, large, small, first, drains):
             waiting(queued, quiet_time, 0)
             # On resume, close() completes and checks the entire pipeline.
             # Otherwise it closes the connection with unread response bytes.
-            stalled[index].close()
+            release, _ = stalled[index]
+            release.close()
             peer = waiting(queued, TIMEOUT, 1)
             reader = queued.pop(peer)
             fixed(reader, small)

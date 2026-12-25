@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from tests.server.admission.rattle_timing import (
-    EarlyRetirement, ExtraAdmission, SLOTS, clients, events, MS, stamp,
+    EarlyRetirement, ExtraAdmission, SLOTS, admission, clients, events, MS, stamp,
 )
 
 # Two workers can write in the opposite order to their sampled timestamps.
@@ -48,3 +48,15 @@ class Timeline(TestCase):
         self.parse(pending)
         with self.assertRaises(ExtraAdmission):
             self.parse(pending + f"{2*SLOTS+1} {SLOTS} enter 0\n")
+
+    def test_every_existing_owner_must_be_accounted_for(self):
+        held = "".join(f"1 {i} accept {2000+i}\n2 {i} enter 0\n3 {i} read 0\n"
+                       for i in range(2, SLOTS + 1))
+        peers = self.parse(TRACE + held + f"{END} 0 retire {MARK}\n{END+1} 0 leave 0\n"
+                           f"{END+2} 1 enter 0\n{END+3} 1 read 0\n")
+        expected = set(peers) - {5678}
+        args = expected, 1234, 5678, peers[1234][-2]
+        admission(peers, *args)
+        peers.pop(2002)
+        with self.assertRaises(AssertionError):
+            admission(peers, *args)

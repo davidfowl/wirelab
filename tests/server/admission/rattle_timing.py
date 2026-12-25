@@ -77,14 +77,33 @@ def stamp(own, name):
     return event.ns
 
 
+def admission(peers, expected, port, waiting, retired):
+    """Reconstruct the occupied slots just before this retirement."""
+    owners = {}
+    for key, own in peers.items():
+        before = [event for event in own if event.ns < retired.ns]
+        if before and before[-1].name not in ("accept", "leave"):
+            owners[key] = before
+    assert len(owners) == SLOTS and set(owners) == expected, (list(owners), expected)
+    for key, before in owners.items():
+        assert any(e.name in ("read", "buffered") for e in before), f"missing first read on {key}"
+        if before[-1].name == "idle":
+            assert before[-1].ns >= retired.value, f"{key} waited longer than {port}"
+    new = peers[waiting]
+    assert stamp(new, "accept") <= retired.ns <= stamp(peers[port], "leave") <= stamp(new, "enter")
+    assert any(e.name == "read" for e in new)
+    return owners
+
+
 def succession(peers, trace):
     """Both responses were visible. Did the server ever own both sockets?"""
     old, new = peers[trace["old"]], peers[trace["new"]]
     [retired] = [e for e in old if e.name == "retire"]
     first = [e.ns for e in old if e.name in ("read", "buffered")]
     assert len(first) == (2 if "sent" in trace else 1) and first[-1] <= retired.value
-    assert stamp(new, "accept") <= retired.ns <= stamp(old, "leave") <= stamp(new, "enter")
-    assert any(e.name == "read" for e in new)
+    owners = admission(peers, {*trace["held"], trace["old"]}, trace["old"], trace["new"], retired)
+    for port in trace["held"]:
+        assert owners[port][-1].name in ("read", "buffered"), f"expected active request on {port}"
     assert sum(e.name == "retire" for own in peers.values() for e in own) == 1
     print(f"{trace['old']} read at {first[-1]} ns, idle from {retired.value} to {retired.ns} ns "
           f"({(retired.ns-retired.value)/MS:.3f} ms), left at {stamp(old, 'leave')} ns. "
@@ -102,6 +121,7 @@ def one_idle(port, trace):
         for peer in held[:-1]:
             peer.get()
             peer.peer.sendall(clients.GET[:1])
+        trace["held"] = [local(peer.peer) for peer in held[:-1]]
         old = held[-1]
         old.get()
         trace["old"] = local(old.peer)
@@ -147,7 +167,9 @@ def pressure(port, trace, mode):
             trace["extra"] = local(ninth)
             return
         run.waiting(queued, case["quietMs"] / 1000, 0)
-        stalled[1].close()
+        trace["held"] = [local(pair[0]) for pair in live] + [local(stalled[0][1])]
+        release, _ = stalled[1]
+        release.close()
         old = run.waiting(queued, run.TIMEOUT, 1)
         trace.update(old=local(old), readable=time.monotonic_ns())
         [new] = [peer for peer in queued if peer != old]
@@ -178,6 +200,8 @@ def busy_report(trace, peers):
             detail = "no retirement recorded"
             if retirement:
                 [event] = retirement
+                expected = {client["port"] for client in trace["clients"]}
+                admission(peers, expected, port, trace["waiter"]["port"], event)
                 detail = f"retired after {(event.ns-event.value)/MS:.3f} ms idle"
             if failed:
                 pause = row["sends"][failed] - row["replies"][failed-1]
