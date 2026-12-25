@@ -1,13 +1,38 @@
-// Conformance kit adapter over Kestrel for the server, storage and stream profiles.
-// NOT BUILT OR RUN YET. It was written on a machine without the .NET SDK.
+// Loopback adapter for the public Kestrel comparison.
+using System.Buffers;
 using System.Net;
+using System.Reflection;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 
+if (args is ["--version"])
+{
+    var kestrel = typeof(KestrelServerOptions).Assembly;
+    Console.WriteLine(kestrel.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion);
+    return;
+}
+
+bool shutdown = args[0] == "--shutdown";
+bool reading = args[0] == "--request-body";
 var builder = WebApplication.CreateSlimBuilder();
 builder.Logging.ClearProviders();
 builder.WebHost.ConfigureKestrel(options =>
-    options.Listen(IPAddress.Loopback, int.Parse(args[0]), endpoint => endpoint.Protocols = HttpProtocols.Http1));
+{
+    if (shutdown) options.Limits.MaxConcurrentConnections = 3;
+    int port = reading ? 0 : int.Parse(args[shutdown ? 1 : 0]);
+    options.Listen(IPAddress.Loopback, port, endpoint => endpoint.Protocols = HttpProtocols.Http1);
+});
 var app = builder.Build();
+
+if (shutdown)
+{
+    await Shutdown.RunAsync(app, args[1..]);
+    return;
+}
+if (reading)
+{
+    await RequestBody.RunAsync(app, args[1]);
+    return;
+}
 
 app.Run(async context =>
 {
@@ -38,23 +63,15 @@ app.Run(async context =>
             response.ContentLength = 0;
             break;
         case "/echo":
-            using (var data = new MemoryStream())
-            {
-                try
-                {
-                    await request.Body.CopyToAsync(data);
-                }
-                catch (BadHttpRequestException)
-                {
-                    response.StatusCode = 400;
-                    response.ContentLength = 0;
-                    break;
-                }
-                if (request.CheckTrailersAvailable() && request.GetTrailer("X-Note") == "end")
-                    response.Headers["X-Observed-Note"] = "yes";
-                response.ContentLength = data.Length;
-                await response.Body.WriteAsync(data.GetBuffer().AsMemory(0, (int)data.Length));
-            }
+            // The storage profile observes request trailers before committing headers.
+            var data = new ArrayBufferWriter<byte>();
+            int count;
+            while ((count = await request.Body.ReadAsync(data.GetMemory())) > 0)
+                data.Advance(count);
+            if (request.CheckTrailersAvailable() && request.GetTrailer("X-Note") == "end")
+                response.Headers["X-Observed-Note"] = "yes";
+            response.ContentLength = data.WrittenCount;
+            await response.Body.WriteAsync(data.WrittenMemory);
             break;
         case "/stream":
             if (!head) await Pair();

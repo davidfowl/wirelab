@@ -112,6 +112,7 @@
   "needs": "kestrel",
   "version": [
    "dotnet",
+   "{work}/adapter/Adapter.dll",
    "--version"
   ],
   "build": [
@@ -150,11 +151,18 @@
    "pressure": [
     "dotnet",
     "{work}/store/Origin.dll"
+   ],
+   "requestBody": [
+    "dotnet",
+    "{work}/adapter/Adapter.dll",
+    "--request-body"
+   ],
+   "shutdown": [
+    "dotnet",
+    "{work}/adapter/Adapter.dll",
+    "--shutdown"
    ]
   },
-  "notRun": {
-   "shutdown": "The adapter is not written yet.",
-   "requestBody": "The adapter is not written yet."
-  }
+  "notRun": {}
  }
 }

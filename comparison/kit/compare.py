@@ -240,6 +240,7 @@ def explain(name, rows, entries):
         if row["verdict"] == "same":
             continue
         found = [e for e in entries if name in e["servers"] and e["verdict"] == row["verdict"]
+                 and e["profile"] == row["profile"]
                  and re.fullmatch(e["schedule"], row["schedule"])
                  and re.search(e["observed"], row["observed"] if row["verdict"] == "decision" else row["detail"])]
         if len(found) != 1:

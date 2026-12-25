@@ -75,6 +75,11 @@ class ExplanationTests(unittest.TestCase):
                  schedule="a.*", observed="length", why="because")
     row = dict(profile="server", schedule="abc", verdict="details", observed="400", detail="length differs")
 
+    def test_explanation_cannot_cross_profiles(self):
+        row = dict(self.row, profile="storage")
+        self.assertEqual(len(kit.explain("X", [row], [self.entry])), 1)
+        self.assertNotIn("difference", row)
+
     def test_each_difference_needs_exactly_one_entry(self):
         self.assertEqual(kit.explain("X", [dict(self.row)], [self.entry]), [])
         self.assertEqual(len(kit.explain("X", [dict(self.row)], [])), 1)
