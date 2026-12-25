@@ -564,12 +564,12 @@ impl Server {
             &self.listener,
             self.protocol.options.workers,
             self.protocol.options.accept_retry_delay,
-            |socket| self.serve_connection(socket, &handler),
+            |socket, slot| self.drive(socket, true, |request, _| handler(request), None, Some(slot)),
         )
     }
 
     pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
-        self.drive(socket, true, |request, _| handler(request), None)
+        self.drive(socket, true, |request, _| handler(request), None, None)
     }
 
     /// Dispatch after head validation. Read or drain the body for reuse.
@@ -577,23 +577,23 @@ impl Server {
         -> io::Result<()> {
         phase::serve(&self.listener, self.protocol.options.workers,
             self.protocol.options.accept_retry_delay,
-            |socket| self.serve_connection_streaming(socket, &handler))
+            |socket, slot| self.drive(socket, false, &handler, None, Some(slot)))
     }
 
     pub fn serve_connection_streaming(&self, socket: TcpStream,
         handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response) -> Option<()> {
-        self.drive(socket, false, handler, None)
+        self.drive(socket, false, handler, None, None)
     }
 
     fn drive(&self, socket: TcpStream, buffer: bool,
              mut handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response,
-             worker: Option<&shutdown::Worker<'_>>) -> Option<()> {
+             worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
         socket.set_nodelay(true).ok()?;
         let mut reader = BufReader::new(socket);
         // Both normal completion and early error replies own the same teardown.
-        let outcome = self.protocol.session(&mut reader, buffer, &mut handler, worker);
+        let outcome = self.protocol.session(&mut reader, buffer, &mut handler, worker, idle);
         phase::finish_output(reader.get_mut(), self.protocol.options.drain_timeout);
         outcome
     }
@@ -610,12 +610,12 @@ impl ServerProtocol {
     /// Consume one transport. The transport's Drop owns final teardown.
     pub fn serve_transport<T: ServerTransport>(&self, transport: T, mut handler: impl FnMut(Request) -> Response)
         -> Option<()> {
-        self.session(&mut BufReader::new(transport), true, &mut |request, _| handler(request), None)
+        self.session(&mut BufReader::new(transport), true, &mut |request, _| handler(request), None, None)
     }
 
     pub fn serve_transport_streaming<T: ServerTransport>(&self, transport: T,
         mut handler: impl FnMut(Request, &mut RequestBody<'_, T>) -> Response) -> Option<()> {
-        self.session(&mut BufReader::new(transport), false, &mut handler, None)
+        self.session(&mut BufReader::new(transport), false, &mut handler, None, None)
     }
 
     fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
@@ -640,12 +640,13 @@ impl ServerProtocol {
 
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
                handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>) -> Response,
-               worker: Option<&shutdown::Worker<'_>>) -> Option<()> {
+               worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
         for index in 0..self.options.max_requests {
             if let Some(slot) = worker { slot.phase(false)?; }
             let mut head = Phase::new(reader, self.options.header_timeout);
+            if let Some(slot) = idle { head.first_byte(slot); }
             match message::line(&mut head, &mut line, message::LINE_WIRE) {
                 Some(false) => return Some(()),
                 None if head.timed_out || worker.is_some_and(|slot| slot.stopping()) => return None,

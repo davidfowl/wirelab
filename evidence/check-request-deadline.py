@@ -162,8 +162,8 @@ def clock_cases(work, original):
     entry.write_text(entry.read_text().replace("RequestDeadlineChecks.Check();",
                                                "RequestDeadlineChecks.CheckClock();"))
     now = '(long)AppContext.GetData("Http11.RequestClock")!'
-    for old, new in (("Stopwatch.GetTimestamp()", now),
-                     ("Stopwatch.GetElapsedTime(bodyStart).Ticks", f"({now} - bodyStart)"),
+    for old, new in (("clock.GetTimestamp()", now),
+                     ("clock.GetElapsedTime(bodyStart).Ticks", f"({now} - bodyStart)"),
                      ("timeout.CancelAfter(BodyLimit);", "timeout.CancelAfter(Timeout.Infinite);")):
         if original.count(old) != 1:
             raise ValueError("Missing clock site " + old)

@@ -29,9 +29,9 @@ Suppose a server binds its port, starts one worker and fails to start the second
 | The library returns a launch error | Its caller regained control | Whether teardown depended on host exit |
 | While the host stays alive, only the caller task remains and another socket can listen on the same port | Workers retired and the listener was released in that trial | Whether the same holds for other failure mechanisms |
 
-In [Rattle](../src/rattle/src/phase.rs) the ordinary caller takes the last worker slot. In [graceful mode](../src/rattle/src/shutdown.rs) it monitors shutdown. Both hold a mutex across launch. Each child reads the flag once and releases the mutex before doing any work. If a launch fails, the caller unlocks with the flag still false **before joining**. Reversing those two operations makes every earlier child wait for the caller while the caller waits for them.
+In [Rattle](../src/rattle/src/phase.rs) the ordinary caller is the worker beyond the slot count. In [graceful mode](../src/rattle/src/shutdown.rs) it monitors shutdown and that worker is a child. Both hold a mutex across launch. Each child reads the flag once and releases the mutex before doing any work. If a launch fails, the caller unlocks with the flag still false **before joining**. Reversing those two operations makes every earlier child wait for the caller while the caller waits for them.
 
-[Lean](../lean/Pressure.lean) specifies the two caller roles for arbitrary positive pool sizes. After any number of successful launches followed by failure, the modeled sequence unlocks false and joins exactly those children before returning the error. A prematurely true flag makes the error unreachable with nonreturning workers and no external stop. The sequence puts the caller first on success for presentation. [TLC](../tla/Startup.tla) explores competing callback orders for both modes and one to eight slots. With weak fairness on the finite startup steps it visited 8,226 distinct states, 31,353 generated, depth 24. Premature entry violates `Ready`, skipping joins violates `Joined` and holding the lock during joins deadlocks. Removing `Joined` lets the premature return pass in 14,714 distinct states. Neither model proves the executable or OS scheduler.
+[Lean](../lean/Pressure.lean) specifies the two caller roles for arbitrary positive pool sizes. After any number of successful launches followed by failure, the modeled sequence unlocks false and joins exactly those children before returning the error. A prematurely true flag makes the error unreachable with nonreturning workers and no external stop. The sequence puts the caller first on success for presentation. [TLC](../tla/Startup.tla) explores competing callback orders for both modes and one to eight slots. With weak fairness on the finite startup steps it visited 8,226 distinct states, 31,353 generated, depth 24. Premature entry violates `Ready`, skipping joins violates `Joined` and holding the lock during joins deadlocks. Removing `Joined` lets the premature return pass in 14,714 distinct states. Neither model proves the executable or OS scheduler. Both describe the earlier pool, which had no worker beyond the slot count. The launch gate they check is unchanged.
 
 ### What does joining a thread actually guarantee?
 
@@ -55,7 +55,11 @@ We serialize exchanges on a connection. A request crosses the shutdown gate afte
 
 The [C# listener](../src/csharp/Server.cs) registers cancellation while reading each head. It removes the callback before the final admission check. A concurrent stop either wins that check or permits the current exchange to finish. The session loop checks again before reading a successor. [Serialization](../src/csharp/Application.cs) samples the stop flag before preparing a new final head. A stop racing after that sample can leave the original head on the wire. The client must handle closure even without an explicit close field.
 
-The [Blood listener](../src/blood/shutdown.blood) checks the stop flag before reservation. Stop wakes tasks blocked on accept or an incomplete head. The coordinator starts the grace clock when it observes the request, closes the listener and acknowledges draining. Expiry cancels the worker scope. The [native Rattle listener](../src/rattle/src/shutdown.rs) uses the same lock for stop and admission. It duplicates socket handles so a different thread can interrupt I/O without taking ownership from the worker. The Linux listener uses read shutdown to wake blocked accepts.
+The [Blood listener](../src/blood/shutdown.blood) checks the stop flag before reservation. Stop wakes tasks blocked on accept or an incomplete head. The coordinator starts the grace clock when it observes the request, closes the listener and acknowledges draining. Expiry cancels the worker scope. The [native Rattle listener](../src/rattle/src/shutdown.rs) uses the same lock for stop and admission. It duplicates socket handles so a different thread can interrupt I/O without taking ownership from the worker. A private Linux listener uses read shutdown to wake blocked accepts. A [supervisor-owned listener](ACTIVATION.md) polls outside the lock and gives up the child's descriptor without shutting down the host's copy.
+
+**Do idle acceptors count against grace?** The Rattle monitor used to time all workers until the last one retired. A worker waiting in a 10 ms readiness poll could consume a 1 ms grace with no connections left. The opposite error was possible too. A late worker could leave before the monitor looked at the clock. The revised monitor checks occupied slots under the stop lock. Retiring a slot at or beyond the deadline records expiry under that same lock. No slot can be admitted once stop has won it. The enclosing scope still joins every worker before returning.
+
+[Lean](../lean/ListenerDrain.lean) checks an independent requirement over arbitrary finite retirement histories. Every peer present at stop must retire strictly before grace expires. Empty cleanup events leave the recorded expiry unchanged. The proof assumes closed admission, one retirement per occupied slot, serialized observations under the lock and a monotone clock. It does not prove thread termination or the lock implementation.
 
 The public result describes **connection slots**. A normal drain can include an ordinary request error. A timeout requests cancellation and waits for slots to exit. A synchronous callback can prevent exit. A handler ignoring cancellation can continue application work after its connection closes. A closed socket cannot undo side effects. The shorter [TCP teardown budget](TEARDOWN.md) runs after FIN and also observes the shared deadline.
 
@@ -149,6 +153,28 @@ One Linux loopback replay of `shutdown.mixed.expire` gave the following observat
 | .NET 11 | 4,014,080 | 16,777,216 | 16,777,216 | 3,965,010 |
 
 All three send queues were nonempty before stop and again after drain began in each numbered case. Queue sizes and prefix lengths depend on buffering and timing. They are observations, never expected constants. Two snapshots cannot prove continuous blockage. The temporary shared-lock control runs without queue sampling so the observer must detect serialization through the mixed response itself.
+
+### Did the server cancel a readable writer early?
+
+One [native Rattle run](https://github.com/davidfowl/http11/issues/97) at [7e32914](https://github.com/davidfowl/http11/commit/7e32914) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.
+
+The [portable observer](../conformance/README.md#graceful-shutdown-adapter) now records which writer fell short, when reading resumed and when the reader saw EOF. On Linux, trace only the local test adapter's shutdown calls to compare the client observations with the host's actions. Run the schedule alone. The tracer can change timing.
+
+```sh
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+python conformance/run.py --case shutdown.mixed.expire shutdown -- \
+  strace --kill-on-exit -f -qq -ttt -T -e trace=shutdown -o ../scratch/mixed.trace \
+  src/rattle/bazel-bin/handler_checks --shutdown
+```
+
+On this private listener the first `SHUT_RD` wakes acceptors just after the server starts its timer. The first `SHUT_RDWR` interrupts a remaining connection at expiry. Compare their timestamps **within the trace**. Client times start earlier, on the observer's monotonic clock. The two clocks have different origins. Do not apply the listener timestamp rule to inherited sockets.
+
+Ten unchanged replays passed. In ten more with the new observer, reader 2 saw EOF 31.6–67.6 ms after stop and reader 3 saw EOF 59.6–117.9 ms after stop. Both received 16 MiB in every run. The grace period remained 1,000 ms.
+
+Twenty more traced replays passed on the same shared Linux x86-64 host with a four-CPU quota. From listener shutdown to the first interrupted connection the trace intervals ranged from 999.336 to 1,011.790 ms. The listener syscall occurs **after** the server starts its timer. These intervals omit that initial delay and cannot establish sub-millisecond accuracy or rule out an intermittent failure.
+
+In a separate control we delayed the observer by 1.1 s immediately after sending the host's `wait` command. The trace showed the first interruption 1,002.8 ms after listener shutdown. Reader 2 resumed at 1,110.4 ms and saw EOF at 1,125.5 ms with 4,014,080 bytes. The schedule failed as required. This shows how a late reader can produce a short body even when the server waits for grace. The original failure remains unexplained.
 
 ## Does the existing Continue proof still hold?
 

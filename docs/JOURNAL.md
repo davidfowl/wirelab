@@ -2397,3 +2397,87 @@ The [seven-server comparison](../bench/servers) changed another assumption. Bloo
 A [Go and Node issue we track](../evidence/METADATA.md) led to a separate budget for chunk framing. The old .NET 11 implementation passed the boundary tests and still allocated a string for every chunk-size line. Holding the application payload at 128 bytes exposed the cost. Dividing it into 128 chunks added 3,040 managed bytes compared with one chunk. [The new reader](../bench/csharp/chunk_lines) borrows each line until the next refill. The difference fell to zero in four pairs. The processor still has to parse every chunk.
 
 We also changed the experiment. The streaming handler reads one byte, then drains the rest. All three servers accepted the exact limit with a trailer and a queued GET. One extra framing byte gave a closing 400. The [original Lean theorem](../lean/Metadata.lean) used an empty trailer section. The new theorem counts field lines separately and includes the final blank line in both budgets. A control that omitted that second charge failed. Connecting these lengths to the actual readers remains open.
+
+## 215 · Did the reply finish twice?
+
+Our [Blood duplex test](../spec/DUPLEX-RESPONSE.md#what-does-blood-guarantee) asks a client to send one record and wait for its echo. The hosted version passed by writing first. It could still stall with two full socket queues. The listener now runs one scoped writer alongside the input cursor. A test waits for the first response byte, then uploads 8 MiB before reading the rest. Review at a4da8c7 also found the listener budget counted only the reader. [Five workers fit ten available carriers](../bench/blood/duplex/). A sixth is refused when duplex is enabled.
+
+We removed the input completion check in a temporary build. Lean predicted that every complete upload would still pass. The changed server sent the terminal chunk too early. With chunked input it then mistook the first chunk's remaining delimiter for a new request line and sent a second status. The TCP control now checks for both effects. The proof still relies on the reader and the failure flags.
+
+A new response field renumbered an unrelated temporary in the [Early Hints check](../tests/server/hints/ir.py). The check now follows both references back to the same result pointer. Moving that pointer eight bytes fails the check.
+
+## 216 · A larger listener changes who gets disconnected
+
+We raised the C# slot ceiling from 1,024 to 16,384 and left the default at 128. At 10,000 slots the old rule could close 1,249 of 9,999 eligible idle connections in one sweep. The [nginx comparison](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) supplied the missing bound. The watcher now keeps at most the oldest 32 candidates. This caps work per sweep. A waiter that stays in the backlog can still trigger another sweep.
+
+We [filled all 10,000 slots](../bench/connection_ceiling/README.md#how-much-do-10000-idle-connections-cost) and reused every socket before queuing another client. With one upload in progress, 32 idle peers closed. With 9,999 uploads in progress, only the lone idle peer closed. Every upload finished. The median post-collection RSS increase was 20.5 KiB per occupied slot. That measures replacing a pending accept with an idle HTTP connection on an already configured listener. The heap alone misses part of the cost and neither number includes kernel buffers.
+
+The smaller timing test requested a 30 ms sleep. In one unmodified run the next send came 201 ms after the reply and saw EOF. That gap exceeds the 100 ms eligibility threshold. It cannot establish early closure. An unchanged repeat passed and caught five altered builds. Observing 100 Continue before withholding the body gives stronger evidence that a request is active than asking a client thread to wake up quickly.
+
+## 217 · When can a second client see an upload?
+
+In the [job monitor](../examples/apps/README.md#watch-an-upload-while-it-is-still-running), a client saw 100 Continue and immediately opened an event stream. C# sometimes reported idle. The HTTP server had granted permission to send the body. The handler had yet to admit the job. The [shared check](../examples/apps/check.py) now waits for a running snapshot, then requires progress before it sends the second record. With chunked input it holds back the final empty line and checks that two records can still mean running. An interrupted upload must publish aborted and release the slot.
+
+For the [task board](../examples/apps/README.md#save-a-draft-without-overwriting-another-editor), checking a tag and updating the task are one operation. [Lean](../examples/apps/TaskBoard.lean) showed how doing the checks separately can accept two writes. The three handlers read the request outside the lock, then compare and store together. A temporary C# build that skipped the comparison returned two successes. The test caught it. The model assumes atomicity and fresh versions. It cannot establish that the language runtimes implement the locks correctly.
+
+All three native hosts passed the same workflows. The [resource samples](../examples/apps/README.md#what-does-repeating-the-upload-cost) also explain why run length matters. C# resident memory kept rising over 200 jobs. In a longer run the readings at 500 and 2,000 were within 80 KiB. We did not measure live managed objects.
+
+## 218 · The spare worker that cost nine percent
+
+Rattle needed a way to notice a client when every worker is busy. Our first version gave the accepting to one thread. The [idle test](../tests/library/idle_slots.py) passed at once. Throughput fell 15% with eight clients that reconnect every 100 requests.
+
+We blamed the idle marks, then the second descriptor, then a short sleep. Builds without each one were just as slow. A build with [no extra worker](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) matched the old speed. A worker that waits in `accept` takes the next client on a cold thread, and that was the whole cost. The extra worker now stays out of `accept` until the listener is full and a connection has been idle for 100 ms. In 16 paired runs the median was 2.5% lower, inside the spread.
+
+Our load tool had also been sending a request after `Connection: close`. It counted the failure as a server error on old and new builds alike. The tool was wrong and Rattle was right.
+
+## 219 · A clean drain can still leave a client guessing
+
+In [twenty native Rattle swaps](../bench/rollout/README.md#what-happened-on-native-rattle), all 21 processes reported Drained. Handler calls and validated replies both totalled 20,868. The same run recorded 1,785 refused connection attempts and 480 unanswered attempts on reused connections. A process can finish every handler it started while clients are sending their next request. Without a reply, a client cannot tell whether its POST took effect.
+
+The observer also needed a stronger rule. Matching zero handler calls to zero replies would let an initial process that served no ordinary traffic pass. The [replay](../bench/rollout/rattle/test_accounting.py) now requires actual work before the first swap, excludes the queued readiness marker from that check, and counts the last in-flight reply before comparing both generations. A timeout while connecting counts as an error but no longer inflates the refusal count.
+
+Each Rattle process owned its port. The [inherited-listener check](../spec/ACTIVATION.md) needs a separate guarantee. A request queued while the old process is gone must receive its reply on the same socket from the replacement. That remains open for native Rattle.
+
+## 220 · Which Go and Node.js CVEs do we already test for?
+
+We [listed 40 published records](../evidence/cves/go.md) for Go net/http, the Node.js server and llhttp. 37 apply to a server with no proxy, HTTP/2 or TLS. Most parser records land on a test we already had. One test sends every byte value in a field name. Another breaks every line ending. Between them they answer most of the header and delimiter records. Three records do not apply: cookie counting, a JavaScript prototype crash and a reentrant parser call.
+
+Five rows have no test, and four issues now track them. They sit at the edge of the parser: a space inside a `Content-Length`, trailing white space on a framing field, CR LF in a field that a handler writes, and an idle connection while slots are free. Go's source names no CVE ids, so those ids are from memory and the file says so. We read the fixes at the pinned commits and ran none of the upstream tests.
+
+## 221 · Do thirty years of nginx and Apache httpd CVEs ask anything new of us?
+
+We [screened 39 CVEs](../evidence/cves/nginx.md) from nginx and Apache httpd that concern reading HTTP/1.1 from a socket. 28 apply to a server like ours in full or in part. Most land on rules we already test: strict line endings, one fixed deadline for the head, limits on the head, trailers kept apart from headers, and closing after a failed drain. Seven rows share three gaps. Only the C# library tests a chunk size too large to count ([#94](https://github.com/davidfowl/http11/issues/94)). Nothing bounds empty lines before a request line ([#95](https://github.com/davidfowl/http11/issues/95)). No test shows that every error reply leaves out the request's own bytes ([#96](https://github.com/davidfowl/http11/issues/96)).
+
+The pinned httpd commit is trunk, and its change log names no CVE. We read the 2.4.x change log instead and said so. Eleven rows come from memory and are marked as such. We read the fixes at the pins and our own tests. We ran none of them and built no altered server, so nothing was added to the 24 selected cases.
+
+## 222 · A server timed out with no clients
+
+The new [Rattle listener](../spec/ACTIVATION.md) let a supervisor keep queued clients across a restart. Then we stopped the server with an empty queue. With a one-nanosecond grace period, nine of ten native stops reported a timeout. The monitor had counted the worker polling for a connection.
+
+Counting occupied slots fixes that case but loses information when the monitor runs late. Suppose the last peer retires exactly at the deadline. The monitor wakes up, sees an empty table and declares success. The worker now records expiry under the same lock before it leaves. [Lean](../lean/ListenerDrain.lean) checks both examples and the decision over finite retirement histories. The ten empty stops all drained on the revised build.
+
+The reverse mistake was trusting a clean drain. A changed build shut down the shared listener and still reported success. The supervisor caught it by checking whether its own socket still listened. Even that check misses a single discarded client. The [handover test](../evidence/check-listener-activation.py) also waits for the next process to answer on the original queued connection.
+
+The first native shutdown replay also found a [short write](https://github.com/davidfowl/http11/issues/97) on the private listener. One readable client received 8,847,360 of 16,777,216 bytes. The observer recorded neither the client ID nor the elapsed time. Ten unchanged repetitions and the [native server suite](../conformance/README.md) then passed. The suite covered 374 profile schedules including all 24 shutdown cases, 3,486 server handoffs and 48 request body schedules. A passing replay leaves the original observation unexplained.
+
+## 223 · Which process answered the queued request?
+
+A successful connection during a restart could just be sitting in the kernel queue. For each [native Rattle swap](../bench/rollout/README.md#native-rattle-with-a-supervisor-owned-listener), the supervisor sent a GET after the old process exited and before launching the next one. All 20 replies named the expected replacement on the original connection. Across ten upgrades and ten rollbacks there were no failed connections. Of the 477 unanswered attempts on reused connections, 96 were POSTs. A client that sees EOF still needs an application rule for deciding whether to repeat a POST.
+
+We also found an error in the measurement. The last connection could finish opening after the readiness check. The summary took its final count too early. A [controlled replay](../bench/rollout/rattle/test_accounting.py) expected two connections and saw one. The runner now takes the last sample after all clients finish. The [raw rows](../bench/rollout/rattle-inherited.csv) include 21 readiness markers, one at initial startup and one for each swap.
+
+## 224 · Five thousand connections in a third of a second
+
+Our C# deadline checks faked the clock by rewriting the source before compiling it. We gave the server a [clock it reads everywhere](../src/csharp/ServerOptions.cs) and wrote a [connection with no socket](../tests/library/csharp/ScriptedStream.cs). A test now owns the bytes, where they split and the time. It cuts a request at every byte and checks that the server is open one tick before the deadline and closed at it. Then it runs 5,000 seeded schedules. All of it takes 0.3 s.
+
+Our first altered build moved the head deadline by one tick, and the test passed. .NET timers count whole milliseconds, so that build was the same server. Moving it by a millisecond fails in both directions. A build that still timed connections by the system clock passed at first too, because our test waited ten real seconds for it. The wait is now shorter than every default deadline.
+
+The request loop's compiled code did not change. The proof script could only confirm that up to a step that [already fails on main](https://github.com/davidfowl/http11/issues/98). The order in which tasks run is still left to the thread pool.
+
+## 225 · Which writer fell short, and when?
+
+A length mismatch told us that a 16 MiB response was incomplete. It left out two facts we needed. Which reader was it? How much of the one-second grace period remained when that reader started?
+
+The [observer](../conformance/shutdown.py) now records those times and the client ID. We checked it by deliberately holding all readers past grace. Reader 2 resumed at 1,110.4 ms and received only 4,014,080 bytes. A [separate trace of socket shutdown calls](../spec/SHUTDOWN.md#did-the-server-cancel-a-readable-writer-early) showed the server had already started interrupting connections. On a changed C# build that serialized the writers, reader 2 got just one byte.
+
+We kept the same body size and deadline. Twenty untraced and twenty traced repetitions of the original native Rattle schedule passed. We can now distinguish a late start from a short response observed before expiry. We cannot recover those timestamps for the [original failure](https://github.com/davidfowl/http11/issues/97).

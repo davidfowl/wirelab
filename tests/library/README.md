@@ -48,12 +48,18 @@ Each trial requires a successful listen, a denied stack reservation, the exact n
 On Linux, run the [supervisor](../../evidence/check-listener-activation.py) from the repository root with the configured toolchains. It builds [C#](activation/csharp) and [Blood](activation/blood) in a temporary directory.
 
 ```sh
-python evidence/check-listener-activation.py
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :activation :handler_checks)
+python evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
 ```
 
-Use `--only csharp` or `--only blood` to select one library. The full run also hands the queue from C# to Blood and back, then starts in Blood and does the reverse. Both [handover schedules](../../spec/ACTIVATION.md) require the original queued client to receive a complete response from the next generation. A control discards just that client. The C# checks also let the deadline expire with a chunked upload waiting for the replacement.
+Omitting `--rattle` runs the C# and Blood pair. Use `--only csharp`, `--only blood` or `--only rattle --rattle PATH` to select a library. The [Rattle adapter](../../src/rattle/checks/activation.rs) runs in both buffered and streaming modes. The full matrix visits every ordered pair of the four adapters in both overlap orders. Both [handover schedules](../../spec/ACTIVATION.md) require the original queued client to receive a complete response from the next generation. A control discards just that client. The C# checks also let the deadline expire with a chunked upload waiting for the replacement.
 
-By default each library runs ten extra A → B → A pairs on one socket. Each swap sends four GETs and four distinct uploads while there is no worker. All eight must connect once, receive the expected body and see EOF. A refusal, reset, wrong generation or timeout fails the run. Use `--pairs 0` to skip those batches. These labels distinguish same-build processes. The batches do not measure availability under continuous load.
+For Rattle, the parent checks a blocking descriptor is rejected without changing its flags. It verifies an empty server drains even with one nanosecond of grace, an idle client yields its slot, and a warm connection can resume with an upload before a new GET arrives. A 150 ms expiry interrupts the admitted upload while preserving the queued GET. The supervisor accepts a final request after the last child has exited.
+
+`--build-control` compiles an altered copy of the native library and requires the parent to detect shutdown of the shared kernel socket. For an existing native execution root pass `--rattle-base PATH` and its audited `--rattle-graph PATH`. Use `--broken-rattle PATH` to repeat just that control with a previously built mutant alongside the normal tests.
+
+By default each adapter runs ten extra A → B → A pairs on one socket. Each swap sends four GETs and four distinct uploads while there is no worker. All eight must connect once, receive the expected body and see EOF. A refusal, reset, wrong generation or timeout fails the run. Use `--pairs 0` to skip those batches. These labels distinguish same-build processes. The batches do not measure availability under continuous load.
 
 ## Request lines and field ownership
 
@@ -144,7 +150,9 @@ Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close` 
 
 Run `python -m tests.library.teardown` to check [closure with late bytes](../../spec/TEARDOWN.md) against the public examples. The test requires exactly one reply and EOF even with a second request larger than the read-ahead buffer.
 
-Run `python -m tests.library.idle_slots` to check that a new client gets in when [idle clients hold every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). `python evidence/check-idle-slots.py` rebuilds C# and Blood with five faults each. Both 10 ms variants must fail the [early retirement check](../../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon).
+Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation` to serve whole C# connections on a [manual clock](csharp/ManualClock.cs) and a [scripted stream](csharp/ScriptedStream.cs), with no socket and no waiting. `python evidence/check-simulation.py` requires four altered servers to fail it.
+
+Run `python -m tests.library.idle_slots` to check that a new client gets in when [idle clients hold every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). `python evidence/check-idle-slots.py` rebuilds C# and Blood with five faults each, and Rattle with four using rustc. Both 10 ms variants must fail the [early retirement check](../../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon).
 
 Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](../../bench/RECOVERY.md), an unread echo and interrupted uploads.
 

@@ -97,6 +97,34 @@ For an unknown length use `wire.Stream {}`. Leave `res.body` empty. The server v
 
 The [writer](response_stream.blood) borrows the bytes until the call returns. It uses a nonblocking descriptor and waits on poll for capacity. All writes share one deadline. The callback is sequential, and the deadline cannot interrupt computation inside the handler. Return false on failure. Ignoring a failed write still suppresses the last chunk and prevents reuse. The default producer returns false. See the [test application](../../tests/library/blood/main.blood) and [completion proof](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
+## Replying during an upload
+
+Enable `allow_duplex: true` in `wire.ServerOptions`. Select streaming input for the request and call `res.duplex()` in `handle_stream`. The server flushes a chunked response head before it calls `produce_duplex`. Any bytes consumed in the first callback stay consumed.
+
+Here is the two-byte exchange from the [runnable listener](../../bench/blood/duplex/main.blood). The client waits for the first echo before sending the second byte.
+
+```blood
+fn produce_duplex(_app: Echo, _req: wire.Request,
+    transfer: (mut std.bytes.Bytes, wire.DuplexAction, [u8]) -> wire.DuplexStep) -> bool {
+    let first = std.bytes.Bytes.new()
+    let second = std.bytes.Bytes.new()
+    let .Data(_) = transfer(mut first, .Read(1), b"") else { return false }
+    let .Data(_) = transfer(mut second, .Read(1), first.view_of()) else { return false }
+    let .Sent = transfer(mut first, .Write, second.view_of()) else { return false }
+    transfer(mut second, .Drain, b"") is .End(_)
+}
+```
+
+| Operation | Result |
+|---|---|
+| `.Read(n)`, positive n | Append up to n bytes and report `.Data(count)`, or return `.End(trailers)`. |
+| `.Drain` | Discard remaining content and return `.End(trailers)` after the final blank line. |
+| `.Write` | Leave the destination untouched and return `.Sent` on success. |
+
+A nonempty outgoing slice sends and flushes one chunk. With a read or drain, the listener runs the write concurrently and waits for both. The slice stays borrowed until return. The lower-level `ServerProtocol.serve_connection` has no task service and flushes before reading. Use the listener when both directions may block.
+
+After `.Failed`, stop. The incoming destination retains its previous bytes, but some output can already be visible. Returning true cannot revive a failed operation. Complete the request before finishing the response. See the [deadlines and completion rule](../../spec/DUPLEX-RESPONSE.md#what-does-blood-guarantee) and [repeatable checks](../../bench/blood/duplex).
+
 ## Accepting a protocol switch
 
 Both switches are disabled by default. To try them, replace the [example program](../../examples/blood/main.blood) with this loopback echo handler. It echoes opaque bytes for a configured CONNECT destination or an offered chat protocol. It opens no outbound connection.
@@ -181,7 +209,7 @@ Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/
 
 Each worker holds a runtime thread for as long as it serves. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. That is 190 workers on a four-CPU machine with no lower limit.
 
-Asking for more fails with `EINVAL` on `workers` before the port is bound. Without the check, the extra workers never started and their clients connected and waited. One worker is always accepted.
+Asking for more fails with `EINVAL` on `workers` before the port is bound. Without the check, the extra workers never started and their clients connected and waited. Ordinary listeners always accept one worker. With `allow_duplex`, count two carriers per worker to leave room for a blocked writer alongside every reader. That gives 95 workers in the same example. The check applies to each listener separately. Account for other listeners and tasks sharing the pool.
 
 The limit covers the whole process, and each listener checks only its own count. If you run several, keep the total within it. In a container that runs only this server, a process limit of 6 per worker plus 20 is enough.
 

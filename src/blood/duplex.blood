@@ -1,0 +1,119 @@
+namespace wire
+
+/// .Read and .Drain resume the original input. Pass an empty outgoing
+/// slice for input alone. .Write leaves the input buffer untouched.
+@derive(Copy)
+pub enum DuplexAction { Read(u64), Drain, Write }
+pub enum DuplexStep { Data(u64), End(Vec<Field>), Sent, Failed }
+
+/// Call only from handle_stream. The same input cursor and its original
+/// deadline continue into produce_duplex. See spec/DUPLEX-RESPONSE.md.
+pub fn Response.duplex(mut res: Response) {
+    res.stream = .Some(Stream {})
+    res.duplex_mode = true
+}
+
+// RFC 9112 §§7.1, 8, 9.3. Our profile also requires complete input to
+// finish a closing reply. Never turn a failed drain into a successful end.
+priv fn duplex_end(complete: bool, read_ok: bool, write_ok: bool, produced: bool) -> bool {
+    complete && read_ok && write_ok && produced
+}
+
+priv fn send_duplex(peer: std.os.Fd, mut output: Output, data: [u8], flush: () -> bool) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    if !write_segment(peer, mut output, data)? { return false }
+    if data.len != 0 { finish_write(output.until, flush)? }
+    true
+}
+
+priv fn run_duplex<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
+    mut rx: std.bytes.Bytes, mut cursor: InputCursor, tx: std.bytes.Bytes,
+    tail: std.bytes.Bytes, mut exchange: Exchange,
+    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], u64, () -> bool)
+        -> Result<BodyStep, std.sys.IoError>,
+    flush: () -> bool) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let until = exchange.until
+    transmit(peer, tx, until)?
+    finish_write(until, flush)?
+    let output = Output { remaining: .None, chunked: true, until }
+    let failed = false
+    let broken = false
+    let produced = Handler.produce_duplex(app, req) {
+        (mut data: std.bytes.Bytes, action: DuplexAction, outgoing: [u8]) -> DuplexStep =>
+        if failed { return .Failed }
+        failed = true
+        if action is .Write {
+            match (try send_duplex(peer, mut output, outgoing, flush)) {
+                .Ok(ok) => { if !ok { return .Failed } },
+                .Err(e) => { broken = transport_error(e, until); return .Failed },
+            }
+            failed = false
+            return .Sent
+        }
+        let input: BodyRead = if action is .Read(n) { .Read(n) } else { .Drain }
+        let result = if outgoing.len == 0 {
+            try read_part(peer, mut rx, mut cursor, mut data, input, until)
+        } else {
+            pair(mut rx, mut cursor, mut data, input, outgoing, until, flush)
+        }
+        match (move result) {
+            .Err(e) => { broken = transport_error(e, until); .Failed },
+            .Ok(step) => match (move step) {
+                .Failed => .Failed,
+                .Data(n) => { failed = false; .Data(n) },
+                .End(fields) => { failed = false; .End(move fields) },
+            },
+        }
+    }
+    let read_ok = cursor.error == 0
+    let write_ok = !output.failed && !failed
+    if !duplex_end(cursor.complete, read_ok, write_ok, produced) || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until {
+        exchange.broken = broken
+        let outcome = failure(exchange)
+        if outcome == .ApplicationFailed && cursor.error != 0 { settle(app, mut exchange, refusal(exchange, cursor.error)) }
+        else { settle(app, mut exchange, outcome) }
+        return false
+    }
+    transmit(peer, tail, until)?
+    true
+}
+
+// RFC 9112 §9.5. A peer may wait for each response record before it
+// continues uploading. Only the listener supplies a task service. The
+// writer borrows one slice until join. The caller retains the sole cursor.
+priv fn parallel_chunk(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCursor,
+    mut data: std.bytes.Bytes, action: BodyRead, outgoing: [u8], until: u64) -> BodyStep
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    scope {
+        let stop = std.tasks.scope_token()
+        scope {
+            let writer = fork {
+                let output = Output { remaining: .None, chunked: true, until }
+                let ok = send_duplex(peer, mut output, outgoing, { => true }) ?? false
+                if !ok { stop.cancel() }
+                ok
+            }
+            let before = data.len()
+            let step = read_part(peer, mut rx, mut cursor, mut data, action, until) catch {
+                std.sys.IoError { kind, path } => {
+                    std.tasks.Task.cancel(move writer)
+                    fail std.sys.IoError { kind, path }
+                }
+            }
+            if step is .Failed {
+                std.tasks.Task.cancel(move writer)
+                return .Failed
+            }
+            if !std.tasks.Task.join_ok(move writer) {
+                // A failed pair publishes no input count. Preserve any
+                // prefix the handler had in its destination before the call.
+                data.truncate(before)
+                // The local stop signal also wakes the reader. Classify
+                // cancellation and expiry outside this nested scope.
+                fail std.sys.io_of(std.os.ETIMEDOUT, "")
+            }
+            move step
+        }
+    }
+}

@@ -27,7 +27,10 @@ sealed partial class Wire
     static async Task RunSessionAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken cancellation, CancellationToken draining, IdleSlots.Slot? slot)
     {
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        // A linked source would time its deadlines by the system clock.
+        using var lifetime = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
+        using var cancelled = cancellation.UnsafeRegister(
+            static state => ((CancellationTokenSource)state!).Cancel(), lifetime);
         using var connection = new Wire(stream, lifetime.Token, settings, draining) { idleSlot = slot };
         try
         {
@@ -122,7 +125,7 @@ sealed partial class Wire
                 // request. Count a preceding 100 against the same local limit.
                 if (request.Method == "CONNECT") throw new InvalidDataException();
                 phase = ExchangeOutcome.ResponseTimeout;
-                deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
+                deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);
                 hintBudgetStarted = true;
                 int remaining = options.MaxInterim - (continued ? 1 : 0);
                 while (response.AfterHints != null)
@@ -216,7 +219,7 @@ sealed partial class Wire
         }
 
         phase = ExchangeOutcome.ResponseTimeout;
-        if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
+        if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);
         await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
         {
@@ -240,11 +243,11 @@ sealed partial class Wire
     {
         // Keep the earlier absolute deadline through both directions and the
         // last flush. The producer cannot buy a fresh upload budget.
-        long start = Stopwatch.GetTimestamp();
-        bool writeFirst = options.WriteTimeout < BodyLimit - Stopwatch.GetElapsedTime(bodyStart, start);
+        long start = clock.GetTimestamp();
+        bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);
         var deadline = writeFirst
-            ? new ResponseDeadline(token, start, options.WriteTimeout)
-            : new ResponseDeadline(token, bodyStart, BodyLimit);
+            ? new ResponseDeadline(token, start, options.WriteTimeout, clock)
+            : new ResponseDeadline(token, bodyStart, BodyLimit, clock);
         if (writeFirst) lifetime.CancelAfter(options.WriteTimeout);
 
         try

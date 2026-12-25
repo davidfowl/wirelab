@@ -40,9 +40,9 @@ def instrument(root, name):
     path.write_text("#define COUNTS\n" + text)
     server = root / "src/csharp/Server.cs"
     source = server.read_text()
-    if "Stopwatch.GetElapsedTime(bodyStart)" in source:
-        source = replace(source, "bodyStart = Stopwatch.GetTimestamp();",
-                         "bodyStart = Stopwatch.GetTimestamp(); Counters.Starts++;")
+    if "clock.GetElapsedTime(bodyStart)" in source:
+        source = replace(source, "bodyStart = clock.GetTimestamp();",
+                         "bodyStart = clock.GetTimestamp(); Counters.Starts++;")
         source = replace(source, "=> elapsed < limit;", "{ Counters.Elapsed++; return elapsed < limit; }")
     elif "Stopwatch." in source:
         raise ValueError("Recheck library clock sites")

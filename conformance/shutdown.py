@@ -24,6 +24,14 @@ READS = {
 BODY_MS = 1000
 
 
+class ShortWrite(ValueError):
+    def __init__(self, count):
+        # The serialized-writer control checks this exact diagnostic.
+        super().__init__(f"graceful write length expected {LENGTH}, got {count}")
+        self.count = count
+        self.observation = None
+
+
 def body_prefix(reader, expire, fill=b"w"):
     count = 0
     while True:
@@ -36,9 +44,23 @@ def body_prefix(reader, expire, fill=b"w"):
     if expire:
         if not 0 < count < LENGTH:
             raise ValueError(f"expected truncated body, got {count} bytes")
-    else:
-        equal(count, LENGTH, "graceful write length")
+    elif count != LENGTH:
+        raise ShortWrite(count)
     return count
+
+
+def read_writer(reader, writer, expire, start, grace, draining):
+    # All times are client observations relative to sending stop. EOF can
+    # be observed after the server has already finished or cancelled a write.
+    resumed = time.monotonic() - start
+    try:
+        count = body_prefix(reader, expire, str(writer).encode("ascii"))
+    except ShortWrite as error:
+        error.observation = dict(writer=writer, received_bytes=error.count, expected_bytes=LENGTH, grace_ms=grace,
+                                 draining_ms=round(draining * 1000, 1), resume_ms=round(resumed * 1000, 1),
+                                 eof_ms=round((time.monotonic() - start) * 1000, 1))
+        raise
+    return count, round((time.monotonic() - start) * 1000, 1)
 
 
 def signal(proc, command):
@@ -379,13 +401,14 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             queues["draining"] = send_queues(active)
         signal(proc, "wait" if expire or deadline else "release")
         received = {}
+        eof = {}
         if staggered:
             first_ms = staggered_result(proc, active, expire, start, draining, bounds)
         elif numbered:
             # Only open one window at a time. A worker waiting for an
             # earlier connection to make progress cannot pass this check.
             for i in resume:
-                received[i] = body_prefix(active[i-1][1], False, str(i).encode("ascii"))
+                received[i], eof[i] = read_writer(active[i-1][1], i, False, start, grace, draining)
                 observe(proc, f"written {i}")
             if phase == "mixed" and time.monotonic() - start >= grace / 1000:
                 raise TimeoutError("readable peers did not finish during grace")
@@ -420,7 +443,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             samples["stopped"] = sockets(proc.pid)
         if numbered:
             for i in blocked:
-                received[i] = body_prefix(active[i-1][1], True, str(i).encode("ascii"))
+                received[i], eof[i] = read_writer(active[i-1][1], i, True, start, grace, draining)
         elif phase == "write" and expire:
             body_prefix(active[0][1], True)
         if expire and elapsed < grace / 1000 - 0.05:
@@ -446,6 +469,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             report["read_ms"] = round(read_ms, 1)
         if numbered:
             report["bodyBytes"] = [received[i] for i in (1, 2, 3)]
+            report["reader_eof_ms"] = [eof[i] for i in (1, 2, 3)]
             if measure:
                 report["queuedBytes"] = queues
         if measure and phase != "empty":
@@ -466,6 +490,14 @@ def observe_cases(cases, command, port, measure=False):
             equal(case["id"], f"shutdown.{phase}.{ending}", "schedule")
             report = schedule(command, phase, expire, measure, port, case.get("resume"), deadline)
         except Exception as exc:
+            if isinstance(exc, ShortWrite) and exc.observation:
+                detail = exc.observation
+                message = (f"writer {detail['writer']} delivered {detail['received_bytes']} of "
+                           f"{detail['expected_bytes']} bytes, EOF {detail['eof_ms']} ms since stop "
+                           f"(grace {detail['grace_ms']} ms, draining at {detail['draining_ms']} ms, "
+                           f"resumed at {detail['resume_ms']} ms)")
+                yield dict(id=case["id"], passed=False, error=message, **detail)
+                return
             yield dict(id=case["id"], passed=False, error=str(exc))
             return
         yield dict(id=case["id"], passed=True, schedules=1, **report)

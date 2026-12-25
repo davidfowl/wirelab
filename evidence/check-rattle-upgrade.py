@@ -58,7 +58,7 @@ def replay(work, base, graph, control="quota"):
                        "outbound", "declaration"):
         (work / OUT / dependency).symlink_to((base / OUT / dependency).resolve(strict=True))
     (work / "external").symlink_to((base / "external").resolve(strict=True))
-    for directory in ("src", "checks"):
+    for directory in ("src", "proofs", "checks"):
         shutil.copytree(PROJECT / directory, work / directory)
     if control != "quota":
         hide_closing_101(work, control == "both")

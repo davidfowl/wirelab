@@ -19,6 +19,7 @@ python evidence/check-rattle-startup.py
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh
 lean lean/VectoredWrite.lean
+lean lean/ListenerDrain.lean
 bash evidence/check-expect.sh
 bash evidence/check-outstanding.sh
 python -u tla/check.py
@@ -58,7 +59,8 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation)
+  cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
   cmp src/rattle/bazel-bin/client_example.verdict src/rattle/bazel-bin/client_example
   cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
   cmp src/rattle/bazel-bin/store.verdict src/rattle/bazel-bin/store
@@ -124,6 +126,8 @@ if [[ ${1:-native} == native ]]; then
   python -u tla/check-reset.py --replay
   python -u tla/check-trailer-relay.py --replay
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation
+  python -u evidence/check-simulation.py
   python -u evidence/check-request-deadline.py
   python -u evidence/check-read-publication.py
   python -u evidence/check-response-deadline.py
@@ -155,7 +159,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-blood-threads.py
   python -u evidence/check-slot-loss.py
   python -u evidence/check-soak.py
-  python -u evidence/check-listener-activation.py
+  python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u evidence/check-rollout.py
   python evidence/check-stop-window.py
   python evidence/check-shutdown.py
@@ -187,6 +191,12 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.upgrade.blood.stop tests/server/upgrade/blood/upgrade
   python -u -m tests.server.upgrade.blood.proof
   python -u -m tests.server.upgrade.blood.mutation
+  (cd tests/server/duplex/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/duplex)
+  python -u -m tests.server.duplex.blood.run tests/server/duplex/blood/bin/duplex
+  python -u -m tests.server.duplex.blood.proof
+  python -u -m tests.server.duplex.blood.mutation
+  (cd bench/blood/duplex && mkdir -p bin && blood check && blood lint && blood build -o bin/progress)
+  python -u -m bench.blood.duplex.run
   python evidence/check-native-upgrade.py
   python evidence/check-server-handoff.py
   dotnet run --project tests/server/upgrade -c Release

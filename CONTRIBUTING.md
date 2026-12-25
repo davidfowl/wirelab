@@ -128,6 +128,7 @@ To split a larger issue, claim it first so that two agents do not create the sam
 |---|---|
 | [docs/JOURNAL.md](docs/JOURNAL.md) | Add your entry just before you merge, with the next free number on `main`. |
 | [docs/READINESS.md](docs/READINESS.md) | Change only the row your work affects. |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Update it in the same change when you alter a threading model, a parser limit or a step in a connection's life. Say whether the new approach is better than, the same as or behind the production servers, and cite what you read. |
 | Parent issue checklists | Read the body again just before you edit it. Tick an item only when its evidence is on `main`. |
 | Sources pinned by hash | Run `python evidence/case_index.py --check` before you commit. |
 

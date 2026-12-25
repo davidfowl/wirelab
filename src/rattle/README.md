@@ -178,7 +178,7 @@ The [native clock contract](clock/src/lib.rt) proves the remaining-time calculat
 
 ## Connection ownership
 
-The library and the protocol fixture use the [same scoped workers and phase reader](src/phase.rs). Each worker owns one socket, reuses the request-line buffer and finishes one request before dispatching the next. Other workers can call the same handler concurrently. Both listeners start accepting only after all worker launches succeed. The ordinary caller serves one slot. The graceful caller monitors shutdown. Launch failure unlocks the gate with readiness false and joins every earlier child before returning the launch error. The startup lock stays off the request path. [Startup evidence](../../spec/SHUTDOWN.md#when-is-a-listener-ready) distinguishes worker completion from Linux task retirement. The `worker_startup_is_atomic` test in [phase.rs](src/phase.rs) injects a launch error in the compatibility build. From the repository root, `python evidence/check-rattle-startup.py` also checks that the test fails if readiness starts true. At capacity, additional clients wait in the kernel queue. [Independent progress tests](../../spec/CONNECTIONS.md) exercise that boundary.
+The library and the protocol fixture use the [same scoped workers and phase reader](src/phase.rs). Each worker owns one socket, reuses the request-line buffer and finishes one request before dispatching the next. Other workers can call the same handler concurrently. Both listeners start accepting only after all worker launches succeed. There is one worker more than `workers`. In the ordinary listener the caller is that extra worker. The graceful caller monitors shutdown and the extra worker is a child. Launch failure unlocks the gate with readiness false and joins every earlier child before returning the launch error. The startup lock stays off the request path. [Startup evidence](../../spec/SHUTDOWN.md#when-is-a-listener-ready) distinguishes worker completion from Linux task retirement. The `worker_startup_is_atomic` test in [phase.rs](src/phase.rs) injects a launch error in the compatibility build. From the repository root, `python evidence/check-rattle-startup.py` also checks that the test fails if readiness starts true. At capacity one worker holds one new client and the rest wait in the kernel queue. It closes the connection that has waited longest for its next request, once that is 100 ms or more, and then serves the client. A request that has begun keeps its connection. The extra worker accepts only while the listener is full and such a connection exists. Each connection uses a second descriptor so another worker can end a blocked read. See [idle clients on every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). [Independent progress tests](../../spec/CONNECTIONS.md) exercise that boundary.
 
 | Library option | Default | Scope |
 | --- | ---: | --- |
@@ -214,6 +214,36 @@ std::thread::scope(|scope| {
 ```
 
 Supply the signal source and handler. The result distinguishes `Drained` from `TimedOut`. Repeated stop calls share one deadline. Blocking application code must cooperate with cancellation, for example through a cloned handle's `is_cancelled()` or `wait_cancelled()`. Budget one additional descriptor for the listener and one for every occupied slot. See the [runnable adapter](checks/shutdown.rs) and [shutdown rules](../../spec/SHUTDOWN.md).
+
+### Serving a socket opened by a supervisor
+
+On Linux x86-64, let the host bind and listen once. Set nonblocking mode **before** cloning the listener. Keep the original alive while the server drains. Give each generation one dedicated duplicate.
+
+```rust
+use http11::{GracefulServer, ServerOptions};
+use std::net::TcpListener;
+use std::time::Duration;
+
+let host = TcpListener::bind(address)?;
+host.set_nonblocking(true)?;
+let server = GracefulServer::from_listener(
+    host.try_clone()?, ServerOptions::default(), Duration::from_secs(5),
+)?;
+let stop = server.shutdown_handle();
+let outcome = std::thread::scope(|scope| {
+    scope.spawn(move || {
+        wait_for_stop_signal();
+        stop.stop().expect("stop accepting");
+    });
+    server.serve(handler)
+})?;
+```
+
+Use the signal thread shown above, or follow the [process adapter](checks/activation.rs). Both `serve` and `serve_streaming` use the same startup barrier and stop gate. The constructor validates the options and rejects a blocking handle. The caller must supply a listening TCP socket and keep it nonblocking. The kernel shares status flags across duplicates. The adapter assumes the supervisor passed a valid descriptor with unique ownership in the child.
+
+One worker at a time waits for connections. It polls outside the admission lock and checks both capacity and stop again before a nonblocking accept. It can take up to one 10 ms poll plus scheduling time to observe stop. The server joins every worker. An empty acceptor has no connection to drain. The grace interval covers occupied slots, including teardown, and does not limit total join latency.
+
+After stop, a replacement can accept the clients still in the kernel queue. The old process retains responsibility for sockets it already accepted. A successful handshake alone says nothing about whether a reply will arrive. See the [handover schedule and proof boundaries](../../spec/ACTIVATION.md).
 
 ## Protocol fixture
 

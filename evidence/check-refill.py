@@ -27,7 +27,7 @@ def rebuild(work, base, graph, stale):
                  "outbound", "declaration"):
         (work / OUT / name).symlink_to((base / OUT / name).resolve(strict=True))
     (work / "external").symlink_to((base / "external").resolve(strict=True))
-    for name in ("src", "examples"):
+    for name in ("src", "proofs", "examples"):
         shutil.copytree(PROJECT / name, work / name)
     if stale:
         phase = work / "src/phase.rs"

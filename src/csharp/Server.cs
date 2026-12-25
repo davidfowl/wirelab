@@ -30,7 +30,7 @@ sealed partial class Wire
         using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
         owner?.Start(settings.Backlog);
         var listener = borrowed ?? owner!.Server;
-        using var deadline = new CancellationTokenSource();
+        using var deadline = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
         using var draining = new CancellationTokenSource();
         await using var stop = stopping.Register(() =>
         {
@@ -48,7 +48,7 @@ sealed partial class Wire
     static async Task RunSlots(Socket listener, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken accepting, CancellationToken abort, CancellationToken draining)
     {
-        var idle = new IdleSlots(listener, settings.MaxConnections, accepting);
+        var idle = new IdleSlots(listener, settings.MaxConnections, accepting, settings.TimeProvider);
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
         // socket so a slow peer holds no lock or thread while waiting for I/O.
         async Task ConnectionSlot(IdleSlots.Slot slot)
@@ -64,7 +64,7 @@ sealed partial class Wire
                 }
                 catch (Exception ex) when (ex is SocketException or OutOfMemoryException)
                 {
-                    try { await Task.Delay(settings.AcceptRetryDelay, accepting); }
+                    try { await Task.Delay(settings.AcceptRetryDelay, settings.TimeProvider, accepting); }
                     catch (OperationCanceledException) when (accepting.IsCancellationRequested) { return; }
                     continue;
                 }
@@ -93,7 +93,10 @@ sealed partial class Wire
                     await RunAsync(stream, settings, createApplication, abort, draining, slot);
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Shutdown(SocketShutdown.Send);
-                    using var closing = CancellationTokenSource.CreateLinkedTokenSource(abort);
+                    // A linked source would time its delay by the system clock.
+                    using var closing = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
+                    using var aborted = abort.UnsafeRegister(
+                        static state => ((CancellationTokenSource)state!).Cancel(), closing);
                     closing.CancelAfter(settings.DrainTimeout);
                     byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
                     try
@@ -265,7 +268,7 @@ sealed partial class Wire
 
     void CheckBodyClock()
     {
-        if (bodyTimer is { } timer && !WithinBodyBudget(Stopwatch.GetElapsedTime(bodyStart).Ticks, BodyLimit.Ticks))
+        if (bodyTimer is { } timer && !WithinBodyBudget(clock.GetElapsedTime(bodyStart).Ticks, BodyLimit.Ticks))
         {
             // Signal a waiting handler too. Even if it catches cancellation,
             // EndAsync cannot authorize a reply on this connection.
@@ -539,7 +542,7 @@ sealed partial class Wire
                 if (hasPayload || handling == BodyHandling.Pull)
                 {
                     bodyTimer = timeout;
-                    bodyStart = Stopwatch.GetTimestamp();
+                    bodyStart = clock.GetTimestamp();
                 }
                 // Retire the head timer even when the request body is empty.
                 timeout.CancelAfter(BodyLimit);

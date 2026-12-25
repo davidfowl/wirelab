@@ -14,11 +14,13 @@ internal readonly struct ResponseDeadline
 {
     readonly long start;
     readonly TimeSpan limit;
+    readonly TimeProvider clock;
     internal CancellationToken Token { get; }
 
-    internal ResponseDeadline(CancellationTokenSource lifetime, TimeSpan limit)
+    internal ResponseDeadline(CancellationTokenSource lifetime, TimeSpan limit, TimeProvider clock)
     {
-        start = Stopwatch.GetTimestamp();
+        this.clock = clock;
+        start = clock.GetTimestamp();
         this.limit = limit;
         Token = lifetime.Token;
         Token.ThrowIfCancellationRequested();
@@ -26,8 +28,9 @@ internal readonly struct ResponseDeadline
     }
 
     // Both directions use an absolute deadline selected at duplex transfer.
-    internal ResponseDeadline(CancellationToken token, long origin, TimeSpan budget)
+    internal ResponseDeadline(CancellationToken token, long origin, TimeSpan budget, TimeProvider clock)
     {
+        this.clock = clock;
         start = origin;
         limit = budget;
         Token = token;
@@ -36,7 +39,7 @@ internal readonly struct ResponseDeadline
     internal void Check()
     {
         Token.ThrowIfCancellationRequested();
-        if (Stopwatch.GetElapsedTime(start) >= limit)
+        if (clock.GetElapsedTime(start) >= limit)
             throw new OperationCanceledException("Response write deadline elapsed", Token);
     }
 
