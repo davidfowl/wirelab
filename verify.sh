@@ -29,6 +29,8 @@ python -u tla/check-pool.py
 python -u tla/check-effects.py
 python -u tla/check-isolation.py
 python -u tla/check-idle-slots.py
+python -u tla/check-idle-batch.py
+lean lean/IdleBatch.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
 bash evidence/check-metadata.sh
@@ -274,6 +276,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.address_limit
   python -u evidence/check-address-limit.py
   python -m unittest tests.library.test_admission_timeline
+  python -u -m tests.library.admission_timeline --replay tests/server/admission/fixtures/idle-batch.json
   python -u -m tests.library.admission_timeline
   python -u -m tests.library.idle_slots
   python -u evidence/check-idle-slots.py

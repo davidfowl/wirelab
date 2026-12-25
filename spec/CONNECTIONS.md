@@ -162,6 +162,40 @@ In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the liste
 
 A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
 
+### Why did one waiter displace 30 peers?
+
+One listen queue entry can make a socket readable for several polls. A poll tells us **someone is waiting**. It cannot count distinct arrivals. [#145](https://github.com/davidfowl/http11/issues/145) recorded 30 closures among 128 idle connections when only one client arrived. The test allows 16. We had no trace of those workers. We can reproduce the exact count on the [old watcher](https://github.com/davidfowl/http11/blob/d19c8ac/src/csharp/IdleSlots.cs) by holding the selected reads across the next poll.
+
+| Event with one waiting client | Old watcher | Current watcher |
+|---|---|---|
+| 128 idle, no free slots | Select 16 reads | Select 16 reads |
+| Another 100 ms pass, all selected reads still pending | 112 eligible, select 14 more | Wait for the selected reads |
+| Cancellation wins, workers still own slots | Up to 30 peers displaced | Up to 16 peers displaced |
+| First worker publishes a vacancy | Client can enter | Client can enter |
+
+**Local rule.** For one isolated arrival at capacity, charge every unresolved selection as a possible closure. The ceiling is one eighth of configured capacity rounded down, at least one and at most 32. An individual scan still uses the smaller eligible count. No new selection while a read decision or a retirement is pending. Delaying the worker can delay admission. The one-second test target remains unchanged.
+
+* **A byte wins.** [The reader](../src/csharp/Wire.cs) clears the selection and finishes reading the request. If every selected read wins this way, the watcher must be able to try another idle peer.
+* **Cancellation wins.** The reader ends input and leaves the selection visible through teardown. [Release](../src/csharp/IdleSlots.cs) publishes the vacancy before clearing the selection. Reversing the two writes opens an interval when the listener appears full with no retirement in progress.
+
+The [scripted listener](../tests/server/simulation/ListenerSchedules.cs) runs the production selection, parsing and teardown code with substituted transport types. It delays completion of selected reads and then holds the drain separately. Removing either guard allows 30 retirements. Another schedule lets 13 reads return the first byte of a GET. With three connections closing, a second batch of 14 would still exceed the bound. The test requires all 13 requests to finish and the waiter to get its reply.
+
+The [loopback trace](../tests/library/admission_timeline.py) gates workers just before release in a private build until the watcher finishes its second positive scan. It checks that all 16 selections belong to the first scan, no release precedes the second, and the same client gets a response. In [one run](../tests/server/admission/fixtures/idle-batch.json), the second scan finished 109.429 ms after the client started connecting. The worker that accepted it released its old slot at 109.591 ms. The complete response arrived at 111.246 ms. The [39 markers](../tests/server/admission/fixtures/idle-batch.log) run from the last empty poll through client receipt in log order. The observer sorts them by timestamp. A selection records a successful claim before cancellation. The uninstrumented [idle test](../tests/library/idle_slots.py) still checks the number of closed sockets.
+
+```sh
+source env.sh
+python tests/server/simulation/listener.py --controls
+python -m tests.library.admission_timeline --replay tests/server/admission/fixtures/idle-batch.json
+python -m tests.library.admission_timeline --keep ../scratch/slot-traces
+python -m tests.library.admission_timeline --replay ../scratch/slot-traces/*.json
+python tla/check-idle-batch.py
+lean lean/IdleBatch.lean
+```
+
+[Lean's `oneArrival`](../lean/IdleBatch.lean) proves the bound for every finite sequence of selections, returned bytes, cancellations and releases in the model, at any capacity. A scan can claim fewer than the maximum. The proof assumes a single watcher, a visible selection or vacancy through release and no new arrivals competing for it. The two weaker rules each admit a sequence with 30 confirmed cancellations. Lean does not prove that the compiled listener implements the model.
+
+The [bounded model](../tla/README.md#how-many-idle-peers-can-one-arriving-client-displace) checks 128 initially idle peers, one waiter, two release steps and progress under weak fairness. The [release order control](../tests/server/simulation/listener.py) replays a watcher tick between the two writes in a temporary build. With 15 positive reads and one worker leaving, reversing the writes lets the watcher select another 14 peers. Neither the model nor a successful trace establishes a wall-clock bound. Multiple competing arrivals, unrelated disconnects and platform scheduling require separate evidence.
+
 ### How can we tell whether a connection closed too soon?
 
 The [socket test](../tests/library/idle_slots.py) fills all but one slot with half-written requests. The last client sends another GET, reads the reply and falls silent. A new client queues immediately. We time from just before that GET to observing EOF, then check the queued reply and complete every half-written request.
