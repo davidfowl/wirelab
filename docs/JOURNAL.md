@@ -2124,3 +2124,11 @@ The 20 extra bytes per request in [entry 176](#176--which-of-the-two-checks-matt
 The first fix passed the server gate and broke the [client dispatch proof](../lean/DispatchIL.lean). Passing a default token moved two compiler locals the proof recognizes by number. We kept an explicit constructor for callers that need defaults. The proof passed unchanged and all 630 allocation measurements repeated exactly.
 
 The [two-holder rule](#177--who-still-holds-the-upload) costs another 152 bytes per nonempty buffered request, even if the handler returns immediately. That cost survives reuse. [The follow-up](https://github.com/davidfowl/http11/issues/40) has to preserve the late-handler and producer checks. The [release criteria](READINESS.md#production-exit-criteria) also ask what the process retains after load falls. An allocation counter cannot answer that question.
+
+## 181 · Can a busy handler report a peak of zero?
+
+We made the [Blood probe](../tests/library/blood/body_budget.blood) report zero bytes held by handlers. All eight [original checks](https://github.com/davidfowl/http11/blob/f6de157/tests/library/body_budget.py) passed. The load test rejected peaks above seven bytes, so zero always looked safe.
+
+The server reserves capacity before sending 100 Continue. A client can disappear before the handler sees a single byte. The [driver](../tests/library/body_budget.py) now starts with a fresh group, checks a zero peak, completes one three-byte upload and requires a peak of three. After 400 competing uploads the peak must be between three and seven. The [constant-zero control](../evidence/check-blood-body-budget.py) now fails after the first upload.
+
+A counter that stops increasing at three could still pass. To test that case we would need to hold two handlers open together and observe their combined bytes. [Issue #41](https://github.com/davidfowl/http11/issues/41) checks the probe. Process memory remains a separate measurement.

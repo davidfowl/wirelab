@@ -176,6 +176,18 @@ def stopped(servers):
 
 # Many uploads compete across four servers.
 def load(servers):
+    # A reservation can precede the handler. Establish the peak of decoded
+    # bytes held by handlers on this fresh group before adding contention.
+    if (most := servers.report("most")) != 0:
+        raise AssertionError(f"load: initial handler peak {most}, expected 0")
+    with Peer(servers.ports[0], THREE) as peer:
+        peer.expect("load, three fit", GRANT)
+        peer.send(b"abc")
+        peer.expect("load, three-byte reply", REPLY)
+    servers.free("before load")
+    if (most := servers.report("most")) != 3:
+        raise AssertionError(f"load: handler peak {most} after one upload, expected 3")
+
     def one(i):
         chunked = i % 3 == 0
         with Peer(servers.ports[i % 4], CHUNKS if chunked else TWO) as peer:
@@ -191,7 +203,7 @@ def load(servers):
         results = list(pool.map(one, range(400)))
     servers.free("load")
     most = servers.report("most")
-    if most > servers.capacity or set(results) != {GRANT, REFUSAL}:
+    if not 3 <= most <= servers.capacity or set(results) != {GRANT, REFUSAL}:
         raise AssertionError(f"load: held {most} of {servers.capacity}, "
                              f"served {results.count(GRANT)}, refused {results.count(REFUSAL)}")
 
