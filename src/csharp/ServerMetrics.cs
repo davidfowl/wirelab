@@ -72,16 +72,16 @@ sealed partial class Wire
     };
 
     // A stop wakes a partial head by cancelling its timer.
-    void SettleStopped(Exception error, bool aborted)
+    Http11.ExchangeOutcome StoppedOutcome(Exception error, bool aborted)
     {
-        if (error is Http11.ApplicationFailure) Settle(Http11.ExchangeOutcome.ApplicationFailed);
-        else if (aborted ||
+        if (error is Http11.ApplicationFailure) return Http11.ExchangeOutcome.ApplicationFailed;
+        if (aborted ||
             (draining.IsCancellationRequested && phase == Http11.ExchangeOutcome.HeaderTimeout))
-            Settle(Http11.ExchangeOutcome.Cancelled);
+            return Http11.ExchangeOutcome.Cancelled;
         // The write deadline can also elapse before its timer runs.
-        else if (token.IsCancellationRequested ||
-            error is OperationCanceledException canceled && canceled.CancellationToken == token) Settle(phase);
-        else Settle(error is OperationCanceledException
-            ? Http11.ExchangeOutcome.ApplicationFailed : Http11.ExchangeOutcome.TransportFailed);
+        if (token.IsCancellationRequested ||
+            error is OperationCanceledException canceled && canceled.CancellationToken == token) return phase;
+        return error is OperationCanceledException
+            ? Http11.ExchangeOutcome.ApplicationFailed : Http11.ExchangeOutcome.TransportFailed;
     }
 }
