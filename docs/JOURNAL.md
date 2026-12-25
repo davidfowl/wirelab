@@ -2531,3 +2531,11 @@ The [loopback checks](../tests/library/README.md#how-did-each-exchange-end) comp
 Recording a byte also changed the instructions inside a [proved read decision](../evidence/REFILL.md#can-recording-the-first-byte-affect-the-deadline). We extended the decoder and verified the deadline rule again. The tests cover the reporting policy. The proof covers when a successful refill can return bytes. Sustained-load accounting and [the earlier short write](https://github.com/davidfowl/http11/issues/97) remain open.
 
 The isolated native rerun passed all 124 reporting schedules, five scripted transports, 374 server schedules, 48 request-body schedules and 3,486 handoffs. Earlier runs saw [an empty follow-up reply](https://github.com/davidfowl/http11/issues/100), [two readable replacements and an unexpected busy-client close](https://github.com/davidfowl/http11/issues/103). One pre-merge shutdown run was inconclusive because its observer resumed 34.4 ms past grace. We recorded the anomalous runs separately and kept the deadlines and assertions unchanged.
+
+## 232 · Behind on what, exactly?
+
+Our architecture page said we were behind Apache on clients that stall in the middle of a request. Then we read the numbers at the pinned commits. nginx gives a request head 60 seconds. Apache gives it 20, stretched to 40 while data keeps arriving. Ours give it 10. A stalled client holds a slot here for less time than in either.
+
+What we lack is slots. With 1,024 of them a slow attack needs few connections. The page now says [stricter on time, behind on capacity](ARCHITECTURE.md#how-does-this-compare-with-the-servers-we-study). The reading also showed a cost we had not written down: our fixed 30 second body limit refuses an honest upload on a slow link, where Apache's rate rule lets it finish. That is [#101](https://github.com/davidfowl/http11/issues/101).
+
+We also timed a client that gets its reply and then says nothing. All three servers closed it at 10.0 seconds.
