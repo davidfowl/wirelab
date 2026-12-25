@@ -1,6 +1,7 @@
 """Count first-byte waits in an unmodified native Rattle hello process."""
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -30,28 +31,35 @@ def check(address, pipeline):
         return port
 
 
-def measure(binary):
+@contextmanager
+def trace(binary, root, clients):
+    """Collect one file per worker, including the final send shutdown."""
     data = binary.read_bytes()
     if data != binary.with_suffix(".verdict").read_bytes():
         raise ValueError("hello differs from its native verdict")
+    port = free_port()
+    command = ["strace", "--kill-on-exit", "-ff", "-ttt", "-T", "-xx", "-s", "16",
+               "-o", str(root / "worker"), "-e", "trace=accept,accept4,poll,setsockopt,read,shutdown,close",
+               str(binary.resolve()), str(port)]
+    with server(command, port) as proc:
+        yield ("127.0.0.1", port), sha256(data).hexdigest()
+        # A client can see EOF before strace has written the syscall
+        # return. Include the readiness connection opened by server().
+        deadline = time.monotonic() + 5
+        while sum(f.read_bytes().count(b"SHUT_WR) ") for f in root.glob("worker.*")) < clients + 1:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("missing worker shutdown trace")
+            time.sleep(.01)
+        proc.kill()  # --kill-on-exit also terminates the traced listener.
+
+
+def measure(binary):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        port = free_port()
-        command = ["strace", "--kill-on-exit", "-ff", "-ttt", "-T", "-xx", "-s", "16",
-                   "-o", str(root / "worker"), "-e", "trace=accept,accept4,poll,setsockopt,read,shutdown,close",
-                   str(binary.resolve()), str(port)]
-        with server(command, port) as proc:
-            serial = check(("127.0.0.1", port), False)
-            pipeline = check(("127.0.0.1", port), True)
-            # A client can see EOF before strace has written the syscall
-            # return. Include the readiness connection opened by server().
-            deadline = time.monotonic() + 5
-            while sum(f.read_bytes().count(b"SHUT_WR) ") for f in root.glob("worker.*")) < 3:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("missing worker shutdown trace")
-                time.sleep(.01)
-            proc.kill()  # --kill-on-exit also terminates the traced listener.
-        report = {"sha256": sha256(data).hexdigest()}
+        with trace(binary, root, clients=2) as (address, digest):
+            serial = check(address, False)
+            pipeline = check(address, True)
+        report = {"sha256": digest}
         for name, client, requests in (("serial", serial, PER_CONNECTION), ("pipeline", pipeline, 3)):
             events = list(connection(root, client))
             counts = Counter(event.name for event in events)
