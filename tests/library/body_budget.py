@@ -3,7 +3,8 @@
 The probe takes a capacity and six ports. The first four share the budget: a
 listener that can stop, a listener, and two hosts that accept for themselves.
 The last two are listeners with four bytes of their own. The largest request
-is three bytes, so a chunked upload reserves three."""
+is three bytes, so a chunked upload reserves three. Native Rattle chooses
+streaming before reading the request and uses one additional shared port."""
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import queue
@@ -13,7 +14,10 @@ import sys
 import threading
 import time
 
-ADAPTERS = {"Blood": ["tests/library/blood/checks", "--body-budget"]}
+ADAPTERS = {
+    "Blood": ["tests/library/blood/checks", "--body-budget"],
+    "Native Rattle": ["src/rattle/bazel-bin/handler_checks", "--body-budget"],
+}
 HEAD = b"%s HTTP/1.1\r\nHost: a\r\nConnection: close\r\n%s\r\n"
 UPLOAD = b"POST / HTTP/1.1\r\nHost: a\r\nConnection: close\r\nExpect: 100-continue\r\n%s\r\n\r\n"
 TWO, THREE = UPLOAD % b"Content-Length: 2", UPLOAD % b"Content-Length: 3"
@@ -65,10 +69,11 @@ class Peer:
 
 
 class Servers:
-    def __init__(self, command, capacity):
+    def __init__(self, command, capacity, separate_stream):
         self.capacity = capacity
         for _ in range(5):
-            self.ports = ports(6)
+            self.ports = ports(7 if separate_stream else 6)
+            self.streaming_port = self.ports[6 if separate_stream else 1]
             self.child = subprocess.Popen([*command, *map(str, (capacity, *self.ports))],
                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             if self.ready():
@@ -145,7 +150,7 @@ def between(servers, name, first, second):
 
 
 def separate(servers):
-    one, two = servers.ports[4:]
+    one, two = servers.ports[4:6]
     with Peer(one, THREE) as first, Peer(two, THREE) as second, Peer(servers.ports[1], THREE) as shared:
         for peer, name in ((first, "first"), (second, "second"), (shared, "shared")):
             peer.expect(f"separate, {name}", GRANT)
@@ -154,7 +159,7 @@ def separate(servers):
 
 # The application owns storage on this path. The budget stays untouched.
 def streaming(servers):
-    with Peer(servers.ports[1], HEAD % (b"POST /pull", b"Content-Length: 3\r\n") + b"abc") as peer:
+    with Peer(servers.streaming_port, HEAD % (b"POST /pull", b"Content-Length: 3\r\n") + b"abc") as peer:
         if (free := peer.number()) != servers.capacity:
             raise AssertionError(f"a streaming body left {free} bytes free")
 
@@ -208,8 +213,8 @@ def load(servers):
                              f"served {results.count(GRANT)}, refused {results.count(REFUSAL)}")
 
 
-def check(command):
-    with Servers(command, 4) as servers:
+def check(command, *, separate_stream=False):
+    with Servers(command, 4, separate_stream) as servers:
         a, b, c, d = servers.ports[:4]
         for name, first, second in (("listeners", a, b), ("hosted connections", c, d),
                                     ("a listener and a hosted connection", b, c)):
@@ -217,11 +222,11 @@ def check(command):
         separate(servers)
         streaming(servers)
         stopped(servers)
-    with Servers(command, 7) as servers:
+    with Servers(command, 7, separate_stream) as servers:
         load(servers)
 
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ADAPTERS:
-        check(ADAPTERS[name])
+        check(ADAPTERS[name], separate_stream=name == "Native Rattle")
         print(f"{name}: 8 shared body budget checks passed")

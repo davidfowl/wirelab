@@ -1,32 +1,18 @@
 """Replay native Rattle actions with a controlled clock, then a stale time sample."""
 import argparse
-import hashlib
-import os
 from pathlib import Path
 from runpy import run_path
 import shutil
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
-PROJECT = ROOT / "src/rattle"
-OUT = Path("bazel-out/k8-fastbuild/bin")
+from rattle_probe import PROJECT, ROOT, build, prepare, replace
+
 LIMIT = 1_000_000_000
 
 
-def replace(text, old, new):
-    if text.count(old) != 1:
-        raise ValueError(f"Expected one occurrence of {old!r}")
-    return text.replace(old, new)
-
-
-def prepare(work, base, stale):
-    (work / OUT).mkdir(parents=True)
-    for dependency in ("external", "clock", "reset", "chain", "upgrade", "lines", "framing",
-                       "outbound", "declaration"):
-        (work / OUT / dependency).symlink_to((base / OUT / dependency).resolve(strict=True))
-    (work / "external").symlink_to((base / "external").resolve(strict=True))
-    shutil.copytree(PROJECT / "src", work / "src")
+def prepare_clock(work, base, stale):
+    prepare(work, base)
     (work / "checks").mkdir()
     shutil.copyfile(ROOT / "tests/library/rattle/late_reads.rs", work / "checks/handler.rs")
     phase = work / "src/phase.rs"
@@ -53,30 +39,11 @@ pub trait TimedRead: Read {
     phase.write_text(code)
 
 
-def build(work, graph, keep):
-    targets = {t["id"]: t["label"] for t in graph["targets"]}
-    for name, stages in (("http11", ("Interface", "Bodies", "Contracts", "Theorem", "Typing")),
-                         ("handler_checks", ("Bodies", "Theorem", "Verdict"))):
-        for stage in stages:
-            [action] = [a for a in graph["actions"] if targets[a["targetId"]] == "//:" + name
-                        and a["mnemonic"] == "Rattle" + stage]
-            args = action["arguments"]
-            if args[:4] != [str(OUT / "external/rattle+/rattle"), stage.lower(), "--crate-name", name]:
-                raise ValueError("Unexpected native action")
-            env = dict(os.environ, **{v["key"]: v["value"] for v in action.get("environmentVariables", [])})
-            print(name, stage, flush=True)
-            subprocess.run(args, cwd=work, env=env, check=True, timeout=600)
-            cache = work / OUT / f"{name}.{stage.lower()}.cache"
-            if cache.is_dir() and not cache.is_symlink():
-                shutil.rmtree(cache)
-    verdict = work / OUT / "handler_checks.verdict"
-    binary = work / "probe"
-    shutil.copyfile(verdict, binary)
-    binary.chmod(0o700)
-    print("Native verdict SHA-256", hashlib.sha256(verdict.read_bytes()).hexdigest(), flush=True)
+def run_clock(work, graph, keep):
+    binary = build(work, graph)
     if keep is not None:
         with keep.open("xb") as out:
-            out.write(verdict.read_bytes())
+            out.write(binary.read_bytes())
         keep.chmod(0o700)
     return subprocess.check_output([binary], text=True, timeout=60).splitlines()
 
@@ -131,6 +98,6 @@ if __name__ == "__main__":
     for stale in (False, True):
         print("Stale sample:", stale, flush=True)
         with tempfile.TemporaryDirectory(dir=ROOT.parent / "scratch") as tmp:
-            prepare(Path(tmp), base, stale)
+            prepare_clock(Path(tmp), base, stale)
             destination = args.keep / ("stale" if stale else "original") if args.keep else None
-            check(build(Path(tmp), graph, destination), stale)
+            check(run_clock(Path(tmp), graph, destination), stale)

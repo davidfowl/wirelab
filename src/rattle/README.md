@@ -31,6 +31,36 @@ The handler borrows a [RequestBody](src/request_body.rs) for one call. `Request.
 
 Use `serve_connection_streaming` on an accepted socket or `ServerProtocol::serve_transport_streaming` for a custom transport. Reads are synchronous under one body deadline. Bound work and storage in the callback. This path skips the buffered body reservation. [Executable handler](checks/request_body.rs) · [When a partial read closes the connection](../../spec/REQUEST-END.md).
 
+## Sharing a buffered request budget
+
+Each listener or hosted `ServerProtocol` has its own 128 MiB limit by default. If two listeners and a custom host must fit under one ceiling, clone a single handle into their options.
+
+```rust
+use http11::{RequestBodyBudget, Server, ServerOptions, ServerProtocol};
+
+let budget = RequestBodyBudget::new(128 * 1024 * 1024);
+let options = || ServerOptions {
+    body_budget: Some(budget.clone()),
+    ..ServerOptions::default()
+};
+let public = Server::bind("127.0.0.1:8080", options())?;
+let admin = Server::bind("127.0.0.1:8081", options())?;
+let hosted = ServerProtocol::new(options())?;
+```
+
+A shared budget replaces `max_buffered_body_bytes`. Its capacity must cover `max_body_bytes`. A server can start while another holds bytes. Use `capacity()` to size the group and `available()` for a snapshot. A snapshot cannot guarantee admission.
+
+The [reservation rule](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) applies before 100 Continue. A fixed upload reserves its declared length, a chunked upload reserves the request limit, and a streaming handler owns its storage. A refusal sends 503. Dropping the exchange returns its bytes even on a read error, write error or interrupted shutdown. Bytes retained by application code, socket buffers and allocator overhead need separate limits.
+
+The [shared probe](../../tests/library/body_budget.py) gives the streaming handler its own port because Rattle selects the handler before reading the request. After a native build, run these from the repository root.
+
+```sh
+python -m tests.library.body_budget "Native Rattle"
+python evidence/check-rattle-body-budget.py
+```
+
+The second command builds a version that reserves from private counters. The other listener then sends 100 where the test requires 503. These are executable checks. The atomic counter, its lifetime through output and the scheduler still require separate verification.
+
 ## Switching protocols
 
 [Open a tunnel or propose an Upgrade](../../examples/client#taking-ownership-in-rattle) with the public client. [ClientHandoff](src/client_handoff.rs) owns the original buffered reader. A separate writer hides the read capability of a cloned TCP handle. Otherwise, a read through that handle could overtake the buffered prefix.
