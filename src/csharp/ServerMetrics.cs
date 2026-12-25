@@ -74,6 +74,7 @@ sealed partial class Wire
     // A stop wakes a partial head by cancelling its timer.
     Http11.ExchangeOutcome StoppedOutcome(Exception error, bool aborted)
     {
+        if (error is Http11.HttpRequestBody.ReadFailure) return HandlerFailure(error);
         if (error is Http11.ApplicationFailure) return Http11.ExchangeOutcome.ApplicationFailed;
         if (aborted ||
             (draining.IsCancellationRequested && phase == Http11.ExchangeOutcome.HeaderTimeout))

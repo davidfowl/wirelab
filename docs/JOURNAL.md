@@ -2286,7 +2286,19 @@ Checking how many requests remained at the end missed another mistake. Lean show
 
 Adding this feature initially cost eight managed bytes on an ordinary suspended upload that never sent a hint. We stopped keeping a separate delegate across the await. The [upload probe](../bench/csharp/upload_reads) returned to 1,120, 2,664 and 4,792 bytes for zero, one and eight waits with tiering disabled.
 
-## 202 · Eight quiet clients could close the shop
+## 202 · What can still arrive after a failed upload?
+
+A .NET 11 application can now [read an upload and write a response at the same time](../spec/DUPLEX-RESPONSE.md). The first socket check withheld the next request byte until the peer saw a response chunk.
+
+A different mistake passed. The Lean model stopped new output at a failed read. The test producer caught EOF and returned. At [af9426a](https://github.com/davidfowl/http11/commit/af9426a) an independent reviewer tried writing `after` inside that catch. Both fixed and chunked uploads got the extra response chunk. The server correctly withheld the zero chunk and closed, which was all our test had asked it to do.
+
+We changed the test producer to attempt a write and a flush after EOF, then [fixed admission](https://github.com/davidfowl/http11/commit/48795c3). A write admitted before the failure can still finish. The [compiled check](../verification/duplex_response.py) now extracts the reader's volatile failure check and the writer's branch. Lean rejects an inverted comparison or branch. Then we deliberately disconnected the reader. The first compiled check still passed, even though the socket test failed. We now extract the caller's assignment and callback arguments too. Lean rejected the disconnected build. The route into these blocks and concurrent execution still need proofs.
+
+We also removed one TLA+ obligation. Without checking who still held the reader or writer, an early release passed every other invariant and progress check. We now hold each operation open separately and check that the connection cannot return while the transport still has work.
+
+As a regression check, the [ordinary upload probe](../bench/csharp/upload_reads) still allocated 1,120, 2,664 and 4,792 bytes per request for zero, one and eight waits at 48795c3. With tiering disabled, the median process CPU times in five trials of 4,096 requests were 4.8, 6.2 and 12.6 microseconds per request on a shared host. This probe sends an empty response. It tells us nothing about duplex throughput or retained memory under pressure.
+
+## 203 · Eight quiet clients could close the shop
 
 A Blood listener has eight slots by default. Eight clients that connected and said nothing could keep everyone else out for ten seconds. C# needed 128. Nobody had to attack us. A few browsers holding keep-alive connections would do.
 

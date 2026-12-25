@@ -31,6 +31,10 @@ public delegate int ResponseBodyWriter(Span<byte> destination);
 /// <summary>Write sequentially until the response is complete, observing the write deadline.</summary>
 public delegate ValueTask AsyncResponseBodyWriter(HttpResponseBody body, CancellationToken cancellationToken);
 
+/// <summary>Read the rest of this request while producing a chunked response.
+/// One read and one write or flush may be in flight together. Await both before returning.</summary>
+public delegate ValueTask DuplexResponseWriter(HttpRequestBody input, HttpResponseBody output, CancellationToken cancellationToken);
+
 public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = default)
 {
     public List<HttpField> Headers { get; } = [];
@@ -41,6 +45,8 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     readonly object? source;
     readonly int? generatedLength;
     internal AsyncResponseBodyWriter? Producer => source as AsyncResponseBodyWriter;
+
+    internal DuplexResponseWriter? DuplexWriter => source as DuplexResponseWriter;
 
     private HttpResponse(int status, int? length, object source) : this(status)
     {
@@ -81,6 +87,17 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
         ArgumentNullException.ThrowIfNull(writer);
         if (contentLength < 0) throw new ArgumentOutOfRangeException(nameof(contentLength));
         return new(statusCode, contentLength, writer);
+    }
+
+    /// <summary>Return directly from a streaming request handler. The server flushes the head,
+    /// then gives the writer a new reader at the current position. Read or drain through the
+    /// end of the request to complete the response. HEAD and CONNECT are excluded.</summary>
+    public static HttpResponse Duplex(DuplexResponseWriter writer, int statusCode = 200)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        if (statusCode is < 200 or > 599 or 204 or 205 or 304)
+            throw new ArgumentOutOfRangeException(nameof(statusCode));
+        return new(statusCode, null, writer);
     }
 
     /// <summary>Write directly into the final wire buffer. HEAD skips the callback.</summary>
