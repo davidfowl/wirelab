@@ -2960,3 +2960,9 @@ covers the reservation loop. Neither gives a time bound under continuing arrival
 [Two logged runs](../tests/server/admission/recheck) matched seven positive recovery reads to verified replies. There were also six logged losses. In the repeat all three failed follow-ups began after the worker had already shut down receive. No number of immediate queue checks can protect a future send. The two ordinary launches lost four replies in total without worker timestamps. [#4](https://github.com/davidfowl/http11/issues/4) stays open.
 
 The [model](../tests/server/admission/recheck/Recheck.tla) distinguishes the two arrival orders. [Lean](../tests/server/admission/recheck/Recheck.lean) preserves the prefix, suffix and token under explicit read assumptions. A separate allocation comparison found identical byte counts across four ordinary read schedules. It did not time cancellation.
+
+## 289 · Which asynchronous readers actually reuse an object on TCP?
+
+We repeated the [hosted reader experiment](../bench/dotnet/pool-observation) after the change to Fill. Across three captures the clients verified 27,648 replies. Splitting inside Host on eight connections produced 2,001 suspended ReadLineBytes calls in the latest pooled build. We observed an earlier backing object on 878 of them. Fill reused one on 3,989 of 4,021 suspended calls. The builds with pooling disabled showed no repeated references.
+
+A counter can look plausible on its own and contradict its parent. Four such edits passed the old replay. Checking which direct and nested waits are available to the parent now rejects all four. The hosted stream has no idle slot. This experiment cannot tell us the cost of #157's recovery read or settle the [small-reply CPU question](https://github.com/davidfowl/http11/issues/5).

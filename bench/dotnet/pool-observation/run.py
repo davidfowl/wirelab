@@ -96,8 +96,9 @@ def verify(row, case):
         if reused and (not pooled or reused >= suspended):
             raise ValueError("reuse without a previous pooled backing object")
 
-    # Fill has one read await. Each wait higher up requires a distinct
-    # suspended child, even though a child may finish before the parent checks.
+    # ServeConnectionAsync supplies no idle slot, so #157's recovery
+    # read is unreachable here. A child may finish before its parent
+    # registers an await, but a parent cannot wait on a synchronous child.
     fill, line, request = (stats[name] for name in METHODS)
     if fill["awaits"] != fill["suspended"]:
         raise ValueError("multiple awaits in one Fill")
@@ -107,16 +108,19 @@ def verify(row, case):
                for peer in range(peers) for n in range(N)) + peers * len("Connection: close\r\n")
     if fill["calls"] > wire:
         raise ValueError("more fills than input bytes")
-    if line["awaits"] > min(fill["calls"] - total, fill["suspended"]):
+    # The peers' initial direct reads cannot also serve as nested refills.
+    if line["awaits"] > min(fill["calls"] - total, fill["suspended"] - peers):
         raise ValueError("field refill without a child read")
-    # A nested ReadLineBytes with multiple waits gives the parent at most one.
-    if request["awaits"] > fill["suspended"] - line["awaits"] + line["suspended"]:
+    # Each request has at most one direct Fill, on its start line. Each
+    # suspended ReadLineBytes can supply at most one other parent await.
+    direct = min(total, fill["suspended"] - line["awaits"])
+    if request["awaits"] > direct + line["suspended"]:
         raise ValueError("parent suspended without a pending read")
     for counter in (fill, request):
         if counter["reused"] > counter["suspended"] - peers:
             raise ValueError("reused a still-pending initial read")
-    if request["awaits"] > request["suspended"] + total:
-        raise ValueError("only the start line can await twice")
+    if request["awaits"] - request["suspended"] > min(direct, line["suspended"]):
+        raise ValueError("second parent await requires both a direct read and a suspended line")
 
 
 def replay(path):

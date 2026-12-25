@@ -60,6 +60,28 @@ class Check(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "parent suspended"):
             self.run_rows(rows)
 
+    def test_impossible_call_trees(self):
+        # One connection, 64 nonpipelined requests. Keep each method's
+        # counters internally consistent while breaking a caller constraint.
+        def counts(calls, suspended, awaits):
+            return dict(calls=calls, suspended=suspended, awaits=awaits,
+                        migrated=0, reused=0, reusedMigrated=0, errors=0)
+
+        for fills, direct_and_nested, nested, parents, message in (
+            (64, 62, (0, 0), (61, 62), "second parent await"),
+            (126, 62, (62, 62), (62, 62), "field refill"),
+            (66, 66, (0, 0), (65, 65), "parent suspended"),
+            (114, 52, (40, 50), (34, 40), "second parent await"),
+        ):
+            rows = read()
+            rows[0]["observed"]["stats"] = {
+                "Fill": counts(fills, direct_and_nested, direct_and_nested),
+                "ReadLineBytes": counts(193, *nested),
+                "RequestLine": counts(193, *parents),
+            }
+            with self.subTest(nested=nested, parents=parents), self.assertRaisesRegex(ValueError, message):
+                self.run_rows(rows)
+
     def test_physical_limits(self):
         rows = read()
         rows[0]["observed"]["stats"]["Fill"]["calls"] = 10_000_000
