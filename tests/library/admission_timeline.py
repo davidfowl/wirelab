@@ -1,0 +1,159 @@
+"""Which event was still pending at the C# idle admission deadline? (#114)"""
+import argparse
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+
+from tests.interop import server
+from tests.library import idle_slots
+from tests.server.admission.probe import ROOT, build
+
+LIMIT = int(idle_slots.LIMIT * 1_000_000_000)
+DELAY_MS = LIMIT // 1_000_000 + 250  # Cross the target even if the queue is visible immediately.
+MARKERS = ("queued", "retire", "release", "accept", "respond", "received")
+EXPECTED = {"normal": "onTime", "before": "retire", "after": "accept", "reader": "received"}
+
+
+@dataclass(frozen=True, order=True)
+class Event:
+    ns: int
+    name: str
+    slot: int
+    port: int
+
+
+def events(log):
+    for line in log.splitlines():
+        if line.startswith("trace "):
+            _, ns, name, slot, port = line.split()
+            yield Event(int(ns), name, int(slot), int(port))
+
+
+def one(rows, name):
+    matches = [row for row in rows if row.name == name]
+    if len(matches) != 1:
+        raise ValueError(f"expected one {name}, found {len(matches)}")
+    return matches[0]
+
+
+def classify(t, limit=LIMIT):
+    """At equality intermediate markers are complete. The final target is strict."""
+    if t["received"] - t["start"] < limit:
+        return "onTime"
+    for marker in MARKERS[:-1]:
+        if t[marker] - t["start"] > limit:
+            return marker
+    return "received"
+
+
+def correlate(client, rows):
+    # Logging threads can publish out of order. Many workers can be retired
+    # for one queued socket. Only the one which accepts it explains its wait.
+    rows = sorted(rows)
+    start, end = client["start"], client["received"]
+    if not 0 <= start <= client["connected"] <= client["sent"] <= end:
+        raise ValueError("invalid client clock")
+    window = [row for row in rows if start <= row.ns <= end]
+    accepted = one((r for r in window if r.port == client["port"]), "accept")
+    slot = [r for r in window if r.slot == accepted.slot]
+    release = one(slot, "release")
+    retire = one(slot, "retire")
+    if not 0 <= accepted.slot < idle_slots.SLOTS["csharp"] or min(release.port, accepted.port) <= 0:
+        raise ValueError("missing peer identity")
+    if retire.port != release.port or release.port == accepted.port:
+        raise ValueError("retirement and release must refer to the same incumbent")
+    # No other connection may take that slot between retirement and admission.
+    one(slot, "accept")
+    queued = one(window, "queued")
+    old_polls = [r.ns for r in rows if r.name == "poll" and r.ns <= queued.ns]
+    response = one((r for r in slot if r.port == accepted.port), "respond")
+    t = dict(client, slot=accepted.slot, replaced=release.port, queued=queued.ns,
+             retire=retire.ns, release=release.ns, accept=accepted.ns, respond=response.ns)
+    stamps = [start, *(t[k] for k in MARKERS)]
+    if stamps != sorted(stamps):
+        raise ValueError("inconsistent server order or clock domain")
+    if old_polls:
+        t["last_empty_poll"] = old_polls[-1]
+    # A client may finish before the server's write continuation runs.
+    replies = [r for r in rows if r.slot == accepted.slot and r.port == accepted.port and r.name == "replied"]
+    if replies:
+        t["replied"] = one(replies, "replied").ns
+        if t["replied"] < t["respond"]:
+            raise ValueError("response completion preceded dispatch")
+    return t
+
+
+def run(app, case, folder):
+    port = idle_slots.EXAMPLES["csharp"][1]
+    env = dict(os.environ, HTTP11_TRACE_DELAY=case, HTTP11_TRACE_MS=str(DELAY_MS))
+    client = {}
+    log = folder / (case + ".log")
+    summary = folder / (case + ".json")
+    miss = None
+    try:
+        with log.open("w") as output, server(["dotnet", app, str(port)], port, env=env, stderr=output):
+            idle_slots.idle(port, idle_slots.SLOTS["csharp"], False, trace=client,
+                            before_reply=(lambda: time.sleep(DELAY_MS / 1000)) if case == "reader" else None)
+    except idle_slots.AdmissionMiss as error:
+        miss = error
+    finally:
+        summary.write_text(json.dumps(client) + "\n")
+
+    t = correlate(client, events(log.read_text()))
+    cut = classify(t)
+    summary.write_text(json.dumps(dict(t, pending=cut, limit=LIMIT)) + "\n")
+    offsets = " ".join(f"{k}={(t[k]-t['start'])/1e6:.3f}" for k in MARKERS)
+    print(f"{case} slot {t['slot']} port {t['port']} ms {offsets} pending={cut}", flush=True)
+    if case == "normal" and miss is not None:
+        raise miss
+    if cut != EXPECTED[case] or (miss is None) != (case == "normal"):
+        raise AssertionError(f"{case}: expected {EXPECTED[case]}, got {cut}") from miss
+    if case == "reader" and t.get("replied", t["received"]) > t["start"] + LIMIT:
+        raise AssertionError("slow reader control needs a completed server write within budget")
+    return t
+
+
+def prove(work, traces):
+    # Instantiate the checked partition with actual integer timestamps.
+    # No floating-point display value is fed to Lean.
+    module = "AdmissionTimeline"
+    shutil.copy(ROOT / "lean" / (module + ".lean"), work)
+    replay = [f"import {module}", f"open {module}"]
+    for t in traces:
+        args = ", ".join(str(t[k]) for k in ("start", "connected", *MARKERS))
+        replay.append(f"example : interval ⟨{args}⟩ {LIMIT} .{classify(t)} := by "
+                      "rw [← agreement (by simp [Ordered])]; decide")
+    (work / "Replay.lean").write_text("\n".join(replay) + "\n")
+    for name in (module, "Replay"):
+        proc = subprocess.run(["lean", "-o", name + ".olean", name + ".lean"], cwd=work,
+                              env=dict(os.environ, LEAN_PATH=str(work)), text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        if proc.returncode or "sorryAx" in proc.stdout:
+            raise RuntimeError(proc.stdout)
+    print(f"Lean checked {len(traces)} observed intervals", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keep", type=Path, help="new directory for raw logs and nanosecond summaries")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("run without -O")
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        app = build(work)
+        folder = args.keep or work / "observations"
+        folder.mkdir()
+        try:
+            prove(work, [run(app, case, folder) for case in EXPECTED])
+        except Exception as error:
+            if not args.keep:
+                folder = Path(tempfile.mkdtemp(prefix="admission-failure-"))
+                shutil.copytree(work / "observations", folder, dirs_exist_ok=True)
+            error.add_note(f"First failure retained in {folder.resolve()}")
+            raise

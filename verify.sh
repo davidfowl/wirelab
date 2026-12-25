@@ -268,6 +268,8 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-cve-public.py
   python -u -m tests.library.address_limit
   python -u evidence/check-address-limit.py
+  python -m unittest tests.library.test_admission_timeline
+  python -u -m tests.library.admission_timeline
   python -u -m tests.library.idle_slots
   python -u evidence/check-idle-slots.py
   python -u -m bench.recovery --trials 1

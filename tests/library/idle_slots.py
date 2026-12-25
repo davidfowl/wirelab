@@ -49,17 +49,35 @@ class Client:
         self.peer.close()
 
 
-def admitted(port):
-    """Seconds until a new client has its reply."""
-    start = time.monotonic()
+class AdmissionMiss(AssertionError):
+    """The new connection had a correct response but missed the target."""
+
+
+def admitted(port, trace=None, before_reply=None):
+    """Seconds until a new client has its entire verified reply."""
+    start = time.monotonic_ns()
+    if trace is not None:
+        trace["start"] = start
     client = Client(port)
-    client.get()
-    took = time.monotonic() - start
-    client.close()
-    return took
+    try:
+        if trace is not None:
+            trace["connected"] = time.monotonic_ns()
+            trace["port"] = client.peer.getsockname()[1]
+        client.peer.sendall(GET)
+        if trace is not None:
+            trace["sent"] = time.monotonic_ns()
+        if before_reply is not None:
+            before_reply()
+        client.reply()
+        received = time.monotonic_ns()
+        if trace is not None:
+            trace["received"] = received
+        return (received - start) / 1_000_000_000
+    finally:
+        client.close()
 
 
-def idle(port, slots, silent):
+def idle(port, slots, silent, *, trace=None, before_reply=None):
     clients = []
     # Connections made together have no fixed order, so the last comes later.
     for count in (slots - 1, 1):
@@ -72,8 +90,10 @@ def idle(port, slots, silent):
     time.sleep(.6)
     early = sum(client.closed() for client in clients)
     assert early == 0, f"{early} idle connections closed while nobody waited"
-    took = admitted(port)
-    assert took < LIMIT, f"a new client waited {took:.1f} s"
+    timing = {} if trace is None else trace
+    took = admitted(port, timing, before_reply)
+    if took >= LIMIT:
+        raise AdmissionMiss(f"a new client waited {took:.6f} s, client ns {timing}")
     time.sleep(SETTLE)
     kept = [client for client in clients if not client.closed()]
     gone = slots - len(kept)

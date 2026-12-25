@@ -1,0 +1,51 @@
+"""Negative controls for the admission observer. No sockets or timers needed."""
+import unittest
+
+from tests.library.admission_timeline import Event, classify, correlate, events
+
+
+class AdmissionTimeline(unittest.TestCase):
+    # The first worker to release a slot is not the one accepting the client.
+    # Its connect call returns AFTER the server sees the queue.
+    client = dict(start=10, connected=13, port=9000, sent=14, received=19)
+    rows = list(events("""trace 9 poll -1 0
+trace 12 queued -1 0
+trace 13 retire 0 8000
+trace 14 release 0 8000
+trace 13 retire 7 8007
+trace 16 release 7 8007
+trace 17 accept 7 9000
+trace 18 respond 7 9000
+trace 20 replied 7 9000"""))
+
+    def test_publish_order_is_not_ownership_order(self):
+        t = correlate(self.client, reversed(self.rows))
+        self.assertEqual((t["slot"], t["replaced"], t["release"]), (7, 8007, 16))
+        self.assertEqual(t["last_empty_poll"], 9)
+        self.assertGreater(t["replied"], t["received"])
+
+    def test_only_release_changes(self):
+        held = correlate(self.client, self.rows)
+        released = correlate(self.client, [Event(14, "release", 7, 8007)
+                                          if r.name == "release" and r.slot == 7 else r for r in self.rows])
+        self.assertEqual(classify(held, 5), "release")
+        self.assertEqual(classify(released, 5), "accept")
+
+    def test_exact_markers(self):
+        t = correlate(self.client, self.rows)
+        for limit, expected in enumerate(("queued", "retire", "release", "release", "release", "accept",
+                                          "respond", "received", "received", "onTime"), start=1):
+            with self.subTest(limit=limit):
+                self.assertEqual(classify(t, limit), expected)
+
+    def test_refuse_ambiguous_or_missing_events(self):
+        for bad in [self.rows + [Event(16, "accept", 7, 8999)],
+                    self.rows + [Event(17, "accept", 5, 9000)],
+                    [r for r in self.rows if r.name != "queued"],
+                    [r for r in self.rows if r.name != "release" or r.slot != 7],
+                    [Event(16, "release", 7, 8000) if r.name == "release" and r.slot == 7 else r
+                     for r in self.rows],
+                    [Event(18, "release", 7, 8007) if r.name == "release" and r.slot == 7 else r
+                     for r in self.rows]]:
+            with self.subTest(rows=bad), self.assertRaises(ValueError):
+                correlate(self.client, bad)
