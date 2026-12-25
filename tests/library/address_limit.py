@@ -136,6 +136,8 @@ def contenders(port):
 
 
 def check(name, command=None):
+    if not __debug__:
+        raise RuntimeError("run without -O")
     default, port = EXAMPLES[name]
     cmd = (command or default) + [str(port)]
     with server(cmd + [str(LIMIT)], port):

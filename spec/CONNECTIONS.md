@@ -96,15 +96,16 @@ python conformance/check.py --tlc ../scratch/tla2tools.jar
 
 The [shared test](../tests/library/address_limit.py) uses two loopback sources and the sequence above, then closes one socket and checks that exactly one place returns. Six competing connections to an otherwise free address must yield two usable winners. Omitting the option and setting it to zero must both admit a third connection. The [C# schedule](../tests/server/simulation/ListenerSchedules.cs) separately checks refusal before any read, IPv4-mapped peers, the /64 boundary and the final drain. IPv6 grouping was exercised with synthetic addresses. The live clients used IPv4.
 
-The [altered builds](../evidence/check-address-limit.py) admitted a third connection by moving the threshold by one in C# and Blood and bypassing refusal in native Rattle. The test requires an actual 200 for that third client to count a detection. All three changes were detected. The native Rattle run reused audited build actions and existing dependencies. These SHA-256 values identify the original examples and the altered Rattle verdict.
+The [altered builds](../evidence/check-address-limit.py) admitted a third connection by moving the threshold by one in C# and Blood and bypassing refusal in native Rattle. The test requires an actual 200 for that third client to count a detection. All three changes were detected. The native Rattle run reused audited build actions and existing dependencies. The original and altered Rattle pair used [ec09e43](https://github.com/davidfowl/http11/commit/ec09e43). After merging [Early Hints](EARLY-HINTS.md), the updated Rattle example passed the address and consumer tests again. These SHA-256 values identify the tested builds.
 
 | Artifact | SHA-256 |
 |---|---|
 | C# Example.dll | `251fe25bcb36aca11f36b8707c7a7dfd1b72a78ca077e8943aa48b1e5e5ced69` |
 | C# Http11.dll | `87908c11440eb8e886c396aaa1e874564e4353f6ad1d47b09495f6565773c7ba` |
 | Blood hello | `d83f2731197ee8588297b73dc2a6078b5bf49d813ed9240803dac07a33fb8ca9` |
-| Rattle hello | `ae074a9a151d751a4e6453e748e2b910ab40741f2b50e94942bc459d8e25e17d` |
+| Rattle hello before Early Hints | `ae074a9a151d751a4e6453e748e2b910ab40741f2b50e94942bc459d8e25e17d` |
 | Rattle hello without refusal | `ef6996452935398f037a383c8d28d1797518b653607d623351b3cc4401c3df41` |
+| Rattle hello at [a2efb3a](https://github.com/davidfowl/http11/commit/a2efb3a) | `0c815c6afbe48a272ca0a897713fd75898f9e960bcc64edc5e57638b599f473e` |
 
 ## What do production servers bound by default?
 
