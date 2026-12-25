@@ -20,15 +20,17 @@ static class SimulationChecks
         internal readonly Task Serving;
         internal int Handled;
 
-        internal Run()
+        internal Run(Func<HttpResponse>? reply = null)
         {
             Options = new ServerOptions { TimeProvider = Clock };
             Serving = HttpServer.ServeConnectionAsync(Peer, Options, (_, _) =>
             {
                 Interlocked.Increment(ref Handled);
-                return ValueTask.FromResult(new HttpResponse(204));
+                return ValueTask.FromResult(reply?.Invoke() ?? new HttpResponse(204));
             });
         }
+
+        internal string Text => System.Text.Encoding.ASCII.GetString(Peer.Written);
 
         internal bool Replied => Peer.Written.AsSpan().StartsWith("HTTP/1.1 204"u8);
 
@@ -139,6 +141,43 @@ static class SimulationChecks
         }
     }
 
+    // RFC 9110 §15.2. An HTTP/1.1 client gets 100 Continue and Early Hints
+    // before the final reply. An HTTP/1.0 client cannot read an interim
+    // reply, so it gets neither, and its connection closes after one reply.
+    static void InterimReplies()
+    {
+        foreach (string version in new[] { "1.1", "1.0" })
+        {
+            bool legacy = version == "1.0";
+            var hinted = new Run(() => HttpResponse.EarlyHints("</style.css>; rel=preload",
+                _ => ValueTask.FromResult(new HttpResponse(204))));
+            hinted.Peer.Feed(System.Text.Encoding.ASCII.GetBytes($"GET / HTTP/{version}\r\nHost: x\r\n\r\n"));
+            hinted.Expect(() => hinted.Text.Contains("HTTP/1.1 204"), $"hints for {version}: no final reply");
+            bool sent = hinted.Text.StartsWith("HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\nHTTP/1.1 204");
+            if (legacy ? hinted.Text.Contains(" 103 ") || !hinted.Text.StartsWith("HTTP/1.1 204") : !sent)
+                throw new InvalidDataException($"hints for HTTP/{version}: wrote {hinted.Text.Split("\r\n")[0]}");
+
+            var expecting = new Run();
+            expecting.Peer.Feed(System.Text.Encoding.ASCII.GetBytes(
+                $"POST / HTTP/{version}\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n"));
+            if (legacy)
+            {
+                if (expecting.Peer.Written.Length != 0) throw new InvalidDataException("100 Continue was sent to HTTP/1.0");
+            }
+            else expecting.Expect(() => expecting.Text == "HTTP/1.1 100 Continue\r\n\r\n", "no 100 Continue for HTTP/1.1");
+            expecting.Peer.Feed("01234"u8);
+            expecting.Expect(() => expecting.Text.Contains("HTTP/1.1 204"), $"expect for {version}: no final reply");
+            if (legacy)
+            {
+                if (expecting.Text.Contains(" 100 ")) throw new InvalidDataException("100 Continue was sent to HTTP/1.0");
+                if (!expecting.Text.Contains("Connection: close")) throw new InvalidDataException("the reply to HTTP/1.0 does not announce the close");
+                expecting.Expect(() => expecting.Serving.IsCompleted, "the HTTP/1.0 connection stayed open");
+                hinted.Expect(() => hinted.Serving.IsCompleted, "the hinted HTTP/1.0 connection stayed open");
+            }
+            else if (expecting.Serving.IsCompleted) throw new InvalidDataException("the HTTP/1.1 connection closed after one reply");
+        }
+    }
+
     // Split one request at random places with random pauses. An independent
     // rule says whether it must be served: the head must be complete before
     // its deadline and the body before its own, counted from the head.
@@ -206,8 +245,9 @@ static class SimulationChecks
         Drip();
         int bodies = StalledBodies();
         LateTimer();
+        InterimReplies();
         var (served, refused) = Seeds(seeds);
-        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, an idle client, a late timer, one byte a second, and {seeds} seeded " +
+        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, an idle client, a late timer, interim replies, one byte a second, and {seeds} seeded " +
             $"schedules ({served} served, {refused} cut off at the tick) in {Stopwatch.GetElapsedTime(start).TotalSeconds:F1} s with no socket");
     }
 }
