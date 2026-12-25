@@ -107,8 +107,8 @@ sealed partial class Wire
                         response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
                         throw new InvalidDataException();
                     close |= draining.IsCancellationRequested;
-                    bool offered = UseTrailers(BodyPlan.Content, nominated, willing, response.Trailers.Count != 0);
-                    headStart = SerializeEnvelope(response, close, BodyPlan.Content, chunked: true, offered);
+                    bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, nominated, willing, response.Trailers.Count != 0);
+                    headStart = SerializeEnvelope(response, close, BodyPlan.Content, chunked: !legacyPeer, offered);
                     allowErrorResponse = false;
                     await DuplexAsync(response, body, headStart, lifetime);
                     return !close;
@@ -119,6 +119,9 @@ sealed partial class Wire
                 // cannot establish where the next request starts.
                 close = CloseAfterRequest(close, body.IsComplete);
             }
+            // RFC 9110 §15.2. An HTTP/1.0 client cannot take an interim reply.
+            // Drop the hints and go on to the final response.
+            while (legacyPeer && response.AfterHints != null) response = await response.AfterHints(token);
             if (response.AfterHints != null)
             {
                 // RFC 9110 §15.2 and RFC 9112 §9.2. Hints do not retire the
@@ -181,8 +184,10 @@ sealed partial class Wire
             var plan = PlanResponse(response.StatusCode, response.ContentLength.GetValueOrDefault(), request.Method == "HEAD");
             if (plan == BodyPlan.Reject)
                 throw new InvalidDataException();
-            bool trailers = UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);
-            chunked = trailers || (plan == BodyPlan.Content && response.ContentLength is null);
+            // An HTTP/1.0 client cannot read chunks or trailers. A stream of
+            // unknown length ends when we close.
+            bool trailers = !legacyPeer && UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);
+            chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
             // RFC 9112 §9.6. Signal closure while the head is still ours.
             // Already committed streams finish under their original framing.
             close |= draining.IsCancellationRequested;
@@ -256,7 +261,7 @@ sealed partial class Wire
             await transport.FlushAsync(token);
             deadline.Check();
             var input = new HttpRequestBody(this, previous);
-            var writer = new HttpResponseBody(transport, deadline, null, chunked: true);
+            var writer = new HttpResponseBody(transport, deadline, null, chunked: !legacyPeer);
             await writer.ProduceAsync(response, this, lifetime, input);
             if (!input.IsComplete) throw new ApplicationFailure("Duplex producer left request content unread");
             bodyTimer = null;
@@ -381,7 +386,8 @@ sealed partial class Wire
     int SerializeEnvelope(HttpResponse response, bool close, BodyPlan plan, bool chunked, bool trailers)
     {
         int size = response.ContentLength.GetValueOrDefault();
-        bool length = plan == BodyPlan.Content || (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
+        bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
+            || (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
         int slots = ResponseCapacity(close, length) - (trailers ? 1 : 0);
         if (response.Headers.Count > slots) throw new InvalidDataException();
         string declaration = "";

@@ -2531,3 +2531,79 @@ The [loopback checks](../tests/library/README.md#how-did-each-exchange-end) comp
 Recording a byte also changed the instructions inside a [proved read decision](../evidence/REFILL.md#can-recording-the-first-byte-affect-the-deadline). We extended the decoder and verified the deadline rule again. The tests cover the reporting policy. The proof covers when a successful refill can return bytes. Sustained-load accounting and [the earlier short write](https://github.com/davidfowl/http11/issues/97) remain open.
 
 The isolated native rerun passed all 124 reporting schedules, five scripted transports, 374 server schedules, 48 request-body schedules and 3,486 handoffs. Earlier runs saw [an empty follow-up reply](https://github.com/davidfowl/http11/issues/100), [two readable replacements and an unexpected busy-client close](https://github.com/davidfowl/http11/issues/103). One pre-merge shutdown run was inconclusive because its observer resumed 34.4 ms past grace. We recorded the anomalous runs separately and kept the deadlines and assertions unchanged.
+
+## 232 · Behind on what, exactly?
+
+Our architecture page said we were behind Apache on clients that stall in the middle of a request. Then we read the numbers at the pinned commits. nginx gives a request head 60 seconds. Apache gives it 20, stretched to 40 while data keeps arriving. Ours give it 10. A stalled client holds a slot here for less time than in either.
+
+What we lack is slots. With 1,024 of them a slow attack needs few connections. The page now says [stricter on time, behind on capacity](ARCHITECTURE.md#how-does-this-compare-with-the-servers-we-study). The reading also showed a cost we had not written down: our fixed 30 second body limit refuses an honest upload on a slow link, where Apache's rate rule lets it finish. That is [#101](https://github.com/davidfowl/http11/issues/101).
+
+We also timed a client that gets its reply and then says nothing. All three servers closed it at 10.0 seconds.
+
+## 233 · What does Go's test suite ask of a server?
+
+Go's `net/http` tests hold many requests written out byte for byte, with a check on the reply. We read them at the pinned commit and turned them into [202 cases](../comparison/replay/go/cases.json): 133 with Go's exact bytes and 69 adapted, mostly so that our `/echo` handler reads a body that Go's test handler reads at `/`. A [script](../comparison/replay/go/extract.py) takes the bytes from Go's string literals, so nothing was retyped. A [runner](../comparison/replay/README.md) sends each case to one server and marks it agree, differ or unknown.
+
+The replay has not been run yet. The test ports were in use, so we checked only what needs no server: the case file, the reply parser and the send loop over a local socket pair. About a third of the cases come from Go's parser tests, which assert an error but no status, so for those only accept or reject can be compared. [#75](https://github.com/davidfowl/http11/issues/75) stays open until the three servers have been run.
+
+## 234 · What does nginx's test suite send?
+
+nginx keeps its tests in a separate Perl suite of 515 files. We read it at the pinned commit and took [211 requests](../comparison/replay/nginx/cases.json) from 17 of them, each with what the test asserts: 68 about Host, 79 about the request line, and the rest about repeated headers, bodies, `Expect`, pipelining and limits. About half the expectations are a refusal that no directive produces. The others depend on the test's configuration, and [the notes](../comparison/replay/nginx/README.md) say which directive. Neither nginx nor our servers were run, and the replay has not been run yet.
+
+One thing was not what we assumed. The suite's [`http_get` helper](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/lib/Test/Nginx.pm#L845-L852) is a Perl here-document, so 108 of the requests end their lines with a bare LF and no CR. nginx accepts that. A server that does not would answer all 108 the same way and say nothing about hosts or targets, so each has a second copy with CRLF. Also, 43 cases come from nginx's control API, which has its own stricter parser. A difference there is a question, not a finding.
+
+## 235 · What do Go's and nginx's own tests say about us?
+
+We sent [585 requests taken from their test suites](../comparison/replay/RESULTS.md) to our three servers. C#, Blood and Rattle gave the same answer every time. They agreed with Go on 149 of 202 and with nginx on 193 of 383. None of the differences is a framing hole.
+
+Three differences are ours to fix. We refuse every HTTP/1.0 request, and nginx's test helpers speak HTTP/1.0, as do ApacheBench and HAProxy's health check. We accept a repeated `Content-Length` when the values are equal, and both of them refuse it. And we answer a stray CRLF after a body with a 400.
+
+That last one reverses a decision from three entries ago. We had written that a client sending a stray CRLF would have to reconnect. Go's own test client sends one. The replay showed our 400 arriving on the connection where the client expects its next reply. Reading the RFC told us the rule was optional. Sending another project's test told us what the rule is for.
+
+## 236 · When the references disagree with each other
+
+We fixed two of the three gaps the replay found. All three servers now [skip exactly one CRLF](../spec/FRAMING.md#why-skip-exactly-one-empty-line-before-a-request) before a request line, and refuse a repeated `Content-Length` or `Authorization`. The second replay then showed something the first could not. Go refuses `Content-Length: 5,5` and accepts the same length on two lines. nginx refuses the two lines. We had assumed "what nginx and Go do" was one rule. It is two, and we took the stricter half of each.
+
+Blood taught us where a check may live. We put the repeat check in the shared field parser and a counter in the shared request record. A proof that pins the compiled client upload path failed, because that path shares both. The check now sits in the server's own loop with a local counter, and the proof passes unchanged. The full proof script, both server gates and 31 native Rattle checks passed on the result. Seven altered C# servers fail the [framing test](../tests/library/framing_edges.py).
+
+## 237 · 168 survivors, and what they do not mean
+
+We wrote a [tool that breaks the C# server](../evidence/MUTATION.md) one small way at a time and runs the tests. Of 321 faults in the main file, the checks that need no socket caught 138. The simulation alone caught 64 of them, more than any older check.
+
+168 survived. It would be easy to report that as 168 missing tests. It is not. That stage never starts a listener, so every fault in the listener survives it. When we retried the first few with the server gate, most died. Eleven lived. Three of those are real: the gate does not notice a connection that is never registered with the idle watcher, nothing notices `NoDelay` turned off, and no test sends a field name of one letter.
+
+We stopped the second stage early because it held the test ports for hours, and the replay of Go's and nginx's tests was worth more. The count that matters, survivors of every test we have, is still unknown.
+
+## 238 · A scope choice that every reference had declined
+
+"HTTP/1.1 only" was written into our version table and proved. It refused every HTTP/1.0 request. The replay made the cost plain: 82 of nginx's own test requests are HTTP/1.0, and so are ApacheBench and plain health checks. All three servers now [serve an HTTP/1.0 client](../spec/START-LINES.md#http10-clients) one reply and close, with no chunks, no interim reply and no reuse. Agreement with nginx's tests went from 200 to 259 of 383.
+
+Four of our own tests had used an HTTP/1.0 request as their example of a refused one. They failed, which is how we found them. Rattle's compatibility tests were also failing on main from two earlier changes today, because we had not run that file. The verification script runs it only in its rustc mode.
+
+Blood taught the same lesson as last time, more sharply. Adding one unused field at the end of the shared request record changed compiled client code that a proof pins. So Blood's HTTP/1.0 handling lives entirely in the server's own loop, and one case is left: a Blood handler that streams without a length still sends chunks. The test names that limit and fails when it goes away. Serving HTTP/1.0 also uncovered a difference it had hidden: nginx refuses a `Host` of `.` and ours accept it.
+
+## 239 · Two responses for one NUL
+
+The last CVE test gap was response splitting. A handler puts CR LF in a field, and the server writes a second field or a second response. We gave each handler fixture a route that puts one chosen byte into a field name or value, and [asked for all 211 forbidden bytes](../tests/library/response_injection.py) in each library. Every one got a single 500 and a close.
+
+So this was a missing test, not a bug. The altered builds show what the test is worth. With the check removed, each library answers a NUL in a field with two responses: its own, then the reply to the request that was waiting behind it. The test's first draft also failed on a correct server, because it looked for the forbidden byte anywhere in the head and found a comma in the `Date` field.
+
+## 240 · Does a fixture pass prove the server an application gets?
+
+Eleven CVE regressions ran only against the protocol fixtures. We sent [107 requests for nine of those records](../tests/library/cve_public.py) to the three hello examples: bare LF and lone CR in the head and in chunks, the two bytes after chunk data, folded lines, trailer limits, coding lists and unused bodies. All three public servers refused what their fixtures refuse, with one empty reply and a close, and served the request behind every body they accepted. [Eleven altered C# servers](../evidence/check-cve-public.py) each fail the test on the rows their change should break. The [matrix](../evidence/CVE-MATRIX.md) went from 33 fixture-only cells to 6.
+
+The six that remain are the two range records. The public servers serve no ranges, so the matrix now gives that reason and the test checks that the examples ignore `Range`. One difference turned up. For a trailer section over a limit Blood answers 431, and C# and Rattle answer 400. The fixture test accepts either status, so it never showed. The new test records the difference by name and fails when it goes away ([#109](https://github.com/davidfowl/http11/issues/109)). We ran the matrix with the native Rattle programs from an earlier build of the same sources. We did not rebuild them.
+
+## 241 · A flag with nowhere to live
+
+Blood still sent chunks to an HTTP/1.0 client when a handler streamed without a length. Its reply path did not know the client's version, and the request record that would carry it cannot grow: one unused field at the end was enough to change compiled client code that a proof pins.
+
+An HTTP/1.0 request never uses the expectation state, because we ignore its `Expect`. So the [server's own loop](../src/blood/server.blood) marks such a request there with a value no `Expect` field can produce, and the [reply path](../src/blood/application.blood) takes the chunk framing back out of the head it has just encoded. It is a narrower fit than a new field, and the comments say why. The proofs pass unchanged, and the [test](../tests/library/legacy.py) no longer lists any library as an exception.
+
+Fault injection also paid for itself in a small way. A hexadecimal branch in a C# number parser survived every change we made to it. Every caller passes base 10. The branch is gone.
+
+## 242 · Which code says too many fields?
+
+Sending the CVE cases to the public servers showed that the three did not agree on a status. A header or trailer section past 100 lines or 64 KiB got 431 from Blood, 400 from Rattle, and from C# 431 for a head and 400 for trailers. All three refused and closed, so nothing unsafe followed. The fixture test accepted either code, which is why it never showed.
+
+All three now send 431 for those four cases and 400 for one line past 8 KiB. The [fixture test](../tests/framing/section_checks.py) requires 431, and that stricter check at once found a fourth place, Rattle's protocol fixture, that the first fix had missed. The [public tests](../tests/library/framing_edges.py) pin each limit from both sides: 100 lines and 65,536 bytes are served, one more is refused.

@@ -169,7 +169,7 @@ def read_ok(s):
 ZERO_READ = POST % b"/pull/zero" + FIXED + b"\r\nabcd"
 ORDINARY = [
     ("idle EOF", b"", "eof", []),
-    ("pipeline", GET % b"/ok" * 2 + b"GET / HTTP/1.0\r\n\r\n", "eof", ["Completed", "Completed", "Rejected"]),
+    ("pipeline", GET % b"/ok" * 2 + b"GET / HTTP/1.1\r\n\r\n", "eof", ["Completed", "Completed", "Rejected"]),
     ("application 503", GET % b"/503", "503 eof", ["Completed"]),
     ("bad line", b"GET  / HTTP/1.1\r\n\r\n", "eof", ["Rejected"]),
     ("version", b"GET / HTTP/2.0\r\n\r\n", "eof", ["Rejected"]),

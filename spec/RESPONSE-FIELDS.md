@@ -105,3 +105,13 @@ python -m tests.library.response_fields --all-splits
 ```
 
 The [seven-server comparison](../comparison/boundary#reproduce-the-run) checks the links and label separately. It does not impose the project's line limit on production servers.
+
+## Can a handler split a response?
+
+Node.js once wrote whatever a handler put in a field value, so a value holding CR LF became a second field or a second response (CVE-2016-2216, CVE-2016-5325). Apache httpd had the same class of bug twice (CVE-2023-38709, CVE-2024-42516).
+
+In all three libraries a handler's field name must be a token, and a value may hold a tab and visible ASCII only. Anything else refuses the whole response. The client gets one 500 with `Connection: close` and no body, the handler's field never reaches the wire, and a request already waiting on the connection is not served. The handler API has no reason phrase to fill in, so that path does not exist.
+
+The [test](../tests/library/response_injection.py) asks a handler in each library for a field name holding each of the 179 bytes that are not token characters, and a field value holding each of the 32 control bytes other than tab. It first checks that an allowed byte comes back and that the next request is then served. `python evidence/check-response-injection.py` removes the check from each library in turn. Each altered build then sends two responses for a NUL in the field, and the test fails. Rattle's altered builds use rustc.
+
+We refuse more than the RFC requires for a value. [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5) forbids CR, LF and NUL. We also refuse the other control bytes, DEL and bytes above 126.

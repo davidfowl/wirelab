@@ -23,6 +23,15 @@ def chunked(size_line, rest=b"01234\r\n0\r\n\r\n"):
     return post(b"Transfer-Encoding: chunked\r\n", size_line + b"\r\n" + rest)
 
 
+def head(lines=0, size=0):
+    """A GET whose head has this many field lines, or this many bytes in all."""
+    start = b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"
+    if lines:
+        return start + b"X:\r\n" * (lines - 2) + b"\r\n"
+    rest = size - len(start) - 2 - 8 * 8000
+    return start + (b"X:" + b"a" * 7996 + b"\r\n") * 8 + b"X:" + b"a" * (rest - 4) + b"\r\n\r\n"
+
+
 # (what, CVE that prompted it, request bytes, status, echoed body or None)
 CASES = [
     # A space inside the number once made "1 0" count as 10 (CVE-2018-7159).
@@ -31,8 +40,15 @@ CASES = [
     ("signed Content-Length", "CVE-2018-7159", post(b"Content-Length: +5\r\n", BODY), 400, None),
     ("hexadecimal Content-Length", "CVE-2018-7159", post(b"Content-Length: 0x5\r\n", BODY), 400, None),
     ("two different lengths in one field", "CVE-2018-7159", post(b"Content-Length: 5, 6\r\n", BODY), 400, None),
-    # RFC 9110 §8.6 lets a recipient accept a list of identical lengths.
-    ("the same length twice in one field", "RFC 9110 §8.6", post(b"Content-Length: 5,5\r\n", BODY), 200, BODY),
+    # RFC 9110 §8.6 lets a recipient accept identical lengths. nginx and Go
+    # refuse any repeat, and so do we (#104).
+    ("the same length twice in one field", "RFC 9110 §8.6", post(b"Content-Length: 5,5\r\n", BODY), 400, None),
+    ("the same length on two lines", "RFC 9110 §8.6", post(b"Content-Length: 5\r\nContent-Length: 5\r\n", BODY), 400, None),
+    ("the same length spelled 5 and 05", "RFC 9110 §8.6", post(b"Content-Length: 5\r\ncontent-length: 05\r\n", BODY), 400, None),
+    ("a leading zero in one length", "RFC 9110 §8.6", post(b"Content-Length: 05\r\n", BODY), 200, BODY),
+    ("two Authorization fields", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: a " + MARK + b"\r\nAuthorization: b\r\n\r\n", 400, None),
+    ("two Proxy-Authorization fields", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nProxy-Authorization: a\r\nproxy-authorization: a\r\n\r\n", 400, None),
+    ("one Authorization field", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: a\r\n\r\n", 200, b"Hello World!"),
     # Optional white space around a value is not part of it (CVE-2019-15606).
     ("space after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5 \r\n", BODY), 200, BODY),
     ("tab after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5\t\r\n", BODY), 200, BODY),
@@ -49,12 +65,41 @@ CASES = [
     ("space after the chunk size", "CVE-2015-3183", chunked(b"5 "), 400, None),
     ("negative chunk size", "CVE-2002-0392", chunked(b"-5"), 400, None),
     # RFC 9112 §2.2 says a server SHOULD ignore at least one empty line before
-    # a request line. We refuse them. Skipping them without a bound was
-    # CVE-2003-0132. See spec/FRAMING.md for the cost.
-    ("one empty line before the request", "CVE-2003-0132", b"\r\n" + GET, 400, None),
+    # a request line. Go's test client sends a CRLF after a body. We skip
+    # exactly one CRLF. Skipping without a bound was CVE-2003-0132.
+    ("one empty line before the request", "CVE-2003-0132", b"\r\n" + GET, 200, b"Hello World!"),
+    ("a CRLF after a body, then a request", "Go TestServerConnectionReuse",
+     b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n" + BODY + b"\r\n" + GET, 200, BODY, 2),
+    ("a CRLF after a body, then nothing", "Go TestServerConnectionReuse", post(b"Content-Length: 5\r\n", BODY + b"\r\n"), 200, BODY),
     ("two empty lines before the request", "CVE-2003-0132", b"\r\n\r\n" + GET, 400, None),
     ("100,000 empty lines before the request", "CVE-2003-0132", b"\r\n" * 100000 + GET, 400, None),
     ("a bare LF before the request", "CVE-2003-0132", b"\n" + GET, 400, None),
+    ("an empty line, then a bare LF", "CVE-2003-0132", b"\r\n\n" + GET, 400, None),
+    # RFC 9112 Appendix C. An HTTP/1.0 client gets one reply and a close, no
+    # interim reply, and may omit Host. Go, nginx and Kestrel serve them (#106).
+    ("HTTP/1.0 without Host", "nginx-tests helpers", b"GET / HTTP/1.0\r\n\r\n", 200, b"Hello World!"),
+    ("HTTP/1.0 asking for keep-alive", "Go TestHTTP10ConnectionHeader",
+     b"GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", 200, b"Hello World!"),
+    ("two HTTP/1.0 requests in one write", "RFC 9112 Appendix C", b"GET / HTTP/1.0\r\n\r\n" * 2, 200, b"Hello World!"),
+    ("HTTP/1.0 POST with a length", "RFC 9112 Appendix C", b"POST /echo HTTP/1.0\r\nContent-Length: 5\r\n\r\n" + BODY, 200, BODY),
+    ("HTTP/1.0 with Expect: 100-continue", "RFC 9110 §10.1.1",
+     b"POST /echo HTTP/1.0\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n" + BODY, 200, BODY),
+    ("HTTP/1.0 with Transfer-Encoding", "RFC 9112 §6.1",
+     b"POST /echo HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n01234\r\n0\r\n\r\n", 400, None),
+    ("HTTP/1.0 CONNECT", "RFC 9112 Appendix C", b"CONNECT x:443 HTTP/1.0\r\n\r\n", 400, None),
+    ("HTTP/1.1 without Host", "RFC 9112 §3.2", b"GET / HTTP/1.1\r\n\r\n", 400, None),
+    # Found by fault injection: nothing noticed a server that refused a
+    # field name of one letter.
+    ("a field name of one letter", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nX: 1\r\n\r\n", 200, b"Hello World!"),
+    ("a field with no name", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\n: 1\r\n\r\n", 400, None),
+    ("HTTP/1.0 spelled in lower case", "RFC 9112 §2.3", b"GET / http/1.0\r\n\r\n", 400, None),
+    # A head past 100 field lines or 64 KiB gets 431 from all three servers.
+    # One line past 8 KiB is a 400. Found by the public CVE test (#109).
+    ("100 field lines", "RFC 6585 §5", head(lines=100), 200, b"Hello World!"),
+    ("101 field lines", "RFC 6585 §5", head(lines=101), 431, None),
+    ("a head of 65536 bytes", "RFC 6585 §5", head(size=65536), 200, b"Hello World!"),
+    ("a head of 65537 bytes", "RFC 6585 §5", head(size=65537), 431, None),
+    ("one field line of 8193 bytes", "RFC 6585 §5", b"GET / HTTP/1.1\r\nHost: x\r\nX:" + b"a" * 8191 + b"\r\n\r\n", 400, None),
     # An error reply must not repeat what the client sent
     # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).
     ("control byte in the target", "CVE-2007-6203", b"GET /<" + MARK + b">\x01 HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
@@ -84,7 +129,7 @@ def exchange(port, data):
         return received
 
 
-def check_case(name, port, what, data, status, body):
+def check_case(name, port, what, data, status, body, replies=1):
     start = time.monotonic()
     where = f"{name}, {what}"
     try:
@@ -93,7 +138,7 @@ def check_case(name, port, what, data, status, body):
         raise AssertionError(f"{where}: no reply and no close in 5 s") from None
     took = time.monotonic() - start
     assert took < 3, f"{where}: took {took:.1f} s"
-    assert reply.count(b"HTTP/1.1 ") == 1, f"{where}: {reply.count(b'HTTP/1.1 ')} replies"
+    assert reply.count(b"HTTP/1.1 ") == replies, f"{where}: {reply.count(b'HTTP/1.1 ')} replies"
     head, _, content = reply.partition(b"\r\n\r\n")
     got = int(head.split(b" ", 2)[1])
     assert got == status, f"{where}: status {got}, expected {status}"
@@ -102,17 +147,24 @@ def check_case(name, port, what, data, status, body):
         assert MARK not in reply, f"{where}: the error reply repeats request bytes"
         assert b"connection: close" in head.lower(), f"{where}: the error reply does not announce the close"
     else:
+        if b" HTTP/1.0\r\n" in data:
+            assert b"connection: close" in head.lower(), f"{where}: the reply to HTTP/1.0 does not announce the close"
+        if replies > 1:
+            # Each further reply must be the GET's own 200, not a reply to the stray line.
+            rest = content[len(body):]
+            content = content[:len(body)]
+            assert rest.count(b"HTTP/1.1 200") == replies - 1, f"{where}: later replies {rest[:40]!r}"
         assert content == body, f"{where}: body {content!r}"
 
 
 def check(name):
     command, port = EXAMPLES[name]
     with server(command + [str(port)], port):
-        for what, _, data, status, body in CASES:
-            check_case(name, port, what, data, status, body)
+        for what, _, data, status, body, *more in CASES:
+            check_case(name, port, what, data, status, body, *more)
         reply = exchange(port, GET)
         assert reply.startswith(b"HTTP/1.1 200"), f"{name}: no reply after the malformed requests"
-    refused = sum(body is None for *_, body in CASES)
+    refused = sum(case[4] is None for case in CASES)
     print(name, f"{refused} malformed requests refused with an empty reply, {len(CASES) - refused} accepted, then served a GET", flush=True)
 
 

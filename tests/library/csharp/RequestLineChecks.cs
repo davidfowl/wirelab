@@ -54,7 +54,7 @@ sealed class RequestLineChecks(byte[] input, int width) : TestConnection(input, 
                 "GET", "GET /", "GET / ", " / HTTP/1.1",
                 " GET / HTTP/1.1", "GET  / HTTP/1.1", "GET /  HTTP/1.1", "GET / HTTP/1.1 ",
                 "GET\t/ HTTP/1.1", "GET /\tHTTP/1.1", "GET  HTTP/1.1", "G@T / HTTP/1.1",
-                "GET /# HTTP/1.1", "GET / HTTP/1.0", "GET / HTTP/1.11", "GET / http/1.1"
+                "GET /# HTTP/1.1", "GET / HTTP/1.11", "GET / http/1.1", "GET / http/1.0", "GET / HTTP/1.0 "
             })
                 await Exchange(width, line + Fields + Next, 400);
             await Exchange(width, "HEAD / HTTP/2.0" + Fields + Next, 505);

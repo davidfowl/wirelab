@@ -6,6 +6,8 @@ The list has **40 records**: 12 for Go, 19 for Node.js and 9 for llhttp. **37 ap
 
 **Since this screen:** [framing_edges.py](../../tests/library/framing_edges.py) now covers CVE-2018-7159 and CVE-2019-15606 on all three public servers, and [four altered C# servers](../check-framing-edges.py) fail it. That closes [#91](https://github.com/davidfowl/http11/issues/91) and [#92](https://github.com/davidfowl/http11/issues/92). The rows below still say `none yet` as they did when written.
 
+**Since this screen:** [response_injection.py](../../tests/library/response_injection.py) sends every forbidden byte through a handler's field name and value in all three libraries, and a build of each with the check removed fails it. That closes [#90](https://github.com/davidfowl/http11/issues/90).
+
 ## What was checked and what was not
 
 - Our servers have no proxying, no HTTP/2 and no TLS. Records about those are left out.

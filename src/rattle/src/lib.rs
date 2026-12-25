@@ -379,13 +379,15 @@ impl Response {
         Some(())
     }
 
-    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool) -> Option<Envelope> {
+    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool) -> Option<Envelope> {
         if self.stream.is_some() && !self.body.is_empty() { return None; }
         let length = match &self.stream { Some(s) => s.length, None => Some(self.body.len()) };
         if length.is_none() && matches!(self.status, 204 | 205 | 304) { return None; }
         let plan = outbound::plan(self.status, length.unwrap_or(0), head_only);
         if plan == 0 { return None; }
-        let chunked = outbound::trailers(plan, nominated, willing, !self.trailers.is_empty()) == 1;
+        // An HTTP/1.0 client cannot read chunks or trailers. A stream of
+        // unknown length ends when we close.
+        let chunked = !legacy && outbound::trailers(plan, nominated, willing, !self.trailers.is_empty()) == 1;
         // The length slot becomes Transfer-Encoding. Trailer needs one more.
         let slots = outbound::capacity(close, plan == 3 || (plan == 2 && length.is_some()));
         if self.headers.len() + chunked as usize > slots || self.trailers.len() > message::MAX_FIELDS {
@@ -433,7 +435,7 @@ impl Response {
         if !chunked && plan >= 2 {
             if let Some(size) = length {
                 write!(head, "Content-Length: {size}\r\n").ok()?;
-            } else if plan == 3 {
+            } else if plan == 3 && !legacy {
                 head.extend_from_slice(b"Transfer-Encoding: chunked\r\n");
                 end.extend_from_slice(b"0\r\n\r\n");
             }
@@ -691,11 +693,17 @@ impl ServerProtocol {
                 Some(slot) => head.first_byte(slot),
                 None => Ok(true),
             };
-            let first = match ready {
+            let mut first = match ready {
                 Ok(true) => message::line(&mut head, &mut line, message::LINE_WIRE),
                 Ok(false) => return Some(()),
                 Err(_) => None,
             };
+            // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
+            // send a CRLF after a body. Exactly one, so the skip is bounded
+            // (CVE-2003-0132). See spec/FRAMING.md.
+            if first == Some(true) && line.is_empty() {
+                first = message::line(&mut head, &mut line, message::LINE_WIRE);
+            }
             if first == Some(false) { return Some(()); }
             let mut exchange = outcomes::Exchange {
                 observer: if head.saw_byte { self.options.observer.as_deref() } else { None },
@@ -716,7 +724,8 @@ impl ServerProtocol {
             if message::unsupported_major(&line) {
                 return self.reject(reader.get_mut(), "505 HTTP Version Not Supported");
             }
-            let Some(h) = message::read_head_with_upgrade(&mut head, &line, None, supported) else {
+            let mut over = false;
+            let Some(h) = message::read_head_reporting(&mut head, &line, None, supported, &mut over) else {
                 if worker.is_some_and(|slot| slot.stopping()) {
                     exchange.outcome = ExchangeOutcome::Cancelled;
                     return None;
@@ -725,6 +734,8 @@ impl ServerProtocol {
                     exchange.outcome = failure;
                     return None;
                 }
+                // RFC 6585 §5. Too many fields, or too many bytes of them.
+                if over { return self.reject(reader.get_mut(), "431 Request Header Fields Too Large"); }
                 return self.reject(reader.get_mut(), "400 Bad Request");
             };
             let limit = self.options.max_body_bytes;
@@ -830,7 +841,7 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             }
             let close = close || stopping || tunnel;
-            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
+            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy) else {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             };
             let output = Output::new(reader.get_mut(), self.options.write_timeout);

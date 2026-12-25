@@ -49,7 +49,7 @@ sealed partial class Wire {
     }
 
     public async Task GetRange(string port,string start,string stop,Stream output) {
-        int first=Count(start,10),last=Count(stop,10);
+        int first=Count(start),last=Count(stop);
         if (last<first) throw new InvalidDataException();
         await Write($"GET {FixtureOptions.HealthPath} HTTP/1.1\r\nHost: localhost:{port}\r\nRange: bytes={first}-{last}\r\nConnection: close\r\n\r\n");
         for (int i=0;i<=16;i++) {

@@ -129,6 +129,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll schedule
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   python -u evidence/check-simulation.py
   python -u evidence/check-request-deadline.py
   python -u evidence/check-read-publication.py
@@ -250,7 +251,12 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.isolation
   python -u -m tests.library.teardown
   python -u -m tests.library.framing_edges
+  python -u -m tests.library.cve_public
+  python -u -m tests.library.legacy
+  python -u -m tests.library.response_injection
+  python -u evidence/check-response-injection.py
   python -u evidence/check-framing-edges.py
+  python -u evidence/check-cve-public.py
   python -u -m tests.library.idle_slots
   python -u evidence/check-idle-slots.py
   python -u -m bench.recovery --trials 1

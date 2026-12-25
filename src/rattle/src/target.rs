@@ -60,6 +60,16 @@ pub(crate) fn origin(raw: &str) -> bool {
 
 pub fn resolve(method: &str, raw: &str, host: &str) -> Option<(String, String)> {
     authority(host, false)?;
+    resolve_target(method, raw, host)
+}
+
+/// HTTP/1.0 did not require Host. The authority is then empty, unless the
+/// target names one.
+pub fn resolve_without_host(method: &str, raw: &str) -> Option<(String, String)> {
+    resolve_target(method, raw, "")
+}
+
+fn resolve_target(method: &str, raw: &str, host: &str) -> Option<(String, String)> {
     if method == "CONNECT" {
         authority(raw, true)?;
         return Some((raw.to_string(), raw.to_string()));

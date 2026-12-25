@@ -76,7 +76,9 @@ fn eof_response() {
 fn errors() {
     for input in [
         "GET / HTTP/1.1\r\n\r\n",
-        "GET / HTTP/1.0\r\nHost: localhost\r\n\r\n",
+        "GET / HTTP/1.2x\r\nHost: localhost\r\n\r\n",
+        "POST / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+        "CONNECT x:443 HTTP/1.0\r\n\r\n",
         "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\na",
         "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n2\r\na",
     ] {
@@ -90,9 +92,12 @@ fn errors() {
         "1;x=\"broken",
         "1;q=\0",
         "fg",
-        "1000001",
     ] {
         assert_eq!(extensions::size(raw.as_bytes()), None);
+    }
+    // A size too large to count is still a size. The reader answers 413.
+    for raw in ["1000001", "FFFFFFFFFFFFFFFFF", "1000001;x=1"] {
+        assert_eq!(extensions::size(raw.as_bytes()), Some(usize::MAX));
     }
 }
 
@@ -164,14 +169,15 @@ fn coding_sequences() {
 
 #[test]
 fn decimal_boundary() {
-    for raw in ["3", "0003", "3, 003", "03\r\nContent-Length: 3"] {
+    // A request may state its length once. Leading zeros do not change it.
+    for raw in ["3", "0003"] {
         let head = format!("POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n",raw);
         let wire = format!("{}abcNEXT",head);
         for cap in 1..=wire.len() {
             assert_eq!(parse(wire.as_bytes(),None,cap),Some((b"abc".to_vec(),(head.len()+3) as u64)));
         }
     }
-    for raw in ["", "+3", "-3", "3,", "3,4", "3\r\nContent-Length: 4", "18446744073709551616", "16777217"] {
+    for raw in ["", "+3", "-3", "3,", "3,4", "3\r\nContent-Length: 4", "3, 003", "03\r\nContent-Length: 3", "18446744073709551616", "16777217"] {
         let wire = format!("POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\nabcNEXT",raw);
         assert_eq!(parse(wire.as_bytes(),None,1),None);
     }

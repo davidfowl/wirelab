@@ -30,6 +30,17 @@ def check(language):
     address = ("127.0.0.1", port)
     with server(cmd + [str(port)], port):
         with socket.create_connection(address, CONNECT_SECONDS) as peer, peer.makefile("rb") as reader:
+            # A client that got its reply and then says nothing keeps the
+            # connection only until the next head deadline (CVE-2019-5739).
+            peer.sendall(request(b"GET", b"/"))
+            response(reader, 200, HELLO)
+            start = time.monotonic()
+            peer.settimeout(HEADER_SECONDS * 2)
+            assert reader.read(1) == b"", "expected a silent close of the idle connection"
+            idle = round(time.monotonic() - start, 2)
+            assert HEADER_SECONDS - 0.5 <= idle < HEADER_SECONDS * 1.35, f"{language}: idle connection closed after {idle} s"
+
+        with socket.create_connection(address, CONNECT_SECONDS) as peer, peer.makefile("rb") as reader:
             # Spend part of the first budget, then complete the request. The
             # successor must receive a fresh budget, shared by all its fields.
             peer.sendall(b"GET / ")
@@ -52,7 +63,7 @@ def check(language):
             peer.sendall(request(b"GET", b"/", b"Connection: close\r\n"))
             response(reader, 200, HELLO)
             assert reader.read() == b""
-    print(language, "second head", head, "s, chunk through incomplete trailers", body,
+    print(language, "idle after a reply", idle, "s, second head", head, "s, chunk through incomplete trailers", body,
           "s, fresh connection served", flush=True)
 
 

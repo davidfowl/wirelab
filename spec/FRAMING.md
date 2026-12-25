@@ -80,19 +80,27 @@ Several published bugs came from a server reading a value more generously than i
 | Input | Answer | Why |
 |---|---|---|
 | `Content-Length: 1 0`, `1<tab>0`, `+5`, `0x5`, `5, 6` | 400, close | Node once read `1 0` as 10 (CVE-2018-7159). Only digits count. |
-| `Content-Length: 5,5` | Accepted as 5 | [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6) lets a recipient accept a list of identical lengths. |
+| `Content-Length: 5,5`, or `Content-Length: 5` on two lines | 400, close | [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6) lets a recipient accept equal lengths. nginx and Go refuse any repeat, and so do we. One value has one reader. A single `05` is still 5. |
+| `Authorization` or `Proxy-Authorization` twice | 400, close | Two sets of credentials let two readers pick different ones. nginx refuses this too. |
 | A space or tab after `Content-Length: 5` or `Transfer-Encoding: chunked` | Accepted | Optional white space around a value is not part of it (CVE-2019-15606). |
 | A vertical tab after `chunked`, a space before the colon, `chunked` together with a length | 400, close | Each lets two servers disagree about the body. |
 | A chunk size above the body limit, including one too long for 64 bits | 413, close | A size that wraps to a small number hides the rest of the stream (CVE-2013-2028, CVE-2015-3183). Leading zeros are accepted within the 8 KiB line. |
 | A space after a chunk size, or a negative size | 400, close | |
-| One or more empty lines before a request line | 400, close | See below. |
+| One empty line (CRLF) before a request line | Skipped | See below. |
+| Two or more empty lines, or a bare LF, before a request line | 400, close | See below. |
 
-### Why refuse an empty line before a request?
+### Why skip exactly one empty line before a request?
 
-[RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) says a server SHOULD ignore at least one empty line before a request line. Some old clients send an extra CRLF after a POST body. nginx [skips any number of them](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L149-L154). We read that code and did not run its tests. Apache once kept every such line in memory without a bound (CVE-2003-0132).
+[RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) says a server SHOULD ignore at least one empty line before a request line, because some clients send a CRLF after a body. Go's own test client does. nginx [skips any number](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L149-L154). We read that code and did not run its tests. Apache once kept every such line in memory without a bound (CVE-2003-0132).
 
-We refuse them, in all three servers. This departs from a SHOULD, on purpose. A request has exactly one place where it starts, so no two readers can disagree about it. The cost is real: a client that sends a stray CRLF after a body gets a 400 on its next request and has to reconnect. If that client matters to a deployment, the right change is to skip exactly one CRLF, and the [altered build](../evidence/check-framing-edges.py) that does so shows the test will notice.
+All three servers skip one CRLF and no more. Two empty lines, or a bare LF, get a 400.
+
+We first refused even one, and wrote that the cost was a reconnect. [Replaying Go's tests](../comparison/replay/RESULTS.md) showed a worse cost. The server answered the request, then answered the stray CRLF with a 400 on the same connection. A client that had already sent its next request would read that 400 as its reply. One line is the smallest rule that removes this, and it is still bounded.
 
 ### What an error reply contains
 
 A reply to a malformed request has a status line, `Date`, `Connection: close` and `Content-Length: 0`. It has no body and repeats nothing the client sent. The test puts a marker in a bad target, a bad field name, an oversized line, a bad version and an `Expect` value, and requires that it never comes back (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918). Replies written by an application, such as a 404 page, are the application's to get right.
+
+### Repeated fields we still accept
+
+nginx also refuses a repeated `If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` and `Content-Range`. We do not. `If-Match` and `If-None-Match` are lists, and [RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) lets a list arrive on several lines. For the date conditions, our rule is the RFC's: an invalid condition is ignored and the request is served without it. That fails toward sending the full reply, which is safe.

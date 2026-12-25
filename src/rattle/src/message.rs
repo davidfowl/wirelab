@@ -21,6 +21,9 @@ pub struct Head {
     pub mode: Mode,
     pub size: usize,
     pub close: bool,
+    /// The request came from an HTTP/1.0 client. It gets no interim reply,
+    /// no chunked reply and no reuse (RFC 9112 Appendix C, #106).
+    pub legacy: bool,
     pub expect: bool,
     pub refused_expectation: bool,
     pub willing: bool,
@@ -91,11 +94,18 @@ pub fn number(s: &[u8], base: usize) -> Option<usize> {
     Some(n)
 }
 
-fn fields<R: BufRead>(reader: &mut R, mut budget: usize) -> Option<Vec<(String, Vec<u8>)>> {
+// `over` reports a section that is well formed but past a limit: more than
+// 64 KiB, or more than 100 lines. The servers answer that with 431, as C#
+// and Blood do. A single line past 8 KiB stays a 400 (#109).
+fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool) -> Option<Vec<(String, Vec<u8>)>> {
     let mut result = Vec::new();
     let mut raw = Vec::new();
     loop {
-        if !line(reader, &mut raw, budget)? {
+        if !line(reader, &mut raw, LINE_WIRE)? {
+            return None;
+        }
+        if raw.len() + 2 > budget {
+            *over = true;
             return None;
         }
         budget -= raw.len() + 2;
@@ -103,6 +113,7 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize) -> Option<Vec<(String, 
             return Some(result);
         }
         if result.len() >= MAX_FIELDS {
+            *over = true;
             return None;
         }
         let colon = raw.iter().position(|&c| c == b':')?;
@@ -169,12 +180,27 @@ pub fn read_head_with_upgrade<R: BufRead>(
     response_to: Option<&str>,
     supported: Option<Protocol<'_>>,
 ) -> Option<Head> {
+    read_head_reporting(reader, start, response_to, supported, &mut false)
+}
+
+/// As read_head_with_upgrade. `over` is set when the fields were refused
+/// only for their number or total size.
+pub fn read_head_reporting<R: BufRead>(
+    reader: &mut R,
+    start: &[u8],
+    response_to: Option<&str>,
+    supported: Option<Protocol<'_>>,
+    over: &mut bool,
+) -> Option<Head> {
     let mut parts = start.splitn(3, |&c| c == b' ');
     let first = std::str::from_utf8(parts.next()?).ok()?;
     let second = std::str::from_utf8(parts.next()?).ok()?;
     let last = parts.next()?;
     let mut status = 0;
     let mut role = Role::Request;
+    // Go, nginx and Kestrel serve HTTP/1.0, and so do load testers and
+    // health checks. Responses we read keep the version table's rule.
+    let legacy = response_to.is_none() && last == b"HTTP/1.0";
     if let Some(method) = response_to {
         if version_error(first.as_bytes()) != 0 || second.len() != 3
             || !last.iter().all(|&c| c == 9 || (c >= 32 && c != 127)) {
@@ -195,7 +221,8 @@ pub fn read_head_with_upgrade<R: BufRead>(
             Role::Response
         };
     } else {
-        if version_error(last) != 0
+        if (!legacy && version_error(last) != 0)
+            || (legacy && first == "CONNECT")
             || first.is_empty()
             || !first.bytes().all(token)
             || second.is_empty()
@@ -204,7 +231,7 @@ pub fn read_head_with_upgrade<R: BufRead>(
             return None;
         }
     }
-    let mut headers = fields(reader, SECTION.checked_sub(start.len()+2)?)?;
+    let mut headers = fields(reader, SECTION.checked_sub(start.len()+2)?, over)?;
     let mut host = None;
     let mut canonical: Option<&[u8]> = None;
     let mut preferences = crate::codings::Chain::new();
@@ -214,6 +241,7 @@ pub fn read_head_with_upgrade<R: BufRead>(
     let mut empty_protocols = 0;
     let mut protocols = 0;
     let mut expectations = crate::expectations::Expectations::new();
+    let (mut authorization, mut proxy_authorization) = (false, false);
     for (key, value) in &headers {
         if response_to == Some("CONNECT") && status / 100 == 2 &&
             (key == "content-length" || key == "transfer-encoding") { continue; }
@@ -224,7 +252,17 @@ pub fn read_head_with_upgrade<R: BufRead>(
                 }
                 host = Some(std::str::from_utf8(value).ok()?);
             }
+            // Two sets of credentials let two readers pick different ones.
+            "authorization" | "proxy-authorization" if response_to.is_none() => {
+                let seen = if key == "authorization" { &mut authorization } else { &mut proxy_authorization };
+                if *seen { return None; }
+                *seen = true;
+            }
             "content-length" => {
+                // RFC 9110 §8.6 lets a recipient accept equal lengths in a
+                // list or on two lines. nginx and Go refuse any repeat in a
+                // request, and so do we (#104). Responses keep the lenient rule.
+                if response_to.is_none() && (canonical.is_some() || value.contains(&b',')) { return None; }
                 for member in value.split(|&c| c == b',') {
                     let mut digits = trim(member);
                     if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
@@ -239,13 +277,20 @@ pub fn read_head_with_upgrade<R: BufRead>(
                     canonical = Some(digits);
                 }
             }
-            "te" if response_to.is_none() => preferences.preference(value)?,
+            // RFC 9110 §§7.8, 10.1.1. Ignore TE, Expect and Upgrade from HTTP/1.0.
+            "te" if response_to.is_none() && !legacy => preferences.preference(value)?,
             // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
             // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
             // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
-            "transfer-encoding" => coding.push(value)?,
-            "expect" if response_to.is_none() => expectations.push(value)?,
+            "transfer-encoding" => {
+                // RFC 9112 §6.1. HTTP/1.0 has no transfer codings.
+                if legacy { return None; }
+                coding.push(value)?
+            }
+            "expect" if response_to.is_none() && !legacy => expectations.push(value)?,
             "upgrade" if response_to.is_none() || status == 101 => {
+                // RFC 9110 §7.8. Ignore Upgrade from HTTP/1.0.
+                if legacy { continue; }
                 for item in value.split(|&c| c == b',').map(trim) {
                     if item.is_empty() {
                         // RFC 9110 §§5.3, 5.6.1.2. One allowance across
@@ -282,7 +327,11 @@ pub fn read_head_with_upgrade<R: BufRead>(
     // A closing interim response ends here, even if more bytes are buffered.
     if response_to.is_some() && status < 200 && close { return None; }
     let (target, authority) = if response_to.is_none() {
-        crate::target::resolve(first, second, host?)?
+        match host {
+            Some(host) => crate::target::resolve(first, second, host)?,
+            None if legacy => crate::target::resolve_without_host(first, second)?,
+            None => return None,
+        }
     } else {
         (String::new(), String::new())
     };
@@ -323,7 +372,8 @@ pub fn read_head_with_upgrade<R: BufRead>(
         status,
         mode,
         size: size.unwrap_or(0),
-        close: close || mode == Mode::Eof,
+        close: close || mode == Mode::Eof || legacy,
+        legacy,
         expect: expectations.state == 1,
         refused_expectation: expectations.state == 2,
         too_large: mode == Mode::Fixed && size.unwrap_or(0) > MAX_BODY,
@@ -359,12 +409,14 @@ pub(super) struct Chunks {
     remaining: usize,
     after_data: bool,
     pub(super) too_large: bool,
+    // The trailer section was past its size or line limit.
+    pub(super) over_fields: bool,
 }
 
 impl Chunks {
     pub(super) fn new(limit: usize) -> Self {
         Self { raw: Vec::new(), overhead: CHUNK_OVERHEAD, remaining: limit,
-               after_data: false, too_large: false }
+               after_data: false, too_large: false, over_fields: false }
     }
 
     pub(super) fn next<R: BufRead>(&mut self, reader: &mut R) -> Option<usize> {
@@ -388,8 +440,8 @@ impl Chunks {
 
 // A zero chunk starts the trailer section. Its blank line must precede
 // reuse even with no fields (RFC 9112 §7.1, CVE-2023-46589).
-pub(super) fn read_trailers<R: BufRead>(reader: &mut R) -> Option<Trailers> {
-    let trailers = fields(reader, SECTION)?;
+pub(super) fn read_trailers<R: BufRead>(reader: &mut R, over: &mut bool) -> Option<Trailers> {
+    let trailers = fields(reader, SECTION, over)?;
     for (name, _) in &trailers {
         if matches!(name.as_str(),
             "host" | "content-length" | "transfer-encoding" | "connection"
@@ -406,6 +458,12 @@ pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> 
 }
 
 pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize) -> Option<Trailers> {
+    pump_reporting(r, h, out, limit, &mut false)
+}
+
+/// As pump_bounded. `over` is set when the trailer section was refused
+/// only for its number of lines or total size.
+pub fn pump_reporting<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize, over: &mut bool) -> Option<Trailers> {
     if h.unsupported || h.too_large || (h.mode == Mode::Fixed && h.size > limit) { return None; }
     match h.mode {
         Mode::Empty | Mode::Switch => {}
@@ -423,7 +481,7 @@ pub fn pump_bounded<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mu
             let mut chunks = Chunks::new(limit);
             loop {
                 let count = chunks.next(r)?;
-                if count == 0 { return read_trailers(r); }
+                if count == 0 { return read_trailers(r, over); }
                 forward(r, out, count)?;
             }
         }

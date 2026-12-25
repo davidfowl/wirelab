@@ -143,16 +143,17 @@ sealed partial class Wire
         public int Status => status;
     }
 
-    static int Count(string s, int radix)
+    // Decimal digits only. Chunk sizes have their own parser. A hexadecimal
+    // branch lived here unused until fault injection found that no test
+    // noticed it changing (evidence/MUTATION.md).
+    static int Count(string s)
     {
         if (s.Length == 0) throw new InvalidDataException();
         int n = 0;
         foreach (char c in s)
         {
-            int d = char.IsAsciiDigit(c) ? c - '0' : c is >= 'a' and <= 'f' ? c - 'a' + 10 :
-                c is >= 'A' and <= 'F' ? c - 'A' + 10 : 16;
-            if (d >= radix) throw new InvalidDataException();
-            if (n <= Limit) n = n * radix + d;
+            if (!char.IsAsciiDigit(c)) throw new InvalidDataException();
+            if (n <= Limit) n = n * 10 + (c - '0');
         }
         if (n > Limit) throw new Rejection(413);
         return n;
@@ -260,6 +261,8 @@ sealed partial class Wire
     // (#22, spec/TEARDOWN.md). Every refill shares the same origin.
     long bodyStart;
     CancellationTokenSource? bodyTimer;
+    // The current request came from an HTTP/1.0 client (#106).
+    bool legacyPeer;
 
     TimeSpan BodyLimit => phase == ExchangeOutcome.HandlerTimeout
         ? options.HandlerTimeout : options.BodyTimeout;
@@ -408,6 +411,10 @@ sealed partial class Wire
                     static state => ((CancellationTokenSource)state!).Cancel(), timeout);
                 timeout.CancelAfter(options.HeaderTimeout);
                 var line = await RequestLine(true);
+                // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
+                // send a CRLF after a body. Exactly one, so the skip is bounded
+                // (CVE-2003-0132). See spec/FRAMING.md.
+                if (line.IsEmpty) line = await RequestLine(true);
                 var (method, target, versionError) = ParseRequestLine(line.Span);
                 if (versionError == 505)
                 {
@@ -417,17 +424,25 @@ sealed partial class Wire
                         (method == "HEAD" ? "" : "HTTP/1.1 required\n"));
                     return;
                 }
+                // RFC 9112 Appendix C. Serve an HTTP/1.0 client by the rules it can
+                // follow: no reuse, no chunked reply, no interim reply. Go, nginx
+                // and Kestrel serve them, and so do load testers and health checks.
+                bool legacy = versionError == 400 && line.Span.EndsWith(" HTTP/1.0"u8);
+                if (legacy) versionError = 0;
+                legacyPeer = legacy;
                 if (versionError != 0) throw new Rejection(versionError);
                 var (path, absolute) = Target(method, target);
                 bool connect = method == "CONNECT";
+                if (legacy && connect) throw new InvalidDataException();
                 var negotiation = new Negotiation();
                 string? host = null;
-                bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests;
+                bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests || legacy;
                 var app = createApplication();
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
                 List<HttpField>? headers = app.CaptureHeaders ? [] : null;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
+                bool authorization = false, proxyAuthorization = false;
                 var chain = new TransferChain();
                 var preferences = new TransferChain();
                 for (int count = 0; ; count++)
@@ -446,26 +461,39 @@ sealed partial class Wire
                             if (host != null || !Host(value)) throw new InvalidDataException();
                             host = value;
                             break;
+                        // RFC 9110 §10.1.1. Ignore an expectation from HTTP/1.0.
                         case "expect":
-                            expectations.Push(value);
+                            if (!legacy) expectations.Push(value);
                             break;
                         case "te":
-                            preferences.Push(value, preferences: true);
+                            if (!legacy) preferences.Push(value, preferences: true);
                             break;
-                        case "upgrade": negotiation.Upgrade(value, app.UpgradeProtocol); break;
+                        // RFC 9110 §7.8. Ignore Upgrade from HTTP/1.0.
+                        case "upgrade": if (!legacy) negotiation.Upgrade(value, app.UpgradeProtocol); break;
                         case "connection": negotiation.Connection(value); break;
+                        // RFC 9110 §8.6 lets a server accept equal lengths in a
+                        // list or on two lines. nginx and Go refuse any repeat, and
+                        // so do we. One value has one reader (#104).
                         case "content-length":
-                            foreach (string item in value.Split(','))
-                            {
-                                int n = Count(item.Trim(' ', '\t'), 10);
-                                if (length >= 0 && n != length) throw new InvalidDataException();
-                                length = n;
-                            }
+                            if (length >= 0) throw new InvalidDataException();
+                            length = Count(value);
+                            break;
+                        // Two sets of credentials let two readers pick different ones.
+                        case "authorization":
+                            if (authorization) throw new InvalidDataException();
+                            authorization = true;
+                            break;
+                        case "proxy-authorization":
+                            if (proxyAuthorization) throw new InvalidDataException();
+                            proxyAuthorization = true;
                             break;
                         // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
                         // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
                         // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
                         case "transfer-encoding":
+                            // RFC 9112 §6.1. HTTP/1.0 has no transfer codings. Treat the
+                            // framing as faulty.
+                            if (legacy) throw new InvalidDataException();
                             chain.Push(value);
                             break;
                     }
@@ -473,7 +501,12 @@ sealed partial class Wire
                 close |= negotiation.Closing;
                 var coding = chain.Finish();
                 var mode = Policy.Select(Role.Request, coding, length < 0 ? Length.Absent : Length.Valid);
-                if (host == null) throw new InvalidDataException();
+                // HTTP/1.0 did not require Host.
+                if (host == null)
+                {
+                    if (!legacy) throw new InvalidDataException();
+                    host = "";
+                }
                 int error = Capability.Lookup((int)mode, chain.Unsupported ? 1 : 0);
                 if (error != 0) throw new Rejection(error);
                 if (expectations.Refused) throw new Rejection(417);

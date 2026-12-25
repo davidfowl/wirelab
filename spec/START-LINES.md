@@ -16,7 +16,7 @@ These are different interfaces. A parser test alone cannot establish how an enti
 ## Contract for direct endpoints
 
 * [RFC 9112 §2.3](https://www.rfc-editor.org/rfc/rfc9112#section-2.3) gives a case-sensitive HTTP/ prefix and two single ASCII digits separated by a dot. The strict profile requires a single SP at each separator. A malformed version on an otherwise conventional request yields 400.
-* [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) recommends receiving higher minor versions under the highest implemented minor within the same major. We receive 1.1 through 1.9 under HTTP/1.1 semantics and emit only 1.1. The HTTP/1.1-only scope excludes 1.0, a local refusal with 400. A different major on an HTTP-shaped request line gets [505](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.6), an explanation and connection close. HEAD omits the body and keeps the corresponding length. This rule does not implement other protocols or their prefaces. Clients fail closed for versions outside the supported range.
+* [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) recommends receiving higher minor versions under the highest implemented minor within the same major. We receive 1.1 through 1.9 under HTTP/1.1 semantics and emit only 1.1. The version table still refuses 1.0 with 400, and our clients apply it to the responses they read. The servers make one exception for requests: see [HTTP/1.0 clients](#http10-clients). A different major on an HTTP-shaped request line gets [505](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.6), an explanation and connection close. HEAD omits the body and keeps the corresponding length. This rule does not implement other protocols or their prefaces. Clients fail closed for versions outside the supported range.
 * [RFC 9112 §4](https://www.rfc-editor.org/rfc/rfc9112#section-4) permits an empty reason phrase. We require the separating SP even then. The reason conveys no framing information. [RFC 9110 §15](https://www.rfc-editor.org/rfc/rfc9110#section-15) defines 100 through 599 and class semantics. The direct pipeline preserves unknown final codes and waits through informational responses. 101 requires a negotiated switch. For out-of-range codes the conformance clients abort and report a protocol error to avoid presenting an invented status. This is a deliberate departure from the SHOULD to process the response like a 5xx. A general client still needs explicit error-class and cache policy.
 
 ## Where do the two spaces go?
@@ -71,3 +71,22 @@ bash evidence/check-antt.sh
 [The loopback test](../tests/server/version_checks.py) enumerates all 100 version pairs per server, malformed spellings, HEAD suppression and reuse with a 1.1 successor. For every accepted minor it withholds the payload until 100, checks that missing Host is refused before any invitation, and checks the boundary after the echo. For each client it sends 99 informational codes and all 400 final codes, alternating empty and opaque reasons, plus 19 refusal cases. [Handoff checks](../tests/streaming/handoff_checks.py) exercise 101 separately. TCP write boundaries do not establish every possible segmentation.
 
 Recorded results include [loopback](../evidence/start-lines.log), [compiled Lean checks](../evidence/start-proof.log), [standalone AnTT](../evidence/start-antt.log) and [handoff tests](../evidence/handoff.log). Rattle network observations use the compatibility build.
+
+## HTTP/1.0 clients
+
+We first refused every HTTP/1.0 request, as a scope choice. [Replaying nginx's and Go's tests](../comparison/replay/RESULTS.md) showed what that costs: nginx's own test helpers speak HTTP/1.0, as do ApacheBench and plain health checks, and Go, nginx and Kestrel all serve them. So the servers now accept a request line that ends in exactly `HTTP/1.0`, and give that client only what it can read ([RFC 9112 Appendix C](https://www.rfc-editor.org/rfc/rfc9112#appendix-C)).
+
+| Rule | Why |
+|---|---|
+| `Host` may be absent. The authority is then empty. | HTTP/1.0 did not require it. |
+| One reply, with `Connection: close`, then the server closes. A second request in the same write is not served. | We do not offer HTTP/1.0 keep-alive. |
+| No 100 Continue, and `Expect` is ignored. | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) |
+| `Upgrade` and `TE` are ignored. `CONNECT` gets 400. | [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) |
+| A request with `Transfer-Encoding` gets 400. | [RFC 9112 §6.1](https://www.rfc-editor.org/rfc/rfc9112#section-6.1): the framing is faulty. |
+| The reply is never chunked and has no trailers. A reply of unknown length ends when the server closes. Early Hints are dropped. | The client cannot read a transfer coding or an interim reply. |
+
+The status line still says `HTTP/1.1`, which the RFC allows. The [framing test](../tests/library/framing_edges.py) checks the request rules on all three servers, and [legacy.py](../tests/library/legacy.py) checks a streamed reply.
+
+**How Blood carries the flag.** Blood's reply path has to know the client's version. Its shared request record cannot grow, because a proof pins compiled client code that builds it. An unused last field was enough to fail that proof. So the server's own loop marks an HTTP/1.0 request in the expectation state, which such a request never uses, and the reply path takes the chunk framing back out of the encoded head. [#108](https://github.com/davidfowl/http11/issues/108) has the history.
+
+The three differ in one small way. Blood's handler does not see the `Expect`, `Upgrade` and `TE` fields of an HTTP/1.0 request, because Blood drops them before parsing. C# and Rattle show them to the handler and ignore them themselves.

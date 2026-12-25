@@ -58,7 +58,10 @@ def check(port):
                 assert r.readline().startswith(b'HTTP/1.1 200 ')
                 assert parse_headers(r)['Content-Length']=='3' and r.read(3)==b'ok\n'
             else:
-                assert line.startswith((b'HTTP/1.1 400 ',b'HTTP/1.1 431 ')),(port,case,line)
+                # A section past its size or count limit gets 431 (#109).
+                # A start line may also get 414 or 400, a single line 400.
+                over=case in ('head size','head count','trailer size','trailer count')
+                assert line.startswith((b'HTTP/1.1 431 ',) if over else (b'HTTP/1.1 400 ',b'HTTP/1.1 431 ')),(port,case,line)
                 assert head['Connection'].lower()=='close' and head['Content-Length']=='0'
             try:
                 assert r.read(1)==b''
