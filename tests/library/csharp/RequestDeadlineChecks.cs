@@ -149,21 +149,31 @@ static class RequestDeadlineChecks
         }
         else
         {
-            Require(calls is ["/first", "/next"], "Wrong application order");
-            var replies = peer.Output.Split("HTTP/1.1 ");
-            Require(replies.Length == 3 && replies[0] == "" &&
-                replies[1].StartsWith("200 OK\r\nDate: ") && replies[1].EndsWith("\r\nContent-Length: 0\r\n\r\n") &&
-                replies[2].StartsWith("204 ") && replies[2].EndsWith("\r\nConnection: close\r\n\r\n"),
-                "Wrong response or successor");
+            CheckSuccess(peer, calls);
         }
+        CheckOutcomes(metrics, cancel, budget, pull);
+    }
+
+    static void CheckSuccess(Peer peer, List<string> calls)
+    {
+        Require(calls is ["/first", "/next"], "Wrong application order");
+        var replies = peer.Output.Split("HTTP/1.1 ");
+        Require(replies.Length == 3 && replies[0] == "" &&
+            replies[1].StartsWith("200 OK\r\nDate: ") && replies[1].EndsWith("\r\nContent-Length: 0\r\n\r\n") &&
+            replies[2].StartsWith("204 ") && replies[2].EndsWith("\r\nConnection: close\r\n\r\n"),
+            "Wrong response or successor");
+    }
+
+    static void CheckOutcomes(ServerMetrics metrics, bool cancel, Budget budget, bool pull)
+    {
+        var cause = budget switch
+        {
+            Budget.Signal => ExchangeOutcome.Cancelled,
+            Budget.Handler when pull => ExchangeOutcome.HandlerTimeout,
+            _ => ExchangeOutcome.BodyTimeout
+        };
         foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
         {
-            var cause = budget switch
-            {
-                Budget.Signal => ExchangeOutcome.Cancelled,
-                Budget.Handler when pull => ExchangeOutcome.HandlerTimeout,
-                _ => ExchangeOutcome.BodyTimeout
-            };
             int wanted = cancel ? (outcome == cause ? 1 : 0)
                                 : (outcome == ExchangeOutcome.Completed ? 2 : 0);
             Require(metrics[outcome] == wanted, $"Expected {wanted} {outcome}, got {metrics[outcome]}");
@@ -213,19 +223,14 @@ static class RequestDeadlineChecks
             Require(dst.AsSpan().SequenceEqual("a???"u8), "Published expired buffered bytes");
             Require(stopped && cancelled && !completed, "Missing expiry at pull");
             Require(calls is ["/first"] && peer.Writes == 0, "Reused expired connection");
-            var cause = budget == Budget.Handler ? ExchangeOutcome.HandlerTimeout : ExchangeOutcome.BodyTimeout;
-            Require(metrics[cause] == 1, "Wrong timeout cause");
         }
         else
         {
             Require(peer.Reads == (ready ? 1 : 2), "Wrong refill count");
             Require(!stopped && !cancelled && completed && dst.AsSpan().SequenceEqual("abc?"u8), "Lost timely data");
-            Require(calls is ["/first", "/next"] && metrics[ExchangeOutcome.Completed] == 2,
-                "Missing successor");
-            var replies = peer.Output.Split("HTTP/1.1 ");
-            Require(replies.Length == 3 && replies[1].StartsWith("200 OK\r\n") && replies[2].StartsWith("204 "),
-                "Wrong response order");
+            CheckSuccess(peer, calls);
         }
+        CheckOutcomes(metrics, offset >= 0, budget, pull: true);
     }
 
     public static async Task CheckEntry()
