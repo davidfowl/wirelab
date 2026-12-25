@@ -19,9 +19,11 @@ STEPS = [[*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs"
          [*RUSTC, "--extern", "http11=libhttp11.rlib", "checks/handler.rs", "-o", "handler"]]
 LIBRARY = "src/lib.rs"
 CHANGES = [
-    ("send hints to HTTP/1.0", "            if h.legacy {\n                while let Some(next) = response.hints.take() {",
-     "            if false {\n                while let Some(next) = response.hints.take() {",
+    ("send hints to HTTP/1.0", "                    if !h.legacy {", "                    if true {",
      "a 103 reached an HTTP/1.0 client"),
+    ("do not count a hint dropped for HTTP/1.0", "if tunnel || left == 0 {",
+     "if h.legacy { left = left.max(2); }\n                    if tunnel || left == 0 {",
+     "HTTP/1.0 first status expected b'HTTP/1.1 500 Internal Server Error', got b'HTTP/1.1 200 OK'"),
     ("write a hint value without checking it", '            Self::append_field(wire, "Link", value, 0)?;',
      '            wire.extend_from_slice(b"Link: ");\n            wire.extend_from_slice(value);\n'
      '            wire.extend_from_slice(b"\\r\\n");',

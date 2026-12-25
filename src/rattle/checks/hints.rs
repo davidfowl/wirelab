@@ -56,8 +56,9 @@ fn padded(size: usize) -> (String, Vec<u8>) { ("Link".to_owned(), vec![b'x'; siz
 // normal exchange only after it has read the complete 103.
 fn after(state: Arc<State>, grants: usize, sent: usize, finish: Response) -> Response {
     let mode = state.mode.clone();
-    // The server never sends a 103 to HTTP/1.0, so no flush precedes the step.
-    if mode != "legacy" { assert_eq!(state.flushes.load(Ordering::SeqCst), grants + sent); }
+    // The server never sends a 100 or 103 to HTTP/1.0, so no flush precedes the step.
+    let flushed = if mode == "legacy" { 0 } else { grants + sent };
+    assert_eq!(state.flushes.load(Ordering::SeqCst), flushed);
     assert_eq!(state.callbacks.fetch_add(1, Ordering::SeqCst) + 1, sent);
     if mode == "normal" {
         let mut line = String::new();

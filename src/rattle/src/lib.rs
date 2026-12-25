@@ -359,7 +359,8 @@ impl Response {
     /// `next` for another hint or the final response. Push more Link fields
     /// onto `headers` to send them in the same 103. A hint carries only Link
     /// fields. An HTTP/1.0 client gets no 103, only the final response
-    /// (RFC 9110 §15.2). All hints, `next` calls and the final response share
+    /// (RFC 9110 §15.2). Its dropped hints still count toward `max_interim`.
+    /// All hints, `next` calls and the final response share
     /// one `write_timeout`. Not for CONNECT or a protocol switch.
     pub fn early_hints(link: &str, next: impl FnOnce() -> Response + Send + 'static) -> Self {
         let mut response = Self::new(103, Vec::new());
@@ -555,7 +556,8 @@ pub struct ServerOptions {
     /// One absolute budget per ordinary response, including 100 Continue separately.
     pub write_timeout: Duration,
     /// Most 1xx responses for one request, from 1 to 16. A 100 Continue
-    /// counts as one. A handler that asks for more gets a closing 500.
+    /// counts as one, and so does a hint dropped for HTTP/1.0. A handler
+    /// that asks for more gets a closing 500.
     pub max_interim: usize,
     /// Exact CONNECT authority with port. None disables tunneling.
     pub tunnel_authority: Option<String>,
@@ -752,8 +754,17 @@ impl ServerProtocol {
         for index in 0..self.options.max_requests {
             if let Some(slot) = worker { slot.phase(false)?; }
             let mut head = Phase::new(reader, self.options.header_timeout);
-            if let Some(slot) = idle { head.first_byte(slot); }
-            let mut first = message::line(&mut head, &mut line, message::LINE_WIRE);
+            // A failed idle read ends this request attempt. In particular,
+            // bytes buffered by a late refill must never reach the parser.
+            let ready = match idle {
+                Some(slot) => head.first_byte(slot),
+                None => Ok(true),
+            };
+            let mut first = match ready {
+                Ok(true) => message::line(&mut head, &mut line, message::LINE_WIRE),
+                Ok(false) => return Some(()),
+                Err(_) => None,
+            };
             // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
             // send a CRLF after a body. Exactly one, so the skip is bounded
             // (CVE-2003-0132). See spec/FRAMING.md.
@@ -875,16 +886,6 @@ impl ServerProtocol {
             let close = outbound::request_close(close, input.is_complete()) != 0;
             let mut response = response;
             let mut hinted = None;
-            // RFC 9110 §15.2. An HTTP/1.0 client cannot take a 1xx response.
-            // Drop each hint and go on to the final response, as C# does.
-            // nginx also skips the 103 below HTTP/1.1 (nginx 52f869b,
-            // src/http/ngx_http_header_filter_module.c lines 646-648).
-            if h.legacy {
-                while let Some(next) = response.hints.take() {
-                    response = next();
-                    if worker.is_some_and(|slot| slot.cancelled()) { return None; }
-                }
-            }
             if response.hints.is_some() {
                 // RFC 9112 §9.2. A 103 leaves this request outstanding. One
                 // write budget covers every hint, every step between them and
@@ -894,16 +895,25 @@ impl ServerProtocol {
                 let mut left = self.options.max_interim - granted as usize;
                 let mut section = Vec::new();
                 while let Some(next) = response.hints.take() {
-                    if tunnel || left == 0 || response.hint_section(&mut section).is_none() {
-                        return output.refuse("500 Internal Server Error");
-                    }
+                    if tunnel || left == 0 { return output.refuse("500 Internal Server Error"); }
                     left -= 1;
-                    // Go flushes each 1xx head before the handler goes on
-                    // (server.go line 1318). After a failed or late write
-                    // the boundary is unknown. Send nothing more.
-                    if output.write_all(&section).and_then(|_| output.flush()).is_err() {
-                        exchange.outcome = output.failure();
-                        return None;
+                    // RFC 9110 §15.2. An HTTP/1.0 client cannot take a 1xx
+                    // response. Skip only the check and the write, as C# and
+                    // Blood do. The dropped hint still spends a slot and the
+                    // steps still share the budget. nginx also skips the 103
+                    // below HTTP/1.1 (nginx 52f869b,
+                    // src/http/ngx_http_header_filter_module.c lines 646-648).
+                    if !h.legacy {
+                        if response.hint_section(&mut section).is_none() {
+                            return output.refuse("500 Internal Server Error");
+                        }
+                        // Go flushes each 1xx head before the handler goes on
+                        // (server.go line 1318). After a failed or late write
+                        // the boundary is unknown. Send nothing more.
+                        if output.write_all(&section).and_then(|_| output.flush()).is_err() {
+                            exchange.outcome = output.failure();
+                            return None;
+                        }
                     }
                     response = next();
                     if worker.is_some_and(|slot| slot.cancelled()) { return None; }

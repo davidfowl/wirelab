@@ -184,7 +184,7 @@ fn page() -> http11::Response {
 
 `Response::early_hints` takes one Link value and the next step. The server writes a `103 Early Hints` with that field, flushes it and then calls the step on the same worker. The step returns another hint or the final response. To put more Link fields in one 103, push them onto `headers` of the value that `early_hints` returned.
 
-- An HTTP/1.0 client gets no 103. The steps still run and it receives the final response alone.
+- An HTTP/1.0 client gets no 103. The steps still run and it receives the final response alone. A dropped hint is not checked, but it still counts toward `max_interim`.
 - A hint carries only Link fields. Any other field name, a value that is empty or has a control byte, a body, trailers, more than 100 fields, a line over 8,192 bytes or a section over 65,536 bytes gets a closing 500. No part of that hint is sent.
 - `ServerOptions.max_interim` (1 to 16, default 16) limits the 1xx responses for one request. A 100 Continue counts as one. One hint too many gets a closing 500.
 - One `write_timeout` covers the first hint, every step and the final response. If a hint write or flush fails, or time runs out, the server sends nothing more on that connection.

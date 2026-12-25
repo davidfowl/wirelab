@@ -7,7 +7,7 @@ import select
 import socket
 import subprocess
 
-from conformance.run import HOST, TIMEOUT, child, equal, line
+from conformance.run import HOST, TIMEOUT, child, equal, line, read_exact
 from tests.library.consumers import request
 from tests.library.early_hints import HINTS, NEXT, check_date, exchange
 
@@ -48,6 +48,23 @@ def refusal(peer, reader, method, hints, mode, status=b"HTTP/1.1 500 "):
     equal(reader.read(1), b"", "no successor")
 
 
+def legacy(peer, reader, method, limit, status=b"HTTP/1.1 500 "):
+    # RFC 9110 §15.2 forbids 1xx for HTTP/1.0. The application still
+    # needs both callbacks to reach its final response (#110).
+    upload = method == b"POST"
+    fields = b"Content-Length: 3\r\nExpect: 100-continue\r\n" if upload else b""
+    peer.sendall(method + b" /hints HTTP/1.0\r\n" + fields + b"\r\n" + (b"abc" if upload else b"") + NEXT)
+    exhausted = limit == 1
+    equal(line(reader), status if exhausted else b"HTTP/1.1 200 OK", "HTTP/1.0 first status")
+    check_date(reader)
+    equal(line(reader), b"Connection: close", "legacy close")
+    equal(line(reader), b"Content-Length: 0" if exhausted else b"Content-Length: 5", "legacy length")
+    equal(line(reader), b"", "end of final response head")
+    if not exhausted and method != b"HEAD":
+        equal(read_exact(reader, 5), b"hello", "final body")
+    equal(reader.read(1), b"", "no successor")
+
+
 def check(host, mode, method, limit, hints, status=b"HTTP/1.1 500 "):
     with child([*host, mode, str(limit)], 0, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as proc, proc.stdin:
         if not select.select([proc.stdout], [], [], TIMEOUT)[0]:
@@ -55,13 +72,20 @@ def check(host, mode, method, limit, hints, status=b"HTTP/1.1 500 "):
         port = int(proc.stdout.readline(16))
         ok, broken = mode == "normal", mode == "flush"
         with socket.create_connection((HOST, port), TIMEOUT) as peer, peer.makefile("rb", buffering=0) as reader:
-            if ok:
+            if mode == "legacy":
+                legacy(peer, reader, method, limit, status)
+            elif ok:
                 exchange(peer, reader, proc.stdin, method)
             else:
                 refusal(peer, reader, method, hints, mode, status)
         equal(proc.wait(timeout=TIMEOUT), 0, "host exit")
-        flushes = (method == b"POST") + hints + (2 if ok else int(not broken))
-        expected = [hints - int(broken), flushes, 2 if ok else 0, int(not ok and not broken), int(broken)]
+        if mode == "legacy":
+            # Only the final response may flush. Suppressed hints still
+            # spend a slot, so exhaustion ends after one continuation.
+            expected = [hints, 1, int(limit == 2), int(limit == 1), 0]
+        else:
+            flushes = (method == b"POST") + hints + (2 if ok else int(not broken))
+            expected = [hints - int(broken), flushes, 2 if ok else 0, int(not ok and not broken), int(broken)]
         equal(list(map(int, proc.stdout.read().split())), expected, "callbacks, flushes and outcomes")
     print(f"{method.decode()} {mode} (max_interim={limit}) passed")
 
@@ -131,6 +155,10 @@ def suite(host, status, rattle=False):
     check(host, "limit", b"POST", 1, 0, status)
     check(host, "limit", b"POST", 2, 1, status)
     check(host, "limit", b"GET", 1, 1, status)
+    # RFC 9110 §15.2. HTTP/1.0 gets no 103, but each dropped hint still spends a slot.
+    for verb in (b"GET", b"HEAD", b"POST"):
+        check(host, "legacy", verb, 2, 2, status)
+    check(host, "legacy", b"GET", 1, 1, status)
     if rattle:
         reuse(host)
         late(host)

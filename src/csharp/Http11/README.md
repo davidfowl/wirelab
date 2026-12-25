@@ -169,7 +169,7 @@ static HttpResponse Page(Func<CancellationToken, ValueTask<HttpResponse>> render
     HttpResponse.EarlyHints("</style.css>; rel=preload; as=style", render);
 ```
 
-The server writes and flushes the 103 before invoking `render`. Return another `HttpResponse.EarlyHints` to send a later section, or return the final response. For several links in the same section add `new HttpField("Link", value)` to its Headers. Each section owns its own fields. Repeat links in the final response if needed.
+For HTTP/1.1 the server writes and flushes the 103 before invoking `render`. For an HTTP/1.0 client it suppresses the 103 and invokes `render` under the same deadline and slot limit. Return another `HttpResponse.EarlyHints` to send a later section, or return the final response. For several links in the same section add `new HttpField("Link", value)` to its Headers. Each section owns its own fields. Repeat links in the final response if needed.
 
 `MaxInterim` accepts 1 through 16 and defaults to 16. Any 100 Continue uses one slot. `WriteTimeout` starts with the first hint and covers all later callbacks and writes. Finish using the upload reader before returning a hint. Keep CONNECT and protocol switches separate. See [ordering, failures and limits](../../../spec/EARLY-HINTS.md).
 

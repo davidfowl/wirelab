@@ -6,6 +6,7 @@ namespace checks
 priv struct HintProbe {
     refuse: bool,
     restart: bool,
+    legacy: bool,
     state: view std.sync.Shared<std.sync.Mutex<Script>>,
 }
 
@@ -34,7 +35,8 @@ impl wire.Handler for HintProbe {
         assert std.bytes.eq(req.path.view_of(), b"/first")
         std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| {
             s.events.owners += 1
-            assert s.events.owners == sent && s.events.flushed == sent
+            assert s.events.owners == sent
+            if !app.legacy { assert s.events.flushed == sent }
             assert s.events.committed == s.sent
             // One additional millisecond of application work per continuation.
             s.flush_ms += 1
@@ -66,11 +68,16 @@ priv fn hint_row(row: str) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys
     let args = row.split(" ")
     if args.len() != 3 && args.len() != 4 { fail unused() }
     let refuse = args.len() == 4 && args[3] == "refuse"
+    let legacy = args.len() == 4 && args[3] == "legacy"
     let restart = args.len() == 4 && args[3] == "restart"
     let ms = std.num.parse_u64(args[0]) ?? 0
     let cut: Option<u64> = try std.num.parse_u64(args[1])
     let fail_flush = std.num.parse_u64(args[2]) ?? 0
-    let data = std.bytes.of_str("GET /first HTTP/1.1\r\nHost: a\r\n\r\nGET /next HTTP/1.1\r\nHost: a\r\n\r\n")
+    let data = if legacy {
+        std.bytes.of_str("GET /first HTTP/1.0\r\n\r\nGET /next HTTP/1.1\r\nHost: a\r\n\r\n")
+    } else {
+        std.bytes.of_str("GET /first HTTP/1.1\r\nHost: a\r\n\r\nGET /next HTTP/1.1\r\nHost: a\r\n\r\n")
+    }
     let state = std.sync.Shared.new_mutex<Script>(Script {
         input: move data, width: 1024, write_width: 1, write_cut: cut,
     })
@@ -78,7 +85,7 @@ priv fn hint_row(row: str) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys
     let server = wire.ServerProtocol.new(wire.ServerOptions { max_requests: 2, max_interim: 2, write_timeout_ms: ms })?
     provide { WindowNet(false, state), ResponseClock(state) } {
         let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
-        let result = try server.serve_connection(move peer, HintProbe { state, refuse, restart }) {
+        let result = try server.serve_connection(move peer, HintProbe { state, refuse, restart, legacy }) {
             hint_flush(state, fail_flush)
         }
         let ok = result is .Ok(_)

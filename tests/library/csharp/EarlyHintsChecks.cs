@@ -32,6 +32,8 @@ static class EarlyHintsChecks
     }
 
     const string First = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+    const string Legacy = "GET / HTTP/1.0\r\n\r\n";
+    const string LegacyPost = "POST / HTTP/1.0\r\nContent-Length: 3\r\n\r\nabc";
     const string Post = "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc";
     const string Expect = "POST / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\nabc";
     const string Next = "GET /next HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
@@ -116,6 +118,33 @@ static class EarlyHintsChecks
         }
     }
 
+    static async Task LegacyCount(int limit)
+    {
+        using var peer = new Peer(Legacy);
+        var options = new ServerOptions { MaxInterim = limit, Metrics = new() };
+        int calls = 0, callbacks = 0;
+        HttpResponse NextResponse() => callbacks == 2
+            ? new HttpResponse(200, "hello"u8.ToArray())
+            : HttpResponse.EarlyHints(Style, _ =>
+            {
+                callbacks++;
+                return ValueTask.FromResult(NextResponse());
+            });
+
+        await HttpServer.ServeConnectionAsync(peer, options, (_, _) =>
+        {
+            calls++;
+            return ValueTask.FromResult(NextResponse());
+        });
+        Require(callbacks == limit, "Wrong legacy callback count");
+        Require(calls == 1 && peer.Flushes == 0 && !peer.Output.Contains("Link:") &&
+            peer.Output.Split("HTTP/1.1 ").Length == 2, "Legacy hint or successor escaped");
+        bool complete = limit == 2;
+        Require(peer.Output.StartsWith(complete ? "HTTP/1.1 200 OK" : "HTTP/1.1 500 ") &&
+            peer.Output.EndsWith(complete ? "\r\n\r\nhello" : "\r\n\r\n"), "Wrong legacy final response");
+        Outcome(options.Metrics, complete ? ExchangeOutcome.Completed : ExchangeOutcome.ApplicationFailed);
+    }
+
     static async Task Broken(Fault fault)
     {
         using var stop = new CancellationTokenSource();
@@ -191,48 +220,56 @@ static class EarlyHintsChecks
         Outcome(metrics, ExchangeOutcome.Completed, 2);
     }
 
-    static async Task Abandoned()
+    static async Task Abandoned(bool legacy, bool timeout)
     {
-        using var peer = new Peer(Post);
+        using var peer = new Peer(legacy ? LegacyPost : Post);
         using var stop = new CancellationTokenSource();
         var budget = new RequestBodyBudget(3);
-        var options = new ServerOptions { MaxBodyBytes = 3, BodyBudget = budget, Metrics = new() };
+        var clock = new Simulation.ManualClock();
+        var options = new ServerOptions
+        {
+            MaxBodyBytes = 3, BodyBudget = budget, Metrics = new(), TimeProvider = clock,
+            WriteTimeout = TimeSpan.FromSeconds(1)
+        };
+        string prefix = legacy ? "" : Hint;
         var release = new TaskCompletionSource<HttpResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var server = HttpServer.ServeConnectionAsync(peer, options, (_, _) =>
             ValueTask.FromResult(HttpResponse.EarlyHints(Style, _ => new(release.Task))), stop.Token);
-        Require(peer.Output == Hint && !server.IsCompleted, "Continuation did not suspend");
-        stop.Cancel();
-        try { await server; throw new InvalidDataException("Cancellation lost"); }
+        Require(peer.Output == prefix && !server.IsCompleted, "Continuation did not suspend");
+        if (timeout) clock.Advance(options.WriteTimeout);
+        else stop.Cancel();
+        try { await server.WaitAsync(TimeSpan.FromSeconds(5)); throw new InvalidDataException("Cancellation lost"); }
         catch (OperationCanceledException) { }
-        Require(budget.Available == 0 && peer.Output == Hint, "Retained body released early");
+        Require(budget.Available == 0 && peer.Output == prefix, "Retained body released early");
         release.SetResult(new HttpResponse(200));
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (budget.Available != 3) await Task.Delay(1, limit.Token);
-        Require(peer.Output == Hint, "Late result escaped");
-        Outcome(options.Metrics, ExchangeOutcome.Cancelled);
+        Require(peer.Output == prefix, "Late result escaped");
+        Outcome(options.Metrics, timeout ? ExchangeOutcome.ResponseTimeout : ExchangeOutcome.Cancelled);
     }
 
-    // Only used by evidence/check-early-hints.py in its temporary clock build.
-    internal static async Task CheckClock()
+    // Delay timer delivery so the monotonic checks must catch equality.
+    static async Task CheckClock()
     {
-        const string clock = "Http11.HintClock";
         var limit = TimeSpan.FromSeconds(5);
+        foreach (bool legacy in new[] { false, true })
         foreach (int offset in new[] { -1, 0, 1 })
         {
-            AppContext.SetData(clock, 0L);
-            using var peer = new Peer(First);
+            var clock = new Simulation.ManualClock { HoldTimers = true };
+            string prefix = legacy ? "" : Hint + Hint;
+            using var peer = new Peer(legacy ? Legacy : First);
             var metrics = new ServerMetrics();
-            var options = new ServerOptions { WriteTimeout = limit, Metrics = metrics, MaxRequests = 1 };
+            var options = new ServerOptions { WriteTimeout = limit, Metrics = metrics, MaxRequests = 1, TimeProvider = clock };
             var hints = HttpResponse.EarlyHints(Style, _ =>
             {
-                AppContext.SetData(clock, limit.Ticks / 2);
+                clock.Advance(limit / 2);
                 return ValueTask.FromResult(HttpResponse.EarlyHints(Style, _ =>
                 {
-                    AppContext.SetData(clock, limit.Ticks - 2);
+                    clock.Advance(limit - clock.Elapsed - TimeSpan.FromTicks(2));
                     return ValueTask.FromResult(HttpResponse.Write(1, bytes =>
                     {
                         // The final status is staged but no final byte was written.
-                        AppContext.SetData(clock, limit.Ticks + offset);
+                        clock.Advance(TimeSpan.FromTicks(2 + offset));
                         bytes[0] = (byte)'x';
                         return 1;
                     }));
@@ -241,13 +278,13 @@ static class EarlyHintsChecks
             bool expired = false;
             try { await HttpServer.ServeConnectionAsync(peer, options, (_, _) => ValueTask.FromResult(hints)); }
             catch (OperationCanceledException) { expired = true; }
-            Require(peer.Flushes == 2 && peer.Output.StartsWith(Hint + Hint), "Missing prior hints");
+            Require(peer.Flushes == (legacy ? 0 : 2) && peer.Output.StartsWith(prefix), "Missing prior hints");
             Require(expired == (offset >= 0), $"Wrong final deadline at offset {offset}");
-            if (expired) Require(peer.Output == Hint + Hint, "Final bytes after expiry");
+            if (expired) Require(peer.Output == prefix, "Final bytes after expiry");
             else Require(peer.Output.EndsWith("\r\n\r\nx"), "Missing timely response");
             Outcome(metrics, expired ? ExchangeOutcome.ResponseTimeout : ExchangeOutcome.Completed);
         }
-        Console.WriteLine("One response budget across both hints and the final at offsets -1, 0, 1.");
+        Console.WriteLine("One response budget for HTTP/1.1 and HTTP/1.0 at offsets -1, 0, 1.");
     }
 
     public static async Task Check()
@@ -282,7 +319,12 @@ static class EarlyHintsChecks
         await Reject(large);
         await Reject(HttpResponse.EarlyHints(Style, _ => throw new Exception("No final response")), Hint);
         await Streaming();
-        await Abandoned();
+        await LegacyCount(1);
+        await LegacyCount(2);
+        foreach (bool legacy in new[] { false, true })
+        foreach (bool timeout in new[] { false, true })
+            await Abandoned(legacy, timeout);
+        await CheckClock();
         Console.WriteLine("Early Hints passed count, invalid metadata, partial write, flush, deadline and ownership checks.");
     }
 }

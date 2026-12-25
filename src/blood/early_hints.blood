@@ -1,7 +1,7 @@
 namespace wire
 
-/// Send Link fields in a 103, then call Handler.after_hints with a fresh
-/// response. Call this again on the same response to add another Link.
+/// Propose Link fields for a 103, then call Handler.after_hints with a fresh
+/// response. HTTP/1.0 skips the 103. Call again to add another Link.
 pub fn Response.early_hints(mut res: Response, link: str) {
     res.status = 103
     res.hints = true
@@ -39,16 +39,21 @@ priv fn encode_hints(mut tx: std.bytes.Bytes, res: Response) -> bool {
 }
 
 // RFC 9112 §9.2. 100 consumes one interim slot but does not advance the
-// callback index. Only a fully flushed hint can start another callback.
+// callback index. Each proposal consumes one slot, even when suppressed.
 // Transport failure propagates without attempting a second status line.
 priv fn send_hints<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
-    mut res: Response, mut tx: std.bytes.Bytes, allowed: u64, until: u64, flush: () -> bool) -> bool
+    mut res: Response, mut tx: std.bytes.Bytes, allowed: u64, until: u64, legacy: bool, flush: () -> bool) -> bool
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let sent: u64 = 0
     while res.hints {
-        if sent == allowed || !encode_hints(mut tx, res) { return false }
-        transmit(peer, tx, until)?
-        finish_write(until, flush)?
+        if sent == allowed { return false }
+        // RFC 9110 §15.2 forbids 1xx for HTTP/1.0. The continuation
+        // still owns the final response and shares the write deadline.
+        if !legacy {
+            if !encode_hints(mut tx, res) { return false }
+            transmit(peer, tx, until)?
+            finish_write(until, flush)?
+        }
         sent += 1
         res = Response {}
         let ok = Handler.after_hints(app, req, sent, mut res)

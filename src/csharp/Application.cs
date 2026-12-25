@@ -119,9 +119,6 @@ sealed partial class Wire
                 // cannot establish where the next request starts.
                 close = CloseAfterRequest(close, body.IsComplete);
             }
-            // RFC 9110 §15.2. An HTTP/1.0 client cannot take an interim reply.
-            // Drop the hints and go on to the final response.
-            while (legacyPeer && response.AfterHints != null) response = await response.AfterHints(token);
             if (response.AfterHints != null)
             {
                 // RFC 9110 §15.2 and RFC 9112 §9.2. Hints do not retire the
@@ -134,15 +131,21 @@ sealed partial class Wire
                 while (response.AfterHints != null)
                 {
                     if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
-                    SerializeHints(response);
-                    // A partial write or failed flush has no known message
-                    // boundary. Only a complete 103 permits another status.
-                    allowErrorResponse = false;
-                    await deadline.WriteAsync(transport, output.Written);
-                    await transport.FlushAsync(token);
-                    deadline.Check();
-                    output.Reset();
-                    allowErrorResponse = true;
+                    // RFC 9110 §15.2 forbids 1xx for HTTP/1.0. Only skip the
+                    // wire step. Suppressed hints still spend one slot and
+                    // the continuation shares the final write deadline (#113).
+                    if (!legacyPeer)
+                    {
+                        SerializeHints(response);
+                        // A partial write or failed flush has no known message
+                        // boundary. Only a complete 103 permits another status.
+                        allowErrorResponse = false;
+                        await deadline.WriteAsync(transport, output.Written);
+                        await transport.FlushAsync(token);
+                        deadline.Check();
+                        output.Reset();
+                        allowErrorResponse = true;
+                    }
                     var operation = response.AfterHints(token);
                     if (operation.IsCompletedSuccessfully) response = operation.Result;
                     else

@@ -19,10 +19,6 @@ HINTS = ((b"</style.css>; rel=preload; as=style", b"next\n"),
          (b"</app.js>; rel=preload; as=script", b"finish\n"))
 QUIET_SECONDS = 0.1
 BLOOD_HOST = os.environ.get("BLOOD_HINTS", "tests/server/hints/blood/hints")
-# Blood sends its 103s to an HTTP/1.0 client. RFC 9110 §15.2 forbids that. C# and
-# Rattle send only the final reply. The check below records the Blood reply as it is
-# today, so that a fix shows up here. See #110.
-LEGACY_HINTS = {"blood"}
 
 
 def check_date(reader):
@@ -99,22 +95,13 @@ def check(method, library="csharp"):
 
 def legacy(library):
     # RFC 9110 §15.2. An HTTP/1.0 client cannot read a 1xx reply. The handler
-    # still runs every step, so both releases are written before the request.
-    with host(library, "normal" if library in ("csharp", "blood") else "legacy") as (proc, port):
+    # still runs every step, so the C# releases are written before the request.
+    with host(library, "normal" if library == "csharp" else "legacy") as (proc, port):
         with socket.create_connection((HOST, port), TIMEOUT) as peer, peer.makefile("rb") as reader:
             peer.sendall(b"GET /hints HTTP/1.0\r\nHost: example.org\r\n\r\n")
-            if library in LEGACY_HINTS:
-                # This host takes one release at a time, after each 103 it sent.
-                for link, release in HINTS:
-                    hint = reader.readline() + reader.readline() + reader.readline()
-                    if hint != b"HTTP/1.1 103 Early Hints\r\nLink: " + link + b"\r\n\r\n":
-                        raise ValueError(f"{library} no longer sends 103 to HTTP/1.0. Update LEGACY_HINTS: {hint!r}")
-                    proc.stdin.write(release)
-                    proc.stdin.flush()
-                equal(reader.readline(), b"HTTP/1.1 200 OK\r\n", "final status after the hints")
-                return "still sends two 103s to HTTP/1.0 (#110)"
-            proc.stdin.write(b"next\nfinish\n")
-            proc.stdin.flush()
+            if library == "csharp":
+                proc.stdin.write(b"next\nfinish\n")
+                proc.stdin.flush()
             reply = reader.read()
         if b" 103 " in reply:
             raise ValueError(f"a 103 reached an HTTP/1.0 client: {reply[:80]!r}")
@@ -123,12 +110,12 @@ def legacy(library):
         equal(lines[0], b"HTTP/1.1 200 OK", "final status for HTTP/1.0")
         if not lines[1].startswith(b"Date: "):
             raise ValueError(f"expected Date, got {lines[1]!r}")
-        equal(sorted(lines[2:]), [b"Connection: close", b"Content-Length: 5"], "fields for HTTP/1.0")
+        equal(lines[2:], [b"Connection: close", b"Content-Length: 5"], "fields for HTTP/1.0")
         equal(body, b"hello", "one final body, then EOF")
         if library != "csharp":
             equal(proc.wait(timeout=TIMEOUT), 0, "host exit")
             equal(list(map(int, proc.stdout.read().split())), [2, 1, 1, 0, 0], "callbacks, flushes and outcomes")
-    return "sent HTTP/1.0 the final reply alone"
+    return "sent HTTP/1.0 the final reply alone, the same bytes apart from Date"
 
 
 def run(library):

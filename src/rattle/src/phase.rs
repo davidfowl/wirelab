@@ -57,14 +57,25 @@ impl<'a, T: TimedRead> Phase<'a, T> {
         Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, read_error: None }
     }
 
-    /// Wait for the first byte of a request. Only this wait counts as idle,
-    /// so a request that has begun keeps its connection. The caller's next
-    /// read sees the same bytes, end or failure.
-    pub(super) fn first_byte(&mut self, slot: &Slot<'_>) {
-        if !self.reader.buffer().is_empty() { return; }
+    /// Only the wait for a request's first byte counts as idle. BufReader
+    /// retains bytes, but neither EOF nor an error. Pass both back to the
+    /// session instead of reading the transport again (#100, RFC 9112 §9.6).
+    pub(super) fn first_byte(&mut self, slot: &Slot<'_>) -> io::Result<bool> {
+        if !self.reader.buffer().is_empty() { return Ok(true); }
         slot.wait();
-        let _ = self.fill_buf();
+        let first = loop {
+            match self.fill_buf() {
+                Ok(data) => break Ok(!data.is_empty()),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    // Retry with the original phase budget and idle mark.
+                    // A later syntax error must not inherit Interrupted.
+                    self.read_error = None;
+                }
+                Err(error) => break Err(error),
+            }
+        };
         slot.resume();
+        first
     }
 }
 
