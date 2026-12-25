@@ -52,9 +52,15 @@ def measure(port, offset_ms, row):
                 # Readability can change between this check and the send.
                 send = monotonic_ns()
                 row["send_offset_ms"] = round((send - due) / 1e6, 3)
-                if offset_ms < 0:
-                    assert send < due, "client missed the predeadline control"
                 peer.sendall(GET)
+                completed = monotonic_ns()
+                row["send_done_offset_ms"] = round((completed - due) / 1e6, 3)
+                if offset_ms < 0:
+                    # The service could start its idle timer before we ran
+                    # to receive the first reply. Use the earlier send as
+                    # the conservative origin for this positive control.
+                    assert completed < sent + HEADER_SECONDS * 10**9, (
+                        "inconclusive: client missed the predeadline control")
                 if peer.recv(1, socket.MSG_PEEK):
                     response(reader, 200, HELLO)
                     row["result"] = "second reply"

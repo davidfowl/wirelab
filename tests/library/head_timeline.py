@@ -179,10 +179,23 @@ def verify(case, server, client):
     # Only an unbuffered first byte uses poll. Subsequent refills still
     # arm the read timeout directly. Verify both stages before isolating
     # the read and write calls for the original #100 checks below.
+    header_us = (outcomes.LONG if case in BODY_CASES else BUDGET) * 1000
     for i, event in enumerate(server):
-        if event.name == "poll":
-            check(names[i+1:i+3] == ["ready", "armed"], f"{case} got {names}")
-            check(0 < server[i+2].value <= event.value, "read exceeded readiness budget")
+        if event.name != "poll":
+            continue
+        check(names[i+1:i+3] == ["ready", "armed"], f"{case} got {names}")
+        check(0 < event.value <= header_us, "poll exceeded the header budget")
+        if names[i-1] == "EINTR":
+            # The injected delay spends the previous read budget. poll
+            # rounds the residual time up to the next whole millisecond.
+            check(names[i-2] == "armed", "missing interrupted read budget")
+            residual = server[i-2].value - INTERRUPT * 1000
+            check(event.value <= ((residual + 999) // 1000) * 1000, "interruption renewed poll")
+        duration = server[i+1].us - event.us
+        armed = server[i+2].value
+        # strace timestamps and SO_RCVTIMEO have microsecond precision.
+        check(0 < armed <= event.value and duration + armed <= event.value + 2,
+              "read exceeded readiness budget")
     after = [names[i-1] for i, name in enumerate(names) if name == "poll"]
     wanted = ["accepted"]
     if case in ("prompt", "read failure", "interrupted"):
@@ -227,6 +240,23 @@ def verify(case, server, client):
         check(server[3].us - start.us < limit, "write control did not answer promptly")
 
 
+def check_poll_controls(server, client):
+    # Keep the observed read budget intact. Checking SO_RCVTIMEO alone
+    # would miss both an oversized wait and renewal after interruption.
+    retry = next(i + 1 for i, event in enumerate(server) if event.name == "EINTR")
+    for index, ms, reason in ((1, outcomes.LONG, "poll exceeded the header budget"),
+                              (retry, BUDGET, "interruption renewed poll")):
+        changed = server.copy()
+        changed[index] = Event(server[index].us, "poll", ms * 1000)
+        try:
+            verify("interrupted", changed, client)
+        except AssertionError as error:
+            if str(error) != reason:
+                raise
+        else:
+            raise AssertionError(f"missed control: {reason}")
+
+
 def run(binary, mode, case):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -250,6 +280,8 @@ def run(binary, mode, case):
             verify_idle(idle, BUDGET)
         server = list(connection(root, port))
         verify(case, server, client)
+        if case == "interrupted":
+            check_poll_controls(server, client)
         origin = server[0].us
         timeline = sorted(server + client, key=lambda e: e.us)
         print(mode, case, " ".join(f"{e.name}@{(e.us-origin)/1000:.2f}" for e in timeline), flush=True)
