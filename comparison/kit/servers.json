@@ -1,0 +1,160 @@
+{
+ "Go": {
+  "version": [
+   "go",
+   "version"
+  ],
+  "build": [
+   [
+    "go",
+    "build",
+    "-o",
+    "{work}/adapter",
+    "{here}/go/adapter.go"
+   ],
+   [
+    "go",
+    "build",
+    "-o",
+    "{work}/store",
+    "{root}/comparison/boundary/origin.go"
+   ]
+  ],
+  "profiles": {
+   "server": [
+    "{work}/adapter"
+   ],
+   "storage": [
+    "{work}/adapter"
+   ],
+   "stream": [
+    "{work}/adapter"
+   ],
+   "pressure": [
+    "{work}/store"
+   ],
+   "shutdown": [
+    "{work}/adapter",
+    "--shutdown"
+   ],
+   "requestBody": [
+    "{work}/adapter",
+    "--request-body"
+   ]
+  },
+  "notRun": {}
+ },
+ "Node": {
+  "version": [
+   "node",
+   "--version"
+  ],
+  "profiles": {
+   "server": [
+    "node",
+    "{here}/node/adapter.mjs"
+   ],
+   "storage": [
+    "node",
+    "{here}/node/adapter.mjs"
+   ],
+   "stream": [
+    "node",
+    "{here}/node/adapter.mjs"
+   ],
+   "pressure": [
+    "node",
+    "{root}/comparison/boundary/origin.mjs"
+   ],
+   "shutdown": [
+    "node",
+    "{here}/node/adapter.mjs",
+    "--shutdown"
+   ],
+   "requestBody": [
+    "node",
+    "{here}/node/adapter.mjs",
+    "--request-body"
+   ]
+  },
+  "notRun": {}
+ },
+ "nginx": {
+  "needs": "nginx",
+  "version": [
+   "{nginx}",
+   "-v"
+  ],
+  "profiles": {
+   "server": [
+    "{here}/nginx/adapter.sh",
+    "{nginx}",
+    "{work}"
+   ],
+   "storage": [
+    "{here}/nginx/adapter.sh",
+    "{nginx}",
+    "{work}"
+   ],
+   "pressure": [
+    "{here}/nginx/adapter.sh",
+    "{nginx}",
+    "{work}"
+   ]
+  },
+  "notRun": {
+   "stream": "The profile needs a response producer. A static configuration has none.",
+   "shutdown": "The profile needs a handler that pauses and reports events.",
+   "requestBody": "The profile needs a handler that reads the upload."
+  }
+ },
+ "Kestrel": {
+  "needs": "kestrel",
+  "version": [
+   "dotnet",
+   "--version"
+  ],
+  "build": [
+   [
+    "dotnet",
+    "build",
+    "-c",
+    "Release",
+    "-o",
+    "{work}/adapter",
+    "{here}/kestrel/Adapter.csproj"
+   ],
+   [
+    "dotnet",
+    "build",
+    "-c",
+    "Release",
+    "-o",
+    "{work}/store",
+    "{root}/comparison/boundary/kestrel/Origin.csproj"
+   ]
+  ],
+  "profiles": {
+   "server": [
+    "dotnet",
+    "{work}/adapter/Adapter.dll"
+   ],
+   "storage": [
+    "dotnet",
+    "{work}/adapter/Adapter.dll"
+   ],
+   "stream": [
+    "dotnet",
+    "{work}/adapter/Adapter.dll"
+   ],
+   "pressure": [
+    "dotnet",
+    "{work}/store/Origin.dll"
+   ]
+  },
+  "notRun": {
+   "shutdown": "The adapter is not written yet.",
+   "requestBody": "The adapter is not written yet."
+  }
+ }
+}

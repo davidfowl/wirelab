@@ -1,0 +1,442 @@
+[
+ {
+  "id": "error-page",
+  "servers": [
+   "Go",
+   "Node",
+   "nginx"
+  ],
+  "kind": "allowed",
+  "profile": "server",
+  "verdict": "details",
+  "schedule": "server\\.request-line: invalid line \\d+, .*",
+  "observed": "^length expected \\[b'0'\\]",
+  "rfc": [
+   "9110#15.5"
+  ],
+  "why": "Refused with 400 and a close, as the profile asks. The reply has an error page, or no length because the close ends it. The profile's empty 400 is an adapter rule.",
+  "source": []
+ },
+ {
+  "id": "eof-error-page",
+  "servers": [
+   "Node"
+  ],
+  "kind": "allowed",
+  "profile": "server",
+  "verdict": "details",
+  "schedule": "server\\.(chunk-trailer|fixed-binary)-reuse: EOF at .*",
+  "observed": "^length expected \\[b'0'\\]",
+  "rfc": [
+   "9112#8"
+  ],
+  "why": "The library itself answers an incomplete upload with 400 and a close, before the handler can. It sends no length.",
+  "source": []
+ },
+ {
+  "id": "eof-error-page-storage",
+  "servers": [
+   "Node"
+  ],
+  "kind": "allowed",
+  "profile": "storage",
+  "verdict": "details",
+  "schedule": "storage\\..* incomplete=True",
+  "observed": "^length expected \\[b'0'\\]",
+  "rfc": [
+   "9112#8"
+  ],
+  "why": "As eof-error-page, on larger uploads.",
+  "source": []
+ },
+ {
+  "id": "head-without-length",
+  "servers": [
+   "Node"
+  ],
+  "kind": "allowed",
+  "profile": "server",
+  "verdict": "details",
+  "schedule": "server\\.(request-line: valid line 0|fixed-binary-reuse: split).*",
+  "observed": "^length expected \\[b'12'\\], got \\[\\]",
+  "rfc": [
+   "9110#8.6",
+   "9110#9.3.2"
+  ],
+  "why": "A HEAD reply leaves out the Content-Length that GET would send. A server may omit it.",
+  "source": []
+ },
+ {
+  "id": "higher-minor-refused",
+  "servers": [
+   "Node"
+  ],
+  "kind": "finding",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\.request-line: valid line 1, .*",
+  "observed": "^400, closed$",
+  "rfc": [
+   "9110#2.5"
+  ],
+  "why": "HTTP/1.2 gets 400. A recipient should process a higher minor version as the highest one it implements.",
+  "source": [],
+  "confirm": "node/findings.mjs"
+ },
+ {
+  "id": "repeated-spaces",
+  "servers": [
+   "Node",
+   "nginx"
+  ],
+  "kind": "stricter",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\.request-line: invalid line [12], .*",
+  "observed": "^200, 200, closed$",
+  "rfc": [
+   "9112#3"
+  ],
+  "why": "Two spaces before the target or the version are accepted. The RFC lets a recipient split the line on whitespace, and warns that recipients can then disagree. We require single spaces on purpose.",
+  "source": [
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L289-L290",
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L678-L682"
+  ]
+ },
+ {
+  "id": "trailing-space",
+  "servers": [
+   "nginx"
+  ],
+  "kind": "stricter",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\.request-line: invalid line 3, .*",
+  "observed": "^200, 200, closed$",
+  "rfc": [
+   "9112#3"
+  ],
+  "why": "A space after the version is accepted, under the same whitespace allowance.",
+  "source": [
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L820-L823"
+  ]
+ },
+ {
+  "id": "two-digit-minor",
+  "servers": [
+   "nginx"
+  ],
+  "kind": "finding",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\.request-line: invalid line 10, .*",
+  "observed": "^200, 200, closed$",
+  "rfc": [
+   "9112#2.3",
+   "9112#3"
+  ],
+  "why": "HTTP/1.11 is served. The grammar allows one digit, and an invalid request line should get 400 or a redirect.",
+  "source": [
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L793-L818"
+  ]
+ },
+ {
+  "id": "http-0.9",
+  "servers": [
+   "nginx"
+  ],
+  "kind": "finding",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\.request-line: invalid line 8, .*",
+  "observed": "^12 bytes with no status line, ",
+  "rfc": [
+   "9112#3"
+  ],
+  "why": "A line without a version is served as HTTP/0.9: the content alone, with no status line. The requests behind it are dropped. HTTP/1.1 no longer describes this form.",
+  "source": [
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L678-L689"
+  ]
+ },
+ {
+  "id": "trailer-not-visible",
+  "servers": [
+   "nginx"
+  ],
+  "kind": "allowed",
+  "profile": "server",
+  "verdict": "details",
+  "schedule": "server\\.chunk-trailer-reuse: split .*",
+  "observed": "^x-observed-note expected",
+  "rfc": [
+   "9110#6.5.1"
+  ],
+  "why": "The echo and the next reply are right. This configuration has no way to report the trailer, so the profile cannot tell whether nginx saw it.",
+  "source": []
+ },
+ {
+  "id": "silent-eof",
+  "servers": [
+   "nginx"
+  ],
+  "kind": "allowed",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\..*: EOF at .*",
+  "observed": "^no reply, closed$",
+  "rfc": [
+   "9112#8"
+  ],
+  "why": "An upload cut short gets a close and no 400. A server may answer first but need not.",
+  "source": [
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L387-L395"
+  ]
+ },
+ {
+  "id": "silent-eof-storage",
+  "servers": [
+   "nginx"
+  ],
+  "kind": "allowed",
+  "profile": "storage",
+  "verdict": "decision",
+  "schedule": "storage\\..* incomplete=True",
+  "observed": "^no reply, closed$",
+  "rfc": [
+   "9112#8"
+  ],
+  "why": "As silent-eof, on larger uploads.",
+  "source": [
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L387-L395"
+  ]
+ },
+ {
+  "id": "short-response-reused",
+  "servers": [
+   "Node"
+  ],
+  "kind": "finding",
+  "profile": "stream",
+  "verdict": "decision",
+  "schedule": "stream\\.(short|over): .*",
+  "observed": "^200, \\d+ bytes with no status line, closed$",
+  "rfc": [
+   "9112#6.3",
+   "9112#8"
+  ],
+  "why": "A handler declared more bytes than it wrote. Node kept the connection, so the client reads the start of the next reply as the missing content. The check exists but is off by default (strictContentLength).",
+  "source": [
+   "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L186",
+   "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L1423-L1425"
+  ],
+  "confirm": "node/findings.mjs"
+ },
+ {
+  "id": "trailer-or-length",
+  "servers": [
+   "Go",
+   "Node"
+  ],
+  "kind": "allowed",
+  "profile": "stream",
+  "verdict": "decision",
+  "schedule": "stream\\.tail-short: .*",
+  "observed": "^200, 200, closed$",
+  "rfc": [
+   "9112#7.1"
+  ],
+  "why": "The profile declares three bytes and also asks for chunked framing with a trailer. Neither API takes both, so the library never learns of the promise. See the kit gaps.",
+  "source": []
+ },
+ {
+  "id": "content-waits-for-trailers",
+  "servers": [
+   "Go"
+  ],
+  "kind": "finding",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.(trailers\\.(finish|expire|deadline)|older(Fixed|Trailers)\\.(finish|expire))",
+  "observed": "waiting for reading|got b'failed'|inconclusive",
+  "rfc": [],
+  "why": "The content byte, the last chunk and half a trailer arrive together. Go returns the byte to the handler only once the trailer section ends. The kit sees a reader that never starts. No RFC rule sets when content must reach a handler, so this is about progress, not correctness.",
+  "source": [
+   "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked.go#L119-L127",
+   "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L895-L911"
+  ],
+  "confirm": "go/findings.go"
+ },
+ {
+  "id": "reply-after-failed-read",
+  "servers": [
+   "Go"
+  ],
+  "kind": "allowed",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.read\\.deadline",
+  "observed": "got b'H'",
+  "rfc": [
+   "9112#9.3"
+  ],
+  "why": "The body read fails at its deadline. The handler then writes a 200, and Go sends it. The kit wants silence. Answering early and closing is legal.",
+  "source": []
+ },
+ {
+  "id": "close-waits-for-upload",
+  "servers": [
+   "Go"
+  ],
+  "kind": "finding",
+  "profile": "requestBody",
+  "verdict": "decision",
+  "schedule": "requestBody: stop .*",
+  "observed": "timed out",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The handler answers after one byte and asks to close. The reply says close, but Go then reads the rest of the upload first, with no deadline by default. A client that has stopped sending holds the connection.",
+  "source": [
+   "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L1082-L1099"
+  ],
+  "confirm": "go/findings.go"
+ },
+ {
+  "id": "close-not-announced",
+  "servers": [
+   "Go"
+  ],
+  "kind": "allowed",
+  "profile": "requestBody",
+  "verdict": "decision",
+  "schedule": "requestBody: drain fixed EOF .*",
+  "observed": "Incorrect close indication",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The 400 for a fixed upload cut short has no Connection: close. A sender should announce a close. The client has already ended its side, so nothing can follow.",
+  "source": []
+ },
+ {
+  "id": "eof-error-page-body",
+  "servers": [
+   "Node"
+  ],
+  "kind": "allowed",
+  "profile": "requestBody",
+  "verdict": "decision",
+  "schedule": "requestBody: drain .* EOF .*",
+  "observed": "Missing zero length",
+  "rfc": [
+   "9112#8"
+  ],
+  "why": "As eof-error-page. The library sends 400 and a close, without the empty length the profile asks for.",
+  "source": []
+ },
+ {
+  "id": "pipelined-overlap",
+  "servers": [
+   "Node"
+  ],
+  "kind": "finding",
+  "profile": "requestBody",
+  "verdict": "decision",
+  "schedule": "requestBody: (drain|read) fixed( expect)?",
+  "observed": "Expected complete 0, observed next",
+  "rfc": [
+   "9112#9.3.2"
+  ],
+  "why": "A POST and a GET arrive together. The GET handler starts before the POST handler has read its body. The RFC allows parallel processing when all the requests have safe methods, and POST does not. Replies still go out in order.",
+  "source": [],
+  "confirm": "node/findings.mjs"
+ },
+ {
+  "id": "half-sent-head-holds-stop",
+  "servers": [
+   "Node"
+  ],
+  "kind": "finding",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.(held|stream|continue|read|trailers)\\.(finish|expire|deadline)",
+  "observed": "after idle EOF",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "close() waits for a client that has sent only part of its next request head. It leaves only when the adapter closes every connection at the end of the grace period. The kit stops at this point, so the paused request behind it stays untested.",
+  "source": [
+   "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L845-L866"
+  ],
+  "confirm": "node/findings.mjs"
+ },
+ {
+  "id": "stop-truncates-response",
+  "servers": [
+   "Node"
+  ],
+  "kind": "finding",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.(write\\.finish|writers\\.(finish|expire)|mixed\\.expire)",
+  "observed": "got \\d+$|delivered \\d+ of 16777216|readable before release or deadline",
+  "rfc": [
+   "9112#8"
+  ],
+  "why": "close() destroys a connection whose handler has finished but whose response is still being sent. The client gets 3.8 of 16 MiB. The pinned later source checks that the response was sent. We read that fix and did not run it.",
+  "source": [
+   "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L854-L862"
+  ],
+  "confirm": "node/findings.mjs"
+ },
+ {
+  "id": "successor-runs-after-stop",
+  "servers": [
+   "Node"
+  ],
+  "kind": "allowed",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.(write\\.expire|full\\.(finish|expire))",
+  "observed": "stopped TimedOut [13]|got b'H'",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "A request already pipelined when the host stops still reaches its handler. The kit forbids that as a local policy.",
+  "source": []
+ },
+ {
+  "id": "stop-not-announced",
+  "servers": [
+   "Node"
+  ],
+  "kind": "allowed",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.older(Fixed|Trailers)\\.finish",
+  "observed": "connection expected \\[b'close'\\], got \\[b'keep-alive'\\]",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "A reply finished during the drain says keep-alive. A server should announce that it will close.",
+  "source": []
+ },
+ {
+  "id": "stop-disables-timeouts",
+  "servers": [
+   "Node"
+  ],
+  "kind": "finding",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.older(Fixed|Trailers)\\.expire",
+  "observed": "old body deadline exceeded",
+  "rfc": [
+   "9112#9.5"
+  ],
+  "why": "close() clears the interval that enforces headersTimeout and requestTimeout. A stalled upload then lives until the host closes it by force.",
+  "source": [
+   "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L725-L729"
+  ],
+  "confirm": "node/findings.mjs"
+ }
+]

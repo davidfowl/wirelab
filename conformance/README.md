@@ -31,6 +31,18 @@ The runner appends arguments, launches the adapter directly without a shell and 
 python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-server
 ```
 
+### Adapt a server you did not write
+
+[Go, Node and nginx](https://github.com/davidfowl/http11/tree/main/comparison/kit) run the server side of this kit through thin adapters. Start from the one closest to yours.
+
+1. **Serve three routes.** `GET /`, `HEAD /` and `POST /echo` from the [server adapter](#server-adapter) table are enough for the `server` and `storage` profiles, 325 schedules. Take the port as the last argument.
+2. **Leave HTTP to the library.** Do not catch its errors to make a reply match. A default error page is worth recording.
+3. **Add routes for what your API can do.** Response writes give you `stream`. Request reads give you [`requestBody`](#stream-a-request-into-a-handler). A stop call gives you [`shutdown`](#graceful-shutdown-adapter), which is the most work. An in-memory PUT and GET gives you `pressure`.
+4. **Compare before you judge.** `run.py` stops at the first mismatch. [compare.py](https://github.com/davidfowl/http11/blob/main/comparison/kit/compare.py) runs everything and separates a different error page from a different decision. Add your commands to its `servers.json`.
+5. **Explain each difference once**: allowed by the RFC, stricter on purpose, or a finding. Reproduce a finding without the kit before you report it.
+
+Skip a profile when your server has no such feature, and say why. [Known gaps](https://github.com/davidfowl/http11/tree/main/comparison/kit#what-the-kit-asks-that-these-servers-cannot-give) lists what the kit asks that production servers cannot give.
+
 ### Run just the public servers
 
 After building the [public adapters](../tests/library), select the server candidates by name. The same command accepts names from a different manifest.
