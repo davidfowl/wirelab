@@ -1,0 +1,60 @@
+# Which clock reading controls the return?
+
+A read starts with one nanosecond left. The transport succeeds exactly at expiry. Our [local policy under RFC 9112 §9.5](../spec/TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) requires the reader to report a timeout. The [Rattle contract](../src/rattle/clock/src/lib.rt) permits both observations. One nanosecond before the read and zero after it are both correct.
+
+We followed the result of the second call through registers, stack slots and the branch in the **compiled server**. That last step matters. A reader can ask for the time twice and still use the first answer.
+
+| Reader at the deadline | Before | After | Value tested | Result |
+|---|---:|---:|---:|---|
+| [Original](../src/rattle/src/phase.rs) | 1 | 0 | 0 | Timeout |
+| Recompiled with `if left == 0` | 1 | No call | 1 | Success |
+| Edited instruction reloads the old stack slot | 1 | 0 | 1 | Success |
+| Edited branch reverses the decision | 1 | 0 | 0 | Success |
+
+The last two rows are changes to decoded instructions only. For each altered reader, Lean requires both rejection of the trace set and a path to success compatible with those two clock readings. A compiler error or failed extraction fails the experiment.
+
+## How the executable reaches Lean
+
+1. The [driver](check-refill.py) audits the Bazel actions and rebuilds the library and `hello` twice with the same native dependencies. The original must match the published executable and its verdict byte for byte. Only the post-read condition changes in the other build. Both must pass Rattle's theorem and verdict stages.
+2. The [extractor](../verification/refill.py) finds one direct call from each `RequestBody::step` to its `Phase::fill_buf`. The generic reader calls `BufReader::fill_buf`. The socket specialization calls `_read` directly. The extractor follows forward branches, forks on unknown comparisons and records which observation supplied each tested value. Both observations must use the same budget inside the phase.
+3. For each original reader, eight symbolic paths reduce to two distinct traces. Lean requires both traces and disallows any others. These are branch combinations, some of which may be infeasible.
+
+```text
+observe 1 → 1 live → refill → observe 2 → 2 live    → return Ok
+observe 1 → 1 live → refill → observe 2 → 2 expired → flag timeout and return Err
+```
+
+4. The extractor matches the instruction sequence in `Budget::remaining`. [Refill.saturates](../lean/Refill.lean) proves that its arithmetic model, including the carry into the high word, caps elapsed nanoseconds at 2⁶⁴ − 1. This prevents a long elapsed time from wrapping to a fresh budget. `Refill.contract` checks the result against the [translated postconditions](../verification/clock_contract.py).
+5. [Refill.publish_iff](../lean/Refill.lean) relates the decision on every sample-compatible trace to [PhaseClock.remaining](../lean/PhaseClock.lean). This independent specification subtracts an arbitrary list of time intervals, expiring even on equality. Their sum must equal the elapsed time observed after the refill. The budget is a positive 64-bit nanosecond count. Seconds fit 64 bits and the fractional part is below one billion nanoseconds.
+
+Changing the budget address or reversing the unsigned comparison in the arithmetic block stops extraction. This is a structural check. Even an equivalent change from `jb` to `jbe` would fail the exact match, although subtracting equal operands still yields zero.
+
+## Reproduce
+
+Use Linux x86-64, GNU binutils, Lean and the [native build tools](../scripts/setup-toolchains.sh). With the native dependencies available, run from the repository root.
+
+```sh
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :hello :handler_checks)
+dir=$(mktemp -d)
+python evidence/check-refill.py --keep "$dir/pair"
+cat "$dir/pair/NativeReader.lean"
+python evidence/check-refill.py --replay "$dir/pair"
+python evidence/check-rattle-read.py
+```
+
+Both drivers accept an existing Bazel execution root as their first argument. The default follows `src/rattle/bazel-out`. Replay regenerates the Lean input from saved binaries. It skips the build and cannot establish their origin. The last command runs a [separate instrumented experiment](../tests/library/rattle/README.md). The original passed 45 schedules. The stale version failed 22, including four where the replies alone hid the error.
+
+Two rebuilds with existing dependencies produced the same binaries from [these server sources](https://github.com/davidfowl/http11/tree/81e37f5/src/rattle). [Clean bootstrap](https://github.com/davidfowl/http11/issues/13) remains separate.
+
+| Artifact | SHA-256 |
+|---|---|
+| Native compiler | `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0` |
+| Published hello and original rebuild | `da5644db8dd407644fa2882c7b6dfc6bf8df985653a3643c8f499de18c67f734` |
+| Stale rebuild | `bdf00d2390b17af90fe7c8abc00f25e660867cc9ad3b6d9686d8d1ff922a1f81` |
+
+## What still needs trust
+
+- **Translation.** Lean checks the generated model. We trust GNU `nm`, `objdump`, the restricted Python interpreter, the mapping from the matched arithmetic block to Lean and the Rattle contract translator. The code generator and optimizer have no general correctness proof here. A different build needs a fresh extraction.
+- **Runtime.** We assume the observed ABI and object layout, disjoint stack, reader and budget storage, preserved state across helper calls, a timeout setter at the indirect call and nonreturning panic and overflow paths. We assume the intended phase start and limit, a correct monotonic clock and the stated representation of `Instant::elapsed`.
+- **Scope.** We model returning paths after a successful buffer call or nonnegative socket read. The buffer call may serve cached bytes. The specialized path that skips the socket read is outside this result, as are failed reads. Success means an `Ok` tag, possibly an empty slice at EOF. Timeout means an `Err` tag and the timeout flag. The theorem does not establish the slice address or length, the precise error, actual handler delivery, OS wake-up time, path reachability or progress.

@@ -2058,3 +2058,11 @@ We gave a native Rattle reader the right answer to the wrong question. Instead o
 Four failures were invisible on the wire. The handler got late chunk data, then the next framing check closed the connection. Both versions sent zero bytes. [The diagram](../spec/TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) shows why we had to watch the handler too. Review also caught two ways the test could pass accidentally. We now check the full pair of reply heads and every untouched byte of the caller's destination.
 
 The [Lean comparison](../lean/ClockBridge.lean) identifies exactly when the two results disagree. With time left before a read, a decision based on that observation alone cannot handle both immediate progress and completion exactly at expiry. [#27](https://github.com/davidfowl/http11/issues/27) tracks the missing connection between the time observation and the compiled caller.
+
+## 173 · Is it enough to find both clock calls?
+
+No. We [followed the clock result](../evidence/REFILL.md) through the native server's registers and stack slots. Changing a single reload in the decoded instructions kept both calls and tested the old answer. The reader could still report success at expiry. Lean rejected that trace, the reversed decision and the [recompiled stale reader](#172--can-a-correct-answer-go-stale) that passed Rattle's component proof.
+
+For both compiled readers, the return decision after a modeled successful refill agrees with [the independent clock](../lean/PhaseClock.lean) for any number of gaps adding up to the observed elapsed time. We still trust the extraction and the clock. The result covers the return tag and timeout flag. We kept the handler tests to observe the actual bytes.
+
+During independent replay at [1a7c05f](https://github.com/davidfowl/http11/commit/1a7c05f), reviewer `boundary_checks` spotted an equivalent change in our arithmetic control. Subtracting at equality gives zero either way. We reversed the comparison instead. Rejecting an unfamiliar instruction alone tells us only that it fell outside the decoder's vocabulary.
