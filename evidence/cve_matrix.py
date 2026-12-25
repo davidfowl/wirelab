@@ -32,7 +32,14 @@ OTHER_ROLE = {
 LIBRARY = {
     "interim-limit": ["conformance:expect.no-budget"],
     "early-final": ["conformance:expect.early-ok"],
+    **dict.fromkeys(("line", "pending-cr", "payload", "fold", "trailers", "chain", "duplicates", "drain"),
+                    ["tests/library/cve_public.py"]),
 }
+# Server rules the public servers cannot show. The fixture test stays the only one.
+NO_PUBLIC = dict.fromkeys(
+    ("range-quota", "range-number"),
+    "the public servers serve no ranges. They hand Range to the handler, and the hello examples ignore it "
+    "([cve_public](../tests/library/cve_public.py) checks that)")
 # Public server tests that also cover records from the wider lists in evidence/cves.
 PUBLIC = ["tests/library/framing_edges.py", "tests/library/deadlines.py",
           "tests/library/teardown.py", "tests/library/idle_slots.py"]
@@ -72,7 +79,7 @@ def plan():
         tests += [t for t in (row.get("library_regression"),
                               (row["component_proof"] or {}).get("library_regression")) if t]
         tests += LIBRARY.get(rule, [])
-        tracked[uid] = dict(source=row["source_markdown"], tests=tests,
+        tracked[uid] = dict(source=row["source_markdown"], tests=tests, unshown=NO_PUBLIC.get(rule),
                             reason=OTHER_ROLE.get(rule) or (None if tests else "the index names no rule or test"))
     wider = {}
     lists = "\n".join(p.read_text() for p in sorted((ROOT / "cves").glob("*.md")))
@@ -131,7 +138,7 @@ def link(test):
     return f"[{Path(test).stem}](../{test})"
 
 
-def cell(tests, impl, reason, results):
+def cell(tests, impl, reason, results, unshown=None):
     """Return the text of one cell and the group it counts in."""
     parts, kinds, states = [], set(), set()
     for test in tests:
@@ -146,19 +153,23 @@ def cell(tests, impl, reason, results):
                                    + " · ".join(parts) if parts else "")
         return text, "failed" if failed else "n/a"
     if "library" not in kinds:
-        return " · ".join(parts).replace("(fixture:", "(fixture only:"), "failed" if failed else "fixture only"
+        text = " · ".join(parts).replace("(fixture:", "(fixture only:")
+        return text + (". No public test: " + unshown if unshown else ""), "failed" if failed else "fixture only"
     return " · ".join(parts), "failed" if failed else "passed"
 
 
 def render(tracked, wider, meta, results, failures):
     head = "| CVE | " + " | ".join(NAMES.values()) + " |"
     rows, gaps, count = [], [], dict.fromkeys(("passed", "failed", "fixture only", "n/a"), 0)
+    unexplained = 0
     for uid, row in tracked.items():
-        cells = [cell(row["tests"], impl, row["reason"], results) for impl in NAMES]
+        cells = [cell(row["tests"], impl, row["reason"], results, row["unshown"]) for impl in NAMES]
         for _, group in cells:
             count[group] += 1
         if any(group == "fixture only" for _, group in cells):
-            gaps.append(f"- **{uid}** {', '.join(link(t) for t in row['tests'])}")
+            unexplained += sum(group == "fixture only" for _, group in cells) if not row["unshown"] else 0
+            gaps.append(f"- **{uid}** {', '.join(link(t) for t in row['tests'])}"
+                        + (". Reason: " + row["unshown"] if row["unshown"] else ". No reason recorded."))
         rows.append(f"| {row['source']} | " + " | ".join(text for text, _ in cells) + " |")
     extra = [f"| [{uid}](https://www.cve.org/CVERecord?id={uid}) | "
              + " | ".join(cell(tests, impl, None, results)[0] for impl in NAMES) + " |"
@@ -169,14 +180,16 @@ def render(tracked, wider, meta, results, failures):
         f"Run on commit `{meta['commit']}`" + (" with uncommitted changes" if meta["dirty"] else "") + ". " + meta["note"],
         "",
         f"Of **{sum(count.values())} cells** for the {len(tracked)} tracked records: **{count['passed']} passed** "
-        f"with a public library test, **{count['fixture only']} passed on the fixture only**, "
+        f"with a public library test, **{count['fixture only']} passed on the fixture only** "
+        f"({unexplained} without a reason), "
         f"**{count['failed']} failed** and **{count['n/a']} do not apply**.",
         "",
         "- **fixture** is the protocol test program built from the library source: "
         "`src/csharp` Direct.dll, `src/blood/wire` and the Rattle `wire`.",
         "- **library** is a program that uses only the public API: the hello and client examples "
         "and the adapters under `tests/library`.",
-        "- **fixture only** means no public library test is mapped to that record here.",
+        "- **fixture only** means no public library test is mapped to that record here. "
+        "The cell says why when the public servers cannot show the rule.",
         "- **n/a** gives the reason. For a client rule the cell also shows how our own client did.",
         "- A cell is the result of the whole linked test for that server. One test can serve several rows.",
         "- A pass shows a related local rule held in this run. It does not show that we reproduced the original bug.",
@@ -194,7 +207,8 @@ def render(tracked, wider, meta, results, failures):
     if not failures:
         lines += ["None in this run.", ""]
     lines += ["## Records with no public library test", "",
-              "These passed on the fixture. No test here sends the same input to the public servers.", "",
+              "These passed on the fixture. No test here sends the same input to the public servers. "
+              "A reason says why none can.", "",
               *(gaps or ["None."]), "",
               "## Run it again", "", "```sh", "source env.sh", "python -u evidence/cve_matrix.py",
               "python evidence/cve_matrix.py --check", "```", "",
