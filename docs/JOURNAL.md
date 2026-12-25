@@ -2405,3 +2405,11 @@ Our [Blood duplex test](../spec/DUPLEX-RESPONSE.md#what-does-blood-guarantee) as
 We removed the input completion check in a temporary build. Lean predicted that every complete upload would still pass. The changed server sent the terminal chunk too early. With chunked input it then mistook the first chunk's remaining delimiter for a new request line and sent a second status. The TCP control now checks for both effects. The proof still relies on the reader and the failure flags.
 
 A new response field renumbered an unrelated temporary in the [Early Hints check](../tests/server/hints/ir.py). The check now follows both references back to the same result pointer. Moving that pointer eight bytes fails the check.
+
+## 216 · A larger listener changes who gets disconnected
+
+We raised the C# slot ceiling from 1,024 to 16,384 and left the default at 128. At 10,000 slots the old rule could close 1,249 of 9,999 eligible idle connections in one sweep. The [nginx comparison](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) supplied the missing bound. The watcher now keeps at most the oldest 32 candidates. This caps work per sweep. A waiter that stays in the backlog can still trigger another sweep.
+
+We [filled all 10,000 slots](../bench/connection_ceiling/README.md#how-much-do-10000-idle-connections-cost) and reused every socket before queuing another client. With one upload in progress, 32 idle peers closed. With 9,999 uploads in progress, only the lone idle peer closed. Every upload finished. The median post-collection RSS increase was 20.5 KiB per occupied slot. That measures replacing a pending accept with an idle HTTP connection on an already configured listener. The heap alone misses part of the cost and neither number includes kernel buffers.
+
+The smaller timing test requested a 30 ms sleep. In one unmodified run the next send came 201 ms after the reply and saw EOF. That gap exceeds the 100 ms eligibility threshold. It cannot establish early closure. An unchanged repeat passed and caught five altered builds. Observing 100 Continue before withholding the body gives stronger evidence that a request is active than asking a client thread to wake up quickly.

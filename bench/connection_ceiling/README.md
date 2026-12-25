@@ -28,7 +28,7 @@ python -m bench.connection_ceiling.run --csv scratch.csv
 
 ## How much do 10,000 idle connections cost?
 
-We ran [the C# probe](csharp/Program.cs) on .NET 11.0.101 at [0546783](https://github.com/davidfowl/http11/commit/0546783) in three fresh processes on Linux. The probe uses one-hour phase deadlines and a one-byte body limit. Each client must receive a complete HTTP response, stay connected for a quiet second at capacity and successfully reuse its socket. All 10,000 did so in every run. Merely connecting would count clients still in the kernel queue.
+We ran [the C# probe](csharp/Program.cs) built with .NET SDK 11.0.101 and running on .NET 11.0.1 at [0546783](https://github.com/davidfowl/http11/commit/0546783) in three fresh processes on Linux. The probe uses one-hour phase deadlines and a one-byte body limit. Each client must receive a complete HTTP response, stay connected for a quiet second at capacity and successfully reuse its socket. All 10,000 did so in every run. Merely connecting would count clients still in the kernel queue.
 
 | Median of three runs | 128 acknowledged | 10,000 acknowledged | Increase per occupied slot |
 |---|---:|---:|---:|
@@ -47,13 +47,16 @@ We ran [the C# probe](csharp/Program.cs) on .NET 11.0.101 at [0546783](https://g
 | 1 | 9,999 | 32 | 45–96 ms |
 | 9,999 | 1 | 1 | 24–111 ms |
 
-The [driver](idle.py) waits for 100 Continue on every active upload before connecting the extra client. No connection retired without a waiter. All active uploads finished and every surviving connection answered another GET. The smaller [idle tests](../../tests/library/idle_slots.py) check age ordering separately. The large runs establish these two schedules at 10,000, without qualifying 16,384 connections, default deadlines, shutdown or arbitrary workloads.
+The [driver](idle.py) waits for 100 Continue on every active upload before connecting the extra client. No connection retired before the waiter arrived. All active uploads finished and every surviving connection answered another GET. The smaller [idle tests](../../tests/library/idle_slots.py) check age ordering separately. The large runs establish these two schedules at 10,000, without qualifying 16,384 connections, default deadlines, shutdown or arbitrary workloads.
 
 ```sh
 source env.sh
 dotnet build bench/connection_ceiling/csharp -c Release
 python -m bench.connection_ceiling.idle --trials 3 > /tmp/idle.csv
+python -m bench.connection_ceiling.check_batch
 dotnet run --project tests/library/activation/csharp -c Release -- --check
 ```
+
+The [batch control](check_batch.py) builds two temporary copies. With one active request and 511 eligible peers, the original retired 32. Changing only the cap to 64 let the one-eighth rule retire 63. The control requires that specific failure. The 128-slot default cannot distinguish the two caps.
 
 The loopback driver uses Linux process counters and requires at least 10,512 file descriptors per process. It raises its own soft limit when the hard limit permits. Use `--connections 128` for a small functional check.
