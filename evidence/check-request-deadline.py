@@ -46,7 +46,18 @@ def extract(dll, pull):
     # post-Continue check. No method offsets are shared between the two builds.
     name = " PayloadAvailable(" if pull else " Pump("
     [start] = [pc for pc, r in rows.items() if name in (r["symbol"] or "")]
-    [call] = [pc for pc, r in rows.items() if pc < start and r["symbol"] == THROW]
+    checks = sorted(pc for pc, r in rows.items() if pc < start and r["symbol"] == THROW)
+    if pull:
+        [call] = checks
+    else:
+        # 100 Continue now awaits both Write and FlushAsync before Pump.
+        # Bind the same token at both samples and at the intervening flush.
+        before, call = checks
+        [flush] = [pc for pc, r in rows.items() if before < pc < call and
+                   r["symbol"] == "System.IO.Stream::System.Threading.Tasks.Task FlushAsync(System.Threading.CancellationToken)"]
+        if (rows[before - 5]["symbol"] != FIELD or rows[flush - 5]["symbol"] != FIELD or
+                raw[before - 4:before] != raw[call - 4:call] or raw[flush - 4:flush] != raw[call - 4:call]):
+            raise ValueError("Unexpected Continue cancellation token")
     if rows[call - 5]["symbol"] != FIELD:
         raise ValueError("Unexpected cancellation receiver")
     field = list(raw[call - 4:call])

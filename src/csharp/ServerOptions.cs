@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Immutable;
 using System.Net;
 
 namespace Http11;
 
 public sealed record ServerOptions
 {
+    static readonly ImmutableArray<string> DefaultUpgradeMethods = ["GET"];
+
     /// Bind settings (Address, Port and Backlog) are ignored for a host-supplied listener.
     public IPAddress Address { get; init; } = IPAddress.Loopback;
     public int Port { get; init; } = 8080;
@@ -24,6 +27,10 @@ public sealed record ServerOptions
     public string? TunnelAuthority { get; init; }
     /// <summary>One supported protocol name with optional version. Null disables Upgrade.</summary>
     public string? UpgradeProtocol { get; init; }
+    /// <summary>Case-sensitive methods eligible for Upgrade. CONNECT has its own tunnel policy.</summary>
+    public ImmutableArray<string> UpgradeMethods { get; init; } = DefaultUpgradeMethods;
+    /// <summary>Permit Upgrade after consuming the entire framed request, including trailers.</summary>
+    public bool AllowUpgradeWithBody { get; init; }
     /// <summary>Total budget for writing the switching head and running the protocol callback.</summary>
     public TimeSpan HandoffTimeout { get; init; } = TimeSpan.FromSeconds(5);
     /// One deadline across all connections after a graceful stop.

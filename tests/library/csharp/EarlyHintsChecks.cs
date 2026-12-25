@@ -87,19 +87,20 @@ static class EarlyHintsChecks
         var metrics = new ServerMetrics();
         var settings = new ServerOptions { MaxInterim = limit, Metrics = metrics };
         int calls = 0, callbacks = 0;
+        int grants = expect ? 1 : 0;
         HttpResponse Produce() => callbacks == hints ? new HttpResponse(200) : HttpResponse.EarlyHints(Style, _ =>
         {
-            Require(peer.Flushes == ++callbacks, "Callback started before flush");
+            Require(peer.Flushes == grants + ++callbacks, "Callback started before flush");
             return ValueTask.FromResult(Produce());
         });
         await HttpServer.ServeConnectionAsync(peer, settings, (_, _) =>
             ValueTask.FromResult(++calls == 1 ? Produce() : new HttpResponse(204)));
-        int allowed = limit - (expect ? 1 : 0);
+        int allowed = limit - grants;
         int sent = Math.Min(hints, allowed);
         string prefix = (expect ? Grant : "") + string.Concat(Enumerable.Repeat(Hint, sent));
         Require(peer.Output.StartsWith(prefix, StringComparison.Ordinal), "Wrong hint order");
         string tail = peer.Output[prefix.Length..];
-        Require(callbacks == sent && peer.Flushes == sent, "Wrong number of callbacks");
+        Require(callbacks == sent && peer.Flushes == grants + sent, "Wrong number of callbacks");
         if (hints > allowed)
         {
             Require(calls == 1 && tail.StartsWith("HTTP/1.1 500 ") &&

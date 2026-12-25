@@ -179,6 +179,8 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-blood-server.py
   python evidence/check-native-upgrade.py
   python evidence/check-server-handoff.py
+  dotnet run --project tests/server/upgrade -c Release
+  python -u verification/upgrade_after_body.py
   python evidence/check-upload-decision.py
   python evidence/check-stream-length.py
   python evidence/check-body-storage.py

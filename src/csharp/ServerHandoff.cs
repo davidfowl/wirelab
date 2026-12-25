@@ -137,6 +137,17 @@ sealed partial class Wire
         if (settings.TunnelAuthority is { } authority &&
             (authority.Length > Limits.LineBytes - "CONNECT  HTTP/1.1".Length || !Host(authority, requirePort: true)))
             throw new ArgumentException("Expected a CONNECT destination with port", nameof(settings.TunnelAuthority));
+        // RFC 9110 §9.1. Methods are case-sensitive tokens. CONNECT uses
+        // authority-form and a successful 2xx instead of an Upgrade offer.
+        if (settings.UpgradeMethods.IsDefaultOrEmpty)
+            throw new ArgumentException("Expected an Upgrade method", nameof(settings.UpgradeMethods));
+        foreach (var method in settings.UpgradeMethods)
+        {
+            if (string.IsNullOrEmpty(method) || method == "CONNECT" || method.Length > Limits.LineBytes - " / HTTP/1.1".Length)
+                throw new ArgumentException("Invalid Upgrade method", nameof(settings.UpgradeMethods));
+            foreach (char c in method)
+                if (!Token(c)) throw new ArgumentException("Invalid Upgrade method", nameof(settings.UpgradeMethods));
+        }
         if (settings.UpgradeProtocol is not { } protocol) return;
         int slash = protocol.IndexOf('/');
         if (protocol.Length > Limits.LineBytes - "Upgrade: ".Length || slash == 0 || slash == protocol.Length - 1)
@@ -148,16 +159,22 @@ sealed partial class Wire
 
     // RFC 9110 §§7.8, 9.3.6. An offer requires membership, not the client's
     // exact single-layer response rule. See spec/HANDOFF.md and CVE-2024-23326.
-    // Local policy restricts switching to bodyless requests without Expect.
-    static bool HandoffAllowed(bool connect, bool get, bool close, bool expect, bool payload,
+    // A candidate still needs a complete request and a willing handler.
+    static bool HandoffAllowed(bool connect, bool methodMatches, bool close, bool expect, bool payload,
         bool authorityMatches, bool nominated, bool offered) =>
-        !close && !expect && !payload && (connect ? authorityMatches : get && nominated && offered);
+        !close && !expect && !payload && (connect ? authorityMatches : methodMatches && nominated && offered);
 
-    void PrepareHandoff(HttpRequest request, HttpResponse response, HttpResponse.Switch handoff)
+    // RFC 9110 §7.8 and RFC 9112 §6.3. For streaming requests the close
+    // decision now includes any unfinished content or trailer section.
+    // A matching offer alone cannot transfer ownership (see spec/HANDOFF.md).
+    static bool HandoffReady(bool close, bool draining, bool tunnel, bool connect, bool selected) =>
+        !close && !draining && (tunnel ? connect : !connect && selected);
+
+    void PrepareHandoff(HttpRequest request, HttpResponse response, HttpResponse.Switch handoff, bool close)
     {
-        if (draining.IsCancellationRequested || handoff.Tunnel != (request.Method == "CONNECT") ||
+        if (!HandoffReady(close, draining.IsCancellationRequested, handoff.Tunnel,
+                request.Method == "CONNECT", request.UpgradeProtocol != null) ||
             response.StatusCode != (handoff.Tunnel ? 200 : 101) ||
-            (!handoff.Tunnel && request.UpgradeProtocol == null) ||
             !response.Body.IsEmpty || response.Trailers.Count != 0)
             throw new InvalidDataException("Ineligible protocol switch");
 
