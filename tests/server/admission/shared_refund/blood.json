@@ -1,0 +1,142 @@
+{
+  "adapter": "Blood",
+  "sha256": "9f5c0e6355e1ee6667bd9875da89964d155f2377c255a510eb68164b46c96490",
+  "runs": [
+    {
+      "stopped": 2,
+      "held": 2,
+      "events": [
+        [
+          "survivor grant",
+          100
+        ],
+        [
+          "survivor alone",
+          2
+        ],
+        [
+          "stopping grant",
+          100
+        ],
+        [
+          "both held",
+          0
+        ],
+        [
+          "after stop",
+          2
+        ],
+        [
+          "stopped EOF",
+          true
+        ],
+        [
+          "fixed three",
+          503
+        ],
+        [
+          "chunked",
+          503
+        ],
+        [
+          "after refusals",
+          2
+        ],
+        [
+          "contender grant",
+          100
+        ],
+        [
+          "full again",
+          0
+        ],
+        [
+          "contender reply",
+          200
+        ],
+        [
+          "after contender EOF",
+          2
+        ],
+        [
+          "survivor reply",
+          200
+        ],
+        [
+          "after survivor EOF",
+          4
+        ]
+      ]
+    },
+    {
+      "stopped": 1,
+      "held": 3,
+      "events": [
+        [
+          "survivor grant",
+          100
+        ],
+        [
+          "survivor alone",
+          1
+        ],
+        [
+          "stopping grant",
+          100
+        ],
+        [
+          "both held",
+          0
+        ],
+        [
+          "after stop",
+          1
+        ],
+        [
+          "stopped EOF",
+          true
+        ],
+        [
+          "fixed three",
+          503
+        ],
+        [
+          "chunked",
+          503
+        ],
+        [
+          "fixed two",
+          503
+        ],
+        [
+          "after refusals",
+          1
+        ],
+        [
+          "contender grant",
+          100
+        ],
+        [
+          "full again",
+          0
+        ],
+        [
+          "contender reply",
+          200
+        ],
+        [
+          "after contender EOF",
+          1
+        ],
+        [
+          "survivor reply",
+          200
+        ],
+        [
+          "after survivor EOF",
+          4
+        ]
+      ]
+    }
+  ]
+}
