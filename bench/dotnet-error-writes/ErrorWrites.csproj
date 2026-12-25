@@ -5,9 +5,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Program.cs;Exchange.cs" />
     <PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2" />
     <ProjectReference Include="../../src/csharp/Http11/Http11.csproj" />
   </ItemGroup>
