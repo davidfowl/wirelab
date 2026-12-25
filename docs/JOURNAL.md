@@ -2777,3 +2777,11 @@ The application builds used .NET SDK 11.0.101, Blood and the native Rattle compi
 In the [Rattle pressure experiment](../spec/CONNECTIONS.md#were-two-rattle-connections-served-at-once), the first reader could already have lost its connection by the time the second reply arrived. The worker trace, keyed by the client port, shows when the slot actually changed hands. At c028e61 a second checkout replaying timing103's four native programs saw the old owner leave at 471.442 ms, then the new owner enter at 474.106 ms. It caught both changes to the program, a 14.112 ms retirement and a ninth simultaneous owner.
 
 The timing work explains a measurement. It does not fix [busy-client progress](https://github.com/davidfowl/http11/issues/4). The isolated public run still missed 25 of 328 replies. In a private replay one idle interval reached 191.716 ms, with the client paused for 243.610 ms after reading a reply. We know when the worker read a byte. We still cannot order every byte queued in the kernel against retirement. The thresholds are unchanged.
+
+## 265 · Was the listener late, or did we hear about it late?
+
+The [C# stop observer](../tests/server/shutdown) measures the host and the client on the same Linux clock. stop128 inserted a delay only after the listener had returned. We independently replayed that change at b81cd3b. The listener had returned by 1,140 ms but the observer got its report after 2,353 ms. The existing 2,000 ms check caught the deliberate delay.
+
+In seven pairs with and without a competing task on one CPU, one unaltered schedule missed at 2,230.5 ms. The adapter observed the interrupted write at 1,278.573 ms. The listener resumed after awaiting its slots at 2,184.836 ms. stop128 reviewed these observations. They bracket a 906.263 ms interval that can include work and scheduling. A slow report alone cannot explain this run.
+
+The next four pairs all passed. Their slowest stop ran without the competitor. [#128](https://github.com/davidfowl/http11/issues/128) stays open. Neither result attributes the original 2,221.9 ms miss or establishes a scheduling bound.
