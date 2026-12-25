@@ -2881,3 +2881,11 @@ We tried a short receive to avoid a poll on prompt requests. [Six persistent con
 A reviewer then fed the counter a trace with the same events in the wrong order. The totals still agreed. The [ordered check](../bench/idle_fin/gap_trace.py) now checks the first timer and the path to each successful read. Delaying one nominal 100 ms send until 115.49 ms moved it onto the fallback path. The target time alone cannot tell us what the worker did.
 
 We kept the current policy with a budget of one short expiry per empty head. The mixed workload still costs more switches. Sustained CPU and latency remain open under [#9](https://github.com/davidfowl/http11/issues/9). The [direct checks](../bench/idle_fin/results/gaps/reuse.jsonl) also recorded another C# reset at idle expiry. The repeat passed without establishing the cause.
+
+## 279 · When did the client start its clock?
+
+Client 97 verified a 200, waited 30.10 ms, sent another GET and saw EOF. The two sends were 137.71 ms apart. We lacked the worker events for that connection. On a [controlled connection](../tests/server/admission/busy_gap) we delayed reading the 200 until after the server gave its slot to a waiting client. We got the same outcome after 30.15 ms. With no waiter we got two complete replies.
+
+[Lean](../lean/BusyGap.lean) shows that identical client events can accompany a valid or early server decision. We now check the worker's last uninterrupted wait and the actual claim on the socket. A reviewer added a resume after retirement and the first control still passed. The [regression tests](../tests/server/admission/busy_gap/test_report.py) reject that change on both the ordinary and deliberately shortened controls.
+
+Of 32 full workloads, six lost a reply and left 147 later requests unattempted. All three failures with worker events followed a recorded retirement. None explains a failure from a different run. [Busy-client progress](https://github.com/davidfowl/http11/issues/4) remains open.

@@ -443,6 +443,14 @@ python -m tests.library.busy_progress --replay ../scratch/progress --active-only
 
 The full capture and replay exit nonzero on any loss. The last command checks only the two active schedules and the early timer control. A pass there leaves the full verdict unchanged.
 
+### Why can a 30 ms pause end in EOF?
+
+A worker can start waiting for the next request while its last reply is still unread. In [one controlled connection](../tests/server/admission/busy_gap), the worker selected the idle connection after 107 ticks. The client then verified a complete 200, paused for 30.146 ms and sent another GET. It saw EOF. With no queued client, both GETs completed even after a longer delay.
+
+If selection was recorded before the next send, [Lean](../lean/BusyGap.lean) proves that at least `max(0, 99,000,001 ns − client pause)` of the mark-to-candidate interval had elapsed by verification. The candidate marker precedes the atomic claim. To attribute the failure, check the successful claim and the uninterrupted final wait on that same socket. A client-side timer alone cannot establish either.
+
+[Two full runs](../tests/server/admission/busy_gap#did-the-full-listener-make-progress) recorded six EOFs across 32 launches. The three traced follow-ups started after retirement. The three ordinary failures remain unexplained. Keep the original busy-client target and the separate idle admission limit.
+
 ### What if a byte is waiting in the socket?
 
 A local send can finish before the watcher scans. That still leaves three different server states.
