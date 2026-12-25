@@ -3000,3 +3000,20 @@ at 1,404.9 and 1,423.8 ms against the unchanged 1,350 ms limit. In the
 second miss the server had already crossed the limit at the catch. In the
 first the publication interval straddled it. Replay now rejects a shortened
 silence interval and contradictory times for the same observation.
+
+## 294 · Can a proof see through a property getter?
+
+The [private UTF-8 writer](../bench/dotnet-error-writes/proof) calls a
+getter to recover an explicit rejection status. At cccfbbc a reviewer
+changed that getter to add one. All three Lean modules still passed.
+The server returned 418 instead of 417 on a fresh connection and after
+a 200. An incomplete upload still returned 400 because it bypassed the
+getter.
+
+Checking the call token established which method ran. We also needed
+to check what value it returned. At 46a7c49 the reader binds the
+constructor's store and the getter's load to the same field. Lean
+rejects that same altered assembly at WriterIL.getter. A second reviewer
+reproduced all five controls. This covers the private build under the
+documented assumptions about field lifetime, formatting, pooled storage
+and the runtime. The shipping writer is unchanged.
