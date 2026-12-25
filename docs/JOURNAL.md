@@ -2116,3 +2116,11 @@ C# takes a shared budget as an option. We wrote Blood the same way, with the opt
 So we turned it around. The [budget starts the servers](../src/blood/README.md), with `budget.listen(options, app)` and two relatives for graceful stops and custom hosts. The old entry points make a budget of their own and call the new ones. The compiler still checks that a budget outlives its servers.
 
 [One driver](../tests/library/body_budget.py) runs the C# schedules over plain HTTP against six servers in one process. A Rattle probe can reuse it. Six altered builds each fail with the message we predicted.
+
+## 180 · How many requests shared that connection?
+
+The 20 extra bytes per request in [entry 176](#176--which-of-the-two-checks-matters-when-the-bytes-are-already-here) became 40 with one request and 2.5 with sixteen. [Four builds and one probe](../bench/csharp/request_cost/hosted) isolated 32 bytes for a private buffered budget and eight for a new field on an object we threw away. The hosted wire constructed default options before taking the caller’s settings. Skipping the unused object saved 152 managed bytes per connection.
+
+The first fix passed the server gate and broke the [client dispatch proof](../lean/DispatchIL.lean). Passing a default token moved two compiler locals the proof recognizes by number. We kept an explicit constructor for callers that need defaults. The proof passed unchanged and all 630 allocation measurements repeated exactly.
+
+The [two-holder rule](#177--who-still-holds-the-upload) costs another 152 bytes per nonempty buffered request, even if the handler returns immediately. That cost survives reuse. [The follow-up](https://github.com/davidfowl/http11/issues/40) has to preserve the late-handler and producer checks. The [release criteria](READINESS.md#production-exit-criteria) also ask what the process retains after load falls. An allocation counter cannot answer that question.

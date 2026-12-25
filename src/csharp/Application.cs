@@ -8,16 +8,10 @@ using Http11;
 
 sealed partial class Wire
 {
-    readonly ServerOptions options = new();
-
-    readonly CancellationToken draining;
-
-    Wire(Stream stream, CancellationToken cancellation, ServerOptions settings, CancellationToken draining)
-        : this(stream, cancellation)
-    {
-        options = settings;
-        this.draining = draining;
-    }
+    // Hosted connections already have validated options. Only callers
+    // without server settings need defaults for shared wire operations.
+    readonly ServerOptions options = settings;
+    readonly CancellationToken draining = stopping;
 
     internal static async Task RunAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken cancellation, CancellationToken draining = default)
