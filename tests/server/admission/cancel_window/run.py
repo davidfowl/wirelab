@@ -25,8 +25,8 @@ def build(work):
                 Trace.Log("empty", bytes, seen);"""),
     ])
     instrument(lib / "Wire.cs", [
-        ("waiting.EndIdleRead();", """await waiting.Trace.BeforeShutdown();
-            waiting.EndIdleRead();"""),
+        ("retiring.EndIdleRead();", """await retiring.Trace.BeforeShutdown();
+            retiring.EndIdleRead();"""),
     ])
     instrument(lib / "Http11/BusyTrace.cs", [
         ("internal void Cancelled()", """internal async Task BeforeShutdown()
@@ -69,6 +69,7 @@ def exercise(port, log, trace, follow):
             client["eof"] = now()
             new.reply()
             waiter["received"] = now()
+            timeline.until(log, waiter["port"], "replied")
 
 
 def capture(root):
@@ -87,6 +88,7 @@ def capture(root):
             try:
                 with log.open("x") as out, server(["dotnet", app, str(port), "1"], port,
                                                   env=env, stderr=out):
+                    ready.wait_for_probe(log)
                     follow = idle.GET.replace(b"example.org", b"example.net") if case == "altered" else idle.GET
                     exercise(port, log, trace, follow)
             finally:
