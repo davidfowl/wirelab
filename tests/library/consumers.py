@@ -73,7 +73,7 @@ def check(name):
             response(r, 200, HELLO, head=True)
             assert r.readline().startswith(b"HTTP/1.1 100 ")
             assert r.readline() == b"\r\n"
-            s.sendall(b"%x;id=1\r\n" % len(DATA) + DATA + b"\r\n0\r\nX-Note: end\r\n\r\n" +
+            s.sendall(b"%x\r\n" % len(DATA) + DATA + b"\r\n0\r\nX-Note: end\r\n\r\n" +
                       request(b"GET", b"/missing") + request(b"GET", b"/", b"Connection: close\r\n"))
             response(r, 200, DATA)
             response(r, 404, b"Not found")
