@@ -1,0 +1,406 @@
+[
+  {
+    "index": 1,
+    "build": "stock",
+    "hashes": {
+      "ErrorWrites.dll": "19389b0827b3ea8592d7b4e8d9850fd54253495396f4ffbc42e0616752fd7c07",
+      "Http11.dll": "b147f69a410402082ebbea4b27695fc98f37136940ce85c0a61892a0b2f78e64"
+    },
+    "host": {
+      "BenchmarkDotNetCaption": "BenchmarkDotNet",
+      "BenchmarkDotNetVersion": "0.16.0-preview.2",
+      "OsVersion": "Linux Debian GNU/Linux 13 (trixie)",
+      "ProcessorName": "AMD EPYC 9V74",
+      "PhysicalProcessorCount": 1,
+      "PhysicalCoreCount": 5,
+      "LogicalCoreCount": 5,
+      "RuntimeVersion": ".NET 11.0.1 (11.0.1, 11.0.126.57004)",
+      "Architecture": "X64",
+      "HasAttachedDebugger": false,
+      "HasRyuJit": true,
+      "Configuration": "RELEASE",
+      "DotNetCliVersion": "11.0.101",
+      "ChronometerFrequency": {
+        "Hertz": 1000000000
+      },
+      "HardwareTimerKind": "Unknown"
+    },
+    "job": "ErrorWrites.Serve: InProcess(Runtime=.NET 11.0, Toolchain=InProcessEmitToolchain, IterationCount=5, IterationTime=150ms, WarmupCount=3) [Scenario=handler]",
+    "memory": {
+      "Gen0Collections": 3,
+      "Gen1Collections": 0,
+      "Gen2Collections": 0,
+      "TotalOperations": 32624,
+      "BytesAllocatedPerOperation": 1712
+    },
+    "measurements": [
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 1,
+        "Operations": 32624,
+        "Nanoseconds": 145376377
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 2,
+        "Operations": 32624,
+        "Nanoseconds": 177494201
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 3,
+        "Operations": 32624,
+        "Nanoseconds": 301197338
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 1,
+        "Operations": 32624,
+        "Nanoseconds": 126679728.99999999
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 2,
+        "Operations": 32624,
+        "Nanoseconds": 140906485
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 3,
+        "Operations": 32624,
+        "Nanoseconds": 138447262
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 4,
+        "Operations": 32624,
+        "Nanoseconds": 138379143
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 5,
+        "Operations": 32624,
+        "Nanoseconds": 122832694
+      }
+    ]
+  },
+  {
+    "index": 2,
+    "build": "utf8",
+    "hashes": {
+      "ErrorWrites.dll": "19389b0827b3ea8592d7b4e8d9850fd54253495396f4ffbc42e0616752fd7c07",
+      "Http11.dll": "0136caf00aa445865d0cfb7db560c59d6b36762debc42355caa21bd75e50a751"
+    },
+    "host": {
+      "BenchmarkDotNetCaption": "BenchmarkDotNet",
+      "BenchmarkDotNetVersion": "0.16.0-preview.2",
+      "OsVersion": "Linux Debian GNU/Linux 13 (trixie)",
+      "ProcessorName": "AMD EPYC 9V74",
+      "PhysicalProcessorCount": 1,
+      "PhysicalCoreCount": 5,
+      "LogicalCoreCount": 5,
+      "RuntimeVersion": ".NET 11.0.1 (11.0.1, 11.0.126.57004)",
+      "Architecture": "X64",
+      "HasAttachedDebugger": false,
+      "HasRyuJit": true,
+      "Configuration": "RELEASE",
+      "DotNetCliVersion": "11.0.101",
+      "ChronometerFrequency": {
+        "Hertz": 1000000000
+      },
+      "HardwareTimerKind": "Unknown"
+    },
+    "job": "ErrorWrites.Serve: InProcess(Runtime=.NET 11.0, Toolchain=InProcessEmitToolchain, IterationCount=5, IterationTime=150ms, WarmupCount=3) [Scenario=handler]",
+    "memory": {
+      "Gen0Collections": 2,
+      "Gen1Collections": 0,
+      "Gen2Collections": 0,
+      "TotalOperations": 27840,
+      "BytesAllocatedPerOperation": 1208
+    },
+    "measurements": [
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 1,
+        "Operations": 27840,
+        "Nanoseconds": 161195383
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 2,
+        "Operations": 27840,
+        "Nanoseconds": 230530263
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 3,
+        "Operations": 27840,
+        "Nanoseconds": 194726472
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 1,
+        "Operations": 27840,
+        "Nanoseconds": 128457095
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 2,
+        "Operations": 27840,
+        "Nanoseconds": 140989020
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 3,
+        "Operations": 27840,
+        "Nanoseconds": 121071900
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 4,
+        "Operations": 27840,
+        "Nanoseconds": 112957274
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 5,
+        "Operations": 27840,
+        "Nanoseconds": 182763578
+      }
+    ]
+  },
+  {
+    "index": 3,
+    "build": "utf8",
+    "hashes": {
+      "ErrorWrites.dll": "19389b0827b3ea8592d7b4e8d9850fd54253495396f4ffbc42e0616752fd7c07",
+      "Http11.dll": "0136caf00aa445865d0cfb7db560c59d6b36762debc42355caa21bd75e50a751"
+    },
+    "host": {
+      "BenchmarkDotNetCaption": "BenchmarkDotNet",
+      "BenchmarkDotNetVersion": "0.16.0-preview.2",
+      "OsVersion": "Linux Debian GNU/Linux 13 (trixie)",
+      "ProcessorName": "AMD EPYC 9V74",
+      "PhysicalProcessorCount": 1,
+      "PhysicalCoreCount": 5,
+      "LogicalCoreCount": 5,
+      "RuntimeVersion": ".NET 11.0.1 (11.0.1, 11.0.126.57004)",
+      "Architecture": "X64",
+      "HasAttachedDebugger": false,
+      "HasRyuJit": true,
+      "Configuration": "RELEASE",
+      "DotNetCliVersion": "11.0.101",
+      "ChronometerFrequency": {
+        "Hertz": 1000000000
+      },
+      "HardwareTimerKind": "Unknown"
+    },
+    "job": "ErrorWrites.Serve: InProcess(Runtime=.NET 11.0, Toolchain=InProcessEmitToolchain, IterationCount=5, IterationTime=150ms, WarmupCount=3) [Scenario=handler]",
+    "memory": {
+      "Gen0Collections": 2,
+      "Gen1Collections": 0,
+      "Gen2Collections": 0,
+      "TotalOperations": 33408,
+      "BytesAllocatedPerOperation": 1208
+    },
+    "measurements": [
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 1,
+        "Operations": 33408,
+        "Nanoseconds": 142870610
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 2,
+        "Operations": 33408,
+        "Nanoseconds": 229780207
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 3,
+        "Operations": 33408,
+        "Nanoseconds": 153113634
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 1,
+        "Operations": 33408,
+        "Nanoseconds": 199612252
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 2,
+        "Operations": 33408,
+        "Nanoseconds": 173290140
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 3,
+        "Operations": 33408,
+        "Nanoseconds": 157688825
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 4,
+        "Operations": 33408,
+        "Nanoseconds": 162245554
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 5,
+        "Operations": 33408,
+        "Nanoseconds": 139480085
+      }
+    ]
+  },
+  {
+    "index": 4,
+    "build": "stock",
+    "hashes": {
+      "ErrorWrites.dll": "19389b0827b3ea8592d7b4e8d9850fd54253495396f4ffbc42e0616752fd7c07",
+      "Http11.dll": "b147f69a410402082ebbea4b27695fc98f37136940ce85c0a61892a0b2f78e64"
+    },
+    "host": {
+      "BenchmarkDotNetCaption": "BenchmarkDotNet",
+      "BenchmarkDotNetVersion": "0.16.0-preview.2",
+      "OsVersion": "Linux Debian GNU/Linux 13 (trixie)",
+      "ProcessorName": "AMD EPYC 9V74",
+      "PhysicalProcessorCount": 1,
+      "PhysicalCoreCount": 5,
+      "LogicalCoreCount": 5,
+      "RuntimeVersion": ".NET 11.0.1 (11.0.1, 11.0.126.57004)",
+      "Architecture": "X64",
+      "HasAttachedDebugger": false,
+      "HasRyuJit": true,
+      "Configuration": "RELEASE",
+      "DotNetCliVersion": "11.0.101",
+      "ChronometerFrequency": {
+        "Hertz": 1000000000
+      },
+      "HardwareTimerKind": "Unknown"
+    },
+    "job": "ErrorWrites.Serve: InProcess(Runtime=.NET 11.0, Toolchain=InProcessEmitToolchain, IterationCount=5, IterationTime=150ms, WarmupCount=3) [Scenario=handler]",
+    "memory": {
+      "Gen0Collections": 3,
+      "Gen1Collections": 0,
+      "Gen2Collections": 0,
+      "TotalOperations": 32688,
+      "BytesAllocatedPerOperation": 1712
+    },
+    "measurements": [
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 1,
+        "Operations": 32688,
+        "Nanoseconds": 298895291
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 2,
+        "Operations": 32688,
+        "Nanoseconds": 136157684
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Warmup",
+        "LaunchIndex": 0,
+        "IterationIndex": 3,
+        "Operations": 32688,
+        "Nanoseconds": 176361233
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 1,
+        "Operations": 32688,
+        "Nanoseconds": 170553054
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 2,
+        "Operations": 32688,
+        "Nanoseconds": 208133786
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 3,
+        "Operations": 32688,
+        "Nanoseconds": 159032509
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 4,
+        "Operations": 32688,
+        "Nanoseconds": 136612235
+      },
+      {
+        "IterationMode": "Workload",
+        "IterationStage": "Actual",
+        "LaunchIndex": 0,
+        "IterationIndex": 5,
+        "Operations": 32688,
+        "Nanoseconds": 164888652
+      }
+    ]
+  }
+]

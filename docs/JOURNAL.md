@@ -3038,3 +3038,21 @@ The saved summary passed until we checked the request number against
 the peer's last attempt. A second review found a five-second waiter
 in a shorter launch could also pass. Replay now checks both constraints
 on the selected records. Reconstructing every exchange needs a raw trace.
+
+## 296 · What if we benchmark the same binary twice?
+
+The [throwing-handler comparison](../bench/dotnet-error-writes/handler)
+put a second copy of the stock measurement in each block. In the later
+tiered windows the private UTF-8 writer used 12.6% less elapsed time
+against the designated baseline. Against the very same stock binary
+run again, it used 2.2% more. The code did not change.
+
+The earlier six slower pairs out of eight became three in this new
+driver. The process compilation count rose in every later tiered group.
+A longer run still included runtime work. The counters say when methods
+were compiled but cannot assign the time difference to that activity.
+
+BenchmarkDotNet measured 1,712 and 1,208 bytes per failed exchange in
+both pairs. We can reproduce the allocation saving. We have no reliable
+speed ranking. The writer remains experimental and the successful
+small-response comparison stays open.
