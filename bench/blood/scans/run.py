@@ -78,28 +78,36 @@ def measure(pid, address, target, cut, rounds):
     return len(samples), cpu, wall, p99, memory(pid, "smaps_rollup", "Rss")
 
 
+def schedule(pairs, abba):
+    cases = list(workloads())
+    if abba and pairs % (2 * len(cases)):
+        raise ValueError("ABBA needs one four-host group per case rotation")
+    for pair in range(pairs):
+        # In ABBA each rotation sees both host orders. The original run
+        # advanced the rotation after every pair, tying it to host order.
+        start = (pair // 2 if abba else pair) % len(cases)
+        order = cases[start:] + cases[:start]
+        variants = ("baseline", "candidate")
+        for position, name in enumerate(variants if pair % 2 == 0 else variants[::-1]):
+            yield pair, position, name, order
+
+
 def run(args):
     os.sched_setaffinity(0, {args.client_cpu})
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["pair", "position", "build", "case", "requests", "cpu_ns",
                      "wall_ns", "p99_ns", "rss_kib"])
     cases = workloads()
-    variants = ("baseline", "candidate")
-    for pair in range(args.pairs):
-        # Within each pair both hosts see the same case order and CPU affinity.
-        order = list(cases)
-        start = pair % len(order)
-        order = order[start:] + order[:start]
-        for position, name in enumerate(variants if pair % 2 == 0 else variants[::-1]):
-            with socket.socket() as reserve:
-                reserve.bind((HOST, 0))
-                address = reserve.getsockname()
-            command = ["taskset", "-c", str(args.server_cpu), str(args.output / name), str(address[1])]
-            with server(command, address[1]) as proc:
-                for case in order:
-                    row = measure(proc.pid, address, *cases[case], args.rounds)
-                    writer.writerow([pair, position, name, case, *row])
-                    sys.stdout.flush()
+    for pair, position, name, order in schedule(args.pairs, args.abba):
+        with socket.socket() as reserve:
+            reserve.bind((HOST, 0))
+            address = reserve.getsockname()
+        command = ["taskset", "-c", str(args.server_cpu), str(args.output / name), str(address[1])]
+        with server(command, address[1]) as proc:
+            for case in order:
+                row = measure(proc.pid, address, *cases[case], args.rounds)
+                writer.writerow([pair, position, name, case, *row])
+                sys.stdout.flush()
 
 
 if __name__ == "__main__":
@@ -109,9 +117,13 @@ if __name__ == "__main__":
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--rounds", type=int, default=16)
     parser.add_argument("--pairs", type=int, default=12)
+    parser.add_argument("--abba", action="store_true",
+                        help="rotate cases after four launches, once each order has run")
     args = parser.parse_args()
     if not __debug__ or args.pairs < 1 or args.pairs % 2 or args.rounds < 1:
         parser.error("enable assertions and use positive rounds and a positive even pair count")
+    if args.abba and args.pairs % (2 * len(workloads())):
+        parser.error(f"--abba requires a multiple of {2 * len(workloads())} pairs")
     cores = {args.client_cpu, args.server_cpu}
     if len(cores) != 2 or not cores <= os.sched_getaffinity(0):
         parser.error("choose two distinct available cores")

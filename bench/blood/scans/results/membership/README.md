@@ -97,3 +97,47 @@ RSS medians ranged from 2,428 to 2,498 KiB. The first host run's aggregate
 CPU was lower in only 6/12 pairs. Treat this as a candidate for independent
 replay. Split-write p99 got worse in 7/12 pairs and early-escape p99 went
 up when comparing the separate medians.
+
+## The independent repeat reversed the host result
+
+Reviewer `live127_tlc` checked
+[c530d9e](https://github.com/davidfowl/http11/commit/c530d9e9b1042a0c33fce400635642fd7229e558)
+in a separate checkout. They matched all three binary hashes and replayed
+32 split-write checks per host and both timing commands with the supplied builds.
+This checks the observations. Building independently is still open.
+
+The [independent probe](independent-probe.csv) replicated lower scanner CPU
+in 58/60 pairs. In the [host replay](independent.csv), however, the
+candidate used less CPU in only 5/12 whole-host comparisons. Candidate CPU
+medians in isolation looked better (50.08 → 43.57 µs), while the median
+change **within each pair** was **+7.9%**. Elapsed time increased by
+22.3% within pairs. The paired short and split-write p99s were up 55.3%
+and 39.6%. No additional cgroup throttling was recorded.
+
+Launch order matters. A is baseline and B is membership. Comparing the
+candidate with baseline, host CPU changed by −10.9% in AB pairs and
++30.2% in BA pairs. In the preceding quiet run those changes were −12.7%
+and −12.4%. The reviewer noticed that rotating the workload after each
+pair assigns each rotation to just one launch order.
+
+## Balance the next comparison
+
+Use the **same six cases in the same order for all four hosts** in one
+ABBA group, then rotate. Six groups put every case into every position in
+both launch orders. Keep the original schedule available to replay the
+older CSVs. The report checks actual row order and rejects incomplete
+groups and swapped case labels.
+
+```sh
+python -m unittest bench.blood.scans.test_schedule
+python -m bench.blood.scans.run "$out" --client-cpu 0 --server-cpu 3 --abba > "$out/abba.csv"
+python -m bench.blood.scans.report "$out/abba.csv"
+```
+
+Read the six `group` comparisons alongside the twelve `host` pairs and
+the individual cases. Each group pools the CPU and request totals of the
+two A hosts and compares their cost per request with that of both B hosts.
+The same calculation applies to elapsed time. Equal request counts cancel
+a linear drift across four launches in a synthetic test. The design cannot
+cancel arbitrary scheduling delays. The report keeps each case's p99
+separate. A mean of percentiles would hide the individual tail behavior.
