@@ -2317,3 +2317,11 @@ Our [clock test](../tests/server/hints/clock.py) charges one millisecond per byt
 Review exposed two questions the first tests never asked. Can the next request use its own hint slots after the first spends both? Does a closing 500 also have to finish on the original clock? We now replay both. [Lean checks the compiled admission branch](../lean/BloodEarlyHints.lean) before optimization. It assumes the counter is right. Forgetting to reset it would leave that proof intact.
 
 Two observations remain open. The idle-slot test saw [one unexpected EOF](https://github.com/davidfowl/http11/issues/62) during concurrent work and passed three isolated reruns. Two clean Blood builds matched, but running [check or lint first](https://github.com/davidfowl/http11/issues/63) changed the executable. All five builds passed the same 17 exchanges.
+
+## 205 · A sleep is a request to the scheduler
+
+One Blood client got EOF instead of a status line. Our test said clients sent every 30 ms, well inside the 100 ms idle limit. In reality they asked to sleep for 30 ms. We had no timestamps for that failure.
+
+We [paused one client after its seventh follow-up](https://github.com/davidfowl/http11/issues/62#issuecomment-8058743159) while seven kept going and another waited for a slot. In three runs the server measured 100.19–101.36 ms through its decision to give up a slot. The paused client came back after 250–253 ms and saw EOF every time. That explains how a correct listener can produce the symptom. We cannot reconstruct the original gap.
+
+The [revised test](../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon) records the gaps and still fails on a missing reply. It also arranges for exactly one connection to be eligible. Measuring from before its last GET to EOF overestimates the idle time, which makes an early close particularly telling. We cut the interval to 10 ms in temporary builds. Blood failed at 11.48 ms and C# at 59.63 ms. Neither could have waited the required 100 ms.
