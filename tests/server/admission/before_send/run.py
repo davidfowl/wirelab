@@ -75,6 +75,11 @@ def check_peer(peer, observed):
         state = sample["state"]
         if state not in ("pending", "data", "error", "eof"):
             raise ValueError("unknown socket observation")
+        if state == "error":
+            if type(sample.get("errno")) is not int or sample["errno"] <= 0:
+                raise ValueError("missing socket error number")
+        elif "errno" in sample:
+            raise ValueError("unexpected socket error number")
         if state == "eof" and number < len(peer["replies"]):
             raise ValueError("verified another response after EOF")
         if state != "pending":

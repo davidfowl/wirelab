@@ -71,6 +71,19 @@ class Replay(TestCase):
         self.peer["peeks"][1]["state"] = "pending"
         self.assertEqual(run.check_peer(self.peer, True), [])
 
+    def test_error_number_matches_state(self):
+        sample = self.peer["peeks"][1]
+        for state in ("pending", "eof", "data"):
+            sample.update(state=state, errno=errno.ECONNRESET)
+            with self.subTest(state=state), self.assertRaises(ValueError):
+                run.check_peer(self.peer, True)
+        sample["state"] = "error"
+        event, = run.check_peer(self.peer, True)
+        self.assertEqual(event["errno"], errno.ECONNRESET)
+        del sample["errno"]
+        with self.assertRaises(ValueError):
+            run.check_peer(self.peer, True)
+
     def test_plain_control_excludes_observations(self):
         with self.assertRaises(ValueError):
             run.check_peer(self.peer, False)
