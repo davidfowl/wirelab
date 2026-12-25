@@ -90,6 +90,17 @@ theorem publish_iff {paths : List Trace} (valid : checked paths = true)
   rw [← agree]
   exact decision valid path member first _ taken
 
+-- At the largest limit a tie must already time out. One more nanosecond
+-- crosses the low-word boundary, and must not restore the budget.
+example : sample (word - 1) 18446744073 709551614 = 1 := by decide
+example : sample (word - 1) 18446744073 709551615 = 0 := by decide
+example : sample (word - 1) 18446744073 709551616 = 0 := by decide
+
+-- Both decisions must be represented. Repeated branch combinations are fine.
+example : checked [complete true] = false := by decide
+example : checked [complete false] = false := by decide
+example : checked [complete true, complete false, complete true] = true := by decide
+
 #print axioms saturates
 #print axioms contract
 #print axioms publish_iff

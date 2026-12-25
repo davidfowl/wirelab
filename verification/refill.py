@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import re
 import subprocess
 
+STEP = "http11::request_body::impl-RequestBody-a-T::step"
 PHASE = "http11::phase::impl-BufRead-for-Phase-T::fill_buf"
 BUDGET = "http11::phase::impl-Budget::remaining"
 BUFFER = "std::io::buf_reader::impl-BufRead-for-BufReader-R::fill_buf"
@@ -306,8 +307,25 @@ def paths(code):
             pc += 1
 
 
+def check_call_sites(binary, table):
+    # Establish a direct call site from RequestBody::step for each body.
+    # This does not prove that a live request reaches a particular site.
+    readers = {pc for pc, (_, name) in table.items() if name == PHASE}
+    targets = []
+    for pc, (size, name) in table.items():
+        if name != STEP:
+            continue
+        listing = subprocess.check_output([
+            "objdump", "-d", "-Mintel", "--no-show-raw-insn", "--start-address=" + hex(pc),
+            "--stop-address=" + hex(pc + size), binary], text=True)
+        calls = [int(a, 16) for a in re.findall(r"\bcall\s+([0-9a-f]+)\s+<", listing)]
+        targets.extend(a for a in calls if a in readers)
+    require(len(targets) == 2 and set(targets) == readers, "Expected both RequestBody call sites")
+
+
 def extract(binary):
     table = symbols(binary)
+    check_call_sites(binary, table)
     [budget] = [pc for pc, (_, name) in table.items() if name == BUDGET]
     clock(decode(binary, table, budget))
     result = {}
@@ -322,3 +340,52 @@ def extract(binary):
         result[reader] = traces
     require(result.keys() == {BUFFER, "_read"}, "Missing reader specialization")
     return result
+
+
+def controls(binary):
+    """Perturb decoded instructions, separately from the compiled mutation."""
+    table = symbols(binary)
+    routines = {name: [] for name in (PHASE, BUDGET)}
+    for pc, (_, name) in table.items():
+        if name in routines:
+            routines[name].append(decode(binary, table, pc))
+    [helper] = routines[BUDGET]
+    [generic] = [c for c in routines[PHASE] if ("call", BUFFER) in c]
+    [socket] = [c for c in routines[PHASE] if ("call", "_read") in c]
+
+    def reject(check, message):
+        try:
+            check()
+        except ValueError as e:
+            if message not in str(e):
+                raise
+        else:
+            raise ValueError(f"Failed control: {message}")
+
+    wrong_limit = helper.copy()
+    compare = wrong_limit.index(("jb", 28))
+    wrong_limit[compare] = ("jbe", 28)
+    reject(lambda: clock(wrong_limit), "deadline arithmetic")
+
+    # Deliberately pass a different address on the second call.
+    wrong_budget = socket.copy()
+    _, post = [i for i, ins in enumerate(socket) if ins == ("call", BUDGET)]
+    require(socket[post - 1] == ("lea", "rdi,[rbp+0x10]"), "Unexpected budget argument")
+    wrong_budget[post - 1] = ("lea", "rdi,[rbp+0x18]")
+    reject(lambda: list(paths(wrong_budget)), "different budget")
+
+    # A correct invocation does not help if the guard loads the first spill.
+    unused = generic.copy()
+    pre, post = [i for i, ins in enumerate(generic) if ins == ("call", BUDGET)]
+    require(generic[pre + 2][1].startswith("rax,QWORD PTR [rbp-") and
+            generic[post + 2][1].startswith("rax,QWORD PTR [rbp-"), "Unexpected result reload")
+    unused[post + 2] = generic[pre + 2]
+    yield "unused", list(paths(unused))
+
+    # Preserve both observations and the tested value. Reverse the decision.
+    reversed_test = socket.copy()
+    _, post = [i for i, ins in enumerate(socket) if ins == ("call", BUDGET)]
+    op, dest = socket[post + 3]
+    require(op == "jne", "Unexpected socket guard")
+    reversed_test[post + 3] = ("je", dest)
+    yield "reversedTest", list(paths(reversed_test))

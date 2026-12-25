@@ -85,7 +85,7 @@ def check_module(work, module):
 
 def proof(work, pair):
     from verification.clock_contract import translate
-    from verification.refill import extract, BUFFER
+    from verification.refill import extract, controls, BUFFER
 
     source = PROJECT / "clock/src/lib.rt"
     (work / "ClockSpec.lean").write_text(translate(source.read_text()))
@@ -95,28 +95,38 @@ def proof(work, pair):
         check_module(work, module)
 
     lines = ["import Refill", "open Refill"]
-    for name in ("original", "stale"):
-        binary = pair / name
-        print(name, digest(binary))
-        for target, paths in sorted(extract(binary).items()):
-            label = name + ("Generic" if target == BUFFER else "Socket")
-            rows = ["[" + ", ".join(row) + "]" for row in paths]
-            print(label, len(rows), "paths", *sorted(set(rows)), sep="\n  ")
-            lines.append(f"def {label} : List Trace := [\n  " + ",\n  ".join(rows) + "]")
-            if name == "original":
-                lines.append(f"""
-theorem {label}Valid : checked {label} = true := by decide
-def {label}Publication := @publish_iff {label} {label}Valid
-#print axioms {label}Publication""")
-            else:
-                # A decoder failure is not a successful negative control. Both
-                # altered readers must contain a feasible late publication.
-                lines.append(f"""
+
+    def emit(label, paths):
+        rows = ["[" + ", ".join(row) + "]" for row in paths]
+        print(f"{label}: {len(rows)} symbolic paths", *sorted(set(rows)), sep="\n  ")
+        lines.append(f"def {label} : List Trace := [\n  " + ",\n  ".join(rows) + "]")
+
+    def reject(label, paths):
+        # Failure to decode is not a passing negative control. Require a
+        # modeled publication enabled with one unit left before and zero after.
+        emit(label, paths)
+        lines.append(f"""
 theorem {label}Rejected : checked {label} = false := by decide
 theorem {label}Late :
     {label}.any (fun p => enabled 1 0 p && p.getLast? == some .publish) = true := by decide
 #print axioms {label}Rejected
 #print axioms {label}Late""")
+
+    for name in ("original", "stale"):
+        binary = pair / name
+        print(name, digest(binary))
+        for target, paths in sorted(extract(binary).items()):
+            label = name + ("Generic" if target == BUFFER else "Socket")
+            if name == "stale":
+                reject(label, paths)
+                continue
+            emit(label, paths)
+            lines.append(f"""
+theorem {label}Valid : checked {label} = true := by decide
+def {label}Publication := @publish_iff {label} {label}Valid
+#print axioms {label}Publication""")
+    for label, paths in controls(pair / "original"):
+        reject(label, paths)
     (work / "NativeReader.lean").write_text("\n".join(lines) + "\n")
     check_module(work, "NativeReader")
 

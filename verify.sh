@@ -74,6 +74,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-rattle-read.py
+  python -u evidence/check-refill.py
   python -u evidence/check-native-grant.py --outbound
   python -u evidence/check-rattle-borrow.py
   python -u evidence/check-native-grant.py --declaration
