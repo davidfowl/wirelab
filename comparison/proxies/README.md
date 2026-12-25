@@ -34,9 +34,11 @@ There was one difference. nginx, Apache and Go dropped the trailer after a chunk
 
 C# and Blood gave the same result in every case, and three repeats matched. [All rows](results.csv).
 
+**And without a proxy?** These proxies refuse or rewrite most of the 37, so our servers rarely saw the original bytes. We sent them directly too. Both servers refused 30 and closed the connection. They read the other seven as one complete request, with the hidden one inside its content.
+
 **Could it fail?** We changed both servers to ignore the declared length of a GET. The hidden request then reached the handler [behind all four proxies](../../evidence/check-proxies.py). None of the other 36 cases noticed that change.
 
-**What this does not show.** These proxies refuse or rewrite most ambiguous requests, so our servers rarely saw the original bytes. The [direct checks](../../tests/regression.py) cover those. A proxy that forwards them untouched would be a harder test. Each proxy ran with one configuration, over loopback, one request at a time. HTTP/2, TLS, caching, Upgrade and CONNECT were not used, and Rattle has not run.
+**What this does not show.** Each proxy ran with one configuration, over loopback, one request at a time. HTTP/2, TLS, caching, Upgrade and CONNECT were not used, and Rattle has not run.
 
 ```sh
 source env.sh

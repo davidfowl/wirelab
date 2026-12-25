@@ -359,6 +359,39 @@ def pair(server, command, proxy, tools):
                     child.wait()
 
 
+def direct(server, command):
+    """The same bytes with no proxy. The server must answer once, and either
+    close or read everything as one request."""
+    rows, port = [], free_port()
+    child = subprocess.Popen([*command, str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    try:
+        wait_for(port, child, server)
+        for name, attack in ATTACKS.items():
+            data, end = b"", "open"
+            with socket.create_connection(("127.0.0.1", port), 2) as peer:
+                peer.settimeout(.4)
+                peer.sendall(attack)
+                try:
+                    while part := peer.recv(65536):
+                        data += part
+                    end = "closed"
+                except TimeoutError:
+                    pass
+                except ConnectionResetError:
+                    end = "reset"
+            log = exchange(port, b"GET /log HTTP/1.1\r\n" + HOST + b"\r\n")[2].decode().splitlines()
+            status = [line[9:12].decode() for line in data.split(b"\r\n") if line.startswith(b"HTTP/1.1 ")]
+            whole = len(log) == 1 and "/attack" in log[0]
+            result = ("SMUGGLED" if any("/hidden" in line for line in log) else "one request" if whole
+                      else "refused" if not log and end != "open" else "UNCLEAR")
+            rows.append({"server": server, "proxy": "none", "group": "attack", "case": name, "result": result,
+                         "detail": f"{' '.join(status)} {end}"})
+        return rows
+    finally:
+        child.kill()
+        child.wait()
+
+
 def prepare(nginx, folder):
     tools = {"nginx": nginx, "haproxy": shutil.which("haproxy"), "apache": shutil.which("apache2"), "go": folder / "goproxy"}
     missing = [name for name in ("nginx", "haproxy", "apache") if not tools[name]]
@@ -371,6 +404,7 @@ def prepare(nginx, folder):
 def run_all(commands, tools, proxies=PROXIES):
     with ThreadPoolExecutor(8) as pool:
         jobs = [pool.submit(pair, server, command, proxy, tools) for server, command in commands.items() for proxy in proxies]
+        jobs += [pool.submit(direct, server, command) for server, command in commands.items()]
         return [row for job in jobs for row in job.result()]
 
 
@@ -386,6 +420,6 @@ if __name__ == "__main__":
         writer.writeheader()
         writer.writerows(rows)
     for row in rows:
-        if row["result"] in ("differs", "never reused", "SMUGGLED", "PROBE") or row["group"] == "reuse":
+        if row["result"] in ("differs", "never reused", "SMUGGLED", "PROBE", "UNCLEAR") or row["group"] == "reuse":
             print(*row.values(), sep=" | ")
-    sys.exit(any(row["result"] in ("SMUGGLED", "PROBE", "never reused") for row in rows))
+    sys.exit(any(row["result"] in ("SMUGGLED", "PROBE", "UNCLEAR", "never reused") for row in rows))
