@@ -138,9 +138,20 @@ dotnet build comparison/boundary/csharp -c Release
 (cd comparison/boundary/blood && blood build -o store)
 (cd src/rattle && bazel build :store)
 python -m tests.library.isolation
+python -m tests.library.isolation_control
 ```
 
-[What does the test distinguish?](../../spec/CONNECTIONS.md) It checks progress with idle clients, recovery after freeing one slot and read-after-write visibility in both directions across two live connections. It holds one upload after 100 Continue until the other connection completes a PUT. To include production engines, build the [comparison programs](../../comparison/boundary) and run
+The [listener policy](../../spec/CONNECTIONS.md) counts accepted connections through teardown. The default is 128 in C# and eight each in Blood and Rattle. The C# option allows up to 16,384. A successful TCP handshake alone can mean the client is still in the backlog.
+
+| Listener state | What the test requires |
+| --- | --- |
+| At least one slot free | A fresh GET finishes through EOF in under one second. Every held connection still serves a second GET. Each trial starts a new process so previous teardowns cannot fill the last slot. |
+| All slots idle after a GET | No retirement before a waiter arrives. After at least 100 ms idle, prefer the longest waits. The [idle check](idle_slots.py) staggers the youngest peer, requires it to survive and reuses every survivor. One waiter costs at least one connection and at most an eighth at these defaults. |
+| All slots serving uploads | Each peer receives 100 Continue and withholds its one body byte. The next GET must stay unanswered for 250 ms. Once the first uploader resumes, its echo, closing GET and the waiting client's complete response must finish within one second. Only then may the remaining uploads resume. |
+
+The [control](isolation_control.py) sets the C# example to 129 slots in a temporary build and keeps the test's expectation at 128. Only a complete extra reply with every original upload still usable counts as detecting excess service. A timeout, reset or failed build fails the control. The 250 ms observation can miss a server that admits the extra request but delays its reply.
+
+The store check holds one upload after 100 Continue until another connection completes a PUT. Both must read each other's updates. To include production engines, build the [comparison programs](../../comparison/boundary) and run
 
 ```sh
 python -m tests.library.isolation --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
