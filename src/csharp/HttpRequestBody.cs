@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -30,7 +31,8 @@ public sealed class HttpRequestBody
     public IReadOnlyList<HttpField> Trailers => trailers ??
         throw new InvalidOperationException("Read or drain the complete request before accessing trailers.");
 
-    /// <summary>Read into a nonempty destination. Zero means the verified end of this request.</summary>
+    /// <summary>Read into a nonempty destination. Zero means the verified end of this request.
+    /// Await each returned ValueTask once before issuing another read.</summary>
     public ValueTask<int> ReadAsync(Memory<byte> destination)
     {
         if (destination.IsEmpty) throw new ArgumentException("Expected a nonempty destination.", nameof(destination));
@@ -45,6 +47,9 @@ public sealed class HttpRequestBody
         internal int Status => status;
     }
 
+    // One handler owns this operation. Reuse its async state after GetResult,
+    // including on the path where a refill suspends for every block (#56).
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<int> ConsumeAsync(Memory<byte> destination, bool discard)
     {
         Wire wire;
