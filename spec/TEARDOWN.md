@@ -19,8 +19,7 @@ a socket with unread input can send a reset. The status alone misses this.
 Our direct listeners end HTTP processing, shut down the TCP write side,
 then discard late input. Already buffered data is abandoned with the
 session. A 100 ms budget starts at output shutdown. EOF or a socket
-error ends the loop earlier. Rattle also stops after eight reads of up
-to 8,192 bytes each. These numbers are local choices. A slow peer can
+error ends the loop earlier. The time is a local choice. A slow peer can
 outlast them. Handoff traffic stays with its new
 owner until that handler finishes. Failed writes or an unsuccessful
 shutdown can still lead to an immediate close.
@@ -34,7 +33,7 @@ shutdown can still lead to an immediate close.
 
 ## Why is there no byte limit?
 
-C# and Blood used to stop after eight reads as well. A client that was
+All three servers used to stop after eight reads as well. A client that was
 still sending a refused upload then got a reset, and the reset could
 destroy the 413 before the client read it. Behind Apache up to 22 of 40
 refused uploads arrived as a 502. A longer wait did not help. Without the
@@ -52,7 +51,7 @@ holds its slot for longer.
 
 The [wire test](../tests/library/teardown.py) sends 1 MiB late and requires
 the reply and a clean EOF. It then sends without stopping and requires the
-connection to end. Rattle keeps its limit until we can build it (#13).
+connection to end. In Rattle we ran only this test, not the proxy.
 
 ## Why test the public listener separately?
 
@@ -78,7 +77,7 @@ A reset after the discard budget runs out remains possible.
 
 [Lean](../lean/Teardown.lean) models read admissions with elapsed time,
 positive sizes, and EOF. It checks the exact prefix and byte bound for any cutoff and read
-count. For C# and Blood it shows that time alone decides. For Rattle it specializes to 65,536 bytes and the default 100 ms. The [negative controls](../evidence/teardown.log) admit a read at
+count. For our servers it shows that time alone decides. The [negative controls](../evidence/teardown.log) admit a read at
 the cutoff or an extra byte per read. Each violates the bound. The
 model assumes correct clock samples. No wall-clock scheduling guarantee
 or proof of TCP behavior follows.

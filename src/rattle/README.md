@@ -177,7 +177,7 @@ The library and the protocol fixture use the [same scoped workers and phase read
 | `body_timeout` | 30 s | Entire request body, including chunk framing and trailers |
 | `write_timeout` | 30 s | One response across all writes, including the streaming producer |
 | `handoff_timeout` | 5 s | Switching head, flush and protocol callback together |
-| `drain_timeout` | 100 ms | One budget for up to eight late reads after [output shutdown](../../spec/TEARDOWN.md) |
+| `drain_timeout` | 100 ms | How long to read late input after [output shutdown](../../spec/TEARDOWN.md) |
 | `max_requests` | 100 | Request count per connection |
 | `max_body_bytes` | 16 MiB | Decoded request body per exchange |
 | `max_buffered_body_bytes` | 128 MiB | [Shared reservations](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for all requests on this Server, including full per-request charges for chunks |

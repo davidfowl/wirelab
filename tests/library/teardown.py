@@ -15,10 +15,7 @@ def check(name):
     # Keep the tail larger than one read-ahead buffer but within the local
     # discard budget. Neither the second request nor its body can be served.
     successor = request(b"POST", b"/echo", b"Content-Length: 32768\r\n") + bytes(range(256)) * 128
-    tails = [b"", FINAL, successor]
-    # Rattle still stops after 64 KiB (#51).
-    if name != "rattle":
-        tails.append(bytes(1 << 20))
+    tails = [b"", FINAL, successor, bytes(1 << 20)]
     with server(command + [str(port)], port):
         for tail in tails:
             for _ in range(4):
