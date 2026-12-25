@@ -2966,3 +2966,9 @@ The [model](../tests/server/admission/recheck/Recheck.tla) distinguishes the two
 We repeated the [hosted reader experiment](../bench/dotnet/pool-observation) after the change to Fill. Across three captures the clients verified 27,648 replies. Splitting inside Host on eight connections produced 2,001 suspended ReadLineBytes calls in the latest pooled build. We observed an earlier backing object on 878 of them. Fill reused one on 3,989 of 4,021 suspended calls. The builds with pooling disabled showed no repeated references.
 
 A counter can look plausible on its own and contradict its parent. Four such edits passed the old replay. Checking which direct and nested waits are available to the parent now rejects all four. The hosted stream has no idle slot. This experiment cannot tell us the cost of #157's recovery read or settle the [small-reply CPU question](https://github.com/davidfowl/http11/issues/5).
+
+## 290 · What does another 200 ms buy a busy connection?
+
+A [private C# comparison](../tests/server/admission/reply_floor) changed the idle floor only after a successful reply. Stock lost two replies, leaving 36 follow-ups unattempted. The candidate verified 41,984 replies. When the only idle peer had just received a reply, the new client waited longer in all eight pairs. The median extra wait was 178 ms. Both policies met the one-second target in every idle check.
+
+Our first Lean model allowed the same connection to renew its stamp indefinitely. Independent review caught the missing 100-request quota. We kept the result about the rule in isolation and added a theorem for reusable replies. With one GET every 150 ticks, the last reusable reply can hold the slot until tick 15,000 in our simulation. Request 100 instead triggers an explicit close. The deadline for a waiter under general load remains open in [#4](https://github.com/davidfowl/http11/issues/4). The shipping default is unchanged.
