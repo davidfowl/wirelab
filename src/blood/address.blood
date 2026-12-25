@@ -1,0 +1,55 @@
+namespace wire
+
+// Account for a TCP peer before its first byte. A forwarded header cannot
+// change this identity. See spec/CONNECTIONS.md and issue #112.
+@derive(Copy, Eq)
+priv enum AddressKey {
+    V4 { bits: u32 },
+    V6 { prefix: u64 },
+}
+
+priv fn address_key(address: std.sys.SocketAddr) -> AddressKey {
+    match address {
+        .V4 { ip, .. } => .V4 { bits: ip.bits() },
+        .V6 { ip, .. } => {
+            // An IPv4 peer of a dual-stack listener can arrive as ::ffff:a.b.c.d.
+            if ip.hi == 0 && ip.lo >> 32 == 0xffff {
+                return .V4 { bits: (ip.lo & 0xffff_ffff).to_u32() }
+            }
+            .V6 { prefix: ip.hi }
+        },
+    }
+}
+
+/// Supplied by the host of a listener with an address limit. The operation
+/// receives a borrowed TCP descriptor and must return the kernel peer, never
+/// an HTTP header. It must not retain, close, consume or modify the socket.
+pub shareable service PeerAddress {
+    fn available() -> bool;
+    fn lookup(peer: std.os.Fd) -> Option<std.sys.SocketAddr>;
+}
+
+priv layer NoPeerAddress: PeerAddress {
+    fn available() -> bool { false }
+    fn lookup(_peer: std.os.Fd) -> Option<std.sys.SocketAddr> { .None }
+}
+
+// One cell per worker. Count and reserve under a single mutex. Memory is
+// bounded by the worker cap regardless of the number of distinct peers seen.
+priv fn reserve_address(mut peers: Vec<Option<AddressKey>>, index: u64, key: AddressKey, limit: u16) -> bool {
+    let count: u16 = 0
+    for i in 0..peers.len() {
+        if peers[i] is .Some(held) && held == key {
+            count += 1
+            if count >= limit { return false }
+        }
+    }
+    peers[index] = .Some(key)
+    true
+}
+
+priv fn admit_peer(listener: Acceptor, peer: std.os.Fd, index: u64, limit: u16) -> bool needs { PeerAddress } {
+    let .Some(address) = PeerAddress.lookup(peer) else { return false }
+    let key = address_key(address)
+    listener.addresses.with { peers => reserve_address(mut peers, index, key, limit) }
+}

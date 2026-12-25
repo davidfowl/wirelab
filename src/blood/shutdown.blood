@@ -67,6 +67,7 @@ priv fn interrupted(slot: Option<view HeadWait>) -> bool {
 priv struct Acceptor {
     socket: std.sync.Mutex<Option<std.os.Fd>>,
     slots: Vec<HeadWait>,
+    addresses: std.sync.Mutex<Vec<Option<AddressKey>>>,
     // When each worker began waiting for a request. See idle.blood.
     since: Vec<std.sync.Atomic<u64>>,
     taken: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
@@ -98,7 +99,7 @@ priv fn next_peer(listener: Acceptor, slot: view HeadWait) -> Option<std.os.Fd> 
 // RFC 9112 §9.3.2 orders responses within each connection. An idle
 // keep-alive must leave other workers free to serve independent clients. Only
 // a worker that already owns a slot may accept a connection.
-priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, index: u64, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, index: u64, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } {
     if count > 1 {
         scope {
             let other = fork { controlled_workers(listener, options, app, control, budget, index, count / 2) }
@@ -117,6 +118,15 @@ priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acce
             }
         }
         let .Some(peer) = move accepted else { return }
+        let limit = options.max_connections_per_address
+        if limit != 0 && !admit_peer(listener, peer, index, limit) {
+            // nginx limit_conn defaults to 503. Try one nonblocking write,
+            // without waiting for a head or queuing a drain.
+            let _ = std.sys.Net.send_vectored2(peer, b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", b"") ?? 0
+            std.sys.Net.close(move peer) ?? ()
+            continue
+        }
+        defer { if limit != 0 { listener.addresses.with { peers => peers[index] = .None } } }
         defer { std.sys.Net.close(move peer) ?? () }
         take_slot(listener)
         defer { leave_slot(listener, index) }
@@ -149,6 +159,7 @@ priv fn release_wake(move pending: Option<std.sys.Waker>) {
 
 priv fn Acceptor.release(move listener: Acceptor) needs { std.sys.Net } {
     let socket = std.sync.Mutex.into_inner(move listener.socket)
+    let _ = std.sync.Mutex.into_inner(move listener.addresses)
     if move socket is .Some(fd) { std.sys.Net.close(move fd) ?? () }
     listener.slots.drain_with { move slot =>
         let HeadWait { stopping: _, wake, idle } = move slot
@@ -165,12 +176,11 @@ pub fn listen_on<H: ?Discard + Handler + std.Shareable>(move fd: std.os.Fd, opti
 }
 
 pub fn RequestBodyBudget.listen_on<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move fd: std.os.Fd, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    let listener = Acceptor.adopt(move fd, options, budget.capacity)?
-    serve_forever(move listener, options, app, budget)
+    provide { NoPeerAddress } { budget.listen_with_addresses(.Some(move fd), options, app)? }
 }
 
 // A nonblocking listener needs the polling path when no peer is ready.
-priv fn serve_forever<H: ?Discard + Handler + std.Shareable>(move listener: Acceptor, options: ServerOptions, app: H, budget: view RequestBodyBudget) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn serve_forever<H: ?Discard + Handler + std.Shareable>(move listener: Acceptor, options: ServerOptions, app: H, budget: view RequestBodyBudget) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } {
     defer { listener.release() }
     let control = Shutdown.new()
     controlled_workers(listener, options, app, control, budget.free, 0, options.workers.to_u64())
@@ -185,7 +195,7 @@ pub fn listen_gracefully<H: ?Discard + Handler + std.Shareable>(options: ServerO
 
 /// Like wire.listen_gracefully, but charge request bodies to this budget.
 pub fn RequestBodyBudget.listen_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    serve_gracefully(.None, options, app, control, grace_ms, budget)?
+    provide { NoPeerAddress } { budget.listen_with_addresses_gracefully(.None, options, app, control, grace_ms)? }
 }
 
 /// Take a separate descriptor for a nonblocking listener. Draining closes
@@ -196,15 +206,23 @@ pub fn listen_on_gracefully<H: ?Discard + Handler + std.Shareable>(move fd: std.
 }
 
 pub fn RequestBodyBudget.listen_on_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move fd: std.os.Fd, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    serve_gracefully(.Some(move fd), options, app, control, grace_ms, budget)?
+    provide { NoPeerAddress } { budget.listen_with_addresses_gracefully(.Some(move fd), options, app, control, grace_ms)? }
 }
 
-priv fn Acceptor.new(move fd: std.os.Fd, workers: u16) -> Acceptor {
+priv fn Acceptor.new(move fd: std.os.Fd, options: ServerOptions) -> Acceptor {
+    let workers = options.workers
+    let count = if options.max_connections_per_address == 0 { 0u64 } else { workers.to_u64() }
+    let addresses = std.sync.Mutex.new(Vec.filled<Option<AddressKey>>(count, .None))
     let slots = Vec.new_linear<HeadWait>()
     for _ in 0..workers.to_u64() {
         slots.push_linear(HeadWait { stopping: std.sync.WaitFlag.new(), wake: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), idle: std.sync.Mutex.new<Option<std.sys.Waker>>(.None) })
     }
-    Acceptor { socket: std.sync.Mutex.new<Option<std.os.Fd>>(.Some(move fd)), slots: move slots, since: Vec.zeroed_atomic_u64(workers.to_u64()) }
+    Acceptor {
+        addresses: move addresses,
+        socket: std.sync.Mutex.new<Option<std.os.Fd>>(.Some(move fd)),
+        slots: move slots,
+        since: Vec.zeroed_atomic_u64(workers.to_u64()),
+    }
 }
 
 // O_NONBLOCK belongs to the shared open file description. The host
@@ -213,11 +231,11 @@ priv fn Acceptor.adopt(move fd: std.os.Fd, options: ServerOptions, capacity: u64
     errdefer { std.sys.Net.close(move fd) ?? () }
     require_threads(listener_threads(options))?
     validate_limits(options, capacity)?
-    Acceptor.new(move fd, options.workers)
+    Acceptor.new(move fd, options)
 }
 
-priv fn prepare_listener(move inherited: Option<std.os.Fd>, options: ServerOptions, capacity: u64, grace_ms: u64) -> Acceptor needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
-    if grace_ms == 0 || grace_ms > MAX_TIMEOUT_MS {
+priv fn prepare_listener(move inherited: Option<std.os.Fd>, options: ServerOptions, capacity: u64, grace_ms: u64) -> Acceptor needs { std.sys.Net, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+    if grace_ms == 0 || grace_ms > MAX_TIMEOUT_MS || (options.max_connections_per_address != 0 && !PeerAddress.available()) {
         if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
         fail std.sys.io_of(std.os.EINVAL, "")
     }
@@ -227,10 +245,11 @@ priv fn prepare_listener(move inherited: Option<std.os.Fd>, options: ServerOptio
     let fd = bind_listener(options, capacity)?
     errdefer { std.sys.Net.close(move fd) ?? () }
     std.sys.Net.set_nonblocking(fd, true)?
-    Acceptor.new(move fd, options.workers)
+    Acceptor.new(move fd, options)
 }
 
-priv fn serve_gracefully<H: ?Discard + Handler + std.Shareable>(move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64, budget: view RequestBodyBudget) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+/// Like listen_with_addresses, with the same drain and cancellation policy as listen_gracefully.
+pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
     if !control.once.try_acquire(1) {
         if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
         fail std.sys.io_of(std.os.EINVAL, "")

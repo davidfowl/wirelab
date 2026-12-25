@@ -1,0 +1,35 @@
+namespace wire
+
+test "address quota groups IPv6 /64 and normalizes mapped IPv4" {
+    let a = address_key(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.parse("2001:db8:1:1234::1")?, 90))
+    let b = address_key(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.parse("2001:db8:1:1234:ffff::")?, 91))
+    let c = address_key(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.parse("2001:db8:1:1235::1")?, 90))
+    let mapped = address_key(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.parse("::ffff:127.0.0.1")?, 99))
+    assert mapped == address_key(std.sys.SocketAddr.localhost(80))
+    assert mapped != address_key(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.LOCALHOST, 80))
+    let peers = Vec.filled<Option<AddressKey>>(3, .None)
+    assert reserve_address(mut peers, 0, a, 1)
+    assert !reserve_address(mut peers, 1, b, 1)
+    assert peers[1] is .None
+    assert reserve_address(mut peers, 1, c, 1)
+    peers[0] = .None
+    assert reserve_address(mut peers, 2, b, 1)
+}
+
+@derive(Copy)
+priv struct AddressTestApp {}
+
+impl Handler for AddressTestApp {
+    fn handle(_app: AddressTestApp, _req: Request, mut _res: Response) {}
+}
+
+test "address quota requires a peer lookup at startup" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let options = ServerOptions { max_connections_per_address: 1, workers: 1 }
+        let control = Shutdown.new()
+        control.stop()
+        let result = try listen_gracefully(options, AddressTestApp {}, control, 1000)
+        assert result is .Err(error) && error.kind is .Invalid
+        assert !control.wait_bound()
+    }
+}

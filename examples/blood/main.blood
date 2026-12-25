@@ -29,6 +29,24 @@ impl wire.Handler for App {
     }
 }
 
+// Blood 0.0.19 exposes the remote socket address through POSIX only.
+// Ask for just getpeername and decode using the standard library.
+priv shareable extern service Posix {
+    fn getpeername(fd: i32, mut addr: std.os.SockAddrIn, mut len: std.os.SockLen) -> i32 fails { std.os.Errno } = "getpeername";
+}
+
+priv layer HostAddress: wire.PeerAddress needs { std.sys.Net, Posix } {
+    fn available() -> bool { std.os.target() is .Linux | .MacOs }
+    fn lookup(peer: std.os.Fd) -> Option<std.sys.SocketAddr> {
+        if std.sys.Net.native_fd(peer) is .None { return .None }
+        let address = std.os.sockaddr_in(0, 0)
+        let length = std.os.SockLen { len: 128 }
+        let _ = Posix.getpeername(peer.borrow().raw_fd(), mut address, mut length) catch { std.os.Errno { .. } => return .None }
+        let decoded = std.os.sockaddr_decode(address, length.len) catch { std.os.Errno { .. } => return .None }
+        .Some(decoded)
+    }
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
@@ -37,7 +55,20 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             let .Some(port) = wire.port_number(args[0]) else { return 2 }
             options.port = port
         }
-        wire.listen(options, App {})?
+        if args.len() > 1 {
+            options.max_connections_per_address = std.num.parse_u16(args[1]) catch {
+                std.Malformed { .. } => return 2,
+                std.Overflow {} => return 2,
+            }
+        }
+        if options.max_connections_per_address == 0 {
+            wire.listen(options, App {})?
+        } else {
+            provide { Posix, HostAddress } {
+                let budget = wire.RequestBodyBudget.new(options.max_buffered_body_bytes)
+                budget.listen_with_addresses(.None, options, App {})?
+            }
+        }
         0
     }
 }
