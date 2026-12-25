@@ -63,6 +63,10 @@ Start with an empty listener. Once the adapter can stop and restart it, exercise
 | `shutdown.writers.expire` | Same three pending writes. | Read nothing until all three writes have been interrupted and the host has stopped. |
 | `shutdown.mixed.expire` | Same three pending writes. | Read 2 then 3. Both must finish before expiry while 1 stays blocked. Only 1 is interrupted. |
 
+For numbered writers, `bodyBytes` and `reader_eof_ms` list the client's observations in connection order (1, 2, 3), even when the clients read in a different order. All times are milliseconds from the observer sending stop. A reader kept blocked until shutdown can report EOF well after the server finished writing or cancelled its write.
+
+If a reader expecting a complete body sees early EOF, the failure includes `writer`, `received_bytes`, `expected_bytes`, `grace_ms`, `draining_ms`, `resume_ms` and `eof_ms`. Compare the time the observer started reading with the grace period before attributing a short response to server cancellation. The observer cannot determine the instant of cancellation from EOF alone.
+
 Implement the following fixture behavior on top of the public server API. Return 200 for each successful response. Use fixed lengths except for the chunked stream.
 
 | Request | Adapter behavior |

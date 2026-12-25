@@ -154,6 +154,28 @@ One Linux loopback replay of `shutdown.mixed.expire` gave the following observat
 
 All three send queues were nonempty before stop and again after drain began in each numbered case. Queue sizes and prefix lengths depend on buffering and timing. They are observations, never expected constants. Two snapshots cannot prove continuous blockage. The temporary shared-lock control runs without queue sampling so the observer must detect serialization through the mixed response itself.
 
+### Did the server cancel a readable writer early?
+
+One [native Rattle run](https://github.com/davidfowl/http11/issues/97) at [7e32914](https://github.com/davidfowl/http11/commit/7e32914) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.
+
+The [portable observer](../conformance/README.md#graceful-shutdown-adapter) now records which writer fell short, when reading resumed and when the reader saw EOF. On Linux, trace only the local test adapter's shutdown calls to compare the client observations with the host's actions. Run the schedule alone. The tracer can change timing.
+
+```sh
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+python conformance/run.py --case shutdown.mixed.expire shutdown -- \
+  strace --kill-on-exit -f -qq -ttt -T -e trace=shutdown -o ../scratch/mixed.trace \
+  src/rattle/bazel-bin/handler_checks --shutdown
+```
+
+On this private listener the first `SHUT_RD` wakes acceptors just after the server starts its timer. The first `SHUT_RDWR` interrupts a remaining connection at expiry. Compare their timestamps **within the trace**. Client times start earlier, on the observer's monotonic clock. The two clocks have different origins. Do not apply the listener timestamp rule to inherited sockets.
+
+Ten unchanged replays passed. In ten more with the new observer, reader 2 saw EOF 31.6–67.6 ms after stop and reader 3 saw EOF 59.6–117.9 ms after stop. Both received 16 MiB in every run. The grace period remained 1,000 ms.
+
+Twenty more traced replays passed on the same shared Linux x86-64 host with a four-CPU quota. From listener shutdown to the first interrupted connection the trace intervals ranged from 999.336 to 1,011.790 ms. The listener syscall occurs **after** the server starts its timer. These intervals omit that initial delay and cannot establish sub-millisecond accuracy or rule out an intermittent failure.
+
+In a separate control we delayed the observer by 1.1 s immediately after sending the host's `wait` command. The trace showed the first interruption 1,002.8 ms after listener shutdown. Reader 2 resumed at 1,110.4 ms and saw EOF at 1,125.5 ms with 4,014,080 bytes. The schedule failed as required. This shows how a late reader can produce a short body even when the server waits for grace. The original failure remains unexplained.
+
 ## Does the existing Continue proof still hold?
 
 We reran [the compiled admission check](../lean/CallerIL.lean) after changing the lifetime of a request. A second compiler-generated entry into the region before the 100 write broke the previous proof. [The investigation](../docs/JOURNAL.md#117--a-cleanup-block-changed-the-compiled-proof) explains how changing the scope of reservation cleanup restored it. This check covers the transfer-coding decision on the path to Continue. The independent question of whether the exchange crossed the shutdown gate remains open at the compiled level.
