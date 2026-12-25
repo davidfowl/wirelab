@@ -61,7 +61,7 @@ def check(port, chunked, expect, abort):
         sock.sendall(start)
         if expect:
             response(r,100)
-        sock.sendall((b'%x;label="test"\r\n'%total if chunked else b"")+a)
+        sock.sendall((b'%x\r\n'%total if chunked else b"")+a)
         response(r,200)
         receive(r,a)
         if abort:

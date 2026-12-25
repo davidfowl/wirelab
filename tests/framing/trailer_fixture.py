@@ -17,7 +17,9 @@ def verify(wire,extended=False):
         assert wire==(b'3;x="a\\";\xff"\r\n\0\r\n\r\n11;f\r\n'+bytes(range(17))+b'\r\n0;z=""\r\n'+TRAILERS+b'\r\n')
     else:
         assert wire==(b'3\r\n\0\r\n\r\n11\r\n'+bytes(range(17))+b'\r\n0\r\n'+TRAILERS+b'\r\n')
-    for launch,port in DIRECT:
+    # A server refuses a chunk extension (spec/FRAMING.md), so the extended
+    # body is replayed to the clients only.
+    for launch,port in ([] if extended else DIRECT):
         with server(launch,port):
             for cut in range(len(wire)+1):
                 with socket.create_connection(('127.0.0.1',port),timeout=6) as s,s.makefile('rb') as r:

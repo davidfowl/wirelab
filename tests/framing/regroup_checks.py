@@ -15,7 +15,8 @@ def check(port):
             for length in (b'',b'Content-Length: 0\r\n',b'Content-Length: invalid\r\n'):
                 # One final chunked establishes a boundary. The application
                 # cannot decode the custom coding, so the server returns 501.
-                status=501 if pair==(EXT,CHUNK) and not length else 400
+                # Only on one line. A second Transfer-Encoding line is refused.
+                status=501 if pair==(EXT,CHUNK) and not length and len(lines)==1 else 400
                 head=POST+fields(lines)+length+b'Expect: 100-continue\r\n\r\n'
                 for cut in range(len(head)+1):
                     with socket.create_connection(('127.0.0.1',port),timeout=5) as s, s.makefile('rb') as r:

@@ -34,7 +34,7 @@ def check(port):
         request(port,lines,True)
     request(port,[b'deflate,trailers'],False,b'')
     request(port,[b'deflate,trailers'],False,CONN+b'Connection: x-TRACE\r\n')
-    request(port,[b','*7,b','*8+b'trailers'],True,framing=b'Transfer-Encoding: '+b','*16+b'chunked\r\n\r\n')
+    request(port,[b','*7,b','*8+b'trailers'],True,framing=b'Transfer-Encoding: chunked\r\n\r\n')
     request(port,[b','*8,b','*8+b'trailers'],None)
     bad=[b'chunked',b'CHUNKED;q=0',b'trailers;q=1',b'x;q=1;foo=y',b'x;Q=0;q=1',
          b'x;q =1',b'x;q= 1',b'x;p="unfinished',b'x;p="a"b',b'x;p',b'x;y=',b'x gzip']

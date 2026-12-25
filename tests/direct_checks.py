@@ -18,8 +18,8 @@ TE=b"Transfer-Encoding: chunked\r\n\r\n"
 def boundaries(port):
     data=b"a\x00\xff\r\n"
     cases=[
-        POST+b"Content-Length: 05, 5\r\n\r\n"+data,
-        POST+TE+b'5;key="a;\\"b"\r\n'+data+b"\r\n0;end\r\nX-End: yes\r\n\r\n",
+        POST+b"Content-Length: 05\r\n\r\n"+data,
+        POST+TE+b'5\r\n'+data+b"\r\n0\r\nX-End: yes\r\n\r\n",
     ]
     runs=0
     targets=[

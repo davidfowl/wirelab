@@ -12,7 +12,7 @@ START=b'POST /trailers HTTP/1.1\r\nHost: local.test\r\nX-Trace: before\r\n'
 OFFER=b'Connection: TE\r\nTE: trailers\r\n'
 FIELDS=b'X-Trace: a\r\nX-Other: hidden\r\nx-TRACE:\t\xffb \t\r\n'
 TAGS=b'x-trace:a\r\nx-trace:\xffb\r\n'
-PREFIX=b'5\r\n'+PAYLOAD+b'\r\n0;fin\r\n'
+PREFIX=b'5\r\n'+PAYLOAD+b'\r\n0\r\n'
 BAD=[b'Host: x',b'Content-Length: 0',b'Connection: close',b'Transfer-Encoding: chunked',
      b'Upgrade: x',b'TE: trailers',b'Trailer: X',b'Expect: 100-continue',b'Authorization: test',
      b'Proxy-Authorization: test',b'Content-Type: x',b'Content-Encoding: x',b' folded',b'NoColon']

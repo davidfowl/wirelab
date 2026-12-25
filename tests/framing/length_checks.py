@@ -46,13 +46,14 @@ def check_pipeline_gate(port):
     print(port,"preserved header-like payload and rejected signed next length in both pipelines")
 
 def check_lengths(port):
-    # Acceptance of equal repeats is an explicit per-stack observation.
+    # Our three servers refuse any repeated length (spec/FRAMING.md). The
+    # older comparison fixture on 18091 still takes two equal lines.
     cases = [
         (["0"], b"", 200),
         (["3"], b"abc", 200),
         (["0003"], b"abc", 200),
-        (["3, 3"], b"abc", 200 if port in (18092,18094,18095) else 400),
-        (["3","3"], b"abc", 400 if port == 18090 else 200),
+        (["3, 3"], b"abc", 400),
+        (["3","3"], b"abc", 200 if port == 18091 else 400),
         (["3","4"], b"abc", 400),
         (["3,4"], b"abc", 400),
         (["+3"], b"abc", 400),

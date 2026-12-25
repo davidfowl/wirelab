@@ -4,7 +4,9 @@ from http.client import parse_headers
 from tests.direct_checks import DIRECT, POST, NEXT, TE, server
 
 def encoded(charge):
-    line=b"1;k="+b"x"*(charge-8)
+    # Leading zeros fill the size line. A server refuses a chunk extension
+    # (spec/FRAMING.md), so zeros are the only padding a request has left.
+    line=b"0"*(charge-5)+b"1"
     assert len(line)+4==charge
     return line+b"\r\nz\r\n"
 
