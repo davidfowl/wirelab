@@ -216,6 +216,12 @@ if (args is ["client"])
     return;
 }
 
+if (args is ["read-publication"])
+{
+    await ReadPublicationChecks.Check();
+    return;
+}
+
 if (args is ["request-deadline"])
 {
     try { await RequestDeadlineChecks.Check(); }
