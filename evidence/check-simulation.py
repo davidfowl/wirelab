@@ -30,7 +30,7 @@ CHANGES = {
     "never wake a reader that waits for the upload to end": ("src/csharp/HttpRequestBody.cs", "            pending?.TrySetResult();\n", "", "still open eight minutes"),
     "send Early Hints to HTTP/1.0": (APPLICATION, "if (!legacyPeer)", "if (true)",
         "hints for HTTP/1.0"),
-    "never send Early Hints": (APPLICATION, "if (!legacyPeer)", "if (false)", "hints for HTTP/1.1"),
+    "never send Early Hints": (APPLICATION, "                        SerializeHints(response);\n", "", "hints for HTTP/1.1"),
     "never time a handler": (APPLICATION, "                lifetime.CancelAfter(options.HandlerTimeout);\n", "", "was cancelled after"),
     "never time a write": ("src/csharp/HttpResponseBody.cs", "        lifetime.CancelAfter(limit);\n", "", "a blocked reply was abandoned after"),
     "answer a request line before its fields arrive": (SERVER, "                var line = await RequestLine(true);\n",
@@ -73,6 +73,7 @@ def run(change):
     return f"caught {change}: {done.stderr.strip().splitlines()[0][:200]}"
 
 
-with ThreadPoolExecutor(2) as pool:
-    for line in pool.map(run, CHANGES):
-        print(line, flush=True)
+if __name__ == "__main__":
+    with ThreadPoolExecutor(2) as pool:
+        for line in pool.map(run, CHANGES):
+            print(line, flush=True)
