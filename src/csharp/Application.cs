@@ -10,7 +10,7 @@ sealed partial class Wire
 {
     // Hosted connections already have validated options. Only callers
     // without server settings need defaults for shared wire operations.
-    readonly ServerOptions options = settings ?? new();
+    readonly ServerOptions options = settings;
     readonly CancellationToken draining = stopping;
 
     internal static async Task RunAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
