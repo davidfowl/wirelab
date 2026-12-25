@@ -120,10 +120,37 @@ def replay(root):
         raise SystemExit("Failures or incomplete observations retained in " + ", ".join(missed))
 
 
+def saved(path):
+    """Check arithmetic in the published extracts. Full history needs --replay."""
+    records = []
+    with path.open() as file:
+        for line, (name, _, case) in zip(file, schedule(), strict=True):
+            row = json.loads(line)
+            if row["name"] != name or row["failed"] != len(row["misses"]):
+                raise ValueError("incomplete results")
+            if row["replies"] + row["failed"] + row["unattempted"] != progress.SLOTS * (progress.ROUNDS + 1):
+                raise ValueError("wrong total")
+            for miss in row["misses"]:
+                if "worker" not in miss:
+                    if miss["observation"] != "unknown":
+                        raise ValueError("missing worker observation")
+                    continue
+                t = miss["worker"]
+                if not progress.CASES[case][1] or any(t[k] != miss[k] for k in ("index", "number")):
+                    raise ValueError("wrong worker record")
+                if progress.order(t) != miss["observation"] or any(miss[k] != v for k, v in split_wait(t).items()):
+                    raise ValueError("inconsistent interval")
+                records.append(t)
+    return records
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("enable assertions")
-    # The small saved control is sufficient to run the proof without a live server.
-    control_row = control.replay(Path(__file__).parent / "fixture")
+    here = Path(__file__).parent
+    control_row = control.replay(here / "fixture")
     print(split_wait(control_row))
-    print("Lean checked", prove([control_row]), "controlled interval")
+    selected = [control_row]
+    for name in ("placements", "repeat"):
+        selected.extend(saved(here / "results" / (name + ".jsonl")))
+    print("Lean checked", prove(selected), "intervals including the controlled case")

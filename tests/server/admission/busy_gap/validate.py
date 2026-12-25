@@ -56,11 +56,16 @@ def failure(trace, rows, failure):
     except (AssertionError, IndexError, KeyError) as error:
         raise ValueError("incomplete busy EOF observation") from error
     own = [e for e in rows if e.port == result["port"]]
-    for name in ("respond", "replied"):
-        if sum(e.name == name for e in own) != result["number"]:
-            raise ValueError("dispatch count disagrees with verified replies")
+    final_wait(own, result["mark"], result["number"])
     timeline.ordered(*(result[k] for k in ("replied", "mark", "poll", "candidate", "decision_ns",
                                            "read_cancel", "shutdown", "close", "release")))
-    if any(e.name in ("idle", "resume") and e.ns > result["mark"] for e in own):
-        raise ValueError("selected wait changed during retirement")
     return result
+
+
+def final_wait(own, mark, completed):
+    """Required even when the selection is the altered early-timer control."""
+    for name in ("respond", "replied"):
+        if sum(e.name == name for e in own) != completed:
+            raise ValueError("dispatch count disagrees with verified replies")
+    if any(e.name in ("idle", "resume") and e.ns > mark for e in own):
+        raise ValueError("selected wait changed during retirement")

@@ -11,6 +11,7 @@ from tests.interop import server
 from tests.library import busy_timeline as timeline, idle_slots
 from tests.library.outcomes import free_port
 from tests.server.admission import busy_probe
+from tests.server.admission.busy_gap.validate import final_wait
 
 MS = timeline.MS
 PAUSE = idle_slots.BUSY_PAUSE_MS * MS
@@ -115,6 +116,9 @@ def check(folder, case):
     names = ("candidate", "retire", "read_cancel", "shutdown", "close", "release")
     candidate = timeline.one(own, "candidate")
     mark, = [r for r in own if r.name == "idle" and r.value == candidate.value]
+    final_wait(own, mark.ns, 1)
+    if len(client["replies"]) != 1 or trace["first"]["index"] != 0 or trace["first"]["number"] != 1:
+        raise ValueError("wrong failed exchange")
     poll = max(r.ns for r in rows if r.name == "queued" and r.slot == -1 and r.port == 0 and r.ns <= candidate.ns)
     timeline.ordered(timing["start"], poll)
     timeline.ordered(previous["replied"], mark.ns, poll, *(timeline.one(own, name).ns for name in names), accepted.ns)

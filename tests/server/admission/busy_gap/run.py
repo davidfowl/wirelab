@@ -25,6 +25,8 @@ def schedule():
 
 
 def capture(root, client, other):
+    if time.get_clock_info("monotonic").implementation != "clock_gettime(CLOCK_MONOTONIC)":
+        raise RuntimeError("need the Linux monotonic clock shared with the .NET probe")
     original = os.sched_getaffinity(0)
     if client == other or not {client, other} <= original:
         raise ValueError("choose two distinct CPUs from the current affinity mask")
