@@ -1,0 +1,150 @@
+namespace live
+
+priv struct Latest {
+    version: u64 = 0,
+    data: std.bytes.Bytes = std.bytes.Bytes.new(),
+    changed: std.sync.Shared<std.sync.WaitFlag> = std.sync.Shared.new(std.sync.WaitFlag.new()),
+}
+
+priv struct Feed {
+    latest: std.sync.Mutex<Latest> = std.sync.Mutex.new(Latest {}),
+    stopping: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    event_ns: u64,
+    poll_ns: u64,
+}
+
+priv fn publish(mut state: Latest, data: [u8]) {
+    state.data.clear()
+    state.data.push_bytes(data)
+    state.version += 1
+    let prior = std.mem.replace(mut state.changed, std.sync.Shared.new(std.sync.WaitFlag.new()))
+    prior.with { flag => flag.notify_all() }
+    std.sync.Shared.release(move prior)
+}
+
+priv fn poll(app: Feed, req: wire.Request, mut res: wire.Response) {
+    let target = req.target
+    if target.len() <= 12 || (target.to_str_range(0, 12) ?? "") != "/poll?after=" {
+        res.status = 400
+        return
+    }
+    let digits = target.to_str_range(12, target.len()) ?? ""
+    let cursor: Option<u64> = try std.num.parse_u64(digits)
+    let .Some(after) = cursor else { res.status = 400; return }
+    // Take a reference before checking the version. A racing publisher
+    // either updates the snapshot first or signals this particular flag.
+    let changed = app.latest.with { m => m.changed.share() }
+    defer { std.sync.Shared.release(move changed) }
+    if (app.latest.with { m => m.version <= after }) {
+        let _ = changed.with { flag => flag.wait_cancel(.Some(app.poll_ns)) }
+    }
+    app.latest.with { m =>
+        if m.version > after { res.body.push_bytes(m.data.view_of()) }
+        else { res.status = 204 }
+    }
+}
+
+impl wire.Handler for Feed {
+    fn handle(app: Feed, req: wire.Request, mut res: wire.Response) {
+        let path = req.path.view_of()
+        if std.bytes.eq(req.method.view_of(), b"GET") {
+            if std.bytes.eq(path, b"/events") {
+                let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                field.name.push_str("Content-Type")
+                field.value.push_str("text/event-stream")
+                res.headers.push(move field)
+                res.stream = .Some(wire.Stream {})
+            } else if std.bytes.eq(path, b"/poll") {
+                poll(app, req, mut res)
+            } else if std.bytes.eq(path, b"/upgrade") && req.upgrade_protocol is .Some(_) {
+                res.accept_upgrade()
+            } else { res.status = 404 }
+        } else if std.bytes.eq(req.method.view_of(), b"POST") && std.bytes.eq(path, b"/message") {
+            app.latest.with { m => publish(mut m, req.body.view_of()) }
+            res.status = 204
+        } else { res.status = 404 }
+    }
+
+    fn produce(app: Feed, _req: wire.Request, write: [u8] -> bool) -> bool {
+        let event = std.bytes.Bytes.new()
+        let i: u64 = 0
+        loop {
+            event.clear()
+            event.push_str("data: $i\n\n")
+            if !write(event.view_of()) { return false }
+            if app.stopping.wait_cancel(.Some(app.event_ns)) { return true }
+            i += 1
+        }
+    }
+
+    fn stream_request(_app: Feed, req: wire.Request) -> bool {
+        std.bytes.eq(req.path.view_of(), b"/duplex") && std.bytes.eq(req.method.view_of(), b"POST")
+    }
+
+    fn handle_stream(_app: Feed, _req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        _read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        res.duplex()
+    }
+
+    fn produce_duplex(_app: Feed, _req: wire.Request,
+        transfer: (mut std.bytes.Bytes, wire.DuplexAction, [u8]) -> wire.DuplexStep) -> bool {
+        let data = std.bytes.Bytes.new()
+        let unused = std.bytes.Bytes.new()
+        loop {
+            data.clear()
+            match transfer(mut data, .Read(8192), b"") {
+                .Data(_) => {
+                    if !(transfer(mut unused, .Write, data.view_of()) is .Sent) { return false }
+                },
+                .End(_) => { return true },
+                _ => { return false },
+            }
+        }
+    }
+
+    fn handoff(_app: Feed, _req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>,
+        write: [u8] -> bool) -> bool {
+        let data = std.bytes.Bytes.new()
+        loop {
+            data.clear()
+            let .Some(n) = read(mut data, 8192) else { return false }
+            if n == 0 { return true }
+            if !write(data.view_of()) { return false }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 5 { return 2 }
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        let .Some(workers) = wire.port_number(args[1]) else { return 2 }
+        let n = args.map { a => std.num.parse_u64(a) ?? 0 }
+        for i in 2..5 { if n[i] == 0 || n[i] > 86400000 { return 2 } }
+        let options = wire.ServerOptions { port, workers, max_body_bytes: 8192,
+            allow_duplex: true, upgrade_protocol: .Some("echo") }
+        let app = Feed { event_ns: n[2] * 1000000, poll_ns: n[3] * 1000000 }
+        defer {
+            let state = std.sync.Mutex.into_inner(move app.latest)
+            std.sync.Shared.release(move state.changed)
+        }
+        let control = wire.Shutdown.new()
+        scope {
+            let server = fork { try wire.listen_gracefully(options, app, control, n[4]) }
+            if control.wait_bound() {
+                std.sys.Stdio.write_out("ready\n") ?? ()
+                let input = std.bytes.Bytes.new()
+                let _ = std.sys.Stdio.read_in(mut input) ?? 0
+                app.stopping.notify_all()
+                app.latest.with { m => m.changed.with { flag => flag.notify_all() } }
+                control.stop()
+            }
+            let outcome = std.tasks.Task.join_ok(move server)
+            let .Ok(status) = outcome else { return 1 }
+            let result = if status is .Drained { "Drained" } else { "TimedOut" }
+            std.sys.Stdio.write_out("stopped $result\n") ?? ()
+            0
+        }
+    }
+}
