@@ -6,7 +6,7 @@ from pathlib import Path
 from tests.server.admission.probe import HERE, ROOT, instrument
 
 
-def build(work: Path) -> Path:
+def build(work: Path, *, short_timer=False) -> Path:
     work = work.resolve()
     app, lib = work / "examples/csharp", work / "src/csharp"
     shutil.copy(ROOT / "global.json", work)
@@ -27,7 +27,10 @@ var options = new ServerOptions"""),
     clock = "static long Now(TimeProvider clock) => clock.GetTimestamp() / (clock.TimestampFrequency / 1000);"
     interval = "const int IntervalMs = 100;"
     instrument(lib / "IdleSlots.cs", [
-        (clock, clock), (interval, interval),
+        (clock, clock),
+        # #120. Only the negative control changes the interval. The
+        # observer and its 100-tick rule are identical for both builds.
+        (interval, "const int IntervalMs = 10;" if short_timer else interval),
         ("internal Socket? Peer;", "internal Socket? Peer;\n        internal BusyTrace Trace = null!;"),
         ("Volatile.Write(ref since, Now(clock));", """if (clock != TimeProvider.System) throw new InvalidOperationException("Unexpected clock");
             long ns = clock.GetTimestamp();

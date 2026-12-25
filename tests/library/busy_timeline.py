@@ -133,6 +133,10 @@ def connection(rows, capacity):
     return accepted
 
 
+class EarlyRetirement(ValueError):
+    """An otherwise consistent selection missed the 100-tick floor."""
+
+
 def decision(rows, polls):
     candidate = one(rows, "candidate")
     cas, = [e for e in rows if e.name in ("reject", "retire")]
@@ -141,8 +145,8 @@ def decision(rows, polls):
     poll = max(p for p in polls if p <= candidate.ns)
     ordered(mark.ns, poll, candidate.ns, cas.ns)
     if not mark.ns // MS == mark.value == cas.value or not (
-            max(poll // MS, mark.value + clients.IDLE_MS) <= scan <= candidate.ns // MS):
-        raise ValueError("ineligible stamp or clock mismatch")
+            poll // MS <= scan <= candidate.ns // MS):
+        raise ValueError("inconsistent stamp or scan")
     if (cas.extra == cas.value) != (cas.name == "retire"):
         raise ValueError("decision disagrees with CompareExchange")
     # A successful exchange requires the selected mark to be current.
@@ -150,6 +154,8 @@ def decision(rows, polls):
     if cas.name == "retire" and any(
             e.name in ("resume", "idle") and mark.ns < e.ns < candidate.ns for e in rows):
         raise ValueError("selected idle interval already ended")
+    if scan - mark.value < clients.IDLE_MS:
+        raise EarlyRetirement(f"{cas.name} after {scan - mark.value} whole ticks")
     return mark, poll, candidate, cas
 
 
