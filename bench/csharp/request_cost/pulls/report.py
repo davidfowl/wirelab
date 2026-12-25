@@ -86,7 +86,7 @@ def summarize(rows, pulls, tier, last):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, nargs="?", default=HERE)
+    parser.add_argument("directory", type=Path, nargs="?", default=Path(__file__).resolve().parent)
     directory = parser.parse_args().directory
     pulls = read_counts(directory / "counts.csv")
     rows = list(intervals(directory / "samples.csv"))
