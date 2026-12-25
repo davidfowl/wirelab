@@ -53,7 +53,7 @@ def with_listener(name, source):
 def build(name, folder, source, *, legacy=False):
     """Build the rollout server on the library in `source`, a directory."""
     (folder / "src").mkdir(parents=True)
-    shutil.copytree(source, folder / SOURCE[name], ignore=shutil.ignore_patterns("bin", "obj", "wire"))
+    shutil.copytree(source, folder / SOURCE[name], ignore=shutil.ignore_patterns("bin", "obj", "wire", ".blood"))
     here = folder / "bench/rollout" / PROGRAM[name]
     shutil.copytree(HERE / PROGRAM[name], here, ignore=shutil.ignore_patterns("bin", "obj", "rollout", ".blood"))
     if legacy:
@@ -87,7 +87,8 @@ class Traffic:
         self.last_reply = dict.fromkeys("on", 0.0)
         self.replies = dict.fromkeys("on", 0)
         self.closed = dict.fromkeys(("GET", "POST"), 0)
-        self.wrong, self.refused, self.answered = [], [], []
+        self.wrong, self.connect_failures, self.answered = [], [], []
+        self.refusals = 0
 
     async def client(self, seed):
         pick, reader, writer = random.Random(seed), None, None
@@ -102,8 +103,10 @@ class Traffic:
                     self.connections += 1
                     if in_gap:
                         self.gap_connections += 1
-                except OSError:
-                    self.refused.append(time.monotonic())
+                except OSError as error:
+                    self.connect_failures.append(time.monotonic())
+                    if isinstance(error, ConnectionRefusedError):
+                        self.refusals += 1
                     await asyncio.sleep(.002)
                     continue
             mark, kind = b"?%d-" % pick.getrandbits(50), pick.random()
@@ -165,11 +168,12 @@ class Traffic:
 
 def account(row, traffic, ran, previous):
     """Partition bind-only failures at row boundaries, including time between swaps."""
-    now = dict(traffic.closed, errors=len(traffic.refused))
+    now = dict(traffic.closed, errors=len(traffic.connect_failures), refused=traffic.refusals)
     previous = previous or dict.fromkeys(now, 0)
     row.update(get_unanswered=now["GET"] - previous["GET"],
                post_unanswered=now["POST"] - previous["POST"],
                connect_errors=now["errors"] - previous["errors"],
+               refused_connections=now["refused"] - previous["refused"],
                connections=traffic.connections, fresh_unanswered=traffic.fresh_unanswered,
                wrong_replies=len(traffic.wrong),
                old_handlers=ran["o"], new_handlers=ran["n"],
@@ -260,6 +264,10 @@ async def exercise(name, commands, swaps, note, port, listener):
         clients = [asyncio.create_task(traffic.client(seed)) for seed in range(CLIENTS)]
         for swap in range(swaps):
             await asyncio.sleep(PAUSE)
+            # An open port or a queued readiness check alone cannot
+            # establish that the original generation served real work.
+            if swap == 0 and traffic.replies[who] <= int(listener is not None):
+                missed.append("no ordinary reply from the initial process")
             closed, begin = dict(traffic.closed), time.monotonic()
             traffic.expected = None
             result = await stop(server, who)
@@ -281,7 +289,7 @@ async def exercise(name, commands, swaps, note, port, listener):
             if ran[gone] != traffic.replies[gone]:
                 missed.append(f"swap {swap}: {gone} ran {ran[gone]} requests, clients have {traffic.replies[gone]} replies")
             traffic.expected = who
-            gap = [moment for moment in traffic.refused if moment >= begin]
+            gap = [moment for moment in traffic.connect_failures if moment >= begin]
             after = [moment for moment, by in traffic.answered if moment > stopped and by == who]
             first_ms = round((after[0] - stopped) * 1000, 1) if after else None
             rows.append({"server": name, "swap": swap, "to": {"o": "old", "n": "new"}[who], "stop_ms": round((stopped - begin) * 1000, 1),
@@ -312,9 +320,10 @@ async def exercise(name, commands, swaps, note, port, listener):
         if listener:
             # Include any final in-flight requests in the cumulative counts.
             rows[-1].update(old_replies=traffic.replies["o"], new_replies=traffic.replies["n"],
-                            connections=traffic.connections, fresh_unanswered=traffic.fresh_unanswered)
-            if traffic.refused:
-                missed.append(f"{len(traffic.refused)} connection attempts failed")
+                            refused_connections=now["refused"] - previous["refused"],
+               connections=traffic.connections, fresh_unanswered=traffic.fresh_unanswered)
+            if traffic.connect_failures:
+                missed.append(f"{len(traffic.connect_failures)} connection attempts failed")
         else:
             rows[-1]["final_stop_result"] = result
             account(rows[-1], traffic, ran, previous)

@@ -90,6 +90,10 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         _, missed = await self.replay(("Drained 0", "Drained 1", "Drained 3"))
         self.assertTrue(any("swap 0" in msg and " requests, clients have " in msg for msg in missed), missed)
 
+    async def test_zero_calls_and_zero_replies_is_not_a_working_baseline(self):
+        _, missed = await self.replay(("Drained 0", "Drained 1", "Drained 2"), labels=[None, "n", "o"])
+        self.assertIn("no ordinary reply from the initial process", missed)
+
     async def test_terminal_stop_undercount(self):
         _, missed = await self.replay(("Drained 1", "Drained 1", "Drained 1"))
         self.assertTrue(any("at the end" in msg and " requests, clients have " in msg for msg in missed), missed)
@@ -121,6 +125,25 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(missed, [])
         self.assertEqual([r["fresh_unanswered"] for r in rows], [0, 1])
         self.assertEqual([r["get_unanswered"] + r["post_unanswered"] for r in rows], [0, 1])
+
+    async def test_refusals_are_a_subset_of_connect_errors(self):
+        traffic = run.Traffic(0)
+        errors = iter((ConnectionRefusedError(), TimeoutError()))
+
+        async def connect(host, port):
+            error = next(errors)
+            if isinstance(error, TimeoutError):
+                traffic.running = False
+            raise error
+
+        with patch.object(run.asyncio, "open_connection", connect):
+            await traffic.client(1)
+        first, second = {}, {}
+        ran = {"o": 0, "n": 0}
+        baseline = run.account(first, traffic, ran, None)
+        run.account(second, traffic, ran, baseline)
+        self.assertEqual((first["connect_errors"], first["refused_connections"]), (2, 1))
+        self.assertEqual((second["connect_errors"], second["refused_connections"]), (0, 0))
 
     def test_final_recount_includes_the_already_stopped_build(self):
         traffic = run.Traffic(0)
