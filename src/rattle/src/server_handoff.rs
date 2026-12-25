@@ -2,7 +2,7 @@
 //! the only reader, including any bytes after the HTTP head.
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
-use crate::{date, message, phase, policy, target, Response, ServerOptions, TimedRead};
+use crate::{date, message, phase, policy, target, ExchangeOutcome, Response, ServerOptions, TimedRead};
 use std::io::{self, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -122,46 +122,72 @@ impl Response {
 struct Channel<'a, T> {
     reader: &'a mut BufReader<T>,
     budget: phase::Budget,
+    broken: bool,
 }
 
 impl<T: ServerTransport> ServerHandoff for Channel<'_, T> {}
 
+impl<T: ServerTransport> Channel<'_, T> {
+    // A callback may catch an I/O error and return success. Remember a
+    // transport failure even if the callback later outlives its budget.
+    // Interrupted is retryable. Only the shared clock establishes expiry.
+    fn transfer<R>(&mut self, op: impl FnOnce(&mut BufReader<T>, Duration) -> io::Result<R>)
+        -> io::Result<R> {
+        let left = self.budget.wait()?;
+        match op(self.reader, left) {
+            Ok(value) => {
+                self.budget.wait()?;
+                Ok(value)
+            }
+            Err(error) => {
+                if error.kind() != io::ErrorKind::Interrupted && self.budget.remaining() != 0 {
+                    self.broken = true;
+                }
+                Err(error)
+            }
+        }
+    }
+}
+
 impl<T: ServerTransport> Read for Channel<'_, T> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         if bytes.is_empty() { return Ok(0); }
-        let left = self.budget.wait()?;
-        if self.reader.buffer().is_empty() { self.reader.get_ref().read_timeout(left)?; }
-        let count = self.reader.read(bytes)?;
-        self.budget.wait()?;
-        Ok(count)
+        self.transfer(|reader, left| {
+            if reader.buffer().is_empty() { reader.get_ref().read_timeout(left)?; }
+            reader.read(bytes)
+        })
     }
 }
 
 impl<T: ServerTransport> Write for Channel<'_, T> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.reader.get_ref().write_timeout(self.budget.wait()?)?;
-        let count = self.reader.get_mut().write(bytes)?;
-        self.budget.wait()?;
+        let count = self.transfer(|reader, left| {
+            reader.get_ref().write_timeout(left)?;
+            reader.get_mut().write(bytes)
+        })?;
+        // write_all turns this into WriteZero outside our wrapper.
+        // A zero read is normal EOF for the protocol owner.
+        if count == 0 && !bytes.is_empty() { self.broken = true; }
         Ok(count)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.reader.get_mut().flush_with_timeout(self.budget.wait()?)?;
-        self.budget.wait()?;
-        Ok(())
+        self.transfer(|reader, left| reader.get_mut().flush_with_timeout(left))
     }
 }
 
 impl Switch {
     pub(super) fn run<T: ServerTransport>(self, reader: &mut BufReader<T>, head: &[u8], timeout: Duration)
-        -> io::Result<()> {
+        -> Result<(), ExchangeOutcome> {
         // A failed write or flush may already have sent bytes. No HTTP
         // recovery or subsequent dispatch is possible from this point.
-        let mut channel = Channel { reader, budget: phase::Budget::start(timeout) };
-        channel.write_all(head)?;
-        channel.flush()?;
-        (self.owner)(&mut channel)?;
-        channel.budget.wait()?;
-        Ok(())
+        let mut channel = Channel { reader, budget: phase::Budget::start(timeout), broken: false };
+        let result = match channel.write_all(head).and_then(|_| channel.flush()) {
+            Ok(()) => (self.owner)(&mut channel).map_err(|_| ExchangeOutcome::ApplicationFailed),
+            Err(_) => Err(ExchangeOutcome::TransportFailed),
+        };
+        if channel.broken { return Err(ExchangeOutcome::TransportFailed); }
+        if channel.budget.remaining() == 0 { return Err(ExchangeOutcome::HandoffTimeout); }
+        result
     }
 }
