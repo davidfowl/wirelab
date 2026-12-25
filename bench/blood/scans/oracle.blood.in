@@ -1,0 +1,19 @@
+test "path scan agrees with the original scalar component" {
+    let input = std.bytes.Bytes.new()
+    for size in 0..132 {
+        input.resize(size, 97)
+        assert component(input.view_of(), true)
+        for offset in 0..size {
+            input.truncate(offset)
+            for byte in 0..256 {
+                input.push_byte(byte.to_u8())
+                input.resize(size, 97)
+                let d = input.view_of()
+                assert component(d, true) == scalar_component(d, true)
+                assert component(d, false) == scalar_component(d, false)
+                input.truncate(offset)
+            }
+            input.resize(size, 97)
+        }
+    }
+}
