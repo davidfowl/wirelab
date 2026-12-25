@@ -2156,3 +2156,11 @@ We asked Blood for 258 workers and 254 clients were served. The other four conne
 The listener now asks the runtime for its limit and [refuses a larger count](../src/blood/README.md#how-many-workers-can-i-ask-for) before it binds the port. We first left one thread for the host. The test then served 11 clients of 13, because the host was running tasks of its own. Leaving a quarter, as Blood's own HTTP server does, worked.
 
 [The check](../evidence/check-blood-threads.py) lowers the real process limit, fills every allowed worker with an open connection, and then asks for a stop.
+
+## 185 · Who noticed that the slot was gone?
+
+We were testing whether a load test could catch a leak, so we made the C# library keep some memory for every connection. The load test caught it. The server also printed an `OutOfMemoryException` when we stopped it, from an upload that had failed much earlier.
+
+A slot handled broken sockets and deadlines. Any other error ended the slot itself. The rest kept serving, and nothing reported the loss until shutdown. The unaltered library did the same. With a small heap and eight slots, two bursts of eight uploads took the whole server down.
+
+Now an error costs [only its own connection](../src/csharp/Http11/README.md#what-if-the-server-itself-fails-on-a-connection), and the host can ask to hear about it. [The check](../evidence/check-slot-loss.py) runs more connections out of memory than there are slots, then requires every slot to answer.
