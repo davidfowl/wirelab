@@ -63,3 +63,25 @@ class Timing(unittest.TestCase):
         del settings["builds"]["sleep_return.so"]
         with self.assertRaisesRegex(ValueError, "build identity"):
             metadata(settings)
+
+    def test_impossible_sleep_percentiles(self):
+        for value in (98.451, float("nan"), float("inf")):
+            row = next(r for r in map(json.loads, (HERE / "first.jsonl").read_text().splitlines())
+                       if r["name"] == "1-ordinary-python")
+            row["sleep_ms"]["99"] = value
+            with self.assertRaises(ValueError):
+                validate(row, row["name"])
+
+    def test_native_count_requires_overshoot(self):
+        row = next(r for r in map(json.loads, (HERE / "first.jsonl").read_text().splitlines())
+                   if r["name"] == "3-ordinary-native")
+        row["kinds"].update(after=1, native=117)
+        with self.assertRaises(ValueError):
+            validate(row, row["name"])
+
+    def test_retained_eof(self):
+        from .summary import report
+        rows = list(map(json.loads, (HERE / "first.jsonl").read_text().splitlines()))
+        next(r for r in rows if r["misses"])["misses"][0]["error"] = "timeout"
+        with self.assertRaisesRegex(ValueError, "EOF"):
+            report(rows)

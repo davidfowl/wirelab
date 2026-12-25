@@ -2,7 +2,7 @@
 
 # Where did the 30 ms sleep spend its time?
 
-In the instrumented whole-GET runs, **520 of 530 sleep intervals of at least 100 ms crossed that threshold after the native marker**. Both instrumented requests that encountered EOF followed such intervals. A timestamp in C lets us separate the portion through the sleep call from time spent returning to the Python driver. It does not identify when the kernel made the thread runnable or when the server retired a connection.
+In the first two instrumented whole-GET captures, **520 of 530 sleep intervals of at least 100 ms crossed that threshold after the native marker**. Both instrumented requests that encountered EOF followed such intervals. A timestamp in C lets us separate the portion through the sleep call from time spent returning to the Python driver. It does not identify when the kernel made the thread runnable or when the server retired a connection.
 
 ## Follow the two losses
 
@@ -38,7 +38,7 @@ There are three exclusive ways a measured sleep can reach 100 ms. First test the
 
 ## Did the observation change the workload?
 
-Each capture comprises four pairs per write pattern. Both reader orders occur twice per pattern. Every launch uses a new process. Counts are sums. Rates and p99 values are medians of four launch values. Rates use verified incumbent replies per meter window including all intentional pauses. Split reply timing starts at the suffix. The application receives no private timing hooks in its request path.
+Each capture comprises four pairs per write pattern. Both sleep orders occur twice per pattern. Every launch uses a new process. Counts are sums. Rates and p99 values are medians of four launch values. Rates use verified incumbent replies per meter window including all intentional pauses. Split reply timing starts at the suffix. The application receives no private timing hooks in its request path.
 
 | Capture | Pattern | Sleep | Verified | EOF | Unattempted | Replies/s | p99 sleep / reply ms | Client / server CPU ms | Allocated / peak RSS MB |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -70,6 +70,36 @@ python tools/netns.py python -m "$pkg.run" --keep "$work/pairs" --cpus 2 4
 python -m "$pkg.run" --replay "$work/pairs" > "$work/result.jsonl"
 ```
 
-Choose distinct CPUs in the allowed affinity mask. If namespaces are unavailable, coordinate exclusive use of port 18096 and omit the launcher. Keep a fresh directory per capture. Raw replay reports losses with exit 1. Both saved histories have losses. [Summary validation](summary.py) checks the retained examples and counts, and accepts a faithful record of failure. The two JSONL files cannot reconstruct every raw timestamp.
+Choose distinct CPUs in the allowed affinity mask. If namespaces are unavailable, coordinate exclusive use of port 18096 and omit the launcher. Keep a fresh directory per capture. Raw replay reports losses with exit 1. Both saved histories have losses. [Summary validation](summary.py) checks the retained examples and counts, and accepts a faithful record of failure. The saved JSONL files cannot reconstruct every raw timestamp.
 
 At 99ca0ff reviewer `native` reproduced both raw replays and the build metadata in a detached checkout. The reviewer showed that a summary could claim zero long Python sleeps while retaining a 382 ms sleep for a failed attempt. Validation now compares retained failures and percentile ranks to the counts, requires all five hash fields and compares the four common build identities across captures. These checks cannot authenticate the original binaries or recover unretained samples. Both raw replays still match the saved JSONL files byte for byte.
+
+## A loss after a short sleep
+
+A [third capture](integration.jsonl) on 9454157 retained eight EOFs. In
+`3-ordinary-native`, client 18 lost follow-up 28 only 30.193 ms after the
+previous send. Its sleep took 30.031 ms and the pause after verifying the
+previous reply took 30.033 ms. The other three instrumented losses followed
+sleeps of 361–369 ms that crossed 100 ms after the marker. A long client
+sleep cannot account for every loss. There is no timestamp for the server's
+idle decision in these runs.
+
+| Whole GETs | Verified | EOF | Unattempted | Median client / server CPU ms | Median p99 sleep / reply ms |
+|---|---:|---:|---:|---:|---:|
+| Python | 20,956 | 4 | 32 | 1,029 / 762 | 146.03 / 24.92 |
+| C marker | 20,937 | 4 | 51 | 1,225 / 910 | 240.93 / 49.31 |
+
+Of 321 long instrumented whole-GET sleeps, 16 crossed from C entry,
+one needed the entry delay and 304 needed time after the marker. All
+41,984 split requests and 16 waiters completed. The waiters took 581–1,293 ms.
+The compiler bootstrap ran concurrently. No measured window reported a
+cgroup throttle. The [build record](integration.json) matches the earlier
+helper and driver hashes. The application, library and meter hashes differ.
+Keep this comparison separate from the first two captures.
+
+At 9454157 reviewer `review139` found three changes that passed validation.
+A summary could report 117 crossings from C entry despite a maximum
+overshoot below 28 ms, put p99 above the maximum, or replace an EOF with
+a timeout. The summary now checks those constraints. Raw replay still
+reports losses and exits 1. The integration replay reproduced the saved
+rows byte for byte, including the failures in three launches.

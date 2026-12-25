@@ -1,6 +1,7 @@
 """Validate the sleep enclosing each observed native wait."""
 from collections import Counter
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -77,6 +78,26 @@ def collect(trace, arm, result):
             result[name + "_ms"] = progress.distribution([s[i + 1] - s[i] for s in values])
 
 
+def percentiles(values, minimum=0):
+    if set(values) != {"50", "99", "100"}:
+        raise ValueError("missing percentile")
+    for q in ("50", "99", "100"):
+        value = values[q]
+        if type(value) not in (int, float) or not math.isfinite(value) or value < minimum:
+            raise ValueError("invalid or decreasing percentile")
+        minimum = value
+
+
+def check_crossings(values, count, crossings, threshold):
+    # A displayed value equal to the boundary may be rounded from either side.
+    for q in (50, 99, 100):
+        rank = (count * q + 99) // 100
+        value = values[str(q)]
+        if ((value > threshold and rank <= count - crossings) or
+                (value < threshold and rank > count - crossings)):
+            raise ValueError("percentile contradicts crossing count")
+
+
 def validate(row, name):
     # Every arm carries the #165 receive stamps.
     saved.validate(row, name)
@@ -88,14 +109,11 @@ def validate(row, name):
     if (not observed <= row["long"] <= count - len(retained) + observed or
             any(round(t / progress.MS, 3) > row["sleep_ms"]["100"] for t in retained)):
         raise ValueError("missed sleep contradicts totals")
-    # Percentiles use nearest rank, rounded to microseconds. A displayed
-    # 100.000 ms value alone cannot distinguish the exact boundary.
-    for q in (50, 99, 100):
-        rank = (count * q + 99) // 100
-        value = row["sleep_ms"][str(q)]
-        if (value < 30 or (value > 100 and rank <= count - row["long"]) or
-                (value < 100 and rank > count - row["long"])):
-            raise ValueError("sleep percentile contradicts counts")
+    percentiles(row["sleep_ms"], progress.PAUSE / progress.MS)
+    percentiles(row["pause_ms"])
+    if any(value > row["pause_ms"][q] for q, value in row["sleep_ms"].items()):
+        raise ValueError("sleep exceeds enclosing pause")
+    check_crossings(row["sleep_ms"], count, row["long"], LIMIT / progress.MS)
     if name.endswith("python"):
         if "kinds" in row or "longest" in row or any("native" in m for m in row["misses"]):
             raise ValueError("markers in baseline")
@@ -105,6 +123,11 @@ def validate(row, name):
             any(type(n) is not int or n <= 0 for n in kinds.values()) or
             sum(kinds.values()) != count or count - kinds.get("short", 0) != row["long"]):
         raise ValueError("invalid crossing counts")
+    for key in ("entry_ms", "overshoot_ms", "after_ms"):
+        percentiles(row[key])
+    # Native time is the requested 30 ms plus the observed overshoot.
+    check_crossings(row["overshoot_ms"], count, kinds.get("native", 0),
+                    (LIMIT - progress.PAUSE) / progress.MS)
     longest = row["longest"]
     samples = []
     for miss in row["misses"]:

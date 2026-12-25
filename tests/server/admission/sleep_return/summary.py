@@ -11,6 +11,10 @@ def report(rows):
     samples = []
     for row, (name, _, _) in zip(rows, schedule(), strict=True):
         samples.extend(validate(row, name))
+        # Only the published tables claim every loss was EOF. Raw replay
+        # must still retain other failures from future launches.
+        if any(m["error"] != "AssertionError(b'')" for m in row["misses"]):
+            raise ValueError("retained loss does not match the reported EOF")
     prove(samples)
     print("waiters (ms)", min(r["waiter_ms"] for r in rows), max(r["waiter_ms"] for r in rows),
           "throttles", sum(r["throttles"] for r in rows))
@@ -42,3 +46,12 @@ if __name__ == "__main__":
     for label in labels:
         print(label)
         report([json.loads(line) for line in (HERE / (label + ".jsonl")).read_text().splitlines()])
+
+    # Separate checkout and application build. Compare the driver and
+    # native helper only, preserving the original pair's stricter check.
+    integration = metadata(json.loads((HERE / "integration.json").read_text()))
+    for key in ("idle_slots.py", "sleep_return.so"):
+        if integration[key] != builds[0][key]:
+            raise ValueError("integration driver or helper changed")
+    print("integration")
+    report([json.loads(line) for line in (HERE / "integration.jsonl").read_text().splitlines()])
