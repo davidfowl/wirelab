@@ -359,6 +359,7 @@ class ObserverTests(unittest.TestCase):
         [strict] = shutdown.observe_cases([case], command + ["done", "before"], 0)
         self.assertFalse(strict["passed"])
         self.assertEqual(strict["error"], error)
+        self.assertTrue(strict["waitingPeerError"])
         for body, reset, outcome in (("done", "before", "complete"), ("don", "before", "failed"),
                                      ("done", "after", "complete")):
             with self.subTest(body=body, reset=reset):
@@ -375,12 +376,22 @@ class ObserverTests(unittest.TestCase):
         idle, partial = io.BytesIO(b""), io.BytesIO(b"")
         observations = shutdown.PeerOutcomes()
         observations.peers = dict(idle="open", partialHead="open", active="unobserved")
-        with patch("shutdown.time.monotonic", side_effect=[10, 10.75]), patch(
+        with patch("shutdown.time.monotonic", side_effect=[10, 10.75, 10.75]), patch(
                 "shutdown.select.select", side_effect=[([partial], [], []), ([], [], [])]) as ready:
             observations.waiting([idle, partial], 11)
         self.assertIn("still open", observations.first_error)
         self.assertEqual([call.args[-1] for call in ready.call_args_list], [1, .25])
         self.assertEqual(observations.peers, dict(idle="open", partialHead="eof", active="unobserved"))
+
+    def test_late_waiter_eof_is_inconclusive(self):
+        idle, partial = io.BytesIO(b""), io.BytesIO(b"")
+        observations = shutdown.PeerOutcomes()
+        observations.peers = dict(idle="open", partialHead="open", active="complete")
+        with patch("shutdown.time.monotonic", side_effect=[10, 11.01]), patch(
+                "shutdown.select.select", return_value=([idle, partial], [], [])):
+            observations.waiting([idle, partial], 11)
+        self.assertIn("inconclusive", observations.first_error)
+        self.assertEqual(observations.peers, dict(idle="unobserved", partialHead="unobserved", active="complete"))
 
     def test_staggered_readers(self):
         for phase, kinds in shutdown.STAGGERED.items():

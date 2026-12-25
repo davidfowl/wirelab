@@ -5,7 +5,7 @@ import socket
 import sys
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import compare as kit  # noqa: E402
@@ -114,6 +114,44 @@ class ExplanationTests(unittest.TestCase):
             kit.request_body.response(reader, 400, True)
         row["observed"] = str(observed.exception)
         self.assertEqual(kit.explain("Kestrel", [row], [entry]), [])
+
+    def test_follow_up_never_replaces_the_strict_verdict(self):
+        case = CASES["shutdown.held.finish"]
+        strict = dict(passed=False, error="partial head reset", waitingPeerError=True)
+        peers = dict(idle="eof", partialHead="eof", active="complete")
+        with patch.object(kit.shutdown, "observe_cases", side_effect=[[strict], [dict(passed=True, peers=peers)]]) as run:
+            [row] = kit.shutdown_results([case], ["host"])
+        self.assertEqual([c.kwargs for c in run.call_args_list], [{}, {"collect_peers": True}])
+        self.assertEqual((row["verdict"], row["observed"]), ("decision", strict["error"]))
+        self.assertEqual(row["followUp"], dict(peers=peers))
+
+    def test_probe_keeps_the_strict_error_and_the_active_failure(self):
+        case = CASES["shutdown.held.finish"]
+        host = ("import sys; sys.path.insert(0, sys.argv[1]); from test_runner import partial_head_host; "
+                "partial_head_host(b'don', False, int(sys.argv[2]))")
+        command = [sys.executable, "-u", "-c", host, str(kit.run.CASES.parent)]
+        [row] = kit.shutdown_results([case], command)
+        self.assertEqual(row["observed"], "Connection reset while waiting for partial head EOF")
+        self.assertEqual(row["followUp"]["peers"], dict(idle="eof", partialHead="reset", active="failed"))
+        self.assertIn("received 3 of 4 bytes", row["followUp"]["activeError"])
+
+    def test_active_failure_alone_does_not_trigger_a_retry(self):
+        case = CASES["shutdown.held.finish"]
+        with patch.object(kit.shutdown, "observe_cases", return_value=[dict(passed=False, error="short")]) as run:
+            [row] = kit.shutdown_results([case], ["host"])
+        run.assert_called_once()
+        self.assertNotIn("followUp", row)
+
+    def test_known_reset_cannot_cover_a_changed_or_missing_active_result(self):
+        follow = dict(peers=dict(idle="eof", partialHead="reset", active="complete"))
+        row = dict(profile="shutdown", schedule="shutdown.held.finish", verdict="decision", observed="reset")
+        entry = dict(id="held", servers=["X"], profile="shutdown", schedule="shutdown[.]held[.]finish",
+                     observed="^reset$", verdict="decision", followUp=follow)
+        self.assertEqual(kit.explain("X", [dict(row, followUp=follow)], [entry]), [])
+        for changed in (None, dict(follow, controlError="restart"), dict(setupError="no host"),
+                        dict(peers=dict(follow["peers"], active="failed"), activeError="short reply")):
+            with self.subTest(changed=changed):
+                self.assertTrue(kit.explain("X", [dict(row, followUp=changed)], [entry]))
 
     def test_recorded_schedules_and_explanations(self):
         manifest = json.loads((kit.HERE / "servers.json").read_text())

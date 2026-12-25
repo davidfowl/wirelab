@@ -209,12 +209,12 @@ def pressure_results(cases, command):
 
 def shutdown_results(cases, command):
     for case in cases:
-        # The project schedule always decides the verdict. On a mismatch in
-        # a three-peer case, repeat in a fresh process with a different order:
+        # The project schedule always decides the verdict. If a waiting peer
+        # fails its EOF check, use a fresh process with a different order:
         # release on draining, then collect the two waiting peers' outcomes.
         [strict] = shutdown.observe_cases([case], command, 0)
         row = scripted_row(case["id"], strict.get("error"))
-        if not strict["passed"] and case["phase"] in ("held", "stream", "continue", "write", *shutdown.READS):
+        if strict.get("waitingPeerError"):
             [probe] = shutdown.observe_cases([case], command, 0, collect_peers=True)
             row["followUp"] = {k: probe[k] for k in ("peers", "activeError", "controlError") if k in probe}
             if "peers" not in probe:
@@ -286,6 +286,16 @@ def coverage(name, server, rows):
             for key in sorted(expected | actual.keys()) if actual[key] != int(key in expected)]
 
 
+def matches_follow_up(entry, row):
+    # A known reset cannot excuse a new failure on the active connection.
+    # Bind the entire second observation, including any host-control failure.
+    expected = entry.get("followUp")
+    if expected and "activeError" in expected:
+        phase = row["schedule"].split(".")[1]
+        expected = dict(expected, activeError=expected["activeError"].replace("{phase}", phase))
+    return expected == row.get("followUp")
+
+
 def explain(name, rows, entries):
     """Attach one entry to each difference. Return the problems."""
     problems, used = [], Counter()
@@ -296,6 +306,7 @@ def explain(name, rows, entries):
                  and e["profile"] == row["profile"]
                  and re.fullmatch(e["schedule"], row["schedule"])
                  and ("detail" not in e or e["detail"] == row.get("detail"))
+                 and matches_follow_up(e, row)
                  and re.search(e["observed"], row["observed"] if row["verdict"] == "decision" else row["detail"])]
         if len(found) != 1:
             problems.append(f"{name}: {len(found)} explanations for {row}")

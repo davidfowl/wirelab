@@ -22,6 +22,7 @@ READS = {
     "trailers": (PULL + b"Transfer-Encoding: chunked\r\n\r\n1\r\nd\r\n0\r\nX-End: y", b"e", b"s\r\n\r\n", 1),
 }
 BODY_MS = 1000
+STOP_SLACK = 1.0  # Existing scheduling allowance after the grace deadline, in seconds.
 
 
 class ShortWrite(ValueError):
@@ -184,6 +185,10 @@ def pause(proc, sock, reader, phase, index=None):
         raise ValueError(f"unknown phase {phase}")
 
 
+class WaitingPeerError(ValueError):
+    """A waiting connection failed its EOF check before the active exchange."""
+
+
 def expect_eof(reader, stage):
     try:
         equal(reader.read(1), b"", stage)
@@ -334,14 +339,21 @@ class PeerOutcomes:
     def __init__(self):
         self.peers = {}
         self.first_error = None
+        self.control_error = None
 
     def waiting(self, readers, cutoff):
         # The same clock bounds both peers. A reset is final for that socket
         # but must not end the observation of the other connections (#116).
         pending = dict(zip(readers, (("idle", "idle EOF"), ("partialHead", "partial head EOF")), strict=True))
         while pending:
-            ready, _, _ = select.select(list(pending), [], [], max(0, cutoff - time.monotonic()))
+            remaining = cutoff - time.monotonic()
+            if remaining <= 0:
+                break
+            ready, _, _ = select.select(list(pending), [], [], remaining)
             if not ready:
+                self.first_error = self.first_error or "waiting peer still open at the stop observation limit"
+                return
+            if time.monotonic() >= cutoff:
                 break
             for reader in ready:
                 name, stage = pending.pop(reader)
@@ -352,7 +364,9 @@ class PeerOutcomes:
                     self.peers[name] = "reset" if isinstance(error.__cause__, ConnectionResetError) else "data"
                     self.first_error = self.first_error or str(error)
         if pending:
-            self.first_error = self.first_error or "waiting peer still open at the stop observation limit"
+            for name, _ in pending.values():
+                self.peers[name] = "unobserved"
+            self.first_error = self.first_error or "inconclusive: sampled waiting peers after the stop limit"
 
     def result(self, error=None):
         if not self.peers:
@@ -362,7 +376,9 @@ class PeerOutcomes:
             self.peers["active"] = "failed"
             result["activeError"] = error
         elif error:
-            result["controlError"] = error
+            self.control_error = error
+        if self.control_error:
+            result["controlError"] = self.control_error
         return result
 
 
@@ -444,10 +460,14 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             # Sample their terminal states before ExitStack closes the readers,
             # even on failure, sharing the original stop allowance below.
             outcomes.peers = dict(idle="open", partialHead="open", active="unobserved")
-            stack.callback(outcomes.waiting, idle, start + grace / 1000 + 1)
+            pending_peers = stack.enter_context(ExitStack())
+            pending_peers.callback(outcomes.waiting, idle, start + grace / 1000 + STOP_SLACK)
         else:
             for other, stage in zip(idle, ("idle EOF", "partial head EOF")):
-                expect_eof(other, stage)
+                try:
+                    expect_eof(other, stage)
+                except (OSError, ValueError) as error:
+                    raise WaitingPeerError(str(error)) from error
         waiting = [sock for sock, _, kind in active if kind != "write"]
         check_grace(waiting, proc.stdout, 0, "after idle EOF", sent if deadline else start, expires)
 
@@ -495,8 +515,19 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                 finish(sock, reader, kind, expire or deadline)
                 if tracking and not (kind == "write" and expire):
                     outcomes.peers["active"] = "interrupted" if expire or deadline else "complete"
-        observe(proc, "stopped TimedOut 0" if expire else "stopped Drained 0")
+        expected_stop = "stopped TimedOut 0" if expire else "stopped Drained 0"
+        stopped = control_line(proc, expected_stop)
         elapsed = time.monotonic() - start
+        if tracking:
+            # Do not mistake the later restart or process exit for a timely close.
+            pending_peers.close()
+        try:
+            equal(stopped, expected_stop.encode("ascii"), "host control")
+        except ValueError as error:
+            if not (tracking and phase == "write" and expire and stopped.startswith(b"stopped ")):
+                raise
+            # The host has stopped. Keep the mismatch and also read the paused prefix.
+            outcomes.control_error = str(error)
         if measure:
             samples["stopped"] = sockets(proc.pid)
         if numbered:
@@ -508,9 +539,11 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             body_prefix(active[0][1], True)
             if tracking:
                 outcomes.peers["active"] = "interrupted"
+                if outcomes.control_error:
+                    raise ValueError(outcomes.control_error)
         if expire and elapsed < grace / 1000 - 0.05:
             raise ValueError("shutdown expired prematurely")
-        if elapsed > grace / 1000 + 1:
+        if elapsed > grace / 1000 + STOP_SLACK:
             raise TimeoutError(f"shutdown exceeded grace and scheduling allowance of {grace + 1000} ms "
                                f"(draining after {draining * 1000:.1f} ms, stopped after {elapsed * 1000:.1f} ms)")
 
@@ -563,6 +596,8 @@ def observe_cases(cases, command, port, measure=False, *, collect_peers=False):
                 yield dict(id=case["id"], passed=False, error=message, **detail)
                 return
             details = outcomes.result(str(exc)) if outcomes else {}
+            if isinstance(exc, WaitingPeerError):
+                details["waitingPeerError"] = True
             yield dict(id=case["id"], passed=False, error=(outcomes and outcomes.first_error) or str(exc), **details)
             return
         if outcomes:

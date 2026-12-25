@@ -125,9 +125,15 @@ static class Shutdown
         }
         await stopping;
         bool expired = deadline.IsCancellationRequested;
-        if (Volatile.Read(ref pending) != 0 || writeCompleted == expired)
-            throw new InvalidOperationException("Write result disagrees with shutdown");
-        Console.WriteLine($"stopped {(expired ? "TimedOut" : "Drained")} {successors}");
+        if (Volatile.Read(ref pending) != 0)
+            throw new InvalidOperationException("Write still pending at stop");
+        // A single write can succeed even when another connection keeps the
+        // host alive until grace expires. Preserve both facts. The extra field
+        // deliberately fails the strict stop check and lets the observer read
+        // the paused peer after shutdown instead of losing it to a fixture exit.
+        string mismatch = writeCompleted == expired
+            ? (expired ? " write=completed" : " write=interrupted") : "";
+        Console.WriteLine($"stopped {(expired ? "TimedOut" : "Drained")} {successors}{mismatch}");
     }
 
     static Task Fixed(HttpResponse response, string ascii)

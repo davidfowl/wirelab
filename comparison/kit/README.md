@@ -19,7 +19,7 @@ We run the server side of the [conformance kit](../../conformance) on loopback a
 
 Go, Node and nginx ran on one Linux x86-64 machine. Kestrel ran separately on Linux x86-64 with the .NET 11 SDK. The results record the loaded Kestrel assembly version. The installed Go, Node and Kestrel builds differ from the [source revisions](../../evidence/sources.lock) used for reading code and tests.
 
-The wire profiles compare status, body, completeness and closure after the first mismatch. A mismatch can hide a later field difference. For scripted profiles a decision difference means the script stopped at the reported step. Later steps remain unobserved. A finding calls for review and does not by itself establish a protocol violation.
+The wire profiles compare status, body, completeness and closure after the first mismatch. A mismatch can hide a later field difference. For scripted profiles a decision difference means the script stopped at the reported step. Later steps in that run remain unobserved. A [separate shutdown run](#why-a-reset-can-hide-a-result) can show what happens under a different release order. A finding calls for review and does not by itself establish a protocol violation.
 
 ## Findings
 
@@ -66,7 +66,7 @@ Of the 24 shutdown schedules, three matched. Fourteen stopped at a reset on the 
 
 The first full replay of [5acc5bf](https://github.com/davidfowl/http11/commit/5acc5bf) failed classification on one of 410 schedules. On `requestBody: drain fixed EOF after 1`, the archived run saw EOF while reading the expected 400. The replay saw `[Errno 104] Connection reset by peer`. That message lost the step, so we could not attribute it to a status read. The only other change was which writer reported completion first in `shutdown.writers.expire`.
 
-The [observer](../../conformance/request_body.py) now records a reset during the status read separately from a reset after the response. The [control](test_compare.py) requires the original unlocated reset to stay unexplained. A focused replay of all 48 streaming request schedules saw orderly EOF on all 28 truncated uploads. The new status-reset path was exercised with a test double. The archived results above are unchanged.
+The [observer](../../conformance/request_body.py) now records a reset during the status read separately from a reset after the response. The [control](test_compare.py) requires the original unlocated reset to stay unexplained. A focused replay of all 48 streaming request schedules saw orderly EOF on all 28 truncated uploads. The new status-reset path was exercised with a test double. The [original records](https://github.com/davidfowl/http11/tree/85d2765/comparison/kit/results) preserve the first comparison.
 
 ### Why a reset can hide a result
 
@@ -82,16 +82,23 @@ sequenceDiagram
     T->>T: Begin graceful stop
     I-->>T: Orderly EOF
     P-->>T: TCP reset
-    Note over T,H: The observer stops before releasing the handler
+    Note over T,H: Strict run ends before release
+    Note over T,H: Fresh process with the same three requests
+    T->>H: Release as soon as draining begins
+    H-->>T: Complete reply
+    I-->>T: Orderly EOF observed
+    P-->>T: Reset observed
 ```
 
-A useful comparison needs two answers. Did the partial request close cleanly? Did the active request finish? The first answer was no. The second remains unknown. The [project shutdown check](../../conformance#graceful-shutdown-adapter) still requires both.
+The strict run cannot answer whether the handler would have finished. We now run a second process when a waiting connection fails its EOF check. We change the release order, keep the original time budgets and record each peer before restart. The diagram shows the order of observations. It makes no claim about the order of TCP events.
+
+The original verdict stays in `observed`. The [second run](../../conformance#when-a-waiting-connection-hides-the-active-reply) has its own `followUp` record. The [controls](../../conformance/test_runner.py) distinguish a complete four-byte body from a three-byte prefix after the same reset. The comparison rejects an explanation if a previously recorded follow-up disappears or changes.
 
 ## What the kit asks that these servers cannot give
 
 | Gap | What we did | What the kit could do |
 |---|---|---|
-| A reset stops the shutdown script even when the active peer has done nothing yet. | Distinguished a partial head from idle and response EOF. | Collect a separate outcome for every peer and retain the strict orderly-close check. |
+| An early reset hides later events on the same run. | Kept the strict failure and recorded all three peers under a second release order. | Compare both orders on more builds. |
 | The runner stops at the first mismatch. An error page then hides everything after it. | compare.py runs every schedule and separates details from decisions. | Offer this in the kit's own runner. |
 | The shutdown profile stops at the first client that stays connected. On Node a half-sent request head hides what happens to 12 paused requests. The message says "inconclusive", although it happens every time. | Recorded as a gap. The paused requests are untested. | Check the half-sent head in a schedule of its own. |
 | Four staggered reader schedules and three trailer schedules send content and half a trailer together, then wait for the handler to see the content. | Recorded as a Go finding. The deadlines behind it are untested on Go. | Send the trailer after the handler reports the content. |
