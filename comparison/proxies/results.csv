@@ -126,7 +126,7 @@ C#,apache,ordinary,no content,same,
 C#,apache,ordinary,large reply,same,
 C#,apache,ordinary,streamed reply,same,
 C#,apache,ordinary,Expect,same,
-C#,apache,reuse,connections,reused,33 requests on 4 connections
+C#,apache,reuse,connections,reused,33 requests on 3 connections
 C#,apache,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
 C#,apache,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
 C#,apache,attack,"two lengths, short first",not handled,client got 400
@@ -439,3 +439,77 @@ Blood,go,attack,Expect with a hidden body,forwarded,"client got 200, handler saw
 Blood,go,attack,Expect twice,not handled,client got 417
 Blood,go,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
 Blood,go,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+C#,none,attack,length then chunked,refused,400 closed
+C#,none,attack,chunked then length,refused,400 closed
+C#,none,attack,"two lengths, short first",refused,400 closed
+C#,none,attack,"two lengths, long first",refused,400 closed
+C#,none,attack,length list,refused,400 closed
+C#,none,attack,signed length,refused,400 closed
+C#,none,attack,length with a space inside,refused,400 closed
+C#,none,attack,length before the colon space,refused,400 closed
+C#,none,attack,huge length,refused,413 closed
+C#,none,attack,chunked spelled xchunked,refused,400 closed
+C#,none,attack,"identity, chunked",refused,400 closed
+C#,none,attack,"chunked, identity",refused,400 closed
+C#,none,attack,chunked twice,refused,400 closed
+C#,none,attack,tab before chunked,refused,400 closed
+C#,none,attack,vertical tab before chunked,refused,400 closed
+C#,none,attack,space before the colon,refused,400 closed
+C#,none,attack,folded chunked,refused,400 closed
+C#,none,attack,underscore name,one request,200 open
+C#,none,attack,bare LF hides chunked,refused,400 closed
+C#,none,attack,bare CR hides chunked,refused,400 closed
+C#,none,attack,NUL in chunked,refused,400 closed
+C#,none,attack,HTTP/1.0 with chunked,refused,400 closed
+C#,none,attack,GET with a length,one request,200 open
+C#,none,attack,length named hop-by-hop,one request,200 open
+C#,none,attack,chunked named hop-by-hop,one request,200 open
+C#,none,attack,chunk size in 65 bits,refused,413 closed
+C#,none,attack,chunk size with 0x,refused,400 closed
+C#,none,attack,chunk size with a sign,refused,400 closed
+C#,none,attack,chunk ends in bare LF,refused,400 closed
+C#,none,attack,LF inside a chunk extension,refused,400 closed
+C#,none,attack,chunk without its CRLF,refused,400 closed
+C#,none,attack,chunk data too long,refused,400 closed
+C#,none,attack,trailer holds a length,refused,400 closed
+C#,none,attack,Expect with a hidden body,one request,100 200 open
+C#,none,attack,Expect twice,refused,417 closed
+C#,none,attack,HEAD with a body,one request,200 open
+C#,none,attack,"absolute target, other host",one request,200 open
+Blood,none,attack,length then chunked,refused,400 closed
+Blood,none,attack,chunked then length,refused,400 closed
+Blood,none,attack,"two lengths, short first",refused,400 closed
+Blood,none,attack,"two lengths, long first",refused,400 closed
+Blood,none,attack,length list,refused,400 closed
+Blood,none,attack,signed length,refused,400 closed
+Blood,none,attack,length with a space inside,refused,400 closed
+Blood,none,attack,length before the colon space,refused,400 closed
+Blood,none,attack,huge length,refused,413 closed
+Blood,none,attack,chunked spelled xchunked,refused,400 closed
+Blood,none,attack,"identity, chunked",refused,400 closed
+Blood,none,attack,"chunked, identity",refused,400 closed
+Blood,none,attack,chunked twice,refused,400 closed
+Blood,none,attack,tab before chunked,refused,400 closed
+Blood,none,attack,vertical tab before chunked,refused,400 closed
+Blood,none,attack,space before the colon,refused,400 closed
+Blood,none,attack,folded chunked,refused,400 closed
+Blood,none,attack,underscore name,one request,200 open
+Blood,none,attack,bare LF hides chunked,refused,400 closed
+Blood,none,attack,bare CR hides chunked,refused,400 closed
+Blood,none,attack,NUL in chunked,refused,400 closed
+Blood,none,attack,HTTP/1.0 with chunked,refused,400 closed
+Blood,none,attack,GET with a length,one request,200 open
+Blood,none,attack,length named hop-by-hop,one request,200 open
+Blood,none,attack,chunked named hop-by-hop,one request,200 open
+Blood,none,attack,chunk size in 65 bits,refused,413 closed
+Blood,none,attack,chunk size with 0x,refused,400 closed
+Blood,none,attack,chunk size with a sign,refused,400 closed
+Blood,none,attack,chunk ends in bare LF,refused,400 closed
+Blood,none,attack,LF inside a chunk extension,refused,400 closed
+Blood,none,attack,chunk without its CRLF,refused,400 closed
+Blood,none,attack,chunk data too long,refused,400 closed
+Blood,none,attack,trailer holds a length,refused,400 closed
+Blood,none,attack,Expect with a hidden body,one request,100 200 open
+Blood,none,attack,Expect twice,refused,417 closed
+Blood,none,attack,HEAD with a body,one request,200 open
+Blood,none,attack,"absolute target, other host",one request,200 open
