@@ -1,13 +1,15 @@
 src/rattle/clock/src/lib.rt 8ec552445c192c63330d169afbb2b558bc9fe6a0df63248f4d965cc927bdab71
 verification/clock_contract.py 8fbfdcce103c303397d5b51dac332efea3526ab63bd115eb74fdd78b747a7d11
 lean/PhaseClock.lean 75c49ddd0a47d99bf4796326640e141c6f150f9d70597268e431161720fec2fc
-lean/ClockBridge.lean b4bafc5be27e2abd9e89428be4a0e7b8df597a5fcf019c315e36fadbee18ba9d
+lean/ClockBridge.lean 89c63d80c6bb5f71f86a4e4ff0c84b148f848ea3b3f869e3aeca14c9d63d1142
 'PhaseClock.finishWrite_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
 'PhaseClock.lateCompletion' does not depend on any axioms
 'PhaseClock.absolute' depends on axioms: [propext, Quot.sound]
 'PhaseClock.noRenewal' depends on axioms: [propext, Quot.sound]
 'PhaseClock.samePhase' depends on axioms: [propext, Quot.sound]
 'PhaseClock.persistent' depends on axioms: [propext, Quot.sound]
+'ClockBridge.failureAgreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClockBridge.operationMatters' does not depend on any axioms
 'ClockBridge.staleSample' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ClockBridge.needCompletion' depends on axioms: [propext, Quot.sound]
 'ClockBridge.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
