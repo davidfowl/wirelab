@@ -2074,3 +2074,13 @@ It depends on whose reads we count. The transport served the same 64 KiB POST in
 We [compared both widths inside each process](../bench/csharp/request_cost/pulls/README.md) so a fixed cost per connection would cancel. The deadline change added a median 74.8 ns of CPU per additional data read under default tiering and 100.3 ns with tiering off. All 16 groups showed an increase. Fourteen exceeded both gaps between repeat launches. Managed allocation stayed flat as reads got smaller.
 
 That gives us a place to look for [an optimization](https://github.com/davidfowl/http11/issues/33). It still leaves the cost of each clock sample unknown. [Entry 173](#173--is-it-enough-to-find-both-clock-calls) shows why reusing the answer from before a wait can change the bytes a handler sees.
+
+## 175 · Whose budget is it?
+
+Each public listener limits the request bytes it holds. The process had no limit of its own. Two C# listeners could each reserve 128 MiB, and a host calling `ServeConnectionAsync` got a fresh budget for every connection.
+
+A host can now [give several servers one budget](../spec/CONNECTIONS.md#what-if-one-process-runs-several-listeners). We first meant to keep the per-listener limit as well. That needs two reservations, and a request that holds one while failing the other can turn away a third that would have fit. So the shared budget replaces the listener's own, and one busy listener can starve uploads on the others. The spec says so.
+
+[The checks](../tests/library/README.md#one-request-body-budget-for-several-c-servers) pair two listeners, two hosted connections and one of each. Four altered builds each fail with the message we predicted. One attempt crashed on a null reference instead, which looked like a catch until we read the output. The script now requires the message.
+
+Rerunning the older C# checks found one that had stopped proving anything. [The shutdown control](../evidence/check-shutdown.py) removes the guards that keep a request from starting after a stop, and expects a late handler call. Since [§166](#166--did-the-handler-see-the-last-byte) a third check refuses that request on its own. The server got safer and the control kept removing only two. It now removes all three.
