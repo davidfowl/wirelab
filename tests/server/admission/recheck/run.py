@@ -91,17 +91,21 @@ def check(client, rows, count):
     cuts = [i for i, e in enumerate(own) if e.name == "idle"]
     for start, stop in ((cuts[1], cuts[2]), (cuts[2], len(own))):
         timeline.decision(own[start:stop], polls)
+
     def one(name):
         return timeline.one(own, name)
 
     read = one("recheck_read")
     if one("queued_input").value != count or not 0 < read.value <= count:
         raise ValueError("wrong queued or received byte count")
+    initial, recovered = [e for e in own if e.name == "read"]
+    if not 0 < initial.value <= len(idle.GET) or recovered.value != read.value:
+        raise ValueError("inconsistent read results")
     if (client["suffix"] is None) != (count == len(idle.GET)):
         raise ValueError("wrong segmentation")
     first, second = [e for e in own if e.name == "respond"]
     timeline.ordered(first.ns, client["warm"], one("held").ns, client["send"],
-                     one("queued_input").ns, read.ns, client["suffix"] or read.ns,
+                     one("queued_input").ns, read.ns, client["suffix"] if count == 1 else read.ns,
                      second.ns, client["verified"], client["served"])
     timeline.ordered(one("release").ns, waiter.ns, client["served"])
     elapsed = client["served"] - own[cuts[2]].ns
@@ -133,11 +137,18 @@ def replay(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--live", action="store_true")
     mode.add_argument("--keep", type=Path)
     mode.add_argument("--replay", type=Path)
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
-    if args.keep:
-        capture(args.keep)
-    replay(args.keep or args.replay)
+    if args.live:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "capture"
+            capture(root)
+            replay(root)
+    else:
+        if args.keep:
+            capture(args.keep)
+        replay(args.keep or args.replay)
