@@ -25,10 +25,10 @@ def prepare(work, base):
     for source in ("src", "proofs"):
         shutil.copytree(PROJECT / source, work / source)
 
-def build(work, graph):
+def build(work, graph, *, entry="handler_checks"):
     targets = {t["id"]: t["label"] for t in graph["targets"]}
     for name, stages in (("http11", ("Interface", "Bodies", "Contracts", "Theorem", "Typing")),
-                         ("handler_checks", ("Bodies", "Theorem", "Verdict"))):
+                         (entry, ("Bodies", "Theorem", "Verdict"))):
         for stage in stages:
             [action] = [a for a in graph["actions"] if targets[a["targetId"]] == "//:" + name
                         and a["mnemonic"] == "Rattle" + stage]
@@ -41,7 +41,7 @@ def build(work, graph):
             cache = work / OUT / f"{name}.{stage.lower()}.cache"
             if cache.is_dir() and not cache.is_symlink():
                 shutil.rmtree(cache)
-    verdict = work / OUT / "handler_checks.verdict"
+    verdict = work / OUT / f"{entry}.verdict"
     binary = work / "probe"
     shutil.copyfile(verdict, binary)
     binary.chmod(0o700)

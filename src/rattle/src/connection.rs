@@ -263,7 +263,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         let mut body = Vec::new();
         let reply = self.download(request, &mut body)?;
         Ok(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,
-                      stream: None, switch: None })
+                      stream: None, switch: None, hints: None })
     }
 
     /// Send one bounded batch of bodyless GET, HEAD or OPTIONS requests.
@@ -302,7 +302,7 @@ impl<T: ClientTransport> ClientConnection<T> {
             // and its entire final, including the trailer terminator.
             let (reply, close) = read_response(&mut reader, request.method, &options, false, &mut out)?;
             deliver(Response { status: reply.status, headers: reply.headers, body,
-                               trailers: reply.trailers, stream: None, switch: None })?;
+                               trailers: reply.trailers, stream: None, switch: None, hints: None })?;
             let more = i + 1 < requests.len();
             match outbound::pipeline_action(close, more, !reader.buffer().is_empty()) {
                 2 => continue,

@@ -2639,3 +2639,19 @@ The first switch and hint schedules sometimes waited for a flush that had alread
 A buffered upload once reported a transport failure when we expected a body timeout. We had recorded only the final outcome. Even an error number and a timestamp would have left a question open. At the deadline, failing to set a socket timeout and failing to read can produce the same error. Our [policy](../spec/TEARDOWN.md#is-a-socket-error-enough-to-identify-a-body-timeout) gives them different outcomes.
 
 Lean proved why the operation matters. The [native test](../tests/library/rattle/README.md#which-upload-operation-failed) now captures it before the reader can replace the original error. Applying the deadline only to successful reads passed the native proof stages and failed 24 of 72 schedules. We kept the server behavior unchanged. The original observation still has no trace.
+
+## 248 · Can a Rattle handler send a hint before its reply?
+
+It can now. `Response::early_hints(link, next)` writes a 103 with that Link, flushes it and calls `next` for another hint or the final response. The rules are the ones C# and Blood already had: only Link fields, the whole hint checked before any byte goes out, at most 16 interim replies per request with a 100 Continue counted, one write budget from the first hint to the last flush, and nothing but the final reply for an HTTP/1.0 client. [One observer](../tests/library/early_hints.py) now runs against all three libraries, and [six altered Rattle builds](../evidence/check-rattle-hints.py) fail it.
+
+Pointing that observer at HTTP/1.0 found Blood sending both 103s to such a client. [#110](https://github.com/davidfowl/http11/issues/110) recorded it, and Blood and then C# changed their rule while this work was open: a dropped hint still spends a slot. Rattle follows the newer rule, and all three now give the same bytes apart from the date. Not done for Rattle: no Lean model of its hint loop, no virtual clock (the budget case waits in real time), and the altered builds use rustc, so only the unaltered build has a native verdict.
+
+## 249 · Everyone gets refused and the proof passes
+
+We set the connection limit to two per address. When A holds two connections, can B get in? A single global cap fails this test. Requiring B to succeed still left a gap. An independent reviewer changed the model to reject every connection from A. The first model passed all 135 reachable states of that change.
+
+The [new rule](../spec/CONNECTIONS.md#which-errors-can-a-proof-of-the-bound-miss) asks whether a refusal was justified by the live sockets for that key when the listener decided. It catches the blanket refusal on the sixth state generated. Removing that rule lets both mistakes through. This is why the [socket test](../tests/library/address_limit.py) checks that A gets both places, B makes progress, the original sockets still work and a closed place becomes usable again.
+
+The identity comes from the socket before any HTTP fields arrive. Blood needed a host service to supply it. The example grants the single POSIX call it uses. Behind a proxy the address can belong to the proxy, so the limit is off by default. We still need load measurements across many addresses and overlapping listener generations.
+
+An existing C# idle-slot check with the option disabled took 1.1 seconds against a one-second target. Three fresh runs on each side of the change passed. Subsequent full idle-slot runs on all three listeners also passed. We cannot tell where the first run spent that second. [#114](https://github.com/davidfowl/http11/issues/114) preserves the observation, comparison and missing measurements.

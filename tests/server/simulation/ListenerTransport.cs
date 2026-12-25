@@ -11,7 +11,7 @@ public sealed class ScriptedSocket : IDisposable
     readonly Queue<TaskCompletionSource<ScriptedSocket>> pending = [];
     internal readonly ScriptedStream Stream = new();
     internal bool FailNextAccept;
-    internal int Attempts, Accepts, Disposals, Retirements, Fin;
+    internal int Attempts, Accepts, Disposals, Retirements, Fin, ReadAttempts;
     internal int Queued => backlog.Count;
 
     // Metadata checked by RequireListener and the accepted socket setup.
@@ -22,10 +22,20 @@ public sealed class ScriptedSocket : IDisposable
     public object GetSocketOption(SocketOptionLevel level, SocketOptionName name) =>
         level == SocketOptionLevel.Socket && name == SocketOptionName.AcceptConnection ? 1 : 0;
 
-    internal ScriptedSocket Connect()
+    public EndPoint? RemoteEndPoint { get; private init; }
+
+    public int Send(ReadOnlySpan<byte> data, SocketFlags flags, out SocketError error)
+    {
+        if (Blocking || flags != SocketFlags.None) throw new InvalidOperationException();
+        Stream.Write(data.ToArray(), 0, data.Length);
+        error = SocketError.Success;
+        return data.Length;
+    }
+
+    internal ScriptedSocket Connect(string address = "127.0.0.1")
     {
         ObjectDisposedException.ThrowIf(Disposals != 0, this);
-        var peer = new ScriptedSocket();
+        var peer = new ScriptedSocket { RemoteEndPoint = new IPEndPoint(IPAddress.Parse(address), 5000) };
         while (pending.TryDequeue(out var accept))
             if (accept.TrySetResult(peer)) return peer;
         backlog.Enqueue(peer);
@@ -75,8 +85,11 @@ public sealed class ScriptedSocket : IDisposable
 
 sealed class ScriptedNetworkStream(ScriptedSocket socket, bool ownsSocket) : Stream
 {
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token) =>
-        socket.Stream.ReadAsync(buffer, token);
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
+    {
+        socket.ReadAttempts++;
+        return socket.Stream.ReadAsync(buffer, token);
+    }
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token) =>
         socket.Stream.WriteAsync(buffer, token);
     public override Task FlushAsync(CancellationToken token) => socket.Stream.FlushAsync(token);

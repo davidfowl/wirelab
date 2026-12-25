@@ -10,6 +10,12 @@ The [client API](src/connection.rs) takes a connected TCP stream and accepts a s
 
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
+## Limiting connections from one address
+
+Set `ServerOptions.max_connections_per_address` to a positive number to limit sockets per IPv4 address or IPv6 /64. For example, `hello 8080 2` admits two connections from one address. The default is zero (disabled). Leave it disabled behind a shared proxy unless the proxy itself is the intended unit. Only the TCP peer counts. The listener ignores forwarding headers.
+
+Ordinary and graceful listeners, including inherited listeners, count from acceptance through teardown. Each server instance has its own counters. An excess connection gets one nonblocking attempt at a 503 response and closes without retiring another idle peer. Hosts calling `serve_connection`, `serve_transport` or their streaming counterparts handle admission themselves. See the [connection policy](../../spec/CONNECTIONS.md).
+
 ## Reading a request as it arrives
 
 ```rust
@@ -169,6 +175,28 @@ fn reply() -> http11::Response {
 Pass `None` for an unknown length. The [writer](src/lib.rs) borrows each slice for the duration of the call. The callback may move owned state into the response. It runs once on the connection's blocking worker, after header validation and commitment. It cannot retain the writer. HEAD skips the callback. An unknown length omits framing fields on HEAD. Use the constructors when creating a response because the producer is a private field.
 
 Each nonempty write produces a chunk when the length is unknown or optional trailers are negotiated. The writer formats the size on the stack and offers it with the borrowed payload and CRLF in a [single vector](../../bench/rattle). A supplied length remains binding in both cases. Empty writes do nothing. If any write fails, propagate the error. A later success cannot undo that failure. The library owns the terminal chunk, trailer section and permission to process another request. See the [test handler](checks/handler.rs) and [proof boundaries](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
+
+## Sending Early Hints
+
+```rust
+fn page() -> http11::Response {
+    http11::Response::early_hints("</style.css>; rel=preload; as=style", || {
+        http11::Response::early_hints("</app.js>; rel=preload; as=script", || {
+            http11::Response::text(200, "hello")
+        })
+    })
+}
+```
+
+`Response::early_hints` takes one Link value and the next step. The server writes a `103 Early Hints` with that field, flushes it and then calls the step on the same worker. The step returns another hint or the final response. To put more Link fields in one 103, push them onto `headers` of the value that `early_hints` returned.
+
+- An HTTP/1.0 client gets no 103. The steps still run and it receives the final response alone. A dropped hint is not checked, but it still counts toward `max_interim`.
+- A hint carries only Link fields. Any other field name, a value that is empty or has a control byte, a body, trailers, more than 100 fields, a line over 8,192 bytes or a section over 65,536 bytes gets a closing 500. No part of that hint is sent.
+- `ServerOptions.max_interim` (1 to 16, default 16) limits the 1xx responses for one request. A 100 Continue counts as one. One hint too many gets a closing 500.
+- One `write_timeout` covers the first hint, every step and the final response. If a hint write or flush fails, or time runs out, the server sends nothing more on that connection.
+- Hints cannot be used with CONNECT or be followed by a protocol switch. A streaming handler must finish reading the request before it returns the first hint.
+
+The final response is framed as it would be without hints, and the connection stays reusable. Use hints only where the client and every proxy in between handle 103. [Rules, example exchange and checks](../../spec/EARLY-HINTS.md#what-did-the-rattle-checks-add).
 
 ## Bounding response writes
 
