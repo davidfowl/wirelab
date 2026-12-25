@@ -258,6 +258,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.consumers
   python -u -m tests.library.separation
   python -u -m tests.library.isolation
+  python -u -m tests.library.isolation_control
   python -u -m tests.library.teardown
   python -u -m tests.library.framing_edges
   python -u -m tests.library.cve_public
