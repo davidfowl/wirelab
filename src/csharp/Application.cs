@@ -43,9 +43,9 @@ sealed partial class Wire
             // #53, RFC 9112 §§8 and 9.6. A failed producer leaves an incomplete
             // response. End HTTP here so the listener can send FIN and discard
             // late input. A throw would skip that drain and can reset the peer.
-            if (hosted && outcome == ExchangeOutcome.ApplicationFailed &&
-                connection.phase is ExchangeOutcome.ResponseTimeout or ExchangeOutcome.BodyTimeout or ExchangeOutcome.HandlerTimeout)
-                return;
+            bool producerFailed = outcome == ExchangeOutcome.ApplicationFailed &&
+                connection.phase is ExchangeOutcome.ResponseTimeout or ExchangeOutcome.BodyTimeout or ExchangeOutcome.HandlerTimeout;
+            if (hosted && (producerFailed || ex is HttpRequestBody.ReadFailure)) return;
             if (ex is not EndOfStreamException) throw;
         }
     }
@@ -240,34 +240,34 @@ sealed partial class Wire
     {
         // Keep the earlier absolute deadline through both directions and the
         // last flush. The producer cannot buy a fresh upload budget.
-        ResponseDeadline deadline;
-        if (BodyLimit - Stopwatch.GetElapsedTime(bodyStart) <= options.WriteTimeout)
-            deadline = new ResponseDeadline(token, bodyStart, BodyLimit);
-        else
-        {
-            phase = ExchangeOutcome.ResponseTimeout;
-            deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
-        }
+        long start = Stopwatch.GetTimestamp();
+        bool writeFirst = options.WriteTimeout < BodyLimit - Stopwatch.GetElapsedTime(bodyStart, start);
+        var deadline = writeFirst
+            ? new ResponseDeadline(token, start, options.WriteTimeout)
+            : new ResponseDeadline(token, bodyStart, BodyLimit);
+        if (writeFirst) lifetime.CancelAfter(options.WriteTimeout);
 
-        await deadline.WriteAsync(transport, output.Written[headStart..]);
-        await transport.FlushAsync(token);
-        deadline.Check();
-        var input = new HttpRequestBody(this, previous);
-        var writer = new HttpResponseBody(transport, deadline, null, chunked: true);
         try
         {
+            await deadline.WriteAsync(transport, output.Written[headStart..]);
+            await transport.FlushAsync(token);
+            deadline.Check();
+            var input = new HttpRequestBody(this, previous);
+            var writer = new HttpResponseBody(transport, deadline, null, chunked: true);
             await writer.ProduceAsync(response, this, lifetime, input);
+            if (!input.IsComplete) throw new ApplicationFailure("Duplex producer left request content unread");
+            bodyTimer = null;
+            await deadline.WriteAsync(transport, output.Written[..headStart]);
+            await transport.FlushAsync(token);
+            deadline.Check();
         }
-        catch (HttpRequestBody.ReadFailure error)
+        catch
         {
-            Settle(HandlerFailure(error));
-            throw new ApplicationFailure("Request failed after response commitment", error);
+            // CheckBodyClock needs the original phase until the producer
+            // retires. Only then attribute timeout to the earlier deadline.
+            if (writeFirst) phase = ExchangeOutcome.ResponseTimeout;
+            throw;
         }
-        if (!input.IsComplete) throw new ApplicationFailure("Duplex producer left request content unread");
-        bodyTimer = null;
-        await deadline.WriteAsync(transport, output.Written[..headStart]);
-        await transport.FlushAsync(token);
-        deadline.Check();
         output.Reset();
         Settle(ExchangeOutcome.Completed);
     }

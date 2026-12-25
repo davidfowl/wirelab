@@ -155,7 +155,10 @@ theorem interleaving (c : Cursor) (es : List Event)
       simp [run, ih c framed ok, writes]
 
 -- A fault preserves only the already completed chunks. Arbitrary later
--- events cannot restart output. Any partial bytes of the failed write
+-- events cannot restart output. A concurrent write admitted before
+-- a read failed can finish after it. Serialize such a completed write
+-- before the failure here. This is an assumption about the trace mapping,
+-- not a claim about physical completion order. Partial bytes of a failed write
 -- are outside this model, as is the caller's choice to omit a new status.
 theorem stopped (c : Cursor) (retired : Retirement) (prior later : List Event)
     (ok : .failed ∉ prior) :

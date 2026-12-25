@@ -14,7 +14,8 @@ public sealed class HttpRequestBody
     Wire? owner;
     bool reading;
     HttpField[]? trailers;
-    ReadFailure? failure;
+    volatile ReadFailure? failure;
+    internal bool Failed => failure != null;
     TaskCompletionSource? pending;
 
     internal HttpRequestBody(Wire wire)

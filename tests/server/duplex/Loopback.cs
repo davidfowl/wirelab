@@ -70,7 +70,20 @@ static class Loopback
                 }
                 catch (IOException e) when (ending == Ending.Truncated && e.InnerException is EndOfStreamException)
                 {
-                    // Swallowing EOF cannot authorize a successful zero chunk.
+                    // At af9426a the zero was suppressed but the peer still
+                    // received "after". Neither operation may now reach it.
+                    try
+                    {
+                        await output.WriteAsync("after"u8.ToArray());
+                        throw new InvalidOperationException("Write accepted after failed read");
+                    }
+                    catch (IOException) { }
+                    try
+                    {
+                        await output.FlushAsync();
+                        throw new InvalidOperationException("Flush accepted after failed read");
+                    }
+                    catch (IOException) { }
                     producerReturned = true;
                     return;
                 }
@@ -84,7 +97,9 @@ static class Loopback
             return response;
         }
 
-        var serving = HttpServer.ListenGracefullyAsync(listener.Server, new() { MaxConnections = 1 }, Handle, stop.Token);
+        var metrics = new ServerMetrics();
+        var settings = new ServerOptions { MaxConnections = 1, Metrics = metrics };
+        var serving = HttpServer.ListenGracefullyAsync(listener.Server, settings, Handle, stop.Token);
         try
         {
             using var peer = new TcpClient();
@@ -137,6 +152,14 @@ static class Loopback
             stop.Cancel();
             Check(await serving.WaitAsync(token) == ShutdownResult.Drained, "Listener did not drain");
         }
+        var expected = ending switch
+        {
+            Ending.Complete => ExchangeOutcome.Completed,
+            Ending.Truncated => ExchangeOutcome.Rejected,
+            _ => ExchangeOutcome.ApplicationFailed
+        };
+        foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+            Check(metrics[outcome] == (outcome == expected ? calls : 0), $"Wrong {outcome} count");
         Check(producerReturned && calls == (ending == Ending.Complete ? 2 : 1), "Wrong dispatch or producer outcome");
     }
 }

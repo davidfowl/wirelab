@@ -6,7 +6,7 @@ static class Controlled
     const string Head = "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 2\r\n\r\n";
     const string Next = "GET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
     static readonly TimeSpan Watchdog = TimeSpan.FromSeconds(10);
-    enum Mode { Wait, HeadFault, FlushFault, EndFault, Abandon, Cancel, Body, Handler, Write }
+    enum Mode { Wait, HeadFault, FlushFault, EndFault, AbandonRead, AbandonFlush, Cancel, Body, Handler, Write }
 
     static void Check(bool condition, string detail)
     {
@@ -23,7 +23,7 @@ static class Controlled
         public readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string Sent => Encoding.ASCII.GetString(output.WrittenSpan);
-        public bool Hold => mode is Mode.Cancel or Mode.Abandon;
+        public bool Hold => mode is Mode.Cancel or Mode.AbandonRead or Mode.AbandonFlush;
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
         {
@@ -34,7 +34,7 @@ static class Controlled
                     Check(Flushes == 1 && Sent.EndsWith("\r\n\r\n"), "Read before head flush");
                     return Read(buffer.Span[..1]);
                 case 3:
-                    if (Hold)
+                    if (Hold && mode != Mode.AbandonFlush)
                     {
                         Reading.SetResult();
                         await Release.Task.WaitAsync(Watchdog);
@@ -56,7 +56,7 @@ static class Controlled
                 case 2 when mode == Mode.FlushFault:
                 case 3 when mode == Mode.EndFault:
                     throw new IOException("Controlled flush failure");
-                case 2 when Hold:
+                case 2 when Hold && mode != Mode.AbandonRead:
                     Writing.SetResult();
                     // A transport may ignore cancellation while it owns the operation.
                     await Release.Task.WaitAsync(Watchdog);
@@ -102,10 +102,9 @@ static class Controlled
             if (peer.Hold)
             {
                 token.Register(() => cancelled.TrySetResult());
-                var read = input.ReadAsync(bytes);
-                var flush = output.FlushAsync();
-                if (mode == Mode.Abandon) return;
-                await Task.WhenAll(read.AsTask(), flush.AsTask());
+                if (mode == Mode.AbandonRead) { _ = input.ReadAsync(bytes); return; }
+                if (mode == Mode.AbandonFlush) { _ = output.FlushAsync(); return; }
+                await Task.WhenAll(input.ReadAsync(bytes).AsTask(), output.FlushAsync().AsTask());
                 return;
             }
 
@@ -118,7 +117,8 @@ static class Controlled
             ValueTask.FromResult(++calls == 1 ? HttpResponse.Duplex(Produce) : new HttpResponse(204)), stop.Token);
         if (peer.Hold)
         {
-            await Task.WhenAll(peer.Reading.Task, peer.Writing.Task).WaitAsync(Watchdog);
+            if (mode != Mode.AbandonFlush) await peer.Reading.Task.WaitAsync(Watchdog);
+            if (mode != Mode.AbandonRead) await peer.Writing.Task.WaitAsync(Watchdog);
             if (mode == Mode.Cancel) stop.Cancel();
             await cancelled.Task.WaitAsync(Watchdog);
             Check(!session.IsCompleted, $"{mode} released the connection before joining");
@@ -127,7 +127,7 @@ static class Controlled
         var expected = mode switch
         {
             Mode.Wait => ExchangeOutcome.Completed,
-            Mode.Abandon => ExchangeOutcome.ApplicationFailed,
+            Mode.AbandonRead or Mode.AbandonFlush => ExchangeOutcome.ApplicationFailed,
             Mode.Cancel => ExchangeOutcome.Cancelled,
             Mode.Body => ExchangeOutcome.BodyTimeout,
             Mode.Handler => ExchangeOutcome.HandlerTimeout,

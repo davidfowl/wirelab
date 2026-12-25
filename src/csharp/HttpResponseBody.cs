@@ -25,7 +25,7 @@ internal readonly struct ResponseDeadline
         lifetime.CancelAfter(limit);
     }
 
-    // Keep the original start and armed timer when the upload expires first.
+    // Both directions use an absolute deadline selected at duplex transfer.
     internal ResponseDeadline(CancellationToken token, long origin, TimeSpan budget)
     {
         start = origin;
@@ -56,6 +56,7 @@ public sealed class HttpResponseBody
     readonly ResponseDeadline deadline;
     readonly bool chunked;
     Stream? transport;
+    HttpRequestBody? upload;
     int? remaining;
     Wire.ResponseBuffer buffer;
     bool busy, failed, broken;
@@ -95,6 +96,9 @@ public sealed class HttpResponseBody
         lock (gate)
         {
             destination = transport ?? throw new ObjectDisposedException(nameof(HttpResponseBody));
+            // #58. A read failure retires permission for new operations.
+            // A write already admitted in the other direction can still finish.
+            if (upload?.Failed == true) throw new IOException("Request body read failed");
             next = remaining is int left ? Debit(left, length) : null;
             if (busy || failed || next < 0)
             {
@@ -169,6 +173,7 @@ public sealed class HttpResponseBody
         {
             deadline.Check();
             var token = deadline.Token;
+            upload = input;
             var operation = input == null ? response.Producer!(this, token)
                 : response.DuplexWriter!(input, this, token);
             if (operation.IsCompletedSuccessfully) operation.GetAwaiter().GetResult();
@@ -198,6 +203,7 @@ public sealed class HttpResponseBody
             lock (gate)
             {
                 transport = null;
+                upload = null;
                 if (busy)
                 {
                     failed = true;
