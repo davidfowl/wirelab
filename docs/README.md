@@ -27,4 +27,4 @@ Start with a question, then follow the evidence to the implementation. CVE refer
 
 When a decision changes, record the observation, the relevant RFC section, the old and new rule, the test or theorem that distinguishes them and the remaining assumption. Link the entry here and add a short comment where the implementation makes the decision. Keep dated or sequential observations in the [journal](JOURNAL.md) and reusable protocol rules in the [specification](../spec).
 
-[Dafny prototype](PROFILE.md) · [Coverage](COVERAGE.md) · [Experiments](experiments.md) · [Release criteria](READINESS.md) · [Build guide](guide.md) · [Working on this repository](../CONTRIBUTING.md)
+[Architecture of each server](ARCHITECTURE.md) · [Dafny prototype](PROFILE.md) · [Coverage](COVERAGE.md) · [Experiments](experiments.md) · [Release criteria](READINESS.md) · [Build guide](guide.md) · [Working on this repository](../CONTRIBUTING.md)
