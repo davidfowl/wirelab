@@ -25,6 +25,7 @@ static class Loopback
         listener.Start();
         int calls = 0;
         bool producerReturned = false;
+        var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         void Check(bool ok, string reason)
         {
@@ -58,6 +59,7 @@ static class Loopback
                 Check(ending == Ending.ReturnEarly || !read.IsCompleted, "Expected a pending read");
                 await output.WriteAsync(prefix);
                 await output.FlushAsync();
+                flushed.SetResult();
                 if (ending == Ending.ReturnEarly)
                 {
                     producerReturned = true;
@@ -142,6 +144,9 @@ static class Loopback
             {
                 // RFC 9112 §7.1 requires the empty line even after the last trailer.
                 if (chunked) await Send("1\r\nb\r\n0\r\nX-End: yes\r\n");
+                // The first chunk can arrive before the server's flush returns.
+                // Ending input then would fail that flush, not the pending read.
+                await flushed.Task.WaitAsync(token);
                 peer.Client.Shutdown(SocketShutdown.Send);
             }
             // An early return must close without waiting for more upload bytes.
