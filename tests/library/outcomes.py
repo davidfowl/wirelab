@@ -13,6 +13,7 @@ import socket
 import struct
 import subprocess
 import threading
+import time
 
 LONG, SHORT = 20000, 300
 GET = b"GET %s HTTP/1.1\r\nHost: a\r\n\r\n"
@@ -38,6 +39,7 @@ def free_port():
 class Server:
     def __init__(self, command, workers=1, grace=5000, **short):
         limits = [SHORT if name in short else LONG for name in ("header", "body", "write", "handoff")]
+        self.header_ms = limits[0]
         for _ in range(5):
             self.port = free_port()
             self.child = subprocess.Popen(
@@ -80,6 +82,25 @@ class Server:
         s = socket.create_connection(("127.0.0.1", self.port), 15)
         s.sendall(data)
         return s
+
+    def sentinel(self):
+        # #100. A successful connect says nothing about when the GET
+        # arrived relative to the worker's deadline. Keep the client
+        # timeline on failure without retrying or moving the deadline.
+        start = time.monotonic_ns()
+        times = []
+        try:
+            with socket.create_connection(("127.0.0.1", self.port), 15) as peer:
+                times.append(("connected", time.monotonic_ns()))
+                peer.sendall(GET % b"/ok")
+                times.append(("sent", time.monotonic_ns()))
+                read_ok(peer)
+                times.append(("reply", time.monotonic_ns()))
+                self.expect("Completed")
+        except (AssertionError, OSError, queue.Empty) as error:
+            times.append(("failed", time.monotonic_ns()))
+            trace = ", ".join(f"{event} +{(at - start) / 1e6:.2f} ms" for event, at in times)
+            raise AssertionError(f"follow-up GET ({self.header_ms} ms head budget, {trace}) {error!r}") from error
 
     def tell(self, word):
         self.child.stdin.write(word + "\n")
@@ -254,9 +275,7 @@ def run(server, name, data, action, wanted):
         server.expect(*wanted)
         if steps[-1] == "stall":
             s.close()
-        with server.connect(GET % b"/ok") as sentinel:
-            read_ok(sentinel)
-            server.expect("Completed")
+        server.sentinel()
     except (AssertionError, OSError, queue.Empty) as e:
         raise AssertionError(f"{name}: {e!r}") from e
 
