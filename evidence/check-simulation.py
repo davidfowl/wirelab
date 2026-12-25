@@ -23,6 +23,8 @@ CHANGES = {
     "time a head only from its first byte": (SERVER, "                timeout.CancelAfter(options.HeaderTimeout);\n                var line = await RequestLine(true);\n",
         "                await Fill();\n                timeout.CancelAfter(options.HeaderTimeout);\n                var line = await RequestLine(false);\n",
         "still open"),
+    "serve a body that arrives at its deadline": (SERVER, "static bool WithinBodyBudget(long elapsed, long limit) => elapsed < limit;",
+        "static bool WithinBodyBudget(long elapsed, long limit) => elapsed <= limit;", "a body that arrived at its deadline was served"),
     "never time a handler": (APPLICATION, "                lifetime.CancelAfter(options.HandlerTimeout);\n", "", "was cancelled after"),
     "never time a write": ("src/csharp/HttpResponseBody.cs", "        lifetime.CancelAfter(limit);\n", "", "a blocked reply was abandoned after"),
     "answer a request line before its fields arrive": (SERVER, "                var line = await RequestLine(true);\n",

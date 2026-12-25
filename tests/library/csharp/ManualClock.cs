@@ -20,12 +20,15 @@ sealed class ManualClock : TimeProvider
         return timer;
     }
 
+    /// <summary>Time passes but no timer fires, as when the thread pool is busy.</summary>
+    public bool HoldTimers;
+
     public TimeSpan Elapsed => TimeSpan.FromTicks(Volatile.Read(ref now));
 
     public void Advance(TimeSpan by)
     {
         long target = now + by.Ticks;
-        while (true)
+        while (!HoldTimers)
         {
             ManualTimer? next = null;
             lock (timers)

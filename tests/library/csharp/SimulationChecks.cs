@@ -115,6 +115,30 @@ static class SimulationChecks
         return Post.Length - PostHead.Length;
     }
 
+    // A timer can fire late. The rest of a body that arrives at its deadline,
+    // before the timer has run, must still be refused. One tick earlier it
+    // is served. See spec/TEARDOWN.md and lean/PhaseClock.lean.
+    static void LateTimer()
+    {
+        foreach (bool atLimit in new[] { false, true })
+        {
+            var run = new Run();
+            run.Peer.Feed(Post.AsSpan(0, PostHead.Length + 5));
+            run.Clock.HoldTimers = true;
+            run.Clock.Advance(run.Options.BodyTimeout - (atLimit ? TimeSpan.Zero : Tick));
+            run.Peer.Feed(Post.AsSpan(PostHead.Length + 5));
+            if (atLimit)
+            {
+                run.Expect(() => run.Serving.IsCompleted || run.Handled != 0, "late timer: still open at the body deadline");
+                if (run.Handled != 0 || run.Replied) throw new InvalidDataException("late timer: a body that arrived at its deadline was served");
+            }
+            else
+            {
+                run.Expect(() => run.Replied, "late timer: a body one tick inside its deadline was not served");
+            }
+        }
+    }
+
     // Split one request at random places with random pauses. An independent
     // rule says whether it must be served: the head must be complete before
     // its deadline and the body before its own, counted from the head.
@@ -181,8 +205,9 @@ static class SimulationChecks
         IdleAfterReply();
         Drip();
         int bodies = StalledBodies();
+        LateTimer();
         var (served, refused) = Seeds(seeds);
-        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, an idle client, one byte a second, and {seeds} seeded " +
+        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, an idle client, a late timer, one byte a second, and {seeds} seeded " +
             $"schedules ({served} served, {refused} cut off at the tick) in {Stopwatch.GetElapsedTime(start).TotalSeconds:F1} s with no socket");
     }
 }
