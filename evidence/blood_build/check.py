@@ -49,8 +49,17 @@ def build(root, name, label):
         if not modules:
             raise RuntimeError("no LLVM modules emitted")
         print(label, len(modules), "LLVM modules", flush=True)
-        subprocess.run([sys.executable, "-m", "tests.server.hints.ir", "--modules", out],
-                       cwd=root, check=True, timeout=600)
+        verify = [sys.executable, "-m", "tests.server.hints.ir", "--modules", out]
+        subprocess.run(verify, cwd=root, check=True, timeout=600)
+        if label == "empty":
+            # The admission guard alone survived removing the entry module.
+            # This export belongs to the disposable control build.
+            entry, = out.glob("*-entry.ll")
+            entry.rename(out / "entry.held")
+            result = subprocess.run(verify, cwd=root, capture_output=True, text=True, timeout=600)
+            if not result.returncode or "differ from the Blood manifest" not in result.stderr:
+                raise RuntimeError(f"Missing entry control failed: {result.stderr}")
+            print("Missing entry module rejected by inventory", flush=True)
     return binary, modules
 
 
