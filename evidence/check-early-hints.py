@@ -24,13 +24,13 @@ def check(work):
     # No real timer fires while the synthetic clock advances.
     clock = work / "src/csharp/HttpResponseBody.cs"
     now = '(long)AppContext.GetData("Http11.HintClock")!'
-    replace(clock, "Stopwatch.GetTimestamp()", now)
-    replace(clock, "Stopwatch.GetElapsedTime(start)", f"TimeSpan.FromTicks({now} - start)")
+    replace(clock, "clock.GetTimestamp()", now)
+    replace(clock, "clock.GetElapsedTime(start)", f"TimeSpan.FromTicks({now} - start)")
     replace(clock, "lifetime.CancelAfter(limit);", "lifetime.CancelAfter(Timeout.Infinite);")
     replace(work / CHECKS / "Program.cs", "EarlyHintsChecks.Check();", "EarlyHintsChecks.CheckClock();")
     for renew in (False, True):
         if renew:
-            assign = "deadline = new ResponseDeadline(lifetime, options.WriteTimeout);"
+            assign = "deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);"
             replace(work / "src/csharp/Application.cs", "if (!hintBudgetStarted) " + assign, assign)
         subprocess.run(["dotnet", "build", CHECKS, "-c", "Release", "--disable-build-servers", "-v:q"],
                        cwd=work, timeout=180, check=True)

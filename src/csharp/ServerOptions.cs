@@ -50,6 +50,11 @@ public sealed record ServerOptions
     public int MaxInterim { get; init; } = Limits.Interim;
     public int MaxRequests { get; init; } = Limits.Requests;
 
+    /// <summary>Source of elapsed time and timers for every deadline. Tests
+    /// supply their own to run without waiting. Date fields still use the
+    /// system clock.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
     /// <summary>Counts how exchanges end. Null records nothing.</summary>
     public ServerMetrics? Metrics { get; init; }
 
@@ -71,6 +76,7 @@ public sealed record ServerOptions
             if (Port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(Port));
             if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
         }
+        ArgumentNullException.ThrowIfNull(TimeProvider);
         if (MaxConnections is < 1 or > 16_384) throw new ArgumentOutOfRangeException(nameof(MaxConnections));
         if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
         if (BodyBudget is { } budget)
