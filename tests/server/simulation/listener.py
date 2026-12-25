@@ -51,6 +51,9 @@ CONTROLS = (
      "wrong accept capacity"),
     ("Server.cs", "idle.Take(slot, accepted);", "", "idle watcher missed the waiting client"),
     ("IdleSlots.cs", " && listener.Poll(0, SelectMode.SelectRead)", " || listener.Poll(0, SelectMode.SelectRead)", "idle peer lost without a waiter"),
+    ("IdleSlots.cs", "if (Peer?.Available > 0) return false;", "", "retired peer with readable input"),
+    ("IdleSlots.cs", "if (slots[oldest[i].Index].Close(oldest[i].Since)) count--;",
+     "{ slots[oldest[i].Index].Close(oldest[i].Since); count--; }", "readable candidate blocked idle peer"),
     ("Server.cs", "deadline.CancelAfter(settings.ShutdownTimeout);",
      "deadline.CancelAfter(settings.ShutdownTimeout + TimeSpan.FromMilliseconds(1));",
      "shutdown deadline missed"),
@@ -73,7 +76,7 @@ def controls(app):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=1000)
-    parser.add_argument("--controls", action="store_true", help="also test four changed listeners")
+    parser.add_argument("--controls", action="store_true", help="also test changed listeners")
     args = parser.parse_args()
     if args.count < 1:
         parser.error("choose a positive schedule count")

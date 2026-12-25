@@ -51,13 +51,26 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
             Peer = null;
         }
 
-        internal void Close(long seen)
+        internal bool Close(long seen)
         {
             // The scan read Since with acquire semantics. Capture the source
             // BEFORE claiming that stamp. The worker can advance immediately.
             var read = pending;
-            if (Interlocked.CompareExchange(ref since, Retiring, seen) != seen) return;
+            // #121. The socket can already have the next GET while its
+            // pending read is still waiting for a worker. Defer to that
+            // reader. Zero available bytes is only a snapshot, so keep
+            // the stamp check and the positive-read rule from #119.
+            try
+            {
+                if (Peer?.Available > 0) return false;
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                return false;
+            }
+            if (Interlocked.CompareExchange(ref since, Retiring, seen) != seen) return false;
             using (read) read!.Cancel();
+            return true;
         }
 
         // Only the worker that observed a cancelled read may end input.
@@ -137,6 +150,9 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         // Scanning thousands of slots can outlast the queue or a busy peer.
         if (eligible == 0 || !HasWaiter()) return;
         int count = Math.Clamp(eligible / 8, 1, MaxBatch);
-        for (int i = 0; i < count; i++) slots[oldest[i].Index].Close(oldest[i].Since);
+        // A readable or resumed peer cannot use up the only opportunity
+        // to free a slot. Try the next oldest within the same bounded set.
+        for (int i = 0; i < Math.Min(eligible, MaxBatch) && count > 0; i++)
+            if (slots[oldest[i].Index].Close(oldest[i].Since)) count--;
     }
 }

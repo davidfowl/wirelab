@@ -37,15 +37,21 @@ var options = new ServerOptions"""),
             long stamp = ns / (clock.TimestampFrequency / 1000);
             Volatile.Write(ref since, stamp);
             Trace.Mark(ns, stamp);"""),
-        ("internal void Close(long seen)", "internal void Close(long seen, long scan)"),
-        ("if (Interlocked.CompareExchange(ref since, Retiring, seen) != seen) return;", """var trace = Trace;
+        ("internal bool Close(long seen)", "internal bool Close(long seen, long scan)"),
+        ("if (Peer?.Available > 0) return false;", """int bytes = Peer?.Available ?? 0;
+                if (bytes > 0)
+                {
+                    Trace.Readable(bytes, seen);
+                    return false;
+                }"""),
+        ("if (Interlocked.CompareExchange(ref since, Retiring, seen) != seen) return false;", """var trace = Trace;
             trace.Candidate(seen, scan);
             long previous = Interlocked.CompareExchange(ref since, Retiring, seen);
             trace.Log(previous == seen ? "retire" : "reject", seen, previous);
-            if (previous != seen) return;"""),
+            if (previous != seen) return false;"""),
         ("using (read) read!.Cancel();", "trace.BeforeCancel(); using (read) read!.Cancel(); trace.Cancelled();"),
         ("Peer?.Shutdown(SocketShutdown.Receive);", 'Peer?.Shutdown(SocketShutdown.Receive); Trace.Log("shutdown");'),
-        (".Close(oldest[i].Since);", ".Close(oldest[i].Since, latest + IntervalMs);"),
+        (".Close(oldest[i].Since)", ".Close(oldest[i].Since, latest + IntervalMs)"),
         ("if (HasWaiter()) CloseLongestIdle();", """if (HasWaiter())
                 {
                     Console.Error.WriteLine($"busy {System.Diagnostics.Stopwatch.GetTimestamp()} -1 0 queued 0 0");
@@ -55,6 +61,7 @@ var options = new ServerOptions"""),
     instrument(lib / "Wire.cs", [
         ("try { end = await transport.ReadAsync(ReadWindow, readToken); }", """try
         {
+            if (waiting is not null) await waiting.Trace.BeforeRead();
             end = await transport.ReadAsync(ReadWindow, readToken);
             if (waiting is not null) await waiting.Trace.Read(end);
         }"""),

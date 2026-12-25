@@ -14,7 +14,22 @@ sealed class BusyTrace(int slot, Socket peer)
     readonly TaskCompletionSource selected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource nextWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    int gated;
+    int gated, waits;
+
+    // #121. Hold the second idle wait between publishing the stamp and
+    // issuing the socket receive. The selected byte stays in the kernel.
+    internal Task BeforeRead()
+    {
+        if (Mode != "ready" || ++waits != 2) return Task.CompletedTask;
+        Log("parked");
+        return resume.Task.WaitAsync(Guard);
+    }
+
+    internal void Readable(int bytes, long stamp)
+    {
+        Log("readable", bytes, stamp);
+        if (Mode == "ready") resume.TrySetResult();
+    }
 
     internal void Log(string name, long value = 0, long extra = 0, long? at = null) =>
         Console.Error.WriteLine($"busy {at ?? Stopwatch.GetTimestamp()} {slot} {port} {name} {value} {extra}");

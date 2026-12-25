@@ -161,6 +161,75 @@ static class ListenerSchedules
         counts.Accepted += server.Accepts;
     }
 
+    // #121. Queue G in the receive buffer, then delay delivery across a poll.
+    // With a second idle peer the waiter should get its slot at that poll.
+    // Otherwise the waiter needs a fresh idle interval after the second GET.
+    static void Readable(bool spare)
+    {
+        var clock = new ManualClock { HoldTimers = false };
+        var context = new ScheduleContext();
+        var random = new Random(121);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var options = new ServerOptions { MaxConnections = spare ? 2 : 1, TimeProvider = clock };
+        var paths = new List<string>();
+        ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+        {
+            paths.Add(request.Path);
+            return ValueTask.FromResult(HttpResponse.Text(request.Path));
+        }
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Advance(int ms) => Step(() => clock.Advance(TimeSpan.FromMilliseconds(ms)));
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options, Handle, stop.Token));
+        var peer = listener.Connect();
+        Step(() => peer.Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+        if (peer.ReadAttempts != 2 || !peer.Stream.Written.AsSpan().EndsWith("\r\n\r\n/warm"u8))
+            throw new InvalidDataException("missing pending read after warm reply");
+        ScriptedSocket? younger = null;
+        if (spare)
+        {
+            Advance(1); // Distinct stamps so the readable peer is first.
+            Step(() => younger = listener.Connect());
+        }
+        var waiting = listener.Connect();
+        waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+        waiting.Stream.End();
+        Advance(99);
+        peer.QueueInput("G"u8);
+        Advance(1);
+        if (peer.Available != 1 || peer.Retirements != 0 || peer.Disposals != 0)
+            throw new InvalidDataException("retired peer with readable input");
+        if (younger != null && (younger.Retirements != 1 || younger.Disposals != 1 || waiting.Disposals != 1))
+            throw new InvalidDataException("readable candidate blocked idle peer");
+        Step(peer.DeliverInput);
+        Advance(100);
+        int queued = spare ? 0 : 1;
+        if (peer.Available != 0 || peer.ReadAttempts != 3 || peer.Retirements != 0 || listener.Queued != queued)
+            throw new InvalidDataException("lost partial request after delivery");
+        Step(() => peer.Stream.Feed("ET /next HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+        Advance(99);
+        if (peer.Retirements != 0 || listener.Queued != queued || !peer.Stream.Written.AsSpan().EndsWith("\r\n\r\n/next"u8))
+            throw new InvalidDataException("fresh idle interval lost");
+        Advance(1);
+        if (spare) Step(peer.Stream.End);
+        string[] expected = spare ? ["/warm", "/waiting", "/next"] : ["/warm", "/next", "/waiting"];
+        if (peer.Retirements != (spare ? 0 : 1) || peer.Disposals != 1 || waiting.Disposals != 1 ||
+            !waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) ||
+            !paths.SequenceEqual(expected))
+            throw new InvalidDataException("waiting client did not progress after idle interval");
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained)
+            throw new InvalidDataException("readable schedule did not drain");
+    }
+
     // Reproduce the competing-key trace from AddressLimit.tla. The first
     // peer has not sent a head and the last peer belongs to another /64.
     static void Addresses()
@@ -229,6 +298,8 @@ static class ListenerSchedules
         {
             for (int seed = 0; seed < count; seed++) Run(seed, totals);
             Addresses();
+            Readable(spare: false);
+            Readable(spare: true);
             if (count >= 100 && (totals.Retired != count || totals.Drained == 0 || totals.Forced == 0 ||
                 totals.Retried == 0 || totals.Reused == 0 || totals.Borrowed == count))
                 throw new InvalidDataException("incomplete listener coverage");
