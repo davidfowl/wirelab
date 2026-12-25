@@ -29,6 +29,26 @@ observe 1 → 1 live → refill → observe 2 → 2 expired → flag timeout and
 
 Changing the budget address or reversing the unsigned comparison in the arithmetic block stops extraction. This is a structural check. Even an equivalent change from `jb` to `jbe` would fail the exact match, although subtracting equal operands still yields zero.
 
+## Can recording the first byte affect the deadline?
+
+An idle connection that closes has no exchange to count. Reading a single
+byte and then closing can be a rejection. The [observer](../src/rattle/src/outcomes.rs)
+needs to tell those apart. Recording a nonempty read before the post-read
+clock sample changed the instructions even though it left the deadline rule
+alone. The original extractor stopped at a bitwise OR.
+
+The [decoder](../verification/refill.py) treats the value of that flag as
+unknown. In the generic reader it discards the result of the OR and its
+condition flags. In the socket reader it recognizes the four instructions
+that update the flag and discards the affected registers and flags. It still
+checks the destination of each store. In this build the phase permits single
+byte writes at offsets 0, 40, 41 and 42. The budget occupies bytes 16 through
+39. A control that moves a timeout write to byte 39 must fail extraction.
+A second control changes the socket flag update to overwrite the return
+register and must also fail. These controls check the decoder. The Lean
+theorem still concerns publication after a refill. It makes no claim about
+the outcome counters.
+
 ## Reproduce
 
 Use Linux x86-64, GNU binutils, Lean and the [native build tools](../scripts/setup-toolchains.sh). With the native dependencies available, run from the repository root.
