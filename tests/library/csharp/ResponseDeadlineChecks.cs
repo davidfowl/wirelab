@@ -39,7 +39,8 @@ sealed class ResponseDeadlineChecks(byte[] request, int stopAt, CancellationToke
             using var stream = new ResponseDeadlineChecks(input, at, stop, expire);
             int requests = 0, producers = 0;
             var timeout = expire ? TimeSpan.FromMilliseconds(100) : TimeSpan.FromSeconds(5);
-            var settings = new ServerOptions { WriteTimeout = timeout, BodyTimeout = timeout };
+            var metrics = new ServerMetrics();
+            var settings = new ServerOptions { WriteTimeout = timeout, BodyTimeout = timeout, Metrics = metrics };
             var reply = kind is "stream" or "generated"
                 ? HttpResponse.Stream((body, _) =>
                 {
@@ -64,6 +65,14 @@ sealed class ResponseDeadlineChecks(byte[] request, int stopAt, CancellationToke
                     producers != (at > 1 && kind is ("stream" or "generated") ? 1 : 0))
                     throw new InvalidDataException($"Advanced after {kind} write {at}, timer={expire}");
             }
+            // #19 can cancel a successor before dispatch even if the late
+            // response was recorded as complete. Check the first outcome too.
+            var expected = !expire ? ExchangeOutcome.Cancelled :
+                kind == "continue" ? ExchangeOutcome.BodyTimeout : ExchangeOutcome.ResponseTimeout;
+            foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+                if (metrics[outcome] != (outcome == expected ? 1 : 0))
+                    throw new InvalidDataException(
+                        $"Late {kind} write {at}, timer={expire}: {outcome}={metrics[outcome]}, expected only {expected}");
             tests++;
         }
         Console.WriteLine($"{tests} late response completions stopped before further work");

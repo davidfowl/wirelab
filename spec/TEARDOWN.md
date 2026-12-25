@@ -189,7 +189,9 @@ The budget starts at the first write of an ordinary final response. The head, an
 
 [Lean](../lean/PhaseClock.lean) proves `finishWrite_iff` for any finite list of elapsed gaps, positive limit and last elapsed interval. Time permits reuse exactly when total elapsed time is strictly below the limit and cancellation is absent. The [Rattle contract bridge](../lean/ClockBridge.lean) checks the remaining-time calculation. Neither proves that a program samples every completion or that the kernel wakes a blocked thread. A custom transport must honor its timeout. A synchronous callback can still stall a worker.
 
-[Removing the last interval](../evidence/check-clock.py) breaks the theorem. [Removing the post-write check in a rebuilt .NET server](../evidence/check-response-deadline.py) lets a cancelled HEAD reach a second handler. Keeping the second request in memory matters. A transport read could otherwise observe cancellation and hide the missing check.
+[Removing the last interval](../evidence/check-clock.py) breaks the theorem. The equivalent change in C# removes the check after the transport returns. At [66fa798](https://github.com/davidfowl/http11/commit/66fa798) a cancelled HEAD then reached a second handler. Keeping the second request in memory prevented a new transport read from masking the mistake.
+
+At [791fba7](https://github.com/davidfowl/http11/commit/791fba7) both builds passed all 32 schedules. A later [guard before dispatch](../src/csharp/Server.cs) can stop that second handler even when the first exchange was counted as successful. The [updated control](../evidence/check-response-deadline.py) also checks the recorded outcome. A cancelled HEAD must count once as `Cancelled`. A timer expiry must count once as `ResponseTimeout`, or `BodyTimeout` for 100 Continue. Removing the completion check now fails on `Completed=1` for the cancelled HEAD.
 
 ```sh
 python evidence/check-clock.py

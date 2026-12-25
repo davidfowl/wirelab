@@ -1,4 +1,4 @@
-"""Remove only the last .NET write check. A buffered successor must expose the change."""
+"""Remove only the last .NET write check. Check the outcome even if the successor is stopped."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -33,10 +33,10 @@ def check(work):
     path.write_text(original.replace(both, write))
     subprocess.run(["dotnet", "build", "-c", "Release"], cwd=work / CHECKS, check=True, timeout=180)
     result = probe(work)
-    expected = "Advanced after head write 1, timer=False"
+    expected = "InvalidDataException: Late head write 1, timer=False: Completed=1, expected only Cancelled"
     if not result.returncode or expected not in result.stderr:
         raise AssertionError((result.returncode, result.stdout, result.stderr))
-    print("Without the completion check the cancelled HEAD dispatched the next handler.")
+    print("Without the completion check the cancelled HEAD counted as completed.")
 
 
 if __name__ == "__main__":
