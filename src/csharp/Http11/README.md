@@ -121,7 +121,9 @@ Some errors belong to neither the peer nor your handler. The likely one is `OutO
 var options = new ServerOptions { ConnectionError = error => Console.Error.WriteLine(error) };
 ```
 
-The callback can run on several threads at once. If it throws, the listener ignores that. `ServeConnectionAsync` throws to its caller as before. [Check](../../../tests/library#c-slots-after-an-unexpected-error)
+The callback can run concurrently on several slots. If it throws, the listener continues. Keep it short. The slot cannot accept its next connection until the callback exits. An exception in a request handler normally produces a 500 before commitment and counts as an application failure. A caller that supplies a stream to `ServeConnectionAsync` owns the connection and receives unexpected exceptions directly.
+
+[The recovery checks](../../../tests/library/README.md#c-slots-after-an-unexpected-error) exercise heap pressure on the library and a deliberately injected failure in a test build. When the failure occurs after reading a buffered upload but before dispatch, the listener returns the body reservation before notifying the host. A running application task can still own the bytes [after cancellation](../../../spec/CONNECTIONS.md#what-if-the-handler-outlives-its-deadline).
 
 ## Writing a response
 

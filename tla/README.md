@@ -564,3 +564,18 @@ Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. Removing Exact
 [Forward](Forward.tla) models two pipelined requests, first a HEAD to `first.test` and then server-wide OPTIONS to `origin.test`. Client, last proxy and recipient can advance independently over two reliable ordered links. Messages are atomic. The recipient records deliveries to either authority. The model assumes valid syntax, eventual work under weak fairness, and a last proxy that regenerates Host. The work steps are finite and strictly advance a cursor. The terminal self-loop represents quiescence.
 
 Run `python conformance/check.py --tlc /path/to/tla2tools.jar`. The baseline has 10 distinct states with no deadlock and reaches both deliveries. The `peer` fault violates Agreement immediately, `stale` violates Destination, and `slash` violates Resource. With Agreement removed the `peer` fault passes because the intermediary corrects the field. The checker [reconstructs each changed prefix](../conformance/forward.py) and compares it with the same socket oracle used by all three clients. The model omits responses, connection loss, credentials and byte segmentation. See the [wire example](../spec/TARGETS.md#why-does-a-trailing-slash-matter).
+
+## Can a reporter cost a listener slot?
+
+[SlotFailure](SlotFailure.tla) checks the [C# recovery schedule](../tests/library/README.md#c-slots-after-an-unexpected-error). Three of four slots remain occupied throughout. Each holds three bytes. The model tracks the remaining three bytes and the fourth slot for eight failed uploads. A peer may queue at any point from failure through reporting. The reporter can return or throw. Weak fairness of the driver and server work rules out an infinite pause at an enabled step. The model assumes each callback eventually finishes. It excludes process death, deadlines and application tasks that retain an upload.
+
+Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The [configuration](SlotFailure.cfg) checks for deadlocks, eventual service of all eight peers and two observations of the balance. The normal model explored 80 distinct states in 121 generated states.
+
+| Change | TLC observation | [Socket replay](../evidence/check-slot-loss.py) |
+|---|---|---|
+| Let the original error escape | Deadlock before the first report | Three uploads finish, the queued peer times out |
+| Propagate the reporter exception | Deadlock after one report | The same timeout after the reporter throws |
+| Report twice | `OnReturn` fails | One transport failure, two reports for the first ID |
+| Return bytes after notifying the host | `AtReport` fails | The reporter sees zero, the next request sees three |
+
+Delete only `AtReport` and the late refund passes all remaining checks. The model and test observe the same sequence at this boundary. Neither establishes that every compiled exception path follows it.

@@ -424,7 +424,21 @@ One three-byte upload must raise the peak of bytes held by handlers from zero to
 
 ## C# slots after an unexpected error
 
-`python evidence/check-slot-loss.py` gives a server four slots and a 12 MiB heap, then sends ten bursts of four 4 MiB uploads. After each burst four clients must get an answer while all four stay connected. The run must cause more errors than there are slots. Two altered builds lose slots and must be caught. One lets the error end the slot, and the other lets a failing error callback do it.
+Run `python evidence/check-slot-loss.py` with the pinned .NET 11 SDK. The [driver](../../evidence/check-slot-loss.py) builds isolated copies of [the listener probe](csharp/SlotProbe.cs) and runs two schedules.
+
+1. The unmodified library runs with four slots and a 12 MiB heap. Ten bursts each send four 4 MiB uploads. More than four `OutOfMemoryException` reports must occur. After each burst, four new clients each get a reply, then each gets a second reply on its original connection.
+2. A temporary build throws `InvalidOperationException` after decoding an upload and before calling the handler. A handler exception would normally produce a 500. A custom stream passed to `ServeConnectionAsync` would bypass the listener. The injection exercises the listener itself without depending on a particular allocation failure.
+
+Three peers hold three bytes each after 100 Continue. The shared budget is 12 bytes. Only the fourth slot can take the next upload. Eight requests alternate fixed and chunked framing, each with a different ID. Repeat with a reporter that throws after recording the event.
+
+| Observation | Free bytes | What it checks |
+|---|---:|---|
+| The fourth upload fails | 0 | It actually held a reservation |
+| The reporter runs | 3 | The failed exchange released its bytes before reporting |
+| A fresh peer reads the listener state | 3 | The slot returned to service, with one report and one transport failure per ID |
+| All four peers finish healthy uploads and send another request | 12 | The original three remained usable and the whole budget returned |
+
+Two altered listeners lose a slot, one on the original exception and one on the reporter exception. The queued request times out while all three held uploads can still finish. Two more changes delay the refund or repeat a notification. The [TLC model](../../tla/README.md#can-a-reporter-cost-a-listener-slot) explains why checking only the final balance misses a late refund.
 
 ## Blood worker threads
 
