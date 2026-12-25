@@ -155,7 +155,9 @@ def store(state, operand, v):
     require(key is not None, f"Unresolved write {operand}")
     if isinstance(key, Address):
         if key.base == "phase":
-            require(width == 1 and key.offset in (0, 40), "Write aliases phase budget")
+            # timed_out, saw_byte, expired and read_error. The reader at 8
+            # and budget at [16, 40) must stay intact (#14).
+            require(width == 1 and key.offset in (0, 40, 41, 42), "Write aliases phase budget")
         elif key.base == "reader":
             require(width == 8 and key.offset in (32, 40), "Unexpected buffer write")
         else:
@@ -249,6 +251,13 @@ def step(state, op, args):
         store(state, "rax", None)
         store(state, "rdx", None)
         state.flags = None
+    elif op == "or":
+        # Generic saw_byte update. The payload length is unknown, so the
+        # combined flag is also unknown and cannot stand for a clock sample.
+        require(re.fullmatch(r"rax,QWORD PTR \[rbp-0x[0-9a-f]+\]", args)
+                and state.regs.get("rbp") == Address("stack", -8), "Unexpected flag operand")
+        store(state, dst, None)
+        state.flags = None
     elif op in ("sub", "add", "imul", "shr", "shl", "xor", "cmovae"):
         v = None
         if dst == "rsp" and op in ("sub", "add"):
@@ -260,6 +269,16 @@ def step(state, op, args):
         state.flags = None
     else:
         raise ValueError(f"Unexpected instruction {op} {args}")
+
+
+# Exact saw_byte |= len != 0 sequences in the socket specializations.
+# The stale build leaves the first clock observation live in rcx.
+SAW_BYTE = {
+    (("setne", "cl"), ("movzx", "edx,BYTE PTR [rbp+0x28]"),
+     ("or", "ecx,edx"), ("mov", "BYTE PTR [rbp+0x28],cl")): "rcx",
+    (("setne", "r8b"), ("movzx", "edx,BYTE PTR [rbp+0x28]"),
+     ("or", "edx,r8d"), ("mov", "BYTE PTR [rbp+0x28],dl")): "r8",
+}
 
 
 def paths(code):
@@ -303,6 +322,13 @@ def paths(code):
                 break
             if op == "sete":
                 require(code[pc + 1] == ("movzx", "eax,al"), "Partial register not extended")
+            if op == "setne":
+                register = SAW_BYTE.get(tuple(code[pc:pc + 4]))
+                require(register and state.regs.get("rbp") == Address("phase"), "Unexpected saw_byte update")
+                state.regs[register] = state.regs["rdx"] = state.flags = None
+                store(state, "BYTE PTR [rbp+0x28]", None)
+                pc += 4
+                continue
             step(state, op, arg)
             pc += 1
 
@@ -375,6 +401,21 @@ def controls(binary):
     require(socket[post - 1] == ("lea", "rdi,[rbp+0x10]"), "Unexpected budget argument")
     wrong_budget[post - 1] = ("lea", "rdi,[rbp+0x18]")
     reject(lambda: list(paths(wrong_budget)), "different budget")
+
+    # Move the post-refill timeout byte into the last byte of the budget.
+    # Extra observer flags must not widen the permitted stores into it.
+    alias = socket.copy()
+    flag = alias.index(("mov", "BYTE PTR [rbp+0x0],0x1"), post)
+    alias[flag] = ("mov", "BYTE PTR [rbp+0x27],0x1")
+    reject(lambda: list(paths(alias)), "Write aliases phase budget")
+
+    # Older saved verdicts predate saw_byte. Where present, ensure its
+    # summary cannot hide a write to the return register.
+    if ("setne", "cl") in socket:
+        clobber = socket.copy()
+        load = clobber.index(("movzx", "edx,BYTE PTR [rbp+0x28]"))
+        clobber[load] = ("movzx", "eax,BYTE PTR [rbp+0x28]")
+        reject(lambda: list(paths(clobber)), "Unexpected saw_byte update")
 
     # A correct invocation does not help if the guard loads the first spill.
     unused = generic.copy()

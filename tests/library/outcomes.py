@@ -2,7 +2,9 @@
 
 The adapter reports each outcome as a line. A single worker makes the order
 exact, so a sentinel request after each case exposes a missing, extra or
-wrong report."""
+wrong report. Run Blood by default or select the Rattle adapter explicitly
+with python -m tests.library.outcomes "Native Rattle" or --rattle PATH."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from collections import Counter
@@ -10,8 +12,8 @@ import queue
 import socket
 import struct
 import subprocess
-import sys
 import threading
+import time
 
 LONG, SHORT = 20000, 300
 GET = b"GET %s HTTP/1.1\r\nHost: a\r\n\r\n"
@@ -19,7 +21,14 @@ POST = b"POST %s HTTP/1.1\r\nHost: a\r\n"
 UP = b"GET %s HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n"
 FIXED, CHUNKED = b"Content-Length: 4\r\n", b"Transfer-Encoding: chunked\r\n"
 EXPECT = b"Expect: 100-continue\r\n"
-ADAPTERS = {"Blood": ["tests/library/blood/checks", "--outcomes"]}
+OUTCOMES = (
+    "Completed", "Rejected", "Overloaded", "ApplicationFailed", "TransportFailed",
+    "Cancelled", "HeaderTimeout", "BodyTimeout", "ResponseTimeout", "HandoffTimeout",
+)
+ADAPTERS = {
+    "Blood": ["tests/library/blood/checks", "--outcomes"],
+    "Native Rattle": ["src/rattle/bazel-bin/handler_checks", "--outcomes"],
+}
 
 
 def free_port():
@@ -30,6 +39,7 @@ def free_port():
 class Server:
     def __init__(self, command, workers=1, grace=5000, **short):
         limits = [SHORT if name in short else LONG for name in ("header", "body", "write", "handoff")]
+        self.header_ms = limits[0]
         for _ in range(5):
             self.port = free_port()
             self.child = subprocess.Popen(
@@ -38,18 +48,28 @@ class Server:
             self.lines, self.seen = queue.Queue(), Counter()
             threading.Thread(target=self.collect, args=(self.child.stdout, self.lines), daemon=True).start()
             # Another process can take the port before the adapter binds it.
-            if self.next() == "ready":
+            try:
+                status = self.next()
+            except (queue.Empty, AssertionError):
+                self.__exit__()
+                raise
+            if status == "ready":
                 return
             self.__exit__()
+            if status != "unbound":
+                raise AssertionError(f"unexpected startup line {status!r}")
         raise RuntimeError("no port to bind")
 
     @staticmethod
     def collect(pipe, lines):
         for line in pipe:
-            lines.put(line.strip())
+            lines.put(line.rstrip("\n"))
+        lines.put(None)
 
     def next(self):
         line = self.lines.get(timeout=15)
+        if line is None:
+            raise AssertionError("unexpected adapter EOF")
         self.seen[line] += 1
         return line
 
@@ -63,6 +83,25 @@ class Server:
         s.sendall(data)
         return s
 
+    def sentinel(self):
+        # #100. A successful connect says nothing about when the GET
+        # arrived relative to the worker's deadline. Keep the client
+        # timeline on failure without retrying or moving the deadline.
+        start = time.monotonic_ns()
+        times = []
+        try:
+            with socket.create_connection(("127.0.0.1", self.port), 15) as peer:
+                times.append(("connected", time.monotonic_ns()))
+                peer.sendall(GET % b"/ok")
+                times.append(("sent", time.monotonic_ns()))
+                read_ok(peer)
+                times.append(("reply", time.monotonic_ns()))
+                self.expect("Completed")
+        except (AssertionError, OSError, queue.Empty) as error:
+            times.append(("failed", time.monotonic_ns()))
+            trace = ", ".join(f"{event} +{(at - start) / 1e6:.2f} ms" for event, at in times)
+            raise AssertionError(f"follow-up GET ({self.header_ms} ms head budget, {trace}) {error!r}") from error
+
     def tell(self, word):
         self.child.stdin.write(word + "\n")
         self.child.stdin.flush()
@@ -75,12 +114,14 @@ class Server:
             late.append(line)
         if (line, Counter(late)) != ("stopped " + result, Counter(outcomes)):
             raise AssertionError(f"stop gave {line} with {late}, expected {result} with {list(outcomes)}")
-        totals = {}
-        for _ in range(10):
-            _, name, count = self.lines.get(timeout=15).split()
-            totals[name] = int(count)
-        if totals != {name: self.seen[name] for name in totals}:
-            raise AssertionError(f"counters {totals} disagree with reports {dict(self.seen)}")
+        # Require every bucket exactly once, including zeros. Never let the
+        # adapter choose the set of counters against which we check it.
+        expected = Counter(f"total {name} {self.seen[name]}" for name in OUTCOMES)
+        totals = Counter(self.next() for _ in OUTCOMES)
+        if totals != expected:
+            raise AssertionError(f"missing {expected - totals}, unexpected {totals - expected}")
+        if (extra := self.lines.get(timeout=15)) is not None:
+            raise AssertionError(f"unexpected report after totals: {extra!r}")
         if self.child.wait(15):
             raise AssertionError(f"adapter exited {self.child.returncode}")
 
@@ -104,21 +145,30 @@ def drain(s):
             pass
 
 
-def read_head(s):
+def read_head(s, status=200):
     data = b""
     while b"\r\n\r\n" not in data:
         part = s.recv(1)
         if not part:
             raise AssertionError(f"closed after {data}")
         data += part
-    return data
+    if not data.startswith(f"HTTP/1.1 {status} ".encode()):
+        raise AssertionError(f"expected HTTP {status}, got {data!r}")
+
+
+def read_ok(s):
+    read_head(s)
+    if s.recv(1) + s.recv(1) != b"ok":
+        raise AssertionError("incomplete fixture reply")
 
 
 # Name, input, what the peer does next, expected reports.
+# Numeric steps wait for that status before proceeding.
+ZERO_READ = POST % b"/pull/zero" + FIXED + b"\r\nabcd"
 ORDINARY = [
     ("idle EOF", b"", "eof", []),
     ("pipeline", GET % b"/ok" * 2 + b"GET / HTTP/1.0\r\n\r\n", "eof", ["Completed", "Completed", "Rejected"]),
-    ("application 503", GET % b"/503", "eof", ["Completed"]),
+    ("application 503", GET % b"/503", "503 eof", ["Completed"]),
     ("bad line", b"GET  / HTTP/1.1\r\n\r\n", "eof", ["Rejected"]),
     ("version", b"GET / HTTP/2.0\r\n\r\n", "eof", ["Rejected"]),
     ("partial line", b"GET / HT", "eof", ["Rejected"]),
@@ -130,7 +180,7 @@ ORDINARY = [
     ("large pulled chunk", POST % b"/pull" + CHUNKED + b"\r\n5\r\nabcde\r\n0\r\n\r\n", "eof", ["entered", "Rejected"]),
     ("pull", POST % b"/pull" + FIXED + b"\r\nabcd", "eof", ["entered", "Completed"]),
     ("continue", POST % b"/ok" + FIXED + EXPECT + b"\r\nabcd", "eof", ["Completed"]),
-    ("misused read", POST % b"/pull/zero" + FIXED + b"\r\nabcd", "eof", ["entered", "ApplicationFailed"]),
+    ("misused read", ZERO_READ, "eof", ["entered", "ApplicationFailed"]),
     ("invalid response", GET % b"/invalid", "eof", ["ApplicationFailed"]),
     ("tunnel without owner", b"CONNECT a:1 HTTP/1.1\r\nHost: a:1\r\n\r\n", "eof", ["ApplicationFailed"]),
     ("wrong destination", b"CONNECT b:1 HTTP/1.1\r\nHost: b:1\r\n\r\n", "eof", ["Rejected"]),
@@ -143,13 +193,27 @@ ORDINARY = [
     ("upgrade declined", UP % b"/ok", "eof", ["Completed"]),
     ("reset idle", b"", "reset", []),
     ("reset in head", b"GET / HTTP/1.1\r\n", "pause reset", ["TransportFailed"]),
-    ("reset in body", POST % b"/ok" + FIXED + EXPECT + b"\r\n", "head reset", ["TransportFailed"]),
-    ("reset in pull", POST % b"/pull" + FIXED + EXPECT + b"\r\n", "head entered reset", ["TransportFailed"]),
-    ("reset in response", GET % b"/stream/endless", "head reset", ["TransportFailed"]),
-    ("reset, producer claims success", GET % b"/stream/ignore", "head reset", ["TransportFailed"]),
-    ("reset in upgrade", UP % b"/up/read", "head reset", ["TransportFailed"]),
-    ("reset, upgrade claims success", UP % b"/up/ignore", "head reset", ["TransportFailed"]),
-    ("reset in upgrade write", UP % b"/up/write", "head reset", ["TransportFailed"]),
+    ("reset in body", POST % b"/ok" + FIXED + EXPECT + b"\r\n", "100 reset", ["TransportFailed"]),
+    ("reset in pull", POST % b"/pull" + FIXED + EXPECT + b"\r\n", "100 entered reset", ["TransportFailed"]),
+    ("reset in response", GET % b"/stream/endless", "200 reset", ["TransportFailed"]),
+    ("reset, producer claims success", GET % b"/stream/ignore", "200 reset", ["TransportFailed"]),
+    ("reset in upgrade", UP % b"/up/read", "101 reset", ["TransportFailed"]),
+    ("reset, upgrade claims success", UP % b"/up/ignore", "101 reset", ["TransportFailed"]),
+    ("reset in upgrade write", UP % b"/up/write", "101 reset", ["TransportFailed"]),
+]
+
+# Exercise exactly when a new attempt begins and when the previous one
+# ends, including bytes already in the read buffer at the point of reuse.
+TRAILER = POST % b"/ok" + CHUNKED + b"Trailer: X-End\r\n\r\n1\r\na\r\n0\r\nX-End: ok\r\n"
+RATTLE = [
+    ("first byte", b"G", "eof", ["Rejected"]),
+    ("pending CR", b"GET / HTTP/1.1\r", "eof", ["Rejected"]),
+    ("first byte after reply", GET % b"/ok" + b"G", "eof", ["Completed", "Rejected"]),
+    ("idle reset after reply", GET % b"/ok", "reply reset", []),
+    ("bad chunk", POST % b"/ok" + CHUNKED + b"\r\nx\r\n", "eof", ["Rejected"]),
+    ("large chunk", POST % b"/ok" + CHUNKED + b"\r\n5\r\nabcde\r\n0\r\n\r\n", "eof", ["Rejected"]),
+    ("truncated trailer", TRAILER, "eof", ["Rejected"]),
+    ("pipeline after trailer", TRAILER + b"\r\n" + GET % b"/ok", "eof", ["Completed", "Completed"]),
 ]
 
 # Only the named deadline is short. The rest cannot fire.
@@ -187,13 +251,18 @@ def run(server, name, data, action, wanted):
         s = server.connect(data)
         steps = action.split()
         for step in steps[:-1]:
-            if step == "head":
-                read_head(s)
+            if step.isdecimal():
+                read_head(s, int(step))
+            elif step == "reply":
+                read_ok(s)
+                server.expect("Completed")
             elif step == "entered":
                 server.expect("entered")
-            else:
+            elif step == "pause":
                 # Let the worker take these bytes. A reset can discard them.
                 threading.Event().wait(0.3)
+            else:
+                raise ValueError(step)
         if steps[-1] == "reset":
             reset(s)
         elif steps[-1] == "eof":
@@ -206,9 +275,7 @@ def run(server, name, data, action, wanted):
         server.expect(*wanted)
         if steps[-1] == "stall":
             s.close()
-        with server.connect(GET % b"/ok") as sentinel:
-            read_head(sentinel)
-            server.expect("Completed")
+        server.sentinel()
     except (AssertionError, OSError, queue.Empty) as e:
         raise AssertionError(f"{name}: {e!r}") from e
 
@@ -226,49 +293,112 @@ def overload(command):
         held = server.connect(POST % b"/hold" + FIXED + b"\r\nabcd")
         server.expect("entered")
         with server.connect(POST % b"/ok" + FIXED + b"\r\n") as refused:
-            assert b" 503 " in read_head(refused)
+            read_head(refused, 503)
             server.expect("Overloaded")
         server.tell("release")
-        read_head(held)
+        read_ok(held)
         server.expect("Completed")
         held.close()
         server.stop("Drained")
     return 1
 
 
-def stopping(command, expire):
+def stopping(command, expire, *, buffered=False):
     """Idle peers never count. A partial head ends at once. Grace ends the rest."""
-    with Server(command, workers=5, grace=SHORT if expire else 5000) as server:
-        idle = server.connect()
-        partial = server.connect(GET % b"/ok" + b"GET / HT")
-        read_head(partial)
+    with Server(command, workers=6, grace=SHORT if expire else 5000) as server:
+        fresh = server.connect()
+        # Also leave a known accepted connection idle between requests.
+        idle = server.connect(GET % b"/ok")
+        read_ok(idle)
         server.expect("Completed")
-        open_peers, late = [idle, partial], ["Cancelled"]
+        partial = server.connect(GET % b"/ok" + b"GET / HT")
+        read_ok(partial)
+        server.expect("Completed")
+        active = [partial]
         if expire:
-            open_peers.append(server.connect(GET % b"/hold"))
+            active.append(server.connect(GET % b"/hold"))
             server.expect("entered")
-            pull = server.connect(POST % b"/pull" + FIXED + b"\r\n")
-            server.expect("entered")
+            if not buffered:
+                active.append(server.connect(POST % b"/pull" + FIXED + b"\r\n"))
+                server.expect("entered")
             body = server.connect(POST % b"/ok" + b"Content-Length: 1\r\n" + EXPECT + b"\r\n")
-            read_head(body)
-            open_peers += [pull, body]
-            late += ["Cancelled"] * 3
+            read_head(body, 100)
+            active.append(body)
         # The bytes of a partial head arrive without any reply to wait for.
         threading.Event().wait(0.3)
-        server.stop("TimedOut" if expire else "Drained", *late)
-        for s in open_peers:
+        server.stop("TimedOut" if expire else "Drained", *(["Cancelled"] * len(active)))
+        for s in (fresh, idle, *active):
             s.close()
     return 1
 
 
-def check(command):
-    jobs = [lambda: group(command, ORDINARY), lambda: overload(command),
-            lambda: stopping(command, False), lambda: stopping(command, True)]
-    jobs += [lambda n=name, c=cases: group(command, c, **{n: True}) for name, cases in DEADLINES.items()]
+def stopping_upgrade(command):
+    # Both responses close with 500. Only the valid decision was prevented
+    # by shutdown. An owner callback would produce an extra control event.
+    for path, outcome in ((b"/up/stop", "Cancelled"), (b"/up/stop-invalid", "ApplicationFailed")):
+        with Server(command) as server, server.connect(UP % path) as peer:
+            server.expect("entered")
+            server.stop("Drained", outcome)
+            read_head(peer, 500)
+            if peer.recv(1):
+                raise AssertionError("unexpected bytes after declined Upgrade")
+    return 2
+
+
+def check_mode(command, *, rattle=False, buffered=False):
+    ordinary, deadlines = ORDINARY, DEADLINES
+    if rattle:
+        # Blood rejects Read(0). Rattle's Read accepts an empty destination
+        # and leaves the upload available for the adapter's subsequent drain.
+        ordinary = [("empty destination", data, action, ["entered", "Completed"])
+                    if data == ZERO_READ else (name, data, action, wanted)
+                    for name, data, action, wanted in ORDINARY] + RATTLE
+        deadlines = {name: cases.copy() for name, cases in DEADLINES.items()}
+        deadlines["header"] += [("first byte", b"G", "hold", ["HeaderTimeout"])]
+        deadlines["body"] += [("unfinished trailer", TRAILER, "hold", ["BodyTimeout"])]
+    if buffered:
+        # No reader callback to enter on a buffered listener.
+        def without_pull(cases):
+            return [case for case in cases if b"POST /pull" not in case[1]]
+
+        ordinary = without_pull(ordinary)
+        deadlines = {name: without_pull(cases) for name, cases in deadlines.items()}
+    jobs = [lambda: group(command, ordinary), lambda: stopping(command, False),
+            lambda: stopping(command, True, buffered=buffered)]
+    if rattle:
+        jobs.append(lambda: stopping_upgrade(command))
+    if not rattle or buffered:
+        # Only a buffered upload holds the reservation needed for overload.
+        jobs.append(lambda: overload(command))
+    jobs += [lambda n=name, c=cases: group(command, c, **{n: True}) for name, cases in deadlines.items()]
     with ThreadPoolExecutor(len(jobs)) as pool:
-        return sum(f.result() for f in [pool.submit(job) for job in jobs])
+        futures = [pool.submit(job) for job in jobs]
+        try:
+            return sum(f.result() for f in futures)
+        except (AssertionError, OSError, queue.Empty) as e:
+            raise AssertionError(f"{command}: {e}") from e
+
+
+def check(command, *, rattle=False):
+    count = check_mode(command, rattle=rattle)
+    if rattle:
+        count += check_mode([command[0], "--outcomes-buffered"], rattle=True, buffered=True)
+    return count
 
 
 if __name__ == "__main__":
-    for language in sys.argv[1:] or ADAPTERS:
-        print(language, check(ADAPTERS[language]), "outcome schedules passed", flush=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("languages", nargs="*", help="Blood or 'Native Rattle' (default Blood)")
+    parser.add_argument("--rattle", metavar="PATH", help="run both modes of this Rattle adapter")
+    args = parser.parse_args()
+    languages = args.languages or ["Native Rattle" if args.rattle else "Blood"]
+    if args.rattle and "Native Rattle" not in languages:
+        parser.error("--rattle requires selecting Native Rattle")
+    if any(name not in ADAPTERS for name in languages):
+        parser.error("select Blood or 'Native Rattle'")
+    for language in languages:
+        command = ADAPTERS[language]
+        if language == "Native Rattle" and args.rattle:
+            command = [args.rattle, "--outcomes"]
+        count = check(command, rattle=language == "Native Rattle")
+        print(language, count, "outcome schedules passed", flush=True)

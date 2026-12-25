@@ -41,6 +41,7 @@ bash evidence/check-calendar.sh "${1:-native}"
 bash evidence/check-ranges.sh
 bash evidence/check-port.sh
 python evidence/case_index.py --check
+python -u evidence/cve_matrix.py --check
 python evidence/check-switch-screen.py
 python tools/generate.py
 bash verification/prove.sh
@@ -135,6 +136,7 @@ if [[ ${1:-native} == native ]]; then
   tests/library/blood/checks --response-writes
   python -u evidence/check-late-read.py
   python -u -m tests.library.outcomes
+  python -u evidence/check-rattle-outcomes.py --build-control
   src/rattle/bazel-bin/handler_checks --server-write-budget
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer

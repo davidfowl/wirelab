@@ -29,6 +29,26 @@ observe 1 → 1 live → refill → observe 2 → 2 expired → flag timeout and
 
 Changing the budget address or reversing the unsigned comparison in the arithmetic block stops extraction. This is a structural check. Even an equivalent change from `jb` to `jbe` would fail the exact match, although subtracting equal operands still yields zero.
 
+## Can recording the first byte affect the deadline?
+
+An idle connection that closes has no exchange to count. Reading a single
+byte and then closing can be a rejection. The [observer](../src/rattle/src/outcomes.rs)
+needs to tell those apart. Recording a nonempty read before the post-read
+clock sample changed the instructions even though it left the deadline rule
+alone. The original extractor stopped at a bitwise OR.
+
+The [decoder](../verification/refill.py) treats the value of that flag as
+unknown. In the generic reader it discards the result of the OR and its
+condition flags. In the socket reader it recognizes the four instructions
+that update the flag and discards the affected registers and flags. It still
+checks the destination of each store. In this build the phase permits single
+byte writes at offsets 0, 40, 41 and 42. The budget occupies bytes 16 through
+39. A control that moves a timeout write to byte 39 must fail extraction.
+A second control changes the socket flag update to overwrite the return
+register and must also fail. These controls check the decoder. The Lean
+theorem still concerns publication after a refill. It makes no claim about
+the outcome counters.
+
 ## Reproduce
 
 Use Linux x86-64, GNU binutils, Lean and the [native build tools](../scripts/setup-toolchains.sh). With the native dependencies available, run from the repository root.
@@ -52,6 +72,29 @@ Two rebuilds with existing dependencies produced the same binaries from [these s
 | Native compiler | `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0` |
 | Published hello and original rebuild | `da5644db8dd407644fa2882c7b6dfc6bf8df985653a3643c8f499de18c67f734` |
 | Stale rebuild | `bdf00d2390b17af90fe7c8abc00f25e660867cc9ad3b6d9686d8d1ff922a1f81` |
+
+## What changed with exchange reporting?
+
+Using the same pinned compiler and unchanged native dependencies, we replayed
+the audited actions for [the server with counters](https://github.com/davidfowl/http11/tree/c58b102/src/rattle)
+and changed only the post-read test in the second build. Each published file
+matched its verdict. The [updated inspector](https://github.com/davidfowl/http11/blob/1438ea2/verification/refill.py)
+also replayed the older pair above. Each reader in each build still produced
+eight symbolic paths and two distinct traces. Lean accepted the original and
+found a path permitting late publication in each altered reader. The compiler
+kept the first sample in a different register in the altered socket reader,
+so the inspector recognizes two precise flag updates.
+
+| Server build | SHA-256 |
+|---|---|
+| With exchange reporting | `66471e2a04202f7d1d895f17978776baeb5a67202461d1a9197077e153a760da` |
+| Same sources with stale guard | `fc6da0eea64d816fee5f550d72f3dea25b2583e13e24bff4359019d8c91d1e2a` |
+
+A second build of the original was byte-identical. After merging the
+[oversized chunk decision](https://github.com/davidfowl/http11/tree/2104a98/src/rattle),
+we checked both readers again in the new `hello` verdict
+(`23b1b115e16051d2f1fbf7443fe19e23d219bfc23e4177911e6c98c62631c7f1`).
+The negative control for this replay was the saved stale build above.
 
 ## What still needs trust
 

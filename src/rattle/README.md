@@ -197,6 +197,53 @@ Use `..ServerOptions::default()` for unspecified fields. The synchronous handler
 
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 
+## Counting how exchanges end
+
+Share one `ServerMetrics` across listeners, or implement `ExchangeObserver`
+to send the same ten outcomes to an existing metrics system.
+
+```rust
+use http11::{ExchangeObserver, ExchangeOutcome, Server, ServerMetrics, ServerOptions};
+use std::sync::Arc;
+
+let metrics = Arc::new(ServerMetrics::new());
+let observer: Arc<dyn ExchangeObserver> = metrics.clone();
+let options = ServerOptions { observer: Some(observer), ..ServerOptions::default() };
+let server = Server::bind("127.0.0.1:8080", options)?;
+// Serve with the handler of your choice. After workers join:
+let completed = metrics.count(ExchangeOutcome::Completed);
+let overloaded = metrics.count(ExchangeOutcome::Overloaded);
+```
+
+The listener and custom transport paths use the same [exchange loop](src/lib.rs).
+Waiting for the first byte produces no event. A partial second request after a
+successful first one can produce its own event. A 100 Continue and the final
+response belong to one exchange. A switch includes the borrowed channel callback.
+
+| Outcome | What it tells you |
+|---|---|
+| `Completed` | The handler's response finished, including a deliberate 503, or the protocol callback completed. |
+| `Rejected` | The server refused the request. A truncated message counts here. |
+| `Overloaded` | The server could not reserve buffered body capacity before dispatch. |
+| `ApplicationFailed` | The response was invalid, the producer broke its length promise or an application callback returned an error. |
+| `TransportFailed` | The transport failed, including a host timeout before the server deadline. A callback cannot hide a failed channel operation by returning success. |
+| `Cancelled` | Shutdown prevented admission or the host interrupted the exchange at grace expiry. |
+| `HeaderTimeout`, `BodyTimeout`, `ResponseTimeout`, `HandoffTimeout` | The server exhausted the corresponding phase budget. There is no separate handler timer. |
+
+A failed error write preserves the reason for refusal. Forced cancellation
+takes precedence over any outcome still pending when the worker reports.
+During grace a handler can finish an ordinary response. If the worker
+observes stop while deciding a switch, a valid switch counts as `Cancelled`
+and an invalid one counts as `ApplicationFailed`. Both receive a 500 and
+neither invokes the new owner. See the [paired tests](../../tests/library/README.md#how-did-each-exchange-end).
+
+Completion describes local work. It cannot establish that the peer read the
+response. [The observer](src/outcomes.rs) receives only the outcome and runs
+on the worker. Return promptly and do not panic. Counts are independent
+relaxed atomics, so a snapshot across all buckets is consistent only after
+the workers finish. With the default `observer: None` there is no event
+callback or shared counter update.
+
 ## Stopping the listener on Linux
 
 Choose a nonzero grace duration at startup. Give the control handle to your signal or management thread before calling `serve`.

@@ -18,6 +18,8 @@ mod guard;
 mod invitation_table;
 mod literal_table;
 mod message;
+mod outcomes;
+pub use outcomes::{ExchangeObserver, ExchangeOutcome, ServerMetrics};
 mod phase;
 mod shutdown;
 mod server_handoff;
@@ -192,6 +194,11 @@ impl<'a> Output<'a> {
         Self { socket, budget: phase::Budget::start(timeout) }
     }
 
+    fn failure(&self) -> ExchangeOutcome {
+        if self.budget.remaining() == 0 { ExchangeOutcome::ResponseTimeout }
+        else { ExchangeOutcome::TransportFailed }
+    }
+
     // A short write may stop inside any slice. Keep borrowing the original
     // bytes until all three parts drain, even on a scalar-only transport.
     fn write_parts(&mut self, first: &[u8], body: &[u8], end: &[u8]) -> io::Result<()> {
@@ -238,7 +245,7 @@ pub struct ResponseBody<'a> {
     output: Output<'a>,
     remaining: Option<usize>,
     chunked: bool,
-    failed: bool,
+    failed: Option<ExchangeOutcome>,
 }
 
 impl ResponseBody<'_> {
@@ -246,39 +253,49 @@ impl ResponseBody<'_> {
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         // RFC 9112 §§6.3, 8. Reject the whole segment before any output.
         // Even a producer that swallows the error cannot signal success.
-        if self.failed { return Err(io::ErrorKind::BrokenPipe.into()); }
-        self.failed = true;
+        if self.failed.is_some() { return Err(io::ErrorKind::BrokenPipe.into()); }
+        // The producer may ignore an error, keep working and return success.
+        // Record the original cause before control returns to the application.
+        self.failed = Some(ExchangeOutcome::ApplicationFailed);
         let next = match self.remaining {
             Some(n) if outbound::stream_fits(n, bytes.len()) == 1 => Some(n - bytes.len()),
             Some(_) => return Err(io::ErrorKind::InvalidInput.into()),
             None => None,
         };
-        self.output.budget.wait()?;
+        if let Err(error) = self.output.budget.wait() {
+            self.failed = Some(ExchangeOutcome::ResponseTimeout);
+            return Err(error);
+        }
         // RFC 9112 §7.1. An empty producer write cannot be a last chunk.
         if !bytes.is_empty() {
-            if self.chunked {
+            let result = if self.chunked {
                 // Two hex digits per byte of usize, followed by CRLF.
                 const WIDTH: usize = usize::BITS as usize / 4 + 2;
                 let mut prefix = [0u8; WIDTH];
                 let mut free = &mut prefix[..];
                 write!(free, "{:x}\r\n", bytes.len())?;
                 let used = WIDTH - free.len();
-                self.output.write_parts(&prefix[..used], bytes, b"\r\n")?;
+                self.output.write_parts(&prefix[..used], bytes, b"\r\n")
             } else {
-                self.output.write_all(bytes)?;
+                self.output.write_all(bytes)
+            };
+            if let Err(error) = result {
+                self.failed = Some(self.output.failure());
+                return Err(error);
             }
         }
         self.remaining = next;
-        self.failed = false;
+        self.failed = None;
         Ok(())
     }
 
-    fn complete(&mut self, end: &[u8]) -> io::Result<()> {
-        self.output.budget.wait()?;
-        if self.failed || self.remaining.unwrap_or(0) != 0 {
-            return Err(io::ErrorKind::InvalidData.into());
+    fn complete(&mut self, produced: io::Result<()>, end: &[u8]) -> Result<(), ExchangeOutcome> {
+        if let Some(failure) = self.failed { return Err(failure); }
+        if self.output.budget.remaining() == 0 { return Err(ExchangeOutcome::ResponseTimeout); }
+        if produced.is_err() || self.remaining.unwrap_or(0) != 0 {
+            return Err(ExchangeOutcome::ApplicationFailed);
         }
-        self.output.write_all(end)
+        self.output.write_all(end).map_err(|_| self.output.failure())
     }
 }
 
@@ -293,6 +310,25 @@ pub struct Response {
 }
 
 impl Response {
+    fn send(self, mut output: Output<'_>, envelope: Envelope) -> Result<(), ExchangeOutcome> {
+        if !envelope.send_body {
+            output.write_all(&envelope.head).map_err(|_| output.failure())?;
+        } else if let Some(stream) = self.stream {
+            output.write_all(&envelope.head).map_err(|_| output.failure())?;
+            let mut writer = ResponseBody {
+                output, remaining: stream.length, chunked: !envelope.end.is_empty(), failed: None,
+            };
+            let produced = (stream.produce)(&mut writer);
+            writer.complete(produced, &envelope.end)?;
+            output = writer.output;
+        } else {
+            output.write_parts(&envelope.head, &self.body, &envelope.end).map_err(|_| output.failure())?;
+        }
+        // RFC 9112 §9.3. Finish this response before a new read can
+        // block. A late or failed flush ends the session even on close.
+        output.flush().map_err(|_| output.failure())
+    }
+
     pub fn new(status: usize, body: Vec<u8>) -> Self {
         Self { status, headers: Vec::new(), body, trailers: Vec::new(), stream: None, switch: None }
     }
@@ -446,6 +482,8 @@ impl RequestBodyBudget {
 }
 
 pub struct ServerOptions {
+    /// Optional concurrent reports, one per request that started. No idle events.
+    pub observer: Option<Arc<dyn ExchangeObserver>>,
     /// Maximum simultaneous connections. Each blocking worker owns one socket.
     pub workers: usize,
     /// Backoff after a failed accept. Interrupted calls retry immediately.
@@ -479,6 +517,7 @@ pub struct ServerOptions {
 impl Default for ServerOptions {
     fn default() -> Self {
         Self {
+            observer: None,
             workers: phase::DEFAULT_WORKERS,
             accept_retry_delay: Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
             max_requests: MAX_REQUESTS,
@@ -647,17 +686,36 @@ impl ServerProtocol {
             if let Some(slot) = worker { slot.phase(false)?; }
             let mut head = Phase::new(reader, self.options.header_timeout);
             if let Some(slot) = idle { head.first_byte(slot); }
-            match message::line(&mut head, &mut line, message::LINE_WIRE) {
-                Some(false) => return Some(()),
-                None if head.timed_out || worker.is_some_and(|slot| slot.stopping()) => return None,
-                None => return self.reject(reader.get_mut(), "400 Bad Request"),
-                Some(true) => {}
+            let first = message::line(&mut head, &mut line, message::LINE_WIRE);
+            if first == Some(false) { return Some(()); }
+            let mut exchange = outcomes::Exchange {
+                observer: if head.saw_byte { self.options.observer.as_deref() } else { None },
+                worker,
+                outcome: ExchangeOutcome::Rejected,
+            };
+            if first.is_none() {
+                if worker.is_some_and(|slot| slot.stopping()) {
+                    exchange.outcome = ExchangeOutcome::Cancelled;
+                    return None;
+                }
+                if let Some(failure) = head.read_failure(ExchangeOutcome::HeaderTimeout) {
+                    exchange.outcome = failure;
+                    return None;
+                }
+                return self.reject(reader.get_mut(), "400 Bad Request");
             }
             if message::unsupported_major(&line) {
                 return self.reject(reader.get_mut(), "505 HTTP Version Not Supported");
             }
             let Some(h) = message::read_head_with_upgrade(&mut head, &line, None, supported) else {
-                if head.timed_out || worker.is_some_and(|slot| slot.stopping()) { return None; }
+                if worker.is_some_and(|slot| slot.stopping()) {
+                    exchange.outcome = ExchangeOutcome::Cancelled;
+                    return None;
+                }
+                if let Some(failure) = head.read_failure(ExchangeOutcome::HeaderTimeout) {
+                    exchange.outcome = failure;
+                    return None;
+                }
                 return self.reject(reader.get_mut(), "400 Bad Request");
             };
             let limit = self.options.max_body_bytes;
@@ -679,19 +737,26 @@ impl ServerProtocol {
                 Err(status) => return self.reject(reader.get_mut(), status),
             };
             // Stop must honor any 100 Continue granted beyond this point.
-            if let Some(slot) = worker { slot.phase(true)?; }
+            if let Some(slot) = worker {
+                exchange.outcome = ExchangeOutcome::Cancelled;
+                slot.phase(true)?;
+                exchange.outcome = ExchangeOutcome::Rejected;
+            }
             // Local admission policy before RFC 9110 §10.1.1 Continue. Chunk
             // sizes are unknown until decoding. Hold capacity through output.
             let bytes = if !buffer { 0 } else if h.mode == policy::Mode::Chunks { limit } else { h.size };
             let Some(_reservation) = self.reserve(bytes) else {
+                exchange.outcome = ExchangeOutcome::Overloaded;
                 return self.reject(reader.get_mut(), "503 Service Unavailable");
             };
             if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
                 // RFC 9110 §10.1.1. The peer may be waiting for the grant
                 // before sending a body. See spec/HANDOFF.md and #66.
                 let mut grant = Output::new(reader.get_mut(), self.options.write_timeout);
-                grant.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
-                grant.flush().ok()?;
+                if grant.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").and_then(|_| grant.flush()).is_err() {
+                    exchange.outcome = grant.failure();
+                    return None;
+                }
             }
             if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             let head_only = h.method == "HEAD";
@@ -702,7 +767,10 @@ impl ServerProtocol {
             let mut trailers = Vec::new();
             if buffer {
                 if !input.collect_into(&mut body, &mut trailers) {
-                    if input.timed_out() { return None; }
+                    if let Some(failure) = input.read_failure() {
+                        exchange.outcome = failure;
+                        return None;
+                    }
                     // RFC 9110 §15.5.14. Preserve the chunk reader's 413
                     // on the buffered path as well as the streaming path.
                     let status = input.failure().unwrap_or("400 Bad Request");
@@ -712,6 +780,7 @@ impl ServerProtocol {
             }
             // RFC 9112 §9.3.2. Dispatch is sequential even when a successor
             // is already buffered (spec/PIPELINING.md).
+            exchange.outcome = ExchangeOutcome::ApplicationFailed;
             let response = handler(Request {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
@@ -720,11 +789,15 @@ impl ServerProtocol {
             // RFC 9112 §9.3, CVE-2022-22720. A failed drain overrides a
             // handler response. Normal early return must announce closure.
             if let Some(status) = input.failure() {
-                if input.timed_out() { return None; }
+                if let Some(failure) = input.read_failure() {
+                    exchange.outcome = failure;
+                    return None;
+                }
+                exchange.outcome = ExchangeOutcome::Rejected;
                 return self.reject(reader.get_mut(), status);
             }
-            let close = outbound::request_close(close, input.is_complete()) != 0
-                || worker.is_some_and(|slot| slot.stopping());
+            let close = outbound::request_close(close, input.is_complete()) != 0;
+            let stopping = worker.is_some_and(|slot| slot.stopping());
             if response.switch.is_some() {
                 // CONNECT has already passed destination validation. Only a
                 // matching Upgrade offer selects a protocol for other methods.
@@ -732,33 +805,31 @@ impl ServerProtocol {
                 let Some(head) = response.switching_head(close, tunnel, protocol) else {
                     return self.reject(reader.get_mut(), "500 Internal Server Error");
                 };
-                return response.switch?.run(reader, &head, self.options.handoff_timeout).ok();
+                // A valid owner can arrive after shutdown began (#14).
+                // Preserve the existing refusal on the wire, but distinguish
+                // it from a handler that offered an invalid switch.
+                if stopping {
+                    exchange.outcome = ExchangeOutcome::Cancelled;
+                    return self.reject(reader.get_mut(), "500 Internal Server Error");
+                }
+                let result = response.switch?.run(reader, &head, self.options.handoff_timeout);
+                exchange.outcome = result.err().unwrap_or(ExchangeOutcome::Completed);
+                return result.ok();
             }
             // RFC 9112 §6.3. An ordinary 2xx would promise a tunnel with no owner.
             if tunnel && (200..300).contains(&response.status) {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             }
-            let close = close || tunnel;
+            let close = close || stopping || tunnel;
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             };
-            let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
-            if !envelope.send_body {
-                output.write_all(&envelope.head).ok()?;
-            } else if let Some(stream) = response.stream {
-                output.write_all(&envelope.head).ok()?;
-                let mut writer = ResponseBody {
-                    output, remaining: stream.length, chunked: !envelope.end.is_empty(), failed: false,
-                };
-                (stream.produce)(&mut writer).ok()?;
-                writer.complete(&envelope.end).ok()?;
-                output = writer.output;
-            } else {
-                output.write_parts(&envelope.head, &response.body, &envelope.end).ok()?;
+            let output = Output::new(reader.get_mut(), self.options.write_timeout);
+            if let Err(failure) = response.send(output, envelope) {
+                exchange.outcome = failure;
+                return None;
             }
-            // RFC 9112 §9.3. Finish this response before a new read can
-            // block. A late or failed flush ends the session even on close.
-            output.flush().ok()?;
+            exchange.outcome = ExchangeOutcome::Completed;
             if close { break; }
         }
         Some(())

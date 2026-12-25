@@ -519,4 +519,68 @@ python -m tests.library.outcomes
 tests/library/blood/checks --response-writes
 ```
 
-It runs 54 schedules, including resets in every phase, callbacks that ignore a failed read or write and callbacks that finish after their deadline. The 26 response-write schedules check outcomes on a virtual clock, including a timeout the host reports before our deadline. We altered the implementation in 20 ways and the two commands caught them all. Rattle has no counters yet.
+It runs 54 schedules, including resets in every phase, callbacks that ignore a failed read or write and callbacks that finish after their deadline. The 26 response-write schedules check outcomes on a virtual clock, including a timeout the host reports before our deadline. We altered the implementation in 20 ways and the two commands caught them all.
+
+The [Rattle adapter](../../src/rattle/checks/outcomes.rs) runs the same
+[observer](outcomes.py) in two modes. The streaming server has 65 schedules
+and the buffered server has 59. Only the buffered server can exhaust a body
+reservation. Only the streaming server has a reader callback. The adapter
+prints every event and, after shutdown, the library's ten totals including
+zeros. The observer compares the event order on a single worker and accepts
+unordered reports from simultaneous shutdown. It requires exact totals in
+both modes and rejects extra lines.
+
+```sh
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+python -m tests.library.outcomes "Native Rattle"
+python evidence/check-rattle-outcomes.py --build-control
+src/rattle/bazel-bin/handler_checks --server-write-budget
+```
+
+The [control](../../evidence/check-rattle-outcomes.py) introduces three
+independent faults in one temporary build. First it labels an overload
+as a normal completion while still returning HTTP 503. Then a separate
+schedule sends one byte and closes its write side. The rejection event
+is correct, but the library counter advances twice. Checking only the
+wire misses both. Checking only the event stream misses the second.
+
+The third fault blames the application for a switch prevented by shutdown.
+We hold an Upgrade handler until the host has requested stop. A valid
+decision counts as `Cancelled`. Returning the same owner with status 200
+instead of 101 counts as `ApplicationFailed`. Both cases require a 500,
+EOF and no call to the owner. We run both cases in each handler mode.
+
+[Five custom transport cases](../../src/rattle/checks/server_handoff.rs)
+check each of the ten counters. The owner swallows an early host timeout,
+a flush error or a zero write. All three count as transport failures. An
+interrupted write that succeeds on retry counts as completion. Failure
+seven bytes into an error reply preserves the rejection.
+
+We ran [the adapter at 78a6602](https://github.com/davidfowl/http11/tree/78a6602/src/rattle/checks)
+against the public library and the same library with all three faults.
+Both binaries matched their native verdicts. All 124 schedules passed on
+the original. Each control failed for the expected reason. We replayed the
+audited Bazel actions using previously built, unchanged dependencies.
+The native checks cover the library contracts. The tests establish which
+outcomes we saw on these schedules. The contracts do not prove those counts.
+
+| Handler build | SHA-256 in that run |
+|---|---|
+| Original | `65026581c55fee47a9077dd53aaab0287d7d043ee4207afddc6d035179cb05ab` |
+| Three faults | `dc88e914a706f99a8f142c4184ca2e6ce3ba3f9b45154c877c42f0d4233417f8` |
+
+An earlier run with concurrent builds saw EOF on the follow-up GET after an
+idle timeout. The [observer](outcomes.py) now reports the time from the
+start of the connection attempt to each client operation on failure. Holding
+the client for 850 ms before sending reproduced an empty reply under the
+300 ms budget. The [original failure](https://github.com/davidfowl/http11/issues/100)
+has no timestamps and remains unexplained. We kept the same deadlines,
+required the same reply and added no retries.
+
+The [merged server sources](https://github.com/davidfowl/http11/tree/2104a98/src/rattle)
+produced handler verdict `4f8ad5d930509a34fff15e45c66e6ca5bb9675189017eb961b24f5d303376bb8`.
+In an isolated run the 124 schedules and five transport checks passed. Both
+modes also passed ten repetitions of the idle case followed by a fresh GET.
+We reused the three-fault control above. The separate [busy-client and
+pressure observations](https://github.com/davidfowl/http11/issues/103) remain open.
