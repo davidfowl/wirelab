@@ -14,6 +14,10 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     readonly Slot[] slots = new Slot[capacity];
     int taken, watching;
 
+    // Only the watcher owns this cursor. Never retain a socket or a
+    // cancellation source between polls. See #152 and lean/IdleSweep.lean.
+    ((long Since, int Index) Last, long Cutoff)? continuation;
+
     // Whole milliseconds, like the interval they are compared with.
     static long Now(TimeProvider clock) => clock.GetTimestamp() / (clock.TimestampFrequency / 1000);
 
@@ -108,6 +112,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
 
     async Task Watch()
     {
+        continuation = null;
         try
         {
             while (Volatile.Read(ref taken) == capacity)
@@ -116,6 +121,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
                 // A readable listener has a client in its queue. Without one,
                 // idle connections cost nobody anything.
                 if (HasWaiter()) CloseLongestIdle();
+                else continuation = null;
             }
         }
         // The next connection to fill the listener starts another watcher.
@@ -129,11 +135,18 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     // displace 1,250 peers. See spec/CONNECTIONS.md and RFC 9112 §9.5.
     void CloseLongestIdle()
     {
-        static int Compare((long Since, int Index) a, (long Since, int Index) b) => a.Since.CompareTo(b.Since);
+        static int Compare((long Since, int Index) a, (long Since, int Index) b)
+        {
+            int age = a.Since.CompareTo(b.Since);
+            return age != 0 ? age : a.Index.CompareTo(b.Index);
+        }
 
         long latest = Now(clock) - IntervalMs;
-        // Count every eligible peer, but retain only the oldest batch, in
-        // order. Entries refer to stable slots and Close rechecks the stamp.
+        var page = continuation;
+        continuation = null;
+        // Freeze the age boundary so fresh waits cannot extend a sweep.
+        // Every poll still checks all slots for an outstanding retirement.
+        long cutoff = page?.Cutoff ?? latest;
         Span<(long Since, int Index)> oldest = stackalloc (long, int)[MaxBatch];
         int eligible = 0;
         for (int i = 0; i < slots.Length; i++)
@@ -142,8 +155,9 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
             // Poll cannot tell a new arrival from the previous waiter.
             // Do not select another batch until the first one resolves.
             if (since == Slot.Retiring) return;
-            if (since < 0 || since > latest) continue;
+            if (since < 0 || since > cutoff) continue;
             var candidate = (since, i);
+            if (page is { } previous && Compare(candidate, previous.Last) <= 0) continue;
             int at = Math.Min(eligible++, MaxBatch);
             while (at > 0 && Compare(candidate, oldest[at - 1]) < 0)
             {
@@ -155,10 +169,15 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
 
         // Scanning thousands of slots can outlast the queue or a busy peer.
         if (eligible == 0 || !HasWaiter()) return;
-        int count = Math.Clamp(eligible / 8, 1, MaxBatch);
-        // A readable or resumed peer cannot use up the only opportunity
-        // to free a slot. Try the next oldest within the same bounded set.
+        int budget = Math.Clamp(eligible / 8, 1, MaxBatch);
+        int count = budget;
         for (int i = 0; i < Math.Min(eligible, MaxBatch) && count > 0; i++)
             if (slots[oldest[i].Index].Close(oldest[i].Since)) count--;
+
+        // A full page of readable peers must not hide a silent peer
+        // forever. Resume only when every probe failed and more remain.
+        // Any successful claim restores oldest-first selection (#145).
+        if (count == budget && eligible > MaxBatch)
+            continuation = (oldest[^1], cutoff);
     }
 }
