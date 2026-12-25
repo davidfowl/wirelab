@@ -547,6 +547,7 @@ const NEXT: &[u8] = b"GET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\
 fn upload_case(stream: bool, chunked: bool, mode: &str, status: usize) -> io::Result<usize> {
     let mut config = upload_options();
     match mode {
+        "custom" => config.upgrade_methods = vec!["Sync-Now".to_owned()],
         "method-only" => config.allow_upgrade_with_body = false,
         "body-only" => config.upgrade_methods = vec!["GET".to_owned()],
         "last-request" => config.max_requests = 1,
@@ -554,7 +555,7 @@ fn upload_case(stream: bool, chunked: bool, mode: &str, status: usize) -> io::Re
         _ => {}
     }
     let server = ServerProtocol::new(config)?;
-    let method = if mode == "case" { "post" } else { "POST" };
+    let method = match mode { "case" => "post", "custom" => "Sync-Now", _ => "POST" };
     let connection = if mode == "close" { "Upgrade, close" } else { "Upgrade" };
     let (framing, data) = if mode == "empty-chunks" {
         ("Transfer-Encoding: chunked\r\nTrailer: X-End", "0\r\nX-End: yes\r\n\r\n")
@@ -658,10 +659,12 @@ pub fn uploads() -> io::Result<()> {
                     vec!["a".repeat(8182)]] {
         assert!(ServerProtocol::new(ServerOptions { upgrade_methods: methods, ..upload_options() }).is_err());
     }
+    // The longest method that leaves room for " / HTTP/1.1" on the start line.
+    ServerProtocol::new(ServerOptions { upgrade_methods: vec!["a".repeat(8181)], ..upload_options() })?;
     let mut schedules = 0;
     for stream in [false, true] {
         for chunked in [false, true] {
-            for (mode, status) in [("accept", 101), ("eager", 101), ("decline", 403), ("quota", 413),
+            for (mode, status) in [("accept", 101), ("custom", 101), ("eager", 101), ("decline", 403), ("quota", 413),
                                    ("truncated", 400), ("flush-error", 0), ("switch-error", 101)] {
                 schedules += upload_case(stream, chunked, mode, status)?;
             }
