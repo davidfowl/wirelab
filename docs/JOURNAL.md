@@ -2473,3 +2473,9 @@ Our C# deadline checks faked the clock by rewriting the source before compiling 
 Our first altered build moved the head deadline by one tick, and the test passed. .NET timers count whole milliseconds, so that build was the same server. Moving it by a millisecond fails in both directions. A build that still timed connections by the system clock passed at first too, because our test waited ten real seconds for it. The wait is now shorter than every default deadline.
 
 The request loop's compiled code did not change. The proof script could only confirm that up to a step that [already fails on main](https://github.com/davidfowl/http11/issues/98). The order in which tasks run is still left to the thread pool.
+
+## 225 · Which Go and Node.js CVEs do we already test for?
+
+We [listed 40 published records](../evidence/cves/go.md) for Go net/http, the Node.js server and llhttp. 37 apply to a server with no proxy, HTTP/2 or TLS. Most parser records land on a test we already had. One test sends every byte value in a field name. Another breaks every line ending. Between them they answer most of the header and delimiter records. Three records do not apply: cookie counting, a JavaScript prototype crash and a reentrant parser call.
+
+Five rows have no test, and four issues now track them. They sit at the edge of the parser: a space inside a `Content-Length`, trailing white space on a framing field, CR LF in a field that a handler writes, and an idle connection while slots are free. Go's source names no CVE ids, so those ids are from memory and the file says so. We read the fixes at the pinned commits and ran none of the upstream tests.
