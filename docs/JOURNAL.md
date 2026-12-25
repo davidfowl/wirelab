@@ -2307,3 +2307,13 @@ Now a full listener [closes the connection that has been idle longest](../spec/C
 The first Blood version was 8% slower, so we kept one poller open per connection. That version stalled after two seconds of load with about 20,000 open descriptors. Matching on the poller had quietly given us a copy, and whatever we added to the copy was never closed. We guessed wrong twice about that before an altered build that should have leaked, and did not, made us look. Our new test had passed the leak too, because it sent too few requests to notice. It now counts descriptors. The fixed version is about 15% faster than the one we started from.
 
 One old check then failed. It held a slot by staying connected and doing nothing, which is exactly what no longer works. Its clients now [start a request](../conformance/README.md#output-pressure-adapter) instead.
+
+## 204 · A complete response can still be too late
+
+A Blood handler can now [send 103 Early Hints](../spec/EARLY-HINTS.md) while it prepares a response. Go flushes before returning to the handler. We took that boundary and gave each continuation fresh fields. One detail took two counters. A preceding 100 Continue spends one slot, but the first callback still needs to know that exactly one **hint** was flushed.
+
+Our [clock test](../tests/server/hints/clock.py) charges one millisecond per byte and one per callback. At 186 ms the peer has all 184 bytes, including the final response. The last flush is still due. With 186 ms to spend the server stops. With 187 it can flush and start the queued request. Giving the final response a fresh clock loses that distinction.
+
+Review exposed two questions the first tests never asked. Can the next request use its own hint slots after the first spends both? Does a closing 500 also have to finish on the original clock? We now replay both. [Lean checks the compiled admission branch](../lean/BloodEarlyHints.lean) before optimization. It assumes the counter is right. Forgetting to reset it would leave that proof intact.
+
+Two observations remain open. The idle-slot test saw [one unexpected EOF](https://github.com/davidfowl/http11/issues/62) during concurrent work and passed three isolated reruns. Two clean Blood builds matched, but running [check or lint first](https://github.com/davidfowl/http11/issues/63) changed the executable. All five builds passed the same 17 exchanges.
