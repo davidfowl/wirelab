@@ -46,8 +46,13 @@ sealed class ServerHandoffLifetime(byte[] bytes) : TestConnection(bytes)
         await transport.cancelled.Task.WaitAsync(Limit);
         if (run.IsCompleted) throw new Exception("Transport lease ended during pending read");
         transport.release.SetResult();
-        try { await run.WaitAsync(Limit); throw new Exception("Suppressed failed read"); }
-        catch (IOException) when (abandon || read.IsCanceled) { }
+        try
+        {
+            await run.WaitAsync(Limit);
+            throw new Exception("Suppressed failed read");
+        }
+        // The lease can end just before the read's own task completes.
+        catch (IOException) when (abandon || ((IAsyncResult)read).AsyncWaitHandle.WaitOne(Limit) && read.IsCanceled) { }
         catch (OperationCanceledException) when (!abandon) { }
         try { await read; throw new Exception("Read succeeded after cancellation"); }
         catch (OperationCanceledException) { }
