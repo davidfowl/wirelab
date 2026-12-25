@@ -23,7 +23,7 @@ This is the `Drain → Credit → Try` witness in [Refund.tla](Refund.tla). The 
 | 2 | 2 | 2 | 3 bytes | 503 | 2 bytes | 4 |
 | 1 | 3 | 1 | 2 and 3 bytes | 503 | 1 byte | 4 |
 
-The chunked request reserves its configured three-byte maximum. Both original uploads remain incomplete at stop. The surviving host receives its original bytes and replies 200 after the contender has finished. [Both Blood captures](blood.json) matched byte for byte. The artifact records the adapter hash and observations, without timings. Native Rattle still awaits its verified compiler. The driver checks the executable against the native verdict before capture.
+The chunked request reserves its configured three-byte maximum. Both original uploads remain incomplete at stop. The surviving upload completes with 200 and EOF after the contender finishes. The Blood adapter checks the length and returns a constant body, so this does not establish payload identity. [Both Blood captures](blood.json) matched byte for byte. The artifact records the adapter hash and observations, without timings. Native Rattle still awaits its verified compiler. The driver checks the executable against the native verdict before capture.
 
 [The Blood control](blood_control.py) restores every missing permit after the stopping listener joins. The previous single charged listener schedule passes both builds. With a surviving host the altered server advertises four free bytes and grants the three-byte request in both rows. The original server refuses both. The second row distinguishes a duplicated one-byte refund from a full reset. [Six replay tests](test_run.py) also challenge the identities, event order, exact counts and admission decisions.
 
@@ -38,6 +38,21 @@ The chunked request reserves its configured three-byte maximum. Both original up
 At 8204f85 the [budget checker](../../../../evidence/check-body-budget.py) stopped after three controls. It expected one assignment to PendingApplication in Application.cs. Both the handler and the continuation after Early Hints now publish a task. The checker locates the operation and its own wait before changing that assignment. It builds each variant separately. The budget suite misses a forgotten continuation. The existing Early Hints suite rejects it with `Retained body released early`.
 
 At 2ccad34 reviewer `replay151` independently reproduced the seven altered builds, the initial three-byte producer control and six trace tests. The reviewer pointed out that the generic load diagnostic covers several failures. The checker now requires an observed peak above the seven-byte load limit. The combined two-host producer schedule and adjacent one-byte test were added after review.
+
+## Independent integration checks
+
+At 77297cf reviewer `blood` reproduced nine Blood checks, seven altered
+builds and the two-host reset control. Two [fresh captures](blood-integration.json)
+matched each other. The event sequences matched [the earlier capture](blood.json),
+but the adapter hashes differed. The cause is unresolved. Replay checks
+hash syntax and consistency, without authenticating the executable.
+
+The .NET checker caught all seven changes. A stale debit reached 15 bytes
+against a limit of seven. Reviewer `review139` combined 77297cf with the
+#162 candidate c2e5652 in a disposable checkout and reproduced all seven
+controls, including a peak of 12. Both runs caught the two-byte grant after
+write completion. The reviewer also reproduced the Lean and TLC results.
+These observations concern charged bytes. They give no process memory bound.
 
 ## Reproduce
 

@@ -3056,3 +3056,19 @@ BenchmarkDotNet measured 1,712 and 1,208 bytes per failed exchange in
 both pairs. We can reproduce the allocation saving. We have no reliable
 speed ranking. The writer remains experimental and the successful
 small-response comparison stays open.
+
+## 297 · Which host still owns the bytes?
+
+[Two hosts sharing four bytes](../tests/server/admission/shared_refund)
+exposed two mistakes that passed narrower checks. Resetting the Blood
+budget on stop let a three-byte upload start with only one or two bytes
+free. Returning a .NET producer's charge after its write ended let another
+two bytes through while four were still held. Reversing the release order
+hid that mistake. TLC also missed both early refunds when checking only
+eventual recovery and a single refund.
+
+The .NET budget checker now alters the handler and the continuation after
+Early Hints separately. The budget suite missed a dropped continuation.
+The Early Hints suite caught it. Two new Blood captures matched each other
+and the earlier observations, with a different adapter hash from the earlier
+run. Native Rattle remains unverified for this schedule.
