@@ -1,0 +1,133 @@
+"""Replay old → new → old without binding a socket or starting a compiler."""
+import asyncio
+from collections import deque
+from itertools import count
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from bench.rollout import run
+
+
+class Replay:
+    """One ordinary reply per process, then a final request already in flight."""
+
+    def __init__(self, reports, labels, final, keep_first=False, cut_final=False):
+        self.reports = iter(zip(reports, labels, strict=True))
+        self.final = final
+        self.keep_first = keep_first
+        self.cut_final = cut_final
+        self.pending = deque()
+        self.started = []
+
+    async def start(self, program, port, label, **options):
+        self.started.append((program, label))
+        report, reply = next(self.reports)
+        self.pending.append(reply)
+        child = SimpleNamespace(stdin=self, returncode=None)
+
+        async def communicate():
+            child.returncode = 0
+            return report.encode(), b""
+
+        child.communicate = communicate
+        return child
+
+    async def connect(self, host, port):
+        return self, self
+
+    def close(self):
+        pass
+
+    def write(self, data):
+        self.request = data
+
+    async def readuntil(self, delimiter):
+        while self.traffic.running and not self.pending:
+            await asyncio.sleep(0)
+        label = self.pending.popleft() if self.pending else self.final
+        if label is None:
+            raise asyncio.IncompleteReadError(b"", None)
+        target = self.request.split()[1]
+        size = len(self.request.partition(b"\r\n\r\n")[2])
+        self.body = (label.encode() * run.LARGE if target == b"/large"
+                     else label.encode() + target[1:] + str(size).encode())
+        close = b"" if self.keep_first and len(self.started) == 1 else b"Connection: close\r\n"
+        return b"HTTP/1.1 200 OK\r\n" + close + b"Content-Length: %d\r\n\r\n" % len(self.body)
+
+    async def readexactly(self, size):
+        if self.cut_final and not self.traffic.running:
+            raise asyncio.IncompleteReadError(self.body[:-1], size)
+        return self.body
+
+
+class Accounting(unittest.IsolatedAsyncioTestCase):
+    async def replay(self, reports=("Drained 1", "Drained 1", "Drained 2"), labels="ono", final="o", **options):
+        fake = Replay(reports, labels, final, **options)
+        fake.traffic = run.Traffic(0)
+        # Advance the driver's deadlines without changing the event loop clock.
+        clock = SimpleNamespace(monotonic=count().__next__)
+        loop = SimpleNamespace(open_connection=fake.connect, create_subprocess_exec=fake.start,
+                               sleep=lambda _: asyncio.sleep(0), create_task=asyncio.create_task,
+                               gather=asyncio.gather, wait_for=asyncio.wait_for)
+        commands = {"o": ["previous"], "n": ["current"]}
+        with patch.multiple(run, CLIENTS=1, LARGE=16, Traffic=lambda port: fake.traffic,
+                            time=clock, asyncio=loop):
+            result = await run.exercise("Rattle", commands, 2, lambda _: None, 0, None)
+        self.assertEqual(fake.started, [("previous", "o"), ("current", "n"), ("previous", "o")])
+        return result
+
+    async def test_rollback_includes_inflight_reply_and_terminal_report(self):
+        rows, missed = await self.replay()
+        self.assertEqual(missed, [])
+        self.assertEqual([row["to"] for row in rows], ["new", "old"])
+        self.assertEqual([(r["old_replies"], r["new_replies"]) for r in rows], [(1, 1), (3, 1)])
+        self.assertEqual([(r["old_handlers"], r["new_handlers"]) for r in rows], [(1, 0), (3, 1)])
+        self.assertEqual(rows[-1]["final_stop_result"], "Drained")
+
+    async def test_compensating_old_process_counts_do_not_hide_first_stop(self):
+        # Both reports add to the expected three old replies.
+        _, missed = await self.replay(("Drained 0", "Drained 1", "Drained 3"))
+        self.assertTrue(any("swap 0" in msg and " requests, clients have " in msg for msg in missed), missed)
+
+    async def test_terminal_stop_undercount(self):
+        _, missed = await self.replay(("Drained 1", "Drained 1", "Drained 1"))
+        self.assertTrue(any("at the end" in msg and " requests, clients have " in msg for msg in missed), missed)
+
+    async def test_terminal_timeout_despite_matching_counts(self):
+        rows, missed = await self.replay(("Drained 1", "Drained 1", "TimedOut 2"))
+        self.assertEqual(rows[-1]["final_stop_result"], "TimedOut")
+        self.assertTrue(any("TimedOut" in msg for msg in missed), missed)
+
+    async def test_swapped_reply_label(self):
+        rows, missed = await self.replay(labels="nno")
+        self.assertTrue(any("answered by n, expected o" in msg for msg in missed), missed)
+        self.assertEqual(rows[-1]["wrong_replies"], 1)
+
+    async def test_reused_socket_cannot_change_owner_during_swap(self):
+        # Either process can still have buffered replies at this moment.
+        _, missed = await self.replay(keep_first=True)
+        self.assertTrue(any("connection changed from o to n" in msg for msg in missed), missed)
+
+    async def test_missing_final_reply_after_handler_ran(self):
+        rows, missed = await self.replay(cut_final=True)
+        self.assertTrue(any("cut off" in msg for msg in missed), missed)
+        self.assertEqual((rows[-1]["old_handlers"], rows[-1]["old_replies"]), (3, 2))
+
+    async def test_last_unanswered_attempt_is_counted_once(self):
+        # The bind-only driver reports a pre-response EOF with no handler
+        # call in the CSV. A client cannot infer whether a retry is safe.
+        rows, missed = await self.replay(("Drained 1", "Drained 1", "Drained 1"), final=None)
+        self.assertEqual(missed, [])
+        self.assertEqual([r["fresh_unanswered"] for r in rows], [0, 1])
+        self.assertEqual([r["get_unanswered"] + r["post_unanswered"] for r in rows], [0, 1])
+
+    def test_final_recount_includes_the_already_stopped_build(self):
+        traffic = run.Traffic(0)
+        traffic.replies.update(o=3, n=2)
+        problems = run.mismatches({"o": 3, "n": 1}, traffic)
+        self.assertEqual(problems, ["n ran 1 requests, clients have 2 replies"])
+
+
+if __name__ == "__main__":
+    unittest.main()

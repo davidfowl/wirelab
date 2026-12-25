@@ -27,6 +27,7 @@ PROGRAM = {"C#": "csharp", "Blood": "blood"}
 CLIENTS, PAUSE = 24, 1.0
 # Too large for the socket buffers, so some replies are partly sent at a stop.
 LARGE = 512 * 16384
+NO_INHERIT = "Rattle does not yet support an inherited listener (#82). Run without --inherited."
 
 
 def pinned(commit, path):
@@ -90,10 +91,12 @@ class Traffic:
 
     async def client(self, seed):
         pick, reader, writer = random.Random(seed), None, None
+        owner = None
         while self.running:
             fresh = writer is None
             in_gap = fresh and self.replacing
             if fresh:
+                owner = None
                 try:
                     reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
                     self.connections += 1
@@ -114,19 +117,32 @@ class Traffic:
                 else:
                     writer.write(b"POST /%s HTTP/1.1\r\nHost: a\r\nContent-Length: 9000\r\n\r\n" % mark + b"p" * 9000)
                 head = await reader.readuntil(b"\r\n\r\n")
-                low = head.lower()
-                body = await reader.readexactly(int(low.split(b"content-length: ")[1].split(b"\r\n")[0]))
-                who = body[:1].decode()
-                wanted = who.encode() * LARGE if .75 <= kind < .8 else who.encode() + mark + (b"0" if kind < .75 else b"9000")
-                if not head.startswith(b"HTTP/1.1 200") or who not in ("o", "n") or body != wanted:
+                fields = head.lower().split(b"\r\n")[1:]
+                suffix = mark + (b"0" if kind < .75 else b"9000")
+                large = .75 <= kind < .8
+                size = LARGE if large else 1 + len(suffix)
+                lengths = [line.partition(b":")[2].strip() for line in fields if line.startswith(b"content-length:")]
+                if (not head.startswith(b"HTTP/1.1 200 ") or lengths != [str(size).encode()]
+                        or any(line.startswith(b"transfer-encoding:") for line in fields)):
+                    self.wrong.append(f"{method}: wrong response head {head[:120]!r}")
+                    writer.close()
+                    writer = None
+                    continue
+                body = await reader.readexactly(size)
+                who = body[:1].decode("ascii", "replace")
+                wanted = body[:1] * LARGE if large else body[:1] + suffix
+                if who not in ("o", "n") or body != wanted:
                     self.wrong.append(f"{method}: {head[:20]} {body[:60]}")
                 elif self.expected and who != self.expected:
                     self.wrong.append(f"{method}: answered by {who}, expected {self.expected}")
+                elif owner and who != owner:
+                    self.wrong.append(f"{method}: connection changed from {owner} to {who}")
                 else:
+                    owner = who
                     self.replies[who] += 1
                     self.last_reply[who] = time.monotonic()
                     self.answered.append((self.last_reply[who], who))
-                if b"connection: close" in low:
+                if b"connection: close" in fields:
                     writer.close()
                     writer = None
             except (OSError, EOFError) as error:
@@ -147,7 +163,29 @@ class Traffic:
             writer.close()
 
 
+def account(row, traffic, ran, previous):
+    """Partition bind-only failures at row boundaries, including time between swaps."""
+    now = dict(traffic.closed, errors=len(traffic.refused))
+    previous = previous or dict.fromkeys(now, 0)
+    row.update(get_unanswered=now["GET"] - previous["GET"],
+               post_unanswered=now["POST"] - previous["POST"],
+               connect_errors=now["errors"] - previous["errors"],
+               connections=traffic.connections, fresh_unanswered=traffic.fresh_unanswered,
+               wrong_replies=len(traffic.wrong),
+               old_handlers=ran["o"], new_handlers=ran["n"],
+               old_replies=traffic.replies["o"], new_replies=traffic.replies["n"])
+    return now
+
+
+def mismatches(ran, traffic):
+    """A late reply can change an already checked version's total."""
+    return [f"{who} ran {ran[who]} requests, clients have {traffic.replies[who]} replies"
+            for who in ran if ran[who] != traffic.replies[who]]
+
+
 async def roll(name, commands, swaps, note, *, inherited=False):
+    if inherited and name == "Rattle":
+        raise ValueError(NO_INHERIT)
     with socket.create_server(("127.0.0.1", 0), backlog=1024) as listener:
         port = listener.getsockname()[1]
         if inherited:
@@ -208,13 +246,14 @@ async def exercise(name, commands, swaps, note, port, listener):
     async def stop(child, who):
         child.stdin.close()
         output = (await asyncio.wait_for(child.communicate(), 15))[0].decode().split()
-        if child.returncode or len(output) != 2:
+        if child.returncode or len(output) != 2 or not output[1].isdecimal():
             raise RuntimeError(f"{who}: unexpected exit {child.returncode} or stop report {output!r}")
         result, calls = output
         ran[who] += int(calls)
         return result
 
     clients = []
+    previous = None
     try:
         server, who = await start("o"), "o"
         traffic.expected = who
@@ -244,29 +283,42 @@ async def exercise(name, commands, swaps, note, port, listener):
             traffic.expected = who
             gap = [moment for moment in traffic.refused if moment >= begin]
             after = [moment for moment, by in traffic.answered if moment > stopped and by == who]
+            first_ms = round((after[0] - stopped) * 1000, 1) if after else None
             rows.append({"server": name, "swap": swap, "to": {"o": "old", "n": "new"}[who], "stop_ms": round((stopped - begin) * 1000, 1),
-                         "refused_for_ms": round((after[0] - gap[0]) * 1000, 1) if gap and after else 0,
+                         "refused_for_ms": round(max(0, after[0] - gap[0]) * 1000, 1) if gap and after else 0,
                          "get_unanswered": traffic.closed["GET"] - closed["GET"], "post_unanswered": traffic.closed["POST"] - closed["POST"]})
             if listener:
                 rows[-1].update(connect_errors=len(gap), queued_reply=who,
-                                first_reply_ms=round((after[0] - stopped) * 1000, 1) if after else None,
+                                first_reply_ms=first_ms,
                                 old_replies=traffic.replies["o"], new_replies=traffic.replies["n"],
                                 connections=traffic.connections)
                 rows[-1].update(fresh_unanswered=traffic.fresh_unanswered, gap_connections=traffic.gap_connections)
+            else:
+                rows[-1].update(first_reply_ms=first_ms, stop_result=result, final_stop_result="")
             if not after:
                 missed.append(f"swap {swap}: no ordinary replies from {who}")
-            note(rows[-1])
+            # Publish the last bind-only row only after all clients and the
+            # final process have reported. Do not advance its baseline twice.
+            if listener or swap + 1 < swaps:
+                if not listener:
+                    previous = account(rows[-1], traffic, ran, previous)
+                note(rows[-1])
         traffic.running = False
         await asyncio.wait_for(asyncio.gather(*clients), 15)
         result = await stop(server, who)
-        if result != "Drained" or ran[who] != traffic.replies[who]:
-            missed.append(f"at the end: {result}, {who} ran {ran[who]} requests, clients have {traffic.replies[who]} replies")
+        if result != "Drained":
+            missed.append(f"at the end: the stop ended as {result}")
+        missed.extend("at the end: " + error for error in mismatches(ran, traffic))
         if listener:
             # Include any final in-flight requests in the cumulative counts.
             rows[-1].update(old_replies=traffic.replies["o"], new_replies=traffic.replies["n"],
                             connections=traffic.connections, fresh_unanswered=traffic.fresh_unanswered)
             if traffic.refused:
                 missed.append(f"{len(traffic.refused)} connection attempts failed")
+        else:
+            rows[-1]["final_stop_result"] = result
+            account(rows[-1], traffic, ran, previous)
+            note(rows[-1])
         missed += traffic.wrong[:5]
         note(f"{name}: {traffic.replies['o']} replies from the old build, {traffic.replies['n']} from the new")
         return rows, missed
@@ -280,6 +332,16 @@ async def exercise(name, commands, swaps, note, port, listener):
 
 def pair(name, work, old=OLD, new=None, *, inherited=False):
     """Commands for the old and the new build. `new` may name altered sources."""
+    if name == "Rattle":
+        if inherited:
+            raise ValueError(NO_INHERIT)
+        if new is not None:
+            raise ValueError("The Rattle rollout builder uses the working tree for the new revision")
+        if __package__:
+            from .rattle import build as rattle_build
+        else:
+            from rattle import build as rattle_build
+        return rattle_build.pair(work, old)
     source = revision(name, old, work / "archive")
     if inherited:
         with_listener(name, source)
@@ -289,13 +351,15 @@ def pair(name, work, old=OLD, new=None, *, inherited=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--servers", nargs="+", default=list(SOURCE), choices=SOURCE)
+    parser.add_argument("--servers", nargs="+", default=list(SOURCE), choices=[*SOURCE, "Rattle"])
     parser.add_argument("--swaps", type=int, default=20)
     parser.add_argument("--inherited", action="store_true", help="hold one listening socket through every swap")
     parser.add_argument("--csv", default="rollout.csv")
     args = parser.parse_args()
     if args.swaps <= 0:
         parser.error("--swaps must be positive")
+    if args.inherited and "Rattle" in args.servers:
+        parser.error(NO_INHERIT)
     rows, failed = [], False
     for name in args.servers:
         with tempfile.TemporaryDirectory() as tmp:
