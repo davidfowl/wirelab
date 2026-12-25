@@ -1,6 +1,7 @@
 """Measure the two private builds with the original threaded driver (#161)."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -62,11 +63,29 @@ def capture(root, client, server):
             os.sched_setaffinity(0, original)
 
 
+def validate_builds(settings):
+    builds = settings["builds"]
+    a, b = builds["100"], builds["300"]
+    if (settings["client"] == settings["other"] or a["Http11.dll"] == b["Http11.dll"]
+            or any(a[k] != b[k] for k in ("Meter.dll", "Example.dll"))):
+        raise ValueError("expected separate CPUs, same application and meter, different libraries")
+
+
+def missed(row):
+    idle = row["idle"]
+    if not idle["errors"]:
+        fresh, eof, silent = (idle[k] for k in ("fresh_ms", "fresh_eof_ms", "silent_ms"))
+        if (not all(type(x) in (int, float) and math.isfinite(x) and x >= 0 for x in (fresh, eof, silent))
+                or max(fresh, silent) >= 1000 * idle_slots.LIMIT or eof + 1 < idle_slots.IDLE_MS):
+            raise ValueError("admission measurements contradict the recorded pass")
+    return bool(row["failed"] or row["waiter_error"] is not None or idle["errors"]
+                or "exception" in row or "inconclusive" in row)
+
+
 def replay(root):
     settings = json.loads((root / "builds.json").read_text())
-    if settings["client"] == settings["other"]:
-        raise ValueError("expected separate CPUs")
-    missed = []
+    validate_builds(settings)
+    failures = []
     for name, case, floor in pairs():
         folder = root / name
         metadata = json.loads((folder / "run.json").read_text())
@@ -83,13 +102,12 @@ def replay(root):
             progress.check_window(trace)
             result["server"] = trace["metrics"]
         result.update(drivers.timing(trace), throttles=trace["throttles"])
-        print(json.dumps(dict(name=name, library=metadata["build"]["Http11.dll"],
-                              idle=metadata["idle"], **result)), flush=True)
-        if (result["failed"] or result["waiter_error"] is not None or metadata["idle"]["errors"]
-                or "exception" in result or "inconclusive" in result):
-            missed.append(name)
-    if missed:
-        raise SystemExit("Failures or incomplete observations retained in " + ", ".join(missed))
+        row = dict(name=name, library=metadata["build"]["Http11.dll"], idle=metadata["idle"], **result)
+        print(json.dumps(row), flush=True)
+        if missed(row):
+            failures.append(name)
+    if failures:
+        raise SystemExit("Failures or incomplete observations retained in " + ", ".join(failures))
 
 
 if __name__ == "__main__":
@@ -103,5 +121,4 @@ if __name__ == "__main__":
         parser.error("enable assertions and specify --cpus only with --keep")
     if args.keep:
         capture(args.keep, *args.cpus)
-    else:
-        replay(args.replay)
+    replay(args.keep or args.replay)

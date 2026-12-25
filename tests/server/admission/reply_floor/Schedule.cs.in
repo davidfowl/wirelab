@@ -16,10 +16,14 @@ static class Schedule
         Run("older reply", 0, 100, 299, 300);
         Run("equal stamps", 0, 0, 299, 300);
         Run("older first wait", 1, 0, 399, 400, retireFirst: false);
+        // At 150 ms the original socket is already closed under stock policy.
+        // In the variant each completed GET restarts protection. The last
+        // reply at 1,050 makes 1,400 the first eligible 100 ms poll.
+        Run("repeated follow-ups", 0, null, 0, floor == 100 ? 100 : 1400, repeat: true);
         Console.WriteLine($"{count} listener schedules passed with {floor} ms after reply");
 
         void Run(string name, int? replyAt, int? secondAt, int queueAt, int retireAt,
-            bool retireFirst = true, bool reuse = false)
+            bool retireFirst = true, bool reuse = false, bool repeat = false)
         {
             var clock = new ManualClock { HoldTimers = false };
             var context = new ScheduleContext();
@@ -66,6 +70,13 @@ static class Schedule
                     Step(() => first.Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
                     Require(first.ReadAttempts == 2 && first.Stream.Written.AsSpan().EndsWith("\r\n\r\n/warm"u8),
                         "expected a pending read after the reply");
+                }
+                if (repeat && ms is >= 150 and <= 1050 && ms % 150 == 0)
+                {
+                    int previous = first.Stream.Written.Length;
+                    Step(() => first.Stream.Feed("GET /again HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+                    Require(first.Stream.Written.AsSpan(previous).EndsWith("\r\n\r\n/again"u8),
+                        "follow-up lost before its deadline");
                 }
                 if (ms == secondAt) Step(() => second = listener.Connect());
                 if (ms == queueAt) waiting = reuse ? listener.Connect() : QueueRequest();
