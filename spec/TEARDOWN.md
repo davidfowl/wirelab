@@ -251,11 +251,41 @@ Suppose the deadline is tick 30 and the token remains live. The input contains t
 | 30 | Read fails | Never dispatched |
 | 31 | Read fails | Never dispatched |
 
-The body clock starts before any 100 Continue. The buffered handler has a separate handler budget after input finishes. A streaming handler shares the shorter of the handler and body budgets. A tie is counted as a body timeout. This is a local choice under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). The monotonic check governs publication. It cannot force a transport to return or preempt synchronous code.
+In C#, the body clock starts before any 100 Continue. The buffered handler has a separate handler budget after input finishes. A streaming handler shares the shorter of the handler and body budgets. A tie is counted as a body timeout. This is a local choice under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). The monotonic check governs publication. It cannot force a transport to return or preempt synchronous code.
 
 ### Does Blood follow the same rule?
 
-Yes. [One function](../src/blood/request_body.blood) samples cancellation and the clock after a successful body read, before the server publishes bytes or trailers or dispatches a buffered request. A tie is late and counts as a body timeout. Blood handlers have no deadline of their own, so only the body budget applies. [36 schedules and six altered builds](../tests/library/README.md#late-body-reads-in-blood) test this. No proof connects it to the compiled code. Rattle's [phase reader](../src/rattle/src/phase.rs) already samples its clock again after each refill. We read that code but have not run these schedules against it.
+Yes. [One function](../src/blood/request_body.blood) samples cancellation and the clock after a successful body read, before the server publishes bytes or trailers or dispatches a buffered request. A tie is late and counts as a body timeout. Blood handlers have no deadline of their own, so only the body budget applies. [36 schedules and six altered builds](../tests/library/README.md#late-body-reads-in-blood) test this. No proof connects it to the compiled code. For the separate budgets used to send 100 Continue, see [write completion](#what-if-the-last-write-succeeds-too-late).
+
+### Can the correct remaining time give the wrong answer?
+
+Yes, if it was correct **before** the read. The [native Rattle reader](../src/rattle/src/phase.rs) computes the remaining budget twice. Its first result caps the socket wait. Its second decides whether the caller can see the result. The [clock contract](../src/rattle/clock/src/lib.rt) can validate the calculation for either sample.
+
+Suppose a chunk contains `abcd`. The handler already read `abc`. The next successful transport read returns `d`, the end of the chunk, trailers and the next request exactly at the deadline.
+
+```mermaid
+sequenceDiagram
+    participant H as Streaming handler
+    participant R as Body reader
+    participant T as Transport
+    H->>R: Read the next bytes
+    R->>T: Read with time remaining
+    T-->>R: d + framing + successor at expiry
+    alt Check time again
+        R-->>H: Error, destination unchanged
+    else Reuse the earlier sample
+        R-->>H: d
+        H->>R: Read to the end
+        R-->>H: Error at the next framing check
+    end
+    Note over H,T: Both paths end without sending a reply
+```
+
+The application can act on that one extra byte. A test that only waits for the socket to close misses the difference.
+
+**What Lean establishes.** For any representable budget `L`, elapsed time `t` before the read and wait `w`, [ClockBridge.staleSample](../lean/ClockBridge.lean) proves the earlier result admits a read that the later one rejects exactly when `t < L ≤ t + w`. Both results must satisfy the translated Rattle contract. With time left, `needCompletion` shows that a fixed decision based on the earlier observation cannot classify both an immediate success and a tie correctly.
+
+**What we tested.** The [native test](../tests/library/rattle/README.md) checks 45 schedules with a controlled clock. Using the earlier value at the second check still passes the native theorem and verdict steps. It breaks 22 schedules. [#27](https://github.com/davidfowl/http11/issues/27) tracks the missing proof of where the compiled caller samples time. These cases use a body clock already in progress. As in Blood, Rattle starts that clock after any 100 Continue write.
 
 ### What did the reference implementations contribute?
 

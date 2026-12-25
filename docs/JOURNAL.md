@@ -2050,3 +2050,11 @@ The [buffered comparison in entry 170](#170--what-if-we-measure-the-same-build-t
 All 32 processes in the extended experiment showed no JIT activity during trials 26–30. Every one recorded activity again in trials 31–35. Even the last five quiet trials only tell us about those intervals. We kept every window and recorded our final comparison window before starting the extended experiment.
 
 A separate comparison with tiering off found [a possible cost in streaming reads](https://github.com/davidfowl/http11/issues/26) after the elapsed-time change. The next experiment should vary how often the application asks for data while holding the total upload size constant.
+
+## 172 · Can a correct answer go stale?
+
+We gave a native Rattle reader the right answer to the wrong question. Instead of checking the time remaining **after** a refill, a temporary build reused the value it had calculated **before** waiting. Both builds passed the native theorem and verdict steps. The [original sample placement](../tests/library/rattle/README.md) passed all 45 schedules. The altered one violated the rule in 22.
+
+Four failures were invisible on the wire. The handler got late chunk data, then the next framing check closed the connection. Both versions sent zero bytes. [The diagram](../spec/TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) shows why we had to watch the handler too. Review also caught two ways the test could pass accidentally. We now check the full pair of reply heads and every untouched byte of the caller's destination.
+
+The [Lean comparison](../lean/ClockBridge.lean) identifies exactly when the two results disagree. With time left before a read, a decision based on that observation alone cannot handle both immediate progress and completion exactly at expiry. [#27](https://github.com/davidfowl/http11/issues/27) tracks the missing connection between the time observation and the compiled caller.

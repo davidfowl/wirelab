@@ -404,6 +404,10 @@ The [36 schedules](blood/late_reads.blood) cover a buffered handler, a streaming
 
 The script then builds the library six more times. Each build drops one of the three checks, ignores either cancellation or the clock, or accepts a read exactly on the deadline. All six must fail these schedules.
 
+## Late body reads in native Rattle
+
+The [native fixture](rattle/README.md) moves time during a successful read that also delivers the next request. It observes buffered dispatch, individual reads and draining. The [driver](../../evidence/check-rattle-read.py) first checks the actual sample placement, then substitutes the pre-read observation in a temporary build. Both native verdicts must build. Only the altered one may expose late data.
+
 ## How did each exchange end?
 
 The [C# outcome checks](csharp/MetricsChecks.cs) end one connection in each way the server can and compare every counter with an exact expected total. A missing count, a second count and a wrong category all fail.
