@@ -1,6 +1,8 @@
 """Ask Lean to check every edge of the fault-free TLC graph after projection."""
 from pathlib import Path
-import hashlib, os, re, shutil, subprocess
+import hashlib, os, shutil, subprocess
+
+from state_graph import load
 
 def witness(a,b):
     sent,taken,reply,seen,content,outcome=a
@@ -15,26 +17,15 @@ def witness(a,b):
     return '.publish (by decide) (by decide)'
 
 def check(folder,src):
-    graph=(folder/'trial.dot').read_text()
+    nodes,edges,initial=load(folder/'trial.dot')
     rows={}
-    edges=[]
-    initial=[]
-    for line in graph.splitlines():
-        edge=re.match(r'^(-?\d+) -> (-?\d+) ',line)
-        if edge:
-            edges.append(edge.groups())
-            continue
-        node=re.match(r'^(-?\d+) \[label="(.*?)",',line)
-        if not node: continue
-        key,label=node.groups()
-        d=dict(re.findall(r'(\w+) = ([^\n]+)',label.replace('\\n','\n').replace('\\"','')))
+    for key,d in nodes.items():
         if (int(d['seen'])==413)!=(d['stopped']=='TRUE'): raise ValueError(d)
         row=tuple(int(d[k]) for k in ('sent','taken','reply','seen'))+(
             ['waiting','complete','short'].index(d['content']),
             ['pending','reported','failed'].index(d['outcome']))
-        if key in rows or row in rows.values(): raise ValueError('non-injective projection')
+        if row in rows.values(): raise ValueError('non-injective projection')
         rows[key]=row
-        if 'style = filled' in line: initial.append(key)
     if len(rows)!=80 or len(edges)!=151 or len(initial)!=1: raise ValueError((len(rows),len(edges),initial))
     names={key:f's{i}' for i,key in enumerate(rows)}
     lines=['import Duplex','open Duplex']

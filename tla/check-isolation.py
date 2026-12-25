@@ -31,15 +31,17 @@ def check(fault, *, model="Isolation", omit=None, expected="No error has been fo
 
 
 if __name__ == "__main__":
-    if hashlib.sha256(JAR.read_bytes()).hexdigest() != "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7":
+    if hashlib.sha256(JAR.read_bytes()).hexdigest() != "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88":
         raise RuntimeError("Unexpected TLC jar")
     check("none")
+    # TLC does not name a violated temporal property. Each change must pass
+    # once that property is omitted, which leaves it as the only cause.
     for fault in ("serial", "lock"):
         check(fault, omit="Independent")
-        check(fault, expected="Temporal property Independent was violated")
+        check(fault, expected="Temporal properties were violated")
     check("overbook", expected="Invariant Bound is violated")
 
     check("none", model="WaitingRoom")
     check("waitForFin", model="WaitingRoom", omit="Recovery")
-    check("waitForFin", model="WaitingRoom", expected="Temporal property Recovery was violated")
+    check("waitForFin", model="WaitingRoom", expected="Temporal properties were violated")
     check("overbook", model="WaitingRoom", expected="Invariant Bound is violated")

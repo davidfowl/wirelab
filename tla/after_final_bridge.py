@@ -1,18 +1,14 @@
 """Compare the projected set of available moves, including missing edges."""
 from pathlib import Path
-import hashlib, os, re, shutil, subprocess
+import hashlib, os, shutil, subprocess
+
+from state_graph import load
 
 def graph(work,root):
+    nodes,edges,_=load(work/'trial.dot')
     rows={}
-    edges=set()
-    for line in (work/'trial.dot').read_text().splitlines():
-        edge=re.match(r'^(-?\d+) -> (-?\d+) ',line)
-        if edge: edges.add(edge.groups())
-        node=re.match(r'^(-?\d+) \[label="(.*?)",',line)
-        if not node: continue
-        key,label=node.groups()
-        d=dict(re.findall(r'(\w+) = ([^\n]+)',label.replace('\\n','\n').replace('\\"','')))
-        if len(d)!=9 or key in rows or d in rows.values(): raise ValueError(d)
+    for key,d in nodes.items():
+        if len(d)!=9 or d in rows.values(): raise ValueError(d)
         rows[key]=d
     if len(rows)!=52 or any(a not in rows or b not in rows for a,b in edges):
         raise ValueError((len(rows),len(edges)))

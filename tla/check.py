@@ -5,9 +5,9 @@ import hashlib, subprocess, tempfile, shutil, urllib.request
 root = Path(__file__).resolve().parent
 jar = root.parents[1]/'scratch/tla2tools.jar'
 jar.parent.mkdir(exist_ok=True)
-digest = 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7'
+digest = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88'
 if not jar.exists():
-    urllib.request.urlretrieve('https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar',jar)
+    urllib.request.urlretrieve('https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar',jar)
 if hashlib.sha256(jar.read_bytes()).hexdigest() != digest:
     raise ValueError('unexpected TLC artifact')
 def run(fault, weak, expected, model="Pipeline", extra=False, claim=False):

@@ -42,7 +42,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--replay',action='store_true')
     args=parser.parse_args()
-    verify(hashlib.sha256(jar.read_bytes()).hexdigest()=='b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7','unexpected TLC jar')
+    verify(hashlib.sha256(jar.read_bytes()).hexdigest()=='936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88','unexpected TLC jar')
     outcomes=run('none','No error has been found')
     verify(outcomes==run('none','No error has been found',1),'limit changed outcomes')
     for fault in ('silent','half'): run(fault,'Deadlock reached')

@@ -2016,3 +2016,13 @@ The server now [checks both again](../src/blood/request_body.blood) after a succ
 [36 schedules](../tests/library/README.md#late-body-reads-in-blood) end that read in time, late or cancelled. Five altered builds each fail them. Our cancelled schedules hung at first. The scripted socket waited for a cancellation that Blood hides from cleanup code, and the server reads once more during cleanup. The library was right and the script was wrong.
 
 The schedules run on a scripted socket with one connection. They do not show how often a real kernel read finishes in this window.
+
+## 168 · Which TLC did we pin?
+
+We pinned the TLA+ tools by hash and downloaded them from the 1.8.0 release. That release is a rolling prerelease. Its file was replaced, so a clean checkout could no longer fetch the build we had tested, and `verification/prove.sh` stopped there. The hash did its job. The address was the mistake.
+
+We now pin [1.7.4](../tla/check.py), a fixed release from August 2024. Six of our ten model runners passed unchanged and four failed, so we compared the state graphs before touching them. The states and the moves between them are the same. When it checks liveness, 1.7.4 also draws one self-loop on every state. The [graph reader](../tla/state_graph.py) removes exactly one from each and fails if any is missing, so a loop in the model itself still reaches Lean.
+
+The older build also reports that a temporal property failed without naming it. Matching the shorter message alone would accept the wrong violation. Each such change must now also pass with the named property omitted, which leaves that property as the only cause.
+
+The recorded logs still name the build that produced them. We have not been able to rerun that build, and compared against the 1.8.0 build served on 24 December 2026 instead.

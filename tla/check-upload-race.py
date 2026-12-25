@@ -8,22 +8,23 @@ from tests.client.request_checks import clients
 from tests.client.upload_checks import GO,HINT,REFUSE
 
 jar=root.parents[1]/'scratch/tla2tools.jar'
-digest='b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7'
+digest='936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88'
 def require(test,msg):
     if not test: raise RuntimeError(msg)
 
 def state(text):
     return dict(re.findall(r'(\w+) = (.+)',text))
 
-def run(src,fault='none',window=1,weak=False):
+def run(src,fault='none',window=1,weak=False,stuck=False):
     cfg=(root/'UploadRace.cfg').read_text().replace('"pipe"',f'"{src}"').replace(
         'Window = 1',f'Window = {window}').replace('"none"',f'"{fault}"')
     if weak: cfg=cfg.replace(' Once ',' ')
+    if stuck: cfg=cfg.replace(' Progress ',' ')
     if fault=='unfair': cfg=cfg.replace('SPECIFICATION Spec','SPECIFICATION Unfair')
     expectation={'none':'No error has been found','serial':'Deadlock reached','join':'Deadlock reached',
                  'hint':'Invariant Granted is violated','twice':'Invariant Once is violated',
-                 'publish':'Invariant Complete is violated','unfair':'Temporal property Progress was violated',
-                 'write':'Action property NoMoreWrites is violated'}['none' if weak else fault]
+                 'publish':'Invariant Complete is violated','unfair':'Temporal properties were violated',
+                 'write':'Action property NoMoreWrites is violated'}['none' if weak or stuck else fault]
     with tempfile.TemporaryDirectory() as tmp:
         folder=Path(tmp)
         model=Path(shutil.copy(root/'UploadRace.tla',folder))
@@ -33,7 +34,7 @@ def run(src,fault='none',window=1,weak=False):
             '-workers','1','-seed','1','-dump','paths','UploadRace'],cwd=folder,
             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=90)
         print(p.stdout,flush=True)
-        require(expectation in p.stdout and (p.returncode==0)==(fault=='none' or weak),expectation)
+        require(expectation in p.stdout and (p.returncode==0)==(fault=='none' or weak or stuck),expectation)
         if p.returncode==0:
             states=[state(s) for s in (folder/'paths.dump').read_text().strip().split('\n\n')]
             terminal={(s['outcome'],int(s['sent']),int(s['taken']),int(s['grants'])) for s in states
@@ -113,6 +114,9 @@ def main():
         schedules[src]=run(src,'serial')
         require(schedules[src]==run(src,'join'),'Different wire schedules')
     for fault in ('hint','twice','publish','unfair'): run('pipe',fault)
+    # TLC does not name a violated temporal property. Without Progress the
+    # unfair schedule passes, so no other property rejected it.
+    run('pipe','unfair',stuck=True)
     run('file','write')
     weak=run('pipe','twice',weak=True)
     if args.lean: check_lean(good,weak)
