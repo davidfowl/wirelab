@@ -133,7 +133,9 @@ def observe(trace, rows, failures):
     return results
 
 
-def workload(folder, *, split, hook=None, probe=None, server_cpu=None, before_send=None):
+def workload(folder, *, split, hook=None, probe=None, server_cpu=None, before_send=None, driver=None):
+    if driver is not None and (before_send is not None or probe is not None):
+        raise ValueError("custom drivers require the ordinary workload without a send hook")
     folder.mkdir()
     trace = dict(mode="busy", split=split, policy="cancel-read")
     if probe:
@@ -159,7 +161,10 @@ def workload(folder, *, split, hook=None, probe=None, server_cpu=None, before_se
                     trace["metrics"] = metrics
                     trace["start_ns"] = time.monotonic_ns()
                     try:
-                        idle_slots.busy(PORT, SLOTS, trace=trace, split=split, before_send=before_send)
+                        if driver is None:
+                            idle_slots.busy(PORT, SLOTS, trace=trace, split=split, before_send=before_send)
+                        else:
+                            driver(PORT, SLOTS, trace=trace, split=split)
                     finally:
                         trace["end_ns"] = time.monotonic_ns()
     except (AssertionError, OSError) as error:
