@@ -13,7 +13,7 @@ REVISIONS = {
     "base": "4f00d09ad00713b3cf3cfa25a00dfc4aee90aeb7",
     "budget": "78928ca4123f36f9a1091cddc45c392875c594f8",
     "lifetime": "187b9b281b50c9e420f1e3eb8f30c7826f4f55d0",
-    "candidate": "2200f02257752cb753888ac9db4a3a5fecbf4e0c",
+    "candidate": "8eb2304977d769fe22cd57bb6c940aed1ac88ceb",
 }
 
 
