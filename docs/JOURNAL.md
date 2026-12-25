@@ -2465,3 +2465,11 @@ The first native shutdown replay also found a [short write](https://github.com/d
 A successful connection during a restart could just be sitting in the kernel queue. For each [native Rattle swap](../bench/rollout/README.md#native-rattle-with-a-supervisor-owned-listener), the supervisor sent a GET after the old process exited and before launching the next one. All 20 replies named the expected replacement on the original connection. Across ten upgrades and ten rollbacks there were no failed connections. Of the 477 unanswered attempts on reused connections, 96 were POSTs. A client that sees EOF still needs an application rule for deciding whether to repeat a POST.
 
 We also found an error in the measurement. The last connection could finish opening after the readiness check. The summary took its final count too early. A [controlled replay](../bench/rollout/rattle/test_accounting.py) expected two connections and saw one. The runner now takes the last sample after all clients finish. The [raw rows](../bench/rollout/rattle-inherited.csv) include 21 readiness markers, one at initial startup and one for each swap.
+
+## 224 · Five thousand connections in a third of a second
+
+Our C# deadline checks faked the clock by rewriting the source before compiling it. We gave the server a [clock it reads everywhere](../src/csharp/ServerOptions.cs) and wrote a [connection with no socket](../tests/library/csharp/ScriptedStream.cs). A test now owns the bytes, where they split and the time. It cuts a request at every byte and checks that the server is open one tick before the deadline and closed at it. Then it runs 5,000 seeded schedules. All of it takes 0.3 s.
+
+Our first altered build moved the head deadline by one tick, and the test passed. .NET timers count whole milliseconds, so that build was the same server. Moving it by a millisecond fails in both directions. A build that still timed connections by the system clock passed at first too, because our test waited ten real seconds for it. The wait is now shorter than every default deadline.
+
+The request loop's compiled code did not change. The proof script could only confirm that up to a step that [already fails on main](https://github.com/davidfowl/http11/issues/98). The order in which tasks run is still left to the thread pool.
