@@ -65,3 +65,18 @@ dotnet "$checks" producer-close
 dotnet "$checks" write-lifetime
 python conformance/suite.py conformance/project.json --servers-only ".NET 11"
 ```
+
+## Integration limits
+
+On a4da6fe, reviewer `review139` and the integration run each reproduced
+52 metrics schedules, four TCP cases, the IL and Lean checks, and all six
+TLC counterexamples. The thirteen scripted schedules found 3, 1, 4 and 4
+disagreements in the previous, widened, deferred and early variants.
+
+Two further observations were unchanged from 8204f85. Throwing cancellation
+with the **live response token** before a later stop still counted as
+Cancelled. [#168](https://github.com/davidfowl/http11/issues/168) tracks
+that ambiguity. The clock check itself can throw with the same token before
+the timer runs. Also, catching a transport exception and then throwing an
+independent cancellation counted as ApplicationFailed. The normal-exit proof
+does not decide either exceptional path.
