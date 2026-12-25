@@ -75,7 +75,7 @@ def check_field_names(work):
         if not changed:
             result.check_returncode()
             print(result.stdout, end="")
-        elif result.returncode == 0 or "Changed request fields" not in result.stderr:
+        elif result.returncode == 0 or "Changed request fields for Host-X at width 1" not in result.stderr:
             raise RuntimeError("Unexpected Host prefix control result " + result.stderr[:500])
         else:
             print("The public handler check rejected treating Host-X as Host.")

@@ -26,7 +26,7 @@ sealed class FieldNameChecks(byte[] bytes, int width) : TestConnection(bytes, wi
         string lower = name.ToLowerInvariant();
         HttpField[] expected = [new("host", "example.org"), new(lower, "Az\u00ff"), new(lower, "B"), new("connection", "close")];
         if (!received.SequenceEqual(expected) || !server.output.WrittenSpan.StartsWith("HTTP/1.1 204 "u8))
-            throw new InvalidDataException("Changed request fields");
+            throw new InvalidDataException($"Changed request fields for {name} at width {width}");
 
         var reply = Encoding.Latin1.GetBytes($"HTTP/1.1 200 OK\r\n{fields}Connection: close\r\n\r\n");
         await using var client = new ClientConnection(new TestConnection(reply, width), "example.org");
