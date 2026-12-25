@@ -1,6 +1,6 @@
 """Validate the raw matrix and summarize processes rather than individual trials."""
+import argparse
 import csv
-import sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
@@ -8,7 +8,7 @@ from statistics import median
 from run import order
 
 
-def read(path):
+def read(path, groups=8):
     trials = defaultdict(dict)
     with path.open() as data:
         for row in csv.DictReader(data):
@@ -26,8 +26,7 @@ def read(path):
             if min(cpu, alloc, int(row["wall_ticks"])) <= 0:
                 raise ValueError(row)
             trials[key][trial] = (cpu, alloc)
-    groups = max(group for batch, _, _, group, _ in trials if batch == 1)
-    if groups % 4:
+    if groups < 4 or groups % 4:
         raise ValueError("Incomplete run order")
     expected = {(batch, tier, mode, group, name)
                 for batch, count in ((1, groups), (16, 4))
@@ -52,6 +51,11 @@ def comparisons(values):
             print(f"  {name:7} CPU {median(cpu):.3f} [{min(cpu):.3f}, {max(cpu):.3f}] us/req, "
                   f"managed {median(alloc):.1f} B/req")
         print(f"  identical |delta| median {median(noise):.3f}, max {max(noise):.3f} us/req")
+        # Check whether averaging two launches hides a consistent change.
+        for name, samples in (("signal", signal), ("repeat", repeat)):
+            change = [s-b for s,b in zip(samples, base)]
+            print(f"  {name} alone vs base {median(change):+.3f} us/req, "
+                  f"higher {sum(d > 0 for d in change)}/{len(change)}")
         for label, before, after in (("#19", base, signal_mean), ("#22", signal_mean, clock)):
             delta = [b-a for a,b in zip(before, after)]
             print(f"  {label}: paired CPU delta {median(delta):+.3f} "
@@ -61,4 +65,8 @@ def comparisons(values):
 
 
 if __name__ == "__main__":
-    comparisons(read(Path(sys.argv[1])))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("samples", type=Path)
+    parser.add_argument("--groups", type=int, default=8)
+    args = parser.parse_args()
+    comparisons(read(args.samples, args.groups))

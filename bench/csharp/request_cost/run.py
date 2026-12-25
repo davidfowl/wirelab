@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 PROBE = Path("bench/csharp")
@@ -73,6 +72,11 @@ def build(work):
         if name != "base":
             shutil.copy(root / project / BIN / "Http11.dll", output)
         print(name, revision, digest(output / "Http11.dll"), flush=True)
+    for file in ("AllocationProbe.dll", "AllocationProbe.runtimeconfig.json", "AllocationProbe.deps.json"):
+        hashes = {digest(work / n / "out" / file) for n in REVISIONS}
+        if len(hashes) != 1:
+            raise ValueError(f"Unexpected change to {file}")
+        print(file, hashes.pop(), flush=True)
     if len({digest(work / n / "out/Http11.dll") for n in REVISIONS}) != 3:
         raise ValueError("Missing library variant")
 
