@@ -72,3 +72,27 @@ Four roles × four transfer categories × three length categories give 48 inputs
 The [Rattle implementation](../src/rattle/framing/src/lib.rt) checks the classified cases. The [Lean comparison](../lean/FramingBridge.lean) relates the clauses to the rule and C# lookup. [BloodIR.regroup](../lean/BloodIR.lean) goes further for requests. Given the same ordered classified tokens, even if grouped into different field lines, the three modeled decisions agree. Tokenization, field collection and deciding when to call the function remain separate obligations.
 
 [Read the proof guide](PROOFS.md) · [Inspect the joint experiment](../evidence/BLOOD-IR.md) · [Return to the chapters](README.md#find-a-protocol-rule)
+
+## What about values that almost parse?
+
+Several published bugs came from a server reading a value more generously than its neighbor. The [public test](../tests/library/framing_edges.py) sends each of these to all three servers and requires the same answer, one reply and an empty error body.
+
+| Input | Answer | Why |
+|---|---|---|
+| `Content-Length: 1 0`, `1<tab>0`, `+5`, `0x5`, `5, 6` | 400, close | Node once read `1 0` as 10 (CVE-2018-7159). Only digits count. |
+| `Content-Length: 5,5` | Accepted as 5 | [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6) lets a recipient accept a list of identical lengths. |
+| A space or tab after `Content-Length: 5` or `Transfer-Encoding: chunked` | Accepted | Optional white space around a value is not part of it (CVE-2019-15606). |
+| A vertical tab after `chunked`, a space before the colon, `chunked` together with a length | 400, close | Each lets two servers disagree about the body. |
+| A chunk size above the body limit, including one too long for 64 bits | 413, close | A size that wraps to a small number hides the rest of the stream (CVE-2013-2028, CVE-2015-3183). Leading zeros are accepted within the 8 KiB line. |
+| A space after a chunk size, or a negative size | 400, close | |
+| One or more empty lines before a request line | 400, close | See below. |
+
+### Why refuse an empty line before a request?
+
+[RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) says a server SHOULD ignore at least one empty line before a request line. Some old clients send an extra CRLF after a POST body. nginx [skips any number of them](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L149-L154). We read that code and did not run its tests. Apache once kept every such line in memory without a bound (CVE-2003-0132).
+
+We refuse them, in all three servers. This departs from a SHOULD, on purpose. A request has exactly one place where it starts, so no two readers can disagree about it. The cost is real: a client that sends a stray CRLF after a body gets a 400 on its next request and has to reconnect. If that client matters to a deployment, the right change is to skip exactly one CRLF, and the [altered build](../evidence/check-framing-edges.py) that does so shows the test will notice.
+
+### What an error reply contains
+
+A reply to a malformed request has a status line, `Date`, `Connection: close` and `Content-Length: 0`. It has no body and repeats nothing the client sent. The test puts a marker in a bad target, a bad field name, an oversized line, a bad version and an `Expect` value, and requires that it never comes back (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918). Replies written by an application, such as a 404 page, are the application's to get right.

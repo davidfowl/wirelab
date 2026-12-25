@@ -247,6 +247,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.separation
   python -u -m tests.library.isolation
   python -u -m tests.library.teardown
+  python -u -m tests.library.framing_edges
+  python -u evidence/check-framing-edges.py
   python -u -m tests.library.idle_slots
   python -u evidence/check-idle-slots.py
   python -u -m bench.recovery --trials 1

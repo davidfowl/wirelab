@@ -4,6 +4,8 @@
 
 This file lists 39 CVEs: 12 for nginx and 27 for Apache httpd. 28 of them apply to our servers in full or in part. Seven rows have no test on all three servers, or only part of one. Those seven rows share three gaps, and each gap has an issue: [#94](https://github.com/davidfowl/http11/issues/94), [#95](https://github.com/davidfowl/http11/issues/95) and [#96](https://github.com/davidfowl/http11/issues/96).
 
+**Since this screen:** [framing_edges.py](../../tests/library/framing_edges.py) now covers the three gaps on all three public servers, and [four altered C# servers](../check-framing-edges.py) fail it. It found one difference: Rattle answered 400 to a chunk size above 16 MiB where C# and Blood answer 413, and that is fixed. We refuse empty lines before a request line and [say why](../../spec/FRAMING.md#what-about-values-that-almost-parse). That closes [#94](https://github.com/davidfowl/http11/issues/94), [#95](https://github.com/davidfowl/http11/issues/95) and [#96](https://github.com/davidfowl/http11/issues/96). The rows below still read as they did when written.
+
 It adds nothing to the 24 cases. A row moves there only with a test that fails on an altered build.
 
 ## What I checked and what I did not

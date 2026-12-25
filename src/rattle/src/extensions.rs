@@ -23,7 +23,11 @@ pub fn size(s: &[u8]) -> Option<usize> {
     while i < s.len() && s[i].is_ascii_hexdigit() {
         i += 1;
     }
-    let n = number(&s[..i], 16)?;
+    if i == 0 { return None; }
+    // RFC 9112 §7.1. A size too large to count is still a size. Report it as
+    // larger than any limit, so the reader answers 413 like C# and Blood and
+    // never wraps it to a small one (CVE-2013-2028, CVE-2015-3183).
+    let Some(n) = number(&s[..i], 16) else { return Some(usize::MAX); };
     if !crate::extension_table::valid(&s[i..]) { return None; }
     Some(n)
 }
