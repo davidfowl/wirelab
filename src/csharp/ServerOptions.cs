@@ -41,6 +41,11 @@ public sealed record ServerOptions
     /// <summary>Counts how exchanges end. Null records nothing.</summary>
     public ServerMetrics? Metrics { get; init; }
 
+    /// <summary>Called when a listener connection ends on an error that is
+    /// neither its peer's nor a handler's, such as a failed allocation. The
+    /// listener keeps serving. May run on several threads at once.</summary>
+    public Action<Exception>? ConnectionError { get; init; }
+
     static void ValidateTimeout(TimeSpan timeout, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(timeout))] string? name = null)
     {
         if (timeout.TotalMilliseconds is < 1 or > int.MaxValue) throw new ArgumentOutOfRangeException(name);
