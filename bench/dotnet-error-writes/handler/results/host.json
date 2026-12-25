@@ -1,0 +1,12 @@
+{
+  "affinity": [
+    2
+  ],
+  "processors": "2",
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "sdk": "11.0.101",
+  "runtimes": [
+    "Microsoft.AspNetCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.AspNetCore.App]",
+    "Microsoft.NETCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.NETCore.App]"
+  ]
+}
