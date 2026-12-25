@@ -557,14 +557,30 @@ a flush error or a zero write. All three count as transport failures. An
 interrupted write that succeeds on retry counts as completion. Failure
 seven bytes into an error reply preserves the rejection.
 
-At a961111 both native handler binaries matched their corresponding
-Rattle verdicts. All 120 schedules passed on the original. The altered
-build failed each check for the expected reason. We replayed the audited
-Bazel actions with previously built, unchanged dependencies. The native
-checks cover the library contracts. Which outcome the server reports on
-each path is tested here and remains outside those proofs.
+We ran [the adapter at 78a6602](https://github.com/davidfowl/http11/tree/78a6602/src/rattle/checks)
+against the public library and the same library with all three faults.
+Both binaries matched their native verdicts. All 124 schedules passed on
+the original. Each control failed for the expected reason. We replayed the
+audited Bazel actions using previously built, unchanged dependencies.
+The native checks cover the library contracts. The tests establish which
+outcomes we saw on these schedules. The contracts do not prove those counts.
 
 | Handler build | SHA-256 in that run |
 |---|---|
-| Original | `df77b76cee28a4367f4995519765ad8de5c2f5795939125a6cf9d2c9849ee41a` |
-| Both faults | `9ccff0e6eca3437b0518225b2eb531bcfc1782663086b11c203fb80951001749` |
+| Original | `65026581c55fee47a9077dd53aaab0287d7d043ee4207afddc6d035179cb05ab` |
+| Three faults | `dc88e914a706f99a8f142c4184ca2e6ce3ba3f9b45154c877c42f0d4233417f8` |
+
+An earlier run with concurrent builds saw EOF on the follow-up GET after an
+idle timeout. The [observer](outcomes.py) now reports the time from the
+start of the connection attempt to each client operation on failure. Holding
+the client for 850 ms before sending reproduced an empty reply under the
+300 ms budget. The [original failure](https://github.com/davidfowl/http11/issues/100)
+has no timestamps and remains unexplained. We kept the same deadlines,
+required the same reply and added no retries.
+
+The [merged server sources](https://github.com/davidfowl/http11/tree/2104a98/src/rattle)
+produced handler verdict `4f8ad5d930509a34fff15e45c66e6ca5bb9675189017eb961b24f5d303376bb8`.
+In an isolated run the 124 schedules and five transport checks passed. Both
+modes also passed ten repetitions of the idle case followed by a fresh GET.
+We reused the three-fault control above. The separate [busy-client and
+pressure observations](https://github.com/davidfowl/http11/issues/103) remain open.

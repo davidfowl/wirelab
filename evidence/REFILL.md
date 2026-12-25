@@ -90,6 +90,12 @@ so the inspector recognizes two precise flag updates.
 | With exchange reporting | `66471e2a04202f7d1d895f17978776baeb5a67202461d1a9197077e153a760da` |
 | Same sources with stale guard | `fc6da0eea64d816fee5f550d72f3dea25b2583e13e24bff4359019d8c91d1e2a` |
 
+A second build of the original was byte-identical. After merging the
+[oversized chunk decision](https://github.com/davidfowl/http11/tree/2104a98/src/rattle),
+we checked both readers again in the new `hello` verdict
+(`23b1b115e16051d2f1fbf7443fe19e23d219bfc23e4177911e6c98c62631c7f1`).
+The negative control for this replay was the saved stale build above.
+
 ## What still needs trust
 
 - **Translation.** Lean checks the generated model. We trust GNU `nm`, `objdump`, the restricted Python interpreter, the mapping from the matched arithmetic block to Lean and the Rattle contract translator. The code generator and optimizer have no general correctness proof here. A different build needs a fresh extraction.
