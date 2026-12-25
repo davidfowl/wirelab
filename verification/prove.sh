@@ -57,7 +57,7 @@ python "$project/tools/cil.py" "$project/src/csharp/bin/Release/net11.0/Direct.d
     lean -o FrameSpec.olean FrameSpec.lean
     lean -o FramingBridge.olean FramingBridge.lean
     lean -o ChunkExtIL.olean ChunkExtIL.lean
-    lean ChunkCaller.lean
+    lean -DwarningAsError=true ChunkCaller.lean
     lean StartLineIL.lean
     lean MethodsIL.lean
     lean -o ConditionsIL.olean ConditionsIL.lean
