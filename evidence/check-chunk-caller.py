@@ -20,14 +20,14 @@ with tempfile.TemporaryDirectory(dir=root.parent/'scratch') as d:
     env=dict(os.environ,LEAN_PATH=str(lean))
     def build(m):
         subprocess.run(['lean','-o',m+'.olean',m+'.lean'],cwd=lean,env=env,check=True)
-    for m in ['Policy','Selector','ChunkExt','ChunkExtIL','ChunkCaller']:
+    for m in ['Policy','Selector','ChunkExt','ChunkPrefix','ChunkExtIL','ChunkCaller']:
         shutil.copy(root/'lean'/(m+'.lean'),lean)
     for cmd in ('extension-cil','extclass-cil'):
         def dump(p): return subprocess.check_output(['dotnet',str(p/dll),cmd])
         assert dump(cs)==dump(work)
     subprocess.run(['python',str(root/'tools/cil.py'),str(cs/dll)],cwd=work,check=True)
     extract(cs/dll,lean/'ChunkBytes.lean')
-    for m in ['Policy','Selector','ChunkExt','ExtClassBytes','ExtensionBytes','ChunkExtIL','ChunkBytes','ChunkCaller']:
+    for m in ['Policy','Selector','ChunkExt','ChunkPrefix','ExtClassBytes','ExtensionBytes','ChunkExtIL','ChunkBytes','ChunkCaller']:
         build(m)
     extract(work/dll,lean/'ChunkBytes.lean')
     build('ChunkBytes')
