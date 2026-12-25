@@ -154,6 +154,7 @@ def main():
         work=Path(tmp)/'rattle'
         work.mkdir()
         shutil.copytree(PROJECT/'src',work/'src')
+        shutil.copytree(PROJECT/'proofs',work/'proofs')
         shutil.copytree(PROJECT/'examples',work/'examples')
         shutil.copytree(PROJECT/'checks',work/'checks')
         for crate in ('grant','lines','framing','chain','upgrade','reset','clock','outbound','declaration'): shutil.copytree(PROJECT/crate,work/crate)
