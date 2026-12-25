@@ -8,6 +8,8 @@
 
 [Proxy client](forward) compares the public HTTP/1.1 client with SocketsHttpHandler on identical loopback traffic.
 
+[Span scans](scans) compares the .NET 11 field and URI scans on short, long and fragmented requests.
+
 [Field names](fields) measures the cost of normalizing Host and repeated names and includes a new comparison with six other servers.
 
 [Follow-up on the response writer](response) covers pooled buffers, single writes and the difference between allocation and socket performance.

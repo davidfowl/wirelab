@@ -186,6 +186,8 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-download.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll field-names
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll span-checks
+  DOTNET_EnableHWIntrinsic=0 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll span-checks
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll chunk-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
   python evidence/check-request-end.py
