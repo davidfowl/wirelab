@@ -344,6 +344,19 @@ dotnet build tests/library/csharp -c Release
 DOTNET_TieredCompilation=0 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
 ```
 
+## Server Early Hints
+
+The [C# origin](../../spec/EARLY-HINTS.md) sends two 103s before the final status. The TCP test holds back work on the next response until the preceding head arrives.
+
+```sh
+source env.sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll early-hints
+python -m tests.library.early_hints
+python evidence/check-early-hints.py
+lean lean/EarlyHints.lean
+```
+
 ## Request cancellation at completion
 
 Run `python evidence/check-read-publication.py` after building verification/inspect in Release to [cancel during destination access](../../spec/READ-PUBLICATION.md). The check compares the returned count with the bytes actually delivered. It also tries a build that rechecks cancellation after the copy.

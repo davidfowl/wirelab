@@ -2277,3 +2277,11 @@ Our [8 KiB upload](../bench/csharp/upload_reads) took eight reads every time. We
 We asked .NET 11 to pool the async state of one operation, the read into the handler's destination. With eight waits the total fell to 4,792 bytes. Every trial saved 144 bytes per wait. Immediate reads were unchanged.
 
 CPU was harder to interpret. The eight-wait medians pointed in opposite directions with tiering on and off. The experiment tells us which allocation we removed. We still need socket measurements under concurrent load to learn what that buys us.
+
+## 201 · Three statuses for one HEAD
+
+We made the server send two [103 Early Hints](../spec/EARLY-HINTS.md) before the final 200. A GET was already queued behind the HEAD. After the five-byte length in the 200, the next bytes were `HTTP/`. They belonged to the GET's status line. A reader that forgot the original method could mistake them for the promised five bytes.
+
+Checking how many requests remained at the end missed another mistake. Lean showed that dropping a hint can leave exactly the same queue. We now compare every emitted section and its owner. The loopback observer reads each hint before allowing the next callback to produce its response.
+
+Adding this feature initially cost eight managed bytes on an ordinary suspended upload that never sent a hint. We stopped keeping a separate delegate across the await. The [upload probe](../bench/csharp/upload_reads) returned to 1,120, 2,664 and 4,792 bytes for zero, one and eight waits with tiering disabled.

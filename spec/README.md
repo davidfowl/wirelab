@@ -120,6 +120,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | Can an open port lose a queued GET during restart? | [Which process owns the original connection](ACTIVATION.md) |
 | Can a live listener lose a worker? | [Blood and native Rattle worker recovery](WORKER-RECOVERY.md) |
 | Can one expired upload cancel its neighbors? | [Three readers and one shutdown deadline](READER-DEADLINES.md) |
+| Who owns the 200 after two 103s? | [Server Early Hints and pipelined HEAD](EARLY-HINTS.md) |
 | Can a cancelled upload deliver the last bytes? | [The result of the last C# read](READ-PUBLICATION.md) |
 | Why did reading one more byte fail? | [Closing after the first chunk](PRODUCER-CLOSE.md) |
 | Did a queued handler run after shutdown? | [A clean EOF can hide a second dispatch](SHUTDOWN.md) |
