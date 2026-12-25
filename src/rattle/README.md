@@ -10,6 +10,12 @@ The [client API](src/connection.rs) takes a connected TCP stream and accepts a s
 
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
+## Limiting connections from one address
+
+Set `ServerOptions.max_connections_per_address` to a positive number to limit sockets per IPv4 address or IPv6 /64. For example, `hello 8080 2` admits two connections from one address. The default is zero (disabled). Leave it disabled behind a shared proxy unless the proxy itself is the intended unit. Only the TCP peer counts. The listener ignores forwarding headers.
+
+Ordinary and graceful listeners, including inherited listeners, count from acceptance through teardown. Each server instance has its own counters. An excess connection gets one nonblocking attempt at a 503 response and closes without retiring another idle peer. Hosts calling `serve_connection`, `serve_transport` or their streaming counterparts handle admission themselves. See the [connection policy](../../spec/CONNECTIONS.md).
+
 ## Reading a request as it arrives
 
 ```rust

@@ -114,7 +114,7 @@ impl GracefulServer {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a nonblocking listener"));
         }
         let protocol = ServerProtocol::new(options)?;
-        Self::new(Server { listener, protocol }, grace, true)
+        Self::new(Server::new(listener, protocol), grace, true)
     }
 
     fn new(server: Server, grace: Duration, inherited: bool) -> io::Result<Self> {
@@ -199,7 +199,7 @@ impl Worker<'_> {
     // Called only by the elected acceptor. Never hold state during poll,
     // a blocking accept, Door::enter, or a handler. The same lock as stop
     // covers the final eligibility check and the nonblocking system call.
-    fn accept_inherited(&self, listener: &TcpListener) -> Option<io::Result<TcpStream>> {
+    fn accept_inherited(&self, listener: &TcpListener) -> Option<io::Result<(TcpStream, std::net::SocketAddr)>> {
         let shared = &self.control.shared;
         loop {
             let state = shared.state.lock().unwrap();
@@ -212,7 +212,7 @@ impl Worker<'_> {
             let accepted = listener.accept();
             drop(state);
             match accepted {
-                Ok((socket, _)) => return Some(Ok(socket)),
+                Ok(pair) => return Some(Ok(pair)),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     if !wait_listener(listener) { return Some(Err(e)); }
                 }
@@ -235,14 +235,15 @@ impl Worker<'_> {
                 let Some(next) = self.accept_inherited(&server.listener) else { break };
                 next
             } else {
-                server.listener.accept().map(|(socket, _)| socket)
+                server.listener.accept()
             };
-            let accepted = next.and_then(|socket| {
+            let accepted = next.and_then(|(socket, peer)| {
                 let duplicate = socket.try_clone()?;
-                Ok((socket, duplicate))
+                Ok((socket, duplicate, peer))
             });
             match accepted {
-                Ok((socket, duplicate)) => {
+                Ok((socket, duplicate, peer)) => {
+                    let Some(lease) = server.addresses.admit(peer.ip(), &socket) else { continue; };
                     if !shared.door.enter(&kick, &|| self.stopping()) { break; }
                     drop(turn);
                     let admitted = {
@@ -257,6 +258,7 @@ impl Worker<'_> {
                         state.retire(self.index);
                         shared.door.clear(self.index);
                     }
+                    drop(lease);
                     shared.door.leave();
                     if shared.accept_turn.is_some() {
                         let _state = shared.state.lock().unwrap();
