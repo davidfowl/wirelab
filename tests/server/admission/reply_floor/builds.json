@@ -1,0 +1,17 @@
+{
+  "client": 2,
+  "other": 4,
+  "python": "3.12.14",
+  "builds": {
+    "100": {
+      "Example.dll": "a9033f6dc2027d7c8bf007b968a7224980250502050f5e82a53c14ca6e8f4611",
+      "Http11.dll": "ee98aab5d46ee240f5a354f5ef1435717f8918a6005c450d7c894321f648fc2b",
+      "Meter.dll": "60575b4b41c2fba5768b821c47775ccc75e3a0ef0134687967a2f24e736a7ea0"
+    },
+    "300": {
+      "Example.dll": "a9033f6dc2027d7c8bf007b968a7224980250502050f5e82a53c14ca6e8f4611",
+      "Http11.dll": "4e2d33da6e7fc31ffd99b9b14fdaa7bb9014152ef5ab7cc00d0f4673083e198f",
+      "Meter.dll": "60575b4b41c2fba5768b821c47775ccc75e3a0ef0134687967a2f24e736a7ea0"
+    }
+  }
+}
