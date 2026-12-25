@@ -2,9 +2,25 @@
 
 **Current decision — no production deployment for C#, Blood or Rattle.** Each has a public listener and a [client with buffered and streaming uploads and downloads](../examples/client#download-into-a-destination). We can demonstrate specific behaviors and reproduce counterexamples to weaker specifications. None has a complete release record against a named deployment.
 
-**Server work comes first.** Use the [server-only command](../conformance#run-just-the-public-servers) to qualify each origin without running a client adapter. Each public server passed 370 loopback schedules, 48 request reader schedules and 3,486 protocol handoffs. The [write deadline checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) separately exercise late completion and cancellation. These runs reused native build dependencies. The [six-reader experiment](../bench/occupancy) checked short periods of pressure and recovery. Sustained load, a clean rebuild and independent review remain open.
+## Production exit criteria
 
-Follow the [GitHub release checklist](https://github.com/davidfowl/http11/issues/1) for open work and the evidence attached to closed issues.
+**Servers come first. Qualify one build for one deployment.** Record the revision, native artifact hashes, runtime, configuration, threat model and deployment limits. Every row needs a pass on that candidate. An unexplained failure, an inconclusive result or missing evidence keeps the decision open. Evidence from another build stays with that build.
+
+| Exit criterion | What a reviewer must be able to verify | Tracker |
+|---|---|---|
+| HTTP/1.1 behavior | Every applicable [RFC obligation](COVERAGE.md) has a disposition. The public API passes all six [server profiles](../conformance#run-just-the-public-servers), request streaming and handoff. Check exact boundaries across segmentation, persistence, pipelining, EOF, cancellation and failure. | [#6](https://github.com/davidfowl/http11/issues/6) |
+| Security and proof coverage | Trace historical cases and the threat model to explicit rules, tests and proof obligations. Connect critical decisions to the actual readers and writers. Review Lean assumptions, native proof links, TLC bounds and progress assumptions. Record what deliberate mutations escape. Resolve every unexplained framing, ownership or reuse disagreement. | [#7](https://github.com/davidfowl/http11/issues/7) |
+| Interoperability | Run the candidate against the reference matrix and deployed intermediaries. Explain each difference, check the next message or close, and record what observers cannot see. The cross-library matrix covers all nine native pairings. | [#8](https://github.com/davidfowl/http11/issues/8) |
+| Resource limits and progress | Bound process memory, queues, workers, sockets and descriptors across connections. Verify admission, overload, competing client progress, teardown and reclamation through cancellation and stalled reads and writes. Measure resident memory as well as reserved bytes. | [#2](https://github.com/davidfowl/http11/issues/2), [#3](https://github.com/davidfowl/http11/issues/3), [#4](https://github.com/davidfowl/http11/issues/4) |
+| Sustained performance and recovery | Set numerical budgets before testing. Meet throughput, p99 latency, error, CPU, memory and recovery targets under sustained mixed load. Reject wrong responses and stalls. Investigate regressions with matched comparisons and repeated trials. | [#5](https://github.com/davidfowl/http11/issues/5), [#9](https://github.com/davidfowl/http11/issues/9) |
+| Operations | Distinguish rejection, overload, timeout and application failure in metrics. Exercise failed startup, graceful drain, forced shutdown, restart and cross-version rollback under pressure. | [#10](https://github.com/davidfowl/http11/issues/10) |
+| Reproducibility and review | Rebuild from pinned sources on clean machines, explain artifact differences, rerun the applicable tests and proofs on the identified builds, and attach independent review and residual risks to the [release record](#what-goes-in-a-release-record). | [#11](https://github.com/davidfowl/http11/issues/11) |
+
+**The deployment targets are still unset.** Before the [sustained run](https://github.com/davidfowl/http11/issues/9), record hardware, traffic mix, concurrency, duration, limits and pass thresholds. Until then, the numbers below describe experiments. Track open work in [#1](https://github.com/davidfowl/http11/issues/1). Closing an individual issue supplies evidence for a row. It cannot qualify a build by itself.
+
+### What has passed so far?
+
+Each public server passed 370 loopback schedules, 48 request reader schedules and 3,486 protocol handoffs. The [write deadline checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) separately exercise late completion and cancellation. These runs reused native build dependencies. The [six-reader experiment](../bench/occupancy) checked short periods of pressure and recovery. Sustained load, a clean rebuild and independent review remain open.
 
 [Two checks adapted from Http11Probe and HTTP Arena](../comparison/VALIDATION.md) run on the public examples. Independent validation of the release builds remains open. A local adaptation earns no upstream score.
 
