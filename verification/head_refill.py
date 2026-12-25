@@ -166,6 +166,49 @@ def repeated_line(session, first, second, polled):
                 f"jne {session[second+3][0]:x}"], "Unexpected repeat after empty line")
 
 
+def prompt_read(body, a):
+    """Follow the direct branches on either side of the common refill at a."""
+    ops = instructions(body)
+
+    def match(i, *expected):
+        def address(m):
+            return f"{body[a+int(m[1])][0]:x}"
+        return ops[a+i:a+i+len(expected)] == [re.sub(r"@(-?\d+)", address, op) for op in expected]
+
+    load = "movzx edx,BYTE PTR [rbp+0x2a]"
+    clear = "mov BYTE PTR [rbp+0x2a],0x0"
+    # Compare the original nanosecond limit. Both the prompt path and
+    # readiness success go to the same Phase refill with rbp as receiver.
+    require(match(-92, "mov rdx,QWORD PTR [rbp+0x20]", "cmp rdx,0x5f5e100", "mov edx,0x0",
+                  "seta dl", "mov BYTE PTR [rbp+0x2a],dl", load, "test edx,edx", "jne @-1",
+                  "lea rdi,[rbp+0x10]")
+            and match(-82, "mov r10,rax", "test r10,r10", "je @100")
+            and match(-50, "call QWORD PTR [r10-0x8]", "mov r10,rax", "mov rsi,rdx",
+                      "mov QWORD PTR [rsp+0x30],r10", "mov QWORD PTR [rsp+0x38],rsi",
+                      "movzx esi,r10b", "cmp esi,0xff", "jne @-35", "shr r10,0x8",
+                      "test r10b,r10b", "jne @-1", load, "test edx,edx", "je @-84", "jmp @-1")
+            and match(-29, "cmp r10d,esi", "jne @104")
+            and match(100, "mov BYTE PTR [rbp+0x29],0x1", "mov BYTE PTR [rbp+0x0],0x1",
+                      "mov edx,0x1501", "jmp @67")
+            and match(111, "mov BYTE PTR [rbp+0x2b],r10b", "mov rdx,QWORD PTR [rsp+0x40]",
+                      "mov rcx,QWORD PTR [rsp+0x48]", "jmp @67"), "Unexpected readiness guard")
+    # Check retry edges and the clearing of the probe, timeout and error
+    # fields. The actual errno mapping is tested on the TCP adapter.
+    require(match(1, "mov r10,rax", "mov rsi,rdx", "mov rdi,rcx", "test r10d,r10d", "jne @13",
+                  "test rdi,rdi", "mov r8d,0x0", "setne r8b", "mov rdx,r8", "shl rdx,0x8",
+                  "or rdx,0xff", "jmp @67", "mov QWORD PTR [rsp+0x20],rsi",
+                  "mov QWORD PTR [rsp+0x28],rdi", "movzx esi,BYTE PTR [rbp+0x2a]", "test esi,esi",
+                  "je @29", "movzx esi,BYTE PTR [rbp+0x0]", "test esi,esi", "je @29")
+            and match(27, "cmp r10d,esi", "je @37")
+            and match(35, "cmp r10d,esi", "jne @115", clear,
+                      "mov BYTE PTR [rbp+0x0],0x0", "mov BYTE PTR [rbp+0x2b],0xff")
+            and all(match(i, "je @-87") for i in (42, 44, 46))
+            and match(63, load, "test edx,edx", "je @-84", "jmp @-1", clear)
+            and match(87, "mov rax,rdx", "mov rdx,rcx")
+            and match(115, "mov rdx,QWORD PTR [rsp+0x20]", "mov rcx,QWORD PTR [rsp+0x28]",
+                      "jmp @67"), "Unexpected first_byte result")
+
+
 def polled_read(body, a):
     ops = instructions(body)
 
@@ -206,6 +249,15 @@ def socket_target(table, bodies, first, line, polled):
             "Unexpected phase reload")
     if polled:
         budget, _ = site(table, bodies[first], refill.BUDGET)
+        if budget == a-83:
+            prompt_read(bodies[first], a)
+            for offset, message in ((-85, "Unexpected readiness guard"), (-40, "Unexpected readiness guard"),
+                                    (36, "Unexpected first_byte result")):
+                wrong = bodies[first].copy()
+                pc, op = wrong[a+offset]
+                wrong[a+offset] = pc, op.replace("jne ", "je ")
+                reject(prompt_read, message, wrong, a)
+            return reader
         require(budget == a-89, "Missing readiness budget")
         polled_read(bodies[first], a)
         wrong = bodies[first].copy()

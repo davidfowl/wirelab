@@ -1,8 +1,9 @@
 // #100. Use the listener's Slot path. serve_transport skips the idle probe.
 // Each step is one transport read, independent of how often BufReader is polled.
-use super::{phase::Door, ExchangeOutcome, Response, ServerMetrics, ServerOptions, ServerProtocol,
+use super::{phase::{Door, Phase}, ExchangeOutcome, Response, ServerMetrics, ServerOptions, ServerProtocol,
             ServerTransport, TimedRead};
-use std::io::{self, BufReader, ErrorKind, Read, Write};
+use std::cell::{Cell, RefCell};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,11 +11,16 @@ type Step = Result<&'static [u8], ErrorKind>;
 const WARM: Step = Ok(b"HEAD /warm HTTP/1.1\r\nHost: test\r\n\r\n");
 const NEXT: Step = Ok(b"GET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
 const INTERRUPT: Step = Err(ErrorKind::Interrupted);
+const BLOCKED: Step = Err(ErrorKind::WouldBlock);
+const PROBE: Duration = Duration::from_millis(100);
+const LONG: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct Peer {
     reads: std::collections::VecDeque<Step>,
     wire: Vec<u8>,
+    armed: RefCell<Vec<Duration>>,
+    arm_error: Option<ErrorKind>,
 }
 
 impl Read for Peer {
@@ -35,7 +41,11 @@ impl Write for Peer {
 }
 
 impl TimedRead for Peer {
-    fn read_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) }
+    fn read_timeout(&self, left: Duration) -> io::Result<()> {
+        self.armed.borrow_mut().push(left);
+        if let Some(error) = self.arm_error { return Err(error.into()); }
+        Ok(())
+    }
 }
 
 impl ServerTransport for Peer {
@@ -115,19 +125,102 @@ fn interrupted_read_preserves_syntax_rejection() {
     check(&[INTERRUPT, Ok(b"GET /bad HTTP/1.1\r\n\r\n")], End::Rejected);
 }
 
-// #131. Poll readiness is only a hint. A short poll or signal must never
-// grant the next read a fresh budget. Buffered bytes bypass polling entirely.
+// #131. A prompt first byte needs just the capped read. The second
+// request is already buffered, and a later refill uses the head budget.
 #[test]
-fn readiness_retries_preserve_budget() {
-    use std::cell::Cell;
+fn prompt_and_buffered_heads_skip_poll() {
     let door = Door::new(1);
     let slot = door.slot(0);
     let mut reader = BufReader::new(Peer::default());
+    reader.get_mut().reads.push_back(Ok(b"A"));
+    reader.get_mut().reads.push_back(Ok(b"BC"));
+    let ready = |_: &Peer, _: Duration| panic!("polled a prompt or buffered request");
+    let mut head = Phase::new(&mut reader, LONG);
+    assert!(head.first_byte((&slot, &ready)).unwrap());
+    assert_eq!(head.fill_buf().unwrap(), b"A");
+    head.consume(1);
+    assert_eq!(head.fill_buf().unwrap(), b"BC");
+    head.consume(1);
+    let mut next = Phase::new(&mut reader, LONG);
+    assert!(next.first_byte((&slot, &ready)).unwrap());
+    assert_eq!(next.fill_buf().unwrap(), b"C");
+    let armed = reader.get_ref().armed.borrow();
+    assert_eq!(armed.len(), 2);
+    assert_eq!(armed[0], PROBE);
+    assert!(PROBE < armed[1] && armed[1] <= LONG);
+}
+
+#[test]
+fn short_budgets_poll_before_read() {
+    for limit in [PROBE / 2, PROBE] {
+        let door = Door::new(1);
+        let mut reader = BufReader::new(Peer::default());
+        reader.get_mut().reads.push_back(NEXT);
+        let mut head = Phase::new(&mut reader, limit);
+        let wait = Cell::new(Duration::ZERO);
+        let ready = |peer: &Peer, left: Duration| {
+            assert!(peer.armed.borrow().is_empty());
+            assert!(wait.replace(left).is_zero());
+            Ok(true)
+        };
+        assert!(head.first_byte((&door.slot(0), &ready)).unwrap());
+        let armed = reader.get_ref().armed.borrow();
+        assert_eq!(armed.len(), 1);
+        assert!(!armed[0].is_zero() && armed[0] <= wait.get() && wait.get() <= limit);
+    }
+}
+
+#[test]
+fn setup_failure_does_not_enter_poll() {
+    let door = Door::new(1);
+    let mut reader = BufReader::new(Peer { arm_error: Some(ErrorKind::WouldBlock), ..Peer::default() });
     reader.get_mut().reads.push_back(NEXT);
-    let mut head = super::phase::Phase::new(&mut reader, Duration::from_secs(1));
+    let mut head = Phase::new(&mut reader, LONG);
+    let error = head.first_byte((&door.slot(0), &|_, _| panic!("retried failed timeout setup"))).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    assert_eq!(head.read_error, Some(ErrorKind::WouldBlock));
+    assert!(!head.saw_byte);
+    assert_eq!(reader.get_ref().reads.len(), 1);
+}
+
+#[test]
+fn only_the_capped_read_can_retry_would_block() {
+    let door = Door::new(1);
+    let mut reader = BufReader::new(Peer::default());
+    reader.get_mut().reads.extend([BLOCKED, BLOCKED, NEXT]);
+    let mut head = Phase::new(&mut reader, LONG);
+    let polled = Cell::new(false);
+    let ready = |_: &Peer, _: Duration| {
+        assert!(!polled.replace(true));
+        Ok(true)
+    };
+    let error = head.first_byte((&door.slot(0), &ready)).unwrap_err();
+    assert!(polled.get());
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    assert_eq!(head.read_error, Some(ErrorKind::WouldBlock));
+    assert!(head.timed_out && !head.expired && !head.saw_byte);
+    assert_eq!(reader.get_ref().reads.len(), 1);
+}
+
+// Readiness is only a hint. A short poll or signal must never grant
+// the next read a fresh budget. Buffered bytes bypass polling entirely.
+#[test]
+fn readiness_retries_preserve_budget() {
+    for first in [BLOCKED, INTERRUPT] {
+        retry_after(first);
+    }
+}
+
+fn retry_after(first: Step) {
+    let door = Door::new(1);
+    let slot = door.slot(0);
+    let mut reader = BufReader::new(Peer::default());
+    reader.get_mut().reads.extend([first, NEXT]);
+    let mut head = Phase::new(&mut reader, LONG);
     let attempts = Cell::new(0);
-    let previous = Cell::new(Duration::from_secs(1));
-    let ready = |_: &Peer, left: Duration| {
+    let previous = Cell::new(LONG);
+    let ready = |peer: &Peer, left: Duration| {
+        assert_eq!(&*peer.armed.borrow(), &[PROBE]);
         assert!(!left.is_zero() && left <= previous.replace(left));
         attempts.set(attempts.get() + 1);
         match attempts.get() {
@@ -141,14 +234,18 @@ fn readiness_retries_preserve_budget() {
     assert!(head.first_byte((&slot, &ready)).unwrap());
     assert_eq!(attempts.get(), 3);
     assert_eq!(head.read_error, None);
+    assert!(!head.timed_out && !head.expired && head.saw_byte);
+    let armed = reader.get_ref().armed.borrow();
+    assert_eq!(armed.len(), 2);
+    assert!(PROBE < armed[1] && armed[1] <= previous.get());
 }
 
 #[test]
 fn readiness_error_preserves_unread_bytes() {
     let door = Door::new(1);
     let mut reader = BufReader::new(Peer::default());
-    reader.get_mut().reads.push_back(NEXT);
-    let mut head = super::phase::Phase::new(&mut reader, Duration::from_secs(1));
+    reader.get_mut().reads.extend([BLOCKED, NEXT]);
+    let mut head = Phase::new(&mut reader, LONG);
     let error = head.first_byte((&door.slot(0), &|_, _| Err(ErrorKind::Other.into()))).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(head.read_error, Some(ErrorKind::Other));

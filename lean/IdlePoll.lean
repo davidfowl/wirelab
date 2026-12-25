@@ -43,4 +43,52 @@ theorem original_budget (limit elapsed wait read : Nat) :
 example : millis 1 = 1 ∧ millis 1000000 = 1 ∧ millis 1000001 = 2 ∧
     millis (2147483647 * 1000000 + 1) = 2147483647 := by decide
 
+-- First-byte probe. A short budget goes straight to poll. The requested
+-- socket timeout caps one attempt. The kernel may return later.
+def probe (limit elapsed cap : Nat) : Option Nat :=
+  if cap < limit ∧ elapsed < limit then some (min cap (limit - elapsed)) else none
+
+theorem probe_bound {limit elapsed cap wait : Nat} (positive : 0 < cap)
+    (armed : probe limit elapsed cap = some wait) :
+    0 < wait ∧ wait ≤ cap ∧ elapsed + wait ≤ limit := by
+  unfold probe at armed
+  split at armed <;> simp_all <;> omega
+
+-- Each gap charges actual elapsed time for a wait or interrupted attempt.
+-- The final read returned data. EOF and terminal errors are outside this model.
+def pollLoop (left read : Nat) : List Nat → Bool
+  | [] => decide (read < left)
+  | gap :: rest => decide (gap < left) && pollLoop (left - gap) read rest
+
+theorem retries (left read : Nat) (gaps : List Nat) :
+    pollLoop left read gaps = true ↔ gaps.sum + read < left := by
+  induction gaps generalizing left with
+  | nil => simp [pollLoop]
+  | cons gap rest ih =>
+    rw [pollLoop, Bool.and_eq_true, decide_eq_true_eq, ih, List.sum_cons]
+    omega
+
+-- With no preceding gaps, the probe itself returned data. Otherwise its
+-- EAGAIN or EINTR spends the first gap before switching to the poll loop.
+def firstByte (limit elapsed cap read : Nat) (gaps : List Nat) : Bool :=
+  match probe limit elapsed cap, gaps with
+  | some _, [] => decide (elapsed + read < limit)
+  | some _, gap :: rest =>
+    decide (elapsed + gap < limit) && pollLoop (limit - (elapsed + gap)) read rest
+  | none, _ => pollLoop (limit - elapsed) read gaps
+
+-- Every cap, including 100 ms, gives the same strict time gate for the
+-- same total elapsed time. No retry can renew an expired header budget.
+theorem firstByte_iff (limit elapsed cap read : Nat) (gaps : List Nat) :
+    firstByte limit elapsed cap read gaps = true ↔ elapsed + gaps.sum + read < limit := by
+  unfold firstByte
+  split <;> simp only [List.sum_nil, List.sum_cons, Bool.and_eq_true,
+                       decide_eq_true_eq, retries] <;> omega
+
+example : probe 100000000 0 100000000 = none ∧
+    probe 300000000 0 100000000 = some 100000000 ∧
+    firstByte 300000000 0 100000000 1 [100000000, 199999999] = false := by decide
+
+#print axioms probe_bound
+#print axioms firstByte_iff
 end IdlePoll

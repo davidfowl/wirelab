@@ -14,6 +14,8 @@ PHASE = "http11::phase::impl-BufRead-for-Phase-T::fill_buf"
 BUDGET = "http11::phase::impl-Budget::remaining"
 BUFFER = "std::io::buf_reader::impl-BufRead-for-BufReader-R::fill_buf"
 ELAPSED = "std::time::instant::impl-Instant::elapsed"
+MINIMUM = "core::lang::rust::integers::impl-u64::min"
+PROMPT_NS = 100_000_000
 
 
 def require(condition, message):
@@ -101,10 +103,11 @@ class State:
     trace: tuple = ()
     samples: int = 0
     read: bool = False
+    error_offset: int = 42
 
     def fork(self):
         return State(self.regs.copy(), self.memory.copy(), self.flags,
-                     self.trace, self.samples, self.read)
+                     self.trace, self.samples, self.read, self.error_offset)
 
 
 def address(state, expr):
@@ -157,7 +160,7 @@ def store(state, operand, v):
         if key.base == "phase":
             # timed_out, saw_byte, expired and read_error. The reader at 8
             # and budget at [16, 40) must stay intact (#14).
-            require(width == 1 and key.offset in (0, 40, 41, 42), "Write aliases phase budget")
+            require(width == 1 and key.offset in (0, 40, 41, state.error_offset), "Write aliases phase budget")
         elif key.base == "reader":
             require(width == 8 and key.offset in (32, 40), "Unexpected buffer write")
         else:
@@ -189,6 +192,11 @@ HELPERS = {
 
 def call(state, target):
     argument = state.regs.get("rdi")
+    if target == MINIMUM:
+        # #131. Generic timeout selection. Its result is deliberately
+        # unknown and cannot substitute for the post-read observation.
+        require(not state.read and state.error_offset == 43 and argument == Sample(1)
+                and state.regs.get("rsi") == PROMPT_NS, "Unexpected probe minimum")
     for r in ("rax", "rdi", "rsi", "rdx", "rcx", "r8", "r9", "r10", "r11"):
         state.regs.pop(r, None)
     state.flags = None
@@ -208,7 +216,7 @@ def call(state, target):
             state.regs["rax"] = "nonnegative"  # successful socket read
     elif target == "rax":
         require(not state.read, "Indirect call after refill")
-    else:
+    elif target != MINIMUM:
         require(target in HELPERS, f"Unexpected callee {target}")
 
 
@@ -282,7 +290,11 @@ SAW_BYTE = {
 
 
 def paths(code):
-    pending = [(0, State())]
+    # #131 inserts a read-only probe flag at the old read_error offset.
+    # Keep the old layout for saved verdicts and forbid writes to the flag.
+    probe = (("movzx", "eax,BYTE PTR [rsi+0x2a]") in code or
+             ("movzx", "ecx,BYTE PTR [rbp+0x2a]") in code)
+    pending = [(0, State(error_offset=43 if probe else 42))]
     while pending:
         pc, state = pending.pop()
         while True:
@@ -322,6 +334,15 @@ def paths(code):
                 break
             if op == "sete":
                 require(code[pc + 1] == ("movzx", "eax,al"), "Partial register not extended")
+            if op == "cmovbe":
+                # Inlined unsigned min(remaining, 100 ms) in the TCP reader.
+                require(probe and not state.read and state.regs.get("r10") == Sample(1)
+                        and state.regs.get("rcx") == PROMPT_NS
+                        and code[pc-2:pc+1] == [("cmp", "r10,0x5f5e100"), ("mov", "ecx,0x5f5e100"),
+                                               ("cmovbe", "rcx,r10")], "Unexpected probe minimum")
+                state.regs["rcx"] = None
+                pc += 1
+                continue
             if op == "setne":
                 register = SAW_BYTE.get(tuple(code[pc:pc + 4]))
                 require(register and state.regs.get("rbp") == Address("phase"), "Unexpected saw_byte update")
@@ -408,6 +429,17 @@ def controls(binary):
     flag = alias.index(("mov", "BYTE PTR [rbp+0x0],0x1"), post)
     alias[flag] = ("mov", "BYTE PTR [rbp+0x27],0x1")
     reject(lambda: list(paths(alias)), "Write aliases phase budget")
+
+    if ("cmovbe", "rcx,r10") in socket:
+        flag_alias = socket.copy()
+        flag_alias[flag] = ("mov", "BYTE PTR [rbp+0x2a],0x1")
+        reject(lambda: list(paths(flag_alias)), "Write aliases phase budget")
+        wrong_cap = socket.copy()
+        wrong_cap[wrong_cap.index(("cmovbe", "rcx,r10"))] = ("cmovbe", "rax,r10")
+        reject(lambda: list(paths(wrong_cap)), "Unexpected probe minimum")
+        wrong_arg = generic.copy()
+        wrong_arg[wrong_arg.index(("call", MINIMUM)) - 1] = ("mov", "esi,0x1")
+        reject(lambda: list(paths(wrong_arg)), "Unexpected probe minimum")
 
     # Older saved verdicts predate saw_byte. Where present, ensure its
     # summary cannot hide a write to the return register.

@@ -25,12 +25,17 @@ BUDGET = outcomes.SHORT
 EARLY = BUDGET // 10
 DELAY = BUDGET + BUDGET // 2
 INTERRUPT = BUDGET // 6
+PROBE = 100  # #131, milliseconds. A socket timeout here is not head expiry.
+AFTER_PROBE = PROBE + PROBE // 2
+RETRY = {"interrupted": ("EINTR", INTERRUPT), "probe elapsed": ("EAGAIN", PROBE)}
 INJECT = {
     "late return": f"read:delay_exit={DELAY}ms:when=1",
+    "after probe": f"read:delay_exit={AFTER_PROBE}ms:when=1",
     "write failure": "sendmsg:error=EPIPE:when=1",
     "early host timeout": "read:error=EAGAIN:when=2",
     "read failure": "read:error=EIO:when=2",
-    "interrupted": f"read:error=EINTR:delay_exit={INTERRUPT}ms:when=2",
+    **{case: f"read:error={errno}:delay_exit={delay}ms:when=2"
+       for case, (errno, delay) in RETRY.items()},
 }
 
 
@@ -124,7 +129,7 @@ def drive(host, case):
     with host.connect() as peer:
         port = peer.getsockname()[1]
         events.append(Event(now(), "connected"))
-        if case in ("read failure", "interrupted"):
+        if case == "read failure" or case in RETRY:
             peer.sendall(GET)
             outcomes.read_ok(peer)
             host.expect("Completed")
@@ -138,7 +143,7 @@ def drive(host, case):
             events.append(Event(now(), "sent"))
         except BrokenPipeError:
             events.append(Event(now(), "broken pipe"))
-        if case in ("prompt", "interrupted"):
+        if case in ("prompt", "after probe") or case in RETRY:
             outcomes.read_ok(peer)
             host.expect("Completed")
             peer.shutdown(socket.SHUT_WR)
@@ -153,16 +158,28 @@ def drive(host, case):
     return port, events
 
 
+def verify_poll(poll, budget, spent):
+    # Linux poll rounds a positive balance up to whole milliseconds.
+    check(0 < poll.value <= budget * 1000, "poll exceeded the header budget")
+    check(poll.value <= (budget - spent // 1000) * 1000, "retry renewed poll")
+
+
 def verify_idle(server, budget):
-    # #131. An idle expiry no longer waits for a blocking read to return
-    # EAGAIN. Check the duration of the actual poll and the ensuing FIN.
+    # #131. A short budget goes directly to poll. A silent peer with a
+    # longer budget spends one receive timeout before polling the balance.
     names = [e.name for e in server]
-    check(names == ["accepted", "poll", "idle expiry", "FIN"], f"idle close got {names}")
-    accepted, poll, expired, fin = server
-    check(accepted.us <= poll.us and expired.us <= fin.us, "idle clock order changed")
-    check(0 < poll.value <= budget * 1000, "wrong idle timeout")
+    probe = ["armed", "EAGAIN"] if budget > PROBE else []
+    check(names == ["accepted", *probe, "poll", "idle expiry", "FIN"], f"idle close got {names}")
+    check(all(a.us <= b.us for a, b in zip(server, server[1:])), "idle clock order changed")
+    poll, expired, fin = server[-3:]
+    spent = 0
+    if probe:
+        armed, again = server[1:3]
+        check(armed.value == PROBE * 1000, "wrong idle probe timeout")
+        spent = again.us - armed.us
+    verify_poll(poll, budget, spent)
     check(expired.us - poll.us >= poll.value, "poll ended before timeout")
-    check(fin.us - accepted.us >= budget * 1000, "idle close preceded deadline")
+    check(fin.us - server[0].us >= budget * 1000, "idle close preceded deadline")
 
 
 def verify(case, server, client):
@@ -176,80 +193,71 @@ def verify(case, server, client):
             check(send.us < server[0].us + BUDGET * 1000, "client missed the early-close window")
         return
 
-    # Only an unbuffered first byte uses poll. Subsequent refills still
-    # arm the read timeout directly. Verify both stages before isolating
-    # the read and write calls for the original #100 checks below.
-    header_us = (outcomes.LONG if case in BODY_CASES else BUDGET) * 1000
-    for i, event in enumerate(server):
-        if event.name != "poll":
-            continue
-        check(names[i+1:i+3] == ["ready", "armed"], f"{case} got {names}")
-        check(0 < event.value <= header_us, "poll exceeded the header budget")
-        if names[i-1] == "EINTR":
-            # The injected delay spends the previous read budget. poll
-            # rounds the residual time up to the next whole millisecond.
-            check(names[i-2] == "armed", "missing interrupted read budget")
-            residual = server[i-2].value - INTERRUPT * 1000
-            check(event.value <= ((residual + 999) // 1000) * 1000, "interruption renewed poll")
-        duration = server[i+1].us - event.us
-        armed = server[i+2].value
-        # strace timestamps and SO_RCVTIMEO have microsecond precision.
-        check(0 < armed <= event.value and duration + armed <= event.value + 2,
-              "read exceeded readiness budget")
-    after = [names[i-1] for i, name in enumerate(names) if name == "poll"]
-    wanted = ["accepted"]
-    if case in ("prompt", "read failure", "interrupted"):
-        wanted.append("Completed")
-    if case == "interrupted":
-        wanted.extend(["EINTR", "Completed"])
-    check(after == wanted, f"{case} readiness waits after {after}")
     check(all(a.us <= b.us for a, b in zip(server, server[1:])), "clock order changed")
-    server = [e for e in server if e.name not in ("poll", "ready")]
-    names = [e.name for e in server]
     success = ["read", "write", "Completed", "armed"]
     expected = {
         "prompt": [*success, "EOF"],
+        "after probe": [*success, "EOF"],
         "late return": ["read", "HeaderTimeout"],
         "write failure": ["read", "EPIPE", "TransportFailed"],
         "read failure": [*success, "EIO"],
         "body deadline": ["read", "armed", "EAGAIN", "BodyTimeout"],
         "early host timeout": ["read", "armed", "EAGAIN", "TransportFailed"],
-        "interrupted": [*success, "EINTR", "armed", *success, "EOF"],
+        **{name: [*success, errno, "poll", "ready", "armed", *success, "EOF"]
+           for name, (errno, _) in RETRY.items()},
     }
     check(names == ["accepted", "armed", *expected[case], "FIN"], f"{case} got {names}")
     request = PARTIAL if case in BODY_CASES else GET
     check(all(e.value == len(request) for e in server if e.name == "read"), "expected one fixture write per read")
-    start, armed = server[:2]
+    # The first receive of each request may spend only the short probe.
+    # Neither a body read nor a successful poll uses that timeout.
+    for before, after in zip(server, server[1:]):
+        if before.name in ("accepted", "Completed"):
+            check(after.value == PROBE * 1000, "wrong first-byte probe timeout")
     limit = BUDGET * 1000
     if case in BODY_CASES:
-        armed = server[3]
-        report = server[5]
+        armed, report = server[3], server[5]
+        check(0 < armed.value <= limit, f"unexpected body timeout {armed.value}")
         check((report.us - armed.us >= armed.value) == (case == "body deadline"),
               f"unexpected time of {report.name} relative to body deadline")
-    check(0 < armed.value <= limit, f"unexpected read timeout {armed.value}")
-    if case == "late return":
-        check(server[2].us - start.us < limit and server[3].us - armed.us >= armed.value,
-              "delayed read did not span expiry")
-        check(next(e for e in client if e.name == "sent").us < armed.us + armed.value,
+    elif case in ("late return", "after probe"):
+        # A read held across just the probe boundary must not time out the head.
+        start, armed, read, observed = server[:4]
+        check(read.us - start.us < limit and
+              next(e for e in client if e.name == "sent").us < armed.us + armed.value,
               "late send cannot demonstrate a late read return")
-    elif case == "interrupted":
-        before, after = server[5], server[7]
-        check(0 < after.value <= before.value - INTERRUPT * 1000,
-              f"interruption renewed the budget {before.value} -> {after.value}")
+        if case == "late return":
+            check(observed.us - armed.us >= limit, "delayed read did not span expiry")
+        else:
+            check(observed.us - read.us >= armed.value and observed.us - start.us < limit,
+                  "write outside the probe-to-deadline window")
+    elif case in RETRY:
+        delay = RETRY[case][1] * 1000
+        poll, ready, armed = server[7:10]
+        check(poll.us - server[5].us >= delay, "missing injected delay")
+        verify_poll(poll, BUDGET, delay)
+        # strace timestamps and SO_RCVTIMEO have microsecond precision.
+        check(0 < armed.value <= poll.value and ready.us - poll.us + armed.value <= poll.value + 2,
+              "read exceeded readiness budget")
+        # The next header clock starts after the first completion. Charge all
+        # elapsed time since that report before rejecting a shortened read.
+        check(armed.value + armed.us - server[4].us + 2 >= limit, "read lost the remaining header budget")
     elif case == "write failure":
-        check(server[3].us - start.us < limit, "write control did not answer promptly")
+        check(server[3].us - server[0].us < limit, "write control did not answer promptly")
 
 
-def check_poll_controls(server, client):
-    # Keep the observed read budget intact. Checking SO_RCVTIMEO alone
-    # would miss both an oversized wait and renewal after interruption.
-    retry = next(i + 1 for i, event in enumerate(server) if event.name == "EINTR")
-    for index, ms, reason in ((1, outcomes.LONG, "poll exceeded the header budget"),
-                              (retry, BUDGET, "interruption renewed poll")):
+def check_poll_controls(case, server, client):
+    # Checking SO_RCVTIMEO alone would miss both an oversized wait and
+    # renewal after interruption or the first receive timeout.
+    retry = next(i for i, event in enumerate(server) if event.name == "poll")
+    for index, ms, reason in ((1, BUDGET, "wrong first-byte probe timeout"),
+                              (retry, outcomes.LONG, "poll exceeded the header budget"),
+                              (retry, BUDGET, "retry renewed poll"),
+                              (retry + 2, BUDGET, "read exceeded readiness budget")):
         changed = server.copy()
-        changed[index] = Event(server[index].us, "poll", ms * 1000)
+        changed[index] = Event(server[index].us, server[index].name, ms * 1000)
         try:
-            verify("interrupted", changed, client)
+            verify(case, changed, client)
         except AssertionError as error:
             if str(error) != reason:
                 raise
@@ -280,8 +288,8 @@ def run(binary, mode, case):
             verify_idle(idle, BUDGET)
         server = list(connection(root, port))
         verify(case, server, client)
-        if case == "interrupted":
-            check_poll_controls(server, client)
+        if case in RETRY:
+            check_poll_controls(case, server, client)
         origin = server[0].us
         timeline = sorted(server + client, key=lambda e: e.us)
         print(mode, case, " ".join(f"{e.name}@{(e.us-origin)/1000:.2f}" for e in timeline), flush=True)
