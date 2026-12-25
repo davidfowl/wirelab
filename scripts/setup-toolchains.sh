@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the pinned tools beside the checkout, where env.sh looks for them.
-# Needs Linux x64, git, curl, zstd, unzip, rustup, Clang 19 and LLD 19.
+# Needs Linux x64, git, curl, zstd, unzip, rustup, Clang 19 and LLD 19. The TLA+ tools need Java.
 # Pass --rattle to also bootstrap the Rattle compiler, which takes hours.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -42,6 +42,11 @@ fetch a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179 \
 fetch 7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c \
   https://github.com/bazelbuild/bazel/releases/download/9.3.1/bazel-9.3.1-linux-x86_64 bazel-9.3.1
 install -m 755 "$downloads/bazel-9.3.1" "$tools/bin/bazel"
+
+# Take a fixed release. The 1.8.0 download is replaced in place.
+fetch 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88 \
+  https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar tla2tools-1.7.4.jar
+install -m 644 "$downloads/tla2tools-1.7.4.jar" "$root/scratch/tla2tools.jar"
 
 fetch efcfc001edd1fe2ca77705a0efbed7b780ce7efc7516ed6d64ec13699e1c6fc3 \
   https://raw.githubusercontent.com/anomalyco/blood/8eb8b12dfec345785a57ccead25703619f39a0df/tools/install/install.sh blood-install.sh
