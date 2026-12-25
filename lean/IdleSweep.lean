@@ -19,9 +19,49 @@ theorem pageBound (slots : List Bool) (width : Nat) :
     (slots.take width).length ≤ width :=
   List.length_take_le _ _
 
--- A failed page moves the cursor past its last key. For a stable snapshot
--- this must implement drop width. The C# ordering and socket checks are
--- assumptions here, exercised separately by the listener schedules.
+abbrev Key := Nat × Nat
+
+-- The snapshot order and the watcher's comparison are specified separately.
+def older (a b : Key) : Prop :=
+  a.1 < b.1 ∨ (a.1 = b.1 ∧ a.2 < b.2)
+
+def afterCursor (last candidate : Key) : Bool :=
+  if candidate.1 = last.1 then decide (last.2 < candidate.2)
+  else decide (last.1 < candidate.1)
+
+-- The failed page is front followed by last. Even when every stamp ties,
+-- scanning strictly after last keeps exactly the unvisited suffix.
+theorem cursorSuffix (front : List Key) (last : Key) (rest : List Key)
+    (ordered : (front ++ last :: rest).Pairwise older) :
+    (front ++ last :: rest).filter (afterCursor last) = rest := by
+  obtain ⟨_, tail, cross⟩ := List.pairwise_append.mp ordered
+  have skip : front.filter (afterCursor last) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro k hk
+    have h := cross k hk last (by simp)
+    unfold older at h
+    unfold afterCursor
+    split <;> simp <;> omega
+  have keep : rest.filter (afterCursor last) = rest := by
+    apply List.filter_eq_self.mpr
+    intro k hk
+    have h := (List.pairwise_cons.mp tail).1 k hk
+    unfold older at h
+    unfold afterCursor
+    split <;> simp <;> omega
+  rw [List.filter_append, skip, List.filter_cons, keep]
+  simp [afterCursor]
+
+-- Projecting stable Close outcomes gives the drop step used in selected.
+theorem cursorDrop (front : List Key) (last : Key) (rest : List Key)
+    (ordered : (front ++ last :: rest).Pairwise older) (close : Key → Bool) :
+    ((front ++ last :: rest).filter (afterCursor last)).map close =
+      ((front ++ last :: rest).map close).drop (front.length + 1) := by
+  rw [cursorSuffix front last rest ordered, ← List.map_drop, List.drop_append]
+  rfl
+
+-- The C# sort and socket checks remain assumptions, exercised separately
+-- by the listener schedules.
 theorem coverage (width polls : Nat) (slots : List Bool) :
     selected true width polls slots = true ↔ true ∈ slots.take (polls * width) := by
   induction polls generalizing slots with
@@ -56,6 +96,8 @@ theorem secondPoll : selected true 32 1 blockedPage = false ∧
     selected true 32 2 blockedPage = true := by decide
 
 #print axioms pageBound
+#print axioms cursorSuffix
+#print axioms cursorDrop
 #print axioms coverage
 #print axioms progress
 #print axioms oldRule
