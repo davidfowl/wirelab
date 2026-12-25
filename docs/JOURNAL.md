@@ -2108,3 +2108,11 @@ The altered build that returns a charge twice was caught on every run, but by a 
 We [published the nine comparison trees](../comparison/sources) as optional Git submodules. A fresh checkout caught a broken Kestrel link. The [final-coding test](../spec/FRAMING.md) was under `Core/test`, one directory deeper than the citation. It also exposed three runtime links whose source belongs to the separate Rattle toolchain. The [audit](../evidence/TESTS.md#auditing-the-upstream-citations) now distinguishes those from HTTP comparison code.
 
 A deliberately changed Git link failed the offline pin check. Fetching all nine references left the same 923 project input hashes in the fresh and uninitialized trees. The [sparse helper](../evidence/clone-sources.sh) fetches a missing pin at depth one. Asking a partial clone whether an object exists had triggered a large automatic download before we even requested a checkout.
+
+## 179 · How many requests shared that connection?
+
+The 20 extra bytes per request in [entry 176](#176--which-of-the-two-checks-matters-when-the-bytes-are-already-here) became 40 with one request and 2.5 with sixteen. [Four builds and one probe](../bench/csharp/request_cost/hosted) isolated 32 bytes for a private buffered budget and eight for a new field on an object we threw away. The hosted wire constructed default options before taking the caller’s settings. Skipping the unused object saved 152 managed bytes per connection.
+
+The first fix passed the server gate and broke the [client dispatch proof](../lean/DispatchIL.lean). Passing a default token moved two compiler locals the proof recognizes by number. We kept an explicit constructor for callers that need defaults. The proof passed unchanged and all 630 allocation measurements repeated exactly.
+
+The [two-holder rule](#177--who-still-holds-the-upload) costs another 152 bytes per nonempty buffered request, even if the handler returns immediately. That cost survives reuse. [The follow-up](https://github.com/davidfowl/http11/issues/40) has to preserve the late-handler and producer checks. The [release criteria](READINESS.md#production-exit-criteria) also ask what the process retains after load falls. An allocation counter cannot answer that question.
