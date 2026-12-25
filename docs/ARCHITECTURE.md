@@ -97,6 +97,7 @@ flowchart LR
 - **Threads.** One operating system thread per slot (8 by default, up to 1,024), plus one extra. Every read and write blocks its thread. [phase.rs](../src/rattle/src/phase.rs)
 - **Parsing.** Nine small components, such as line endings, framing and the coding chain, carry contracts that the Rattle compiler proves before it produces a binary. The rest is ordinary code that calls them. [message.rs](../src/rattle/src/message.rs)
 - **Connection life.** A worker that accepts a client while every slot is taken holds that client, closes the single longest-idle connection, and serves the client once the slot is free. The extra worker joins `accept` only while the listener is full and a connection has been idle for 100 ms. Each connection has a second descriptor so another thread can end its blocked read.
+- **Handover.** A [supervisor-owned listener](../src/rattle/README.md#serving-a-socket-opened-by-a-supervisor) has one worker at a time polling for arrivals. A lock orders nonblocking accept against stop. Response and upload I/O stay outside that lock. Like [Go and Kestrel](../spec/ACTIVATION.md#how-does-the-host-pass-a-socket), the host can supply an existing TCP socket. The Rattle adapter currently needs Linux x86-64 and a nonblocking handle. The queue survives a worker change. Already accepted connections stay with their generation.
 - **Handlers** run on the worker thread and block it.
 
 ## How does this compare with the servers we study?

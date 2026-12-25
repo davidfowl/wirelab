@@ -48,12 +48,18 @@ Each trial requires a successful listen, a denied stack reservation, the exact n
 On Linux, run the [supervisor](../../evidence/check-listener-activation.py) from the repository root with the configured toolchains. It builds [C#](activation/csharp) and [Blood](activation/blood) in a temporary directory.
 
 ```sh
-python evidence/check-listener-activation.py
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :activation :handler_checks)
+python evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
 ```
 
-Use `--only csharp` or `--only blood` to select one library. The full run also hands the queue from C# to Blood and back, then starts in Blood and does the reverse. Both [handover schedules](../../spec/ACTIVATION.md) require the original queued client to receive a complete response from the next generation. A control discards just that client. The C# checks also let the deadline expire with a chunked upload waiting for the replacement.
+Omitting `--rattle` runs the C# and Blood pair. Use `--only csharp`, `--only blood` or `--only rattle --rattle PATH` to select a library. The [Rattle adapter](../../src/rattle/checks/activation.rs) runs in both buffered and streaming modes. The full matrix visits every ordered pair of the four adapters in both overlap orders. Both [handover schedules](../../spec/ACTIVATION.md) require the original queued client to receive a complete response from the next generation. A control discards just that client. The C# checks also let the deadline expire with a chunked upload waiting for the replacement.
 
-By default each library runs ten extra A → B → A pairs on one socket. Each swap sends four GETs and four distinct uploads while there is no worker. All eight must connect once, receive the expected body and see EOF. A refusal, reset, wrong generation or timeout fails the run. Use `--pairs 0` to skip those batches. These labels distinguish same-build processes. The batches do not measure availability under continuous load.
+For Rattle, the parent checks a blocking descriptor is rejected without changing its flags. It verifies an empty server drains even with one nanosecond of grace, an idle client yields its slot, and a warm connection can resume with an upload before a new GET arrives. A 150 ms expiry interrupts the admitted upload while preserving the queued GET. The supervisor accepts a final request after the last child has exited.
+
+`--build-control` compiles an altered copy of the native library and requires the parent to detect shutdown of the shared kernel socket. For an existing native execution root pass `--rattle-base PATH` and its audited `--rattle-graph PATH`. Use `--broken-rattle PATH` to repeat just that control with a previously built mutant alongside the normal tests.
+
+By default each adapter runs ten extra A → B → A pairs on one socket. Each swap sends four GETs and four distinct uploads while there is no worker. All eight must connect once, receive the expected body and see EOF. A refusal, reset, wrong generation or timeout fails the run. Use `--pairs 0` to skip those batches. These labels distinguish same-build processes. The batches do not measure availability under continuous load.
 
 ## Request lines and field ownership
 

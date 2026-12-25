@@ -19,6 +19,7 @@ python evidence/check-rattle-startup.py
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh
 lean lean/VectoredWrite.lean
+lean lean/ListenerDrain.lean
 bash evidence/check-expect.sh
 bash evidence/check-outstanding.sh
 python -u tla/check.py
