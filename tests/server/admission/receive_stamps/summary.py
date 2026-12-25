@@ -62,6 +62,9 @@ def check_sample(row, sample, width):
 def validate(row, name):
     if row["name"] != name or row["waiter_error"] is not None or "inconclusive" in row:
         raise ValueError("unexpected launch or missing waiter")
+    window = row["server"]["end_ns"] - row["server"]["start_ns"]
+    if window <= 0 or not 0 <= row["waiter_ms"] <= round(window / progress.MS, 3):
+        raise ValueError("waiter outside server measurement")
     if ("exception" in row) != bool(row["misses"]):
         raise ValueError("workload exception disagrees with losses")
     if (row["failed"] != len(row["misses"]) or

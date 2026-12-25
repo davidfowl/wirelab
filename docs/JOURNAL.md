@@ -3017,3 +3017,24 @@ rejects that same altered assembly at WriterIL.getter. A second reviewer
 reproduced all five controls. This covers the private build under the
 documented assumptions about field lifetime, formatting, pooled storage
 and the runtime. The shipping writer is unchanged.
+
+## 295 · Where did 265 ms go between two GETs?
+
+In the [third Linux capture](../tests/server/admission/receive_stamps#integration-capture)
+the previous reply reached the client receive path within 1.281 ms.
+Verification took another 71.961 ms and the client waited 191.931 ms
+before its next attempt. The requested sleep was 30 ms. That attempt
+saw EOF. The earlier captures had at most 3.388 ms from receipt to
+verification among stamped losses. That observation did not generalize.
+
+All 16 waiters got replies. Four incumbent requests saw EOF and 105
+were never attempted. The original thresholds and failed exits stand.
+Lean checks the interval arithmetic given ordered events and a receipt
+inside the bounds. The clock conversion assumes a constant offset.
+We still lack the worker decision in this experiment.
+
+A reviewer placed a verified reply on the exact request a peer lost.
+The saved summary passed until we checked the request number against
+the peer's last attempt. A second review found a five-second waiter
+in a shorter launch could also pass. Replay now checks both constraints
+on the selected records. Reconstructing every exchange needs a raw trace.

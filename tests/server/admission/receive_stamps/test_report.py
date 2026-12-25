@@ -76,6 +76,7 @@ class Evidence(unittest.TestCase):
 
     def test_conflicting_observations(self):
         self.assert_invalid("3-ordinary-stamp",
+            lambda r: r.update(waiter_ms=5000),
             lambda r: r.update(worst=r["misses"][0]["previous"]),
             lambda r: r["worst"].update(index=r["misses"][0]["index"]),
             lambda r: r["worst"].update(port=r["misses"][0]["previous"]["port"]),
@@ -89,6 +90,7 @@ class Evidence(unittest.TestCase):
 
         self.assert_invalid("2-ordinary-plain",
             impossible_round,
+            lambda r: r.update(waiter_ms=-1),
             lambda r: r["misses"][0].update(index=128),
             lambda r: r["misses"][0].update(failed=0),
             lambda r: r["misses"][0].update(pause_ns=-1),
