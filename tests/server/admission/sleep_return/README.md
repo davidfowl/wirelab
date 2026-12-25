@@ -70,16 +70,19 @@ python tools/netns.py python -m "$pkg.run" --keep "$work/pairs" --cpus 2 4
 python -m "$pkg.run" --replay "$work/pairs" > "$work/result.jsonl"
 ```
 
-Choose distinct CPUs in the allowed affinity mask. If namespaces are unavailable, coordinate exclusive use of port 18096 and omit the launcher. Keep a fresh directory per capture. Raw replay reports losses with exit 1. Both saved histories have losses. [Summary validation](summary.py) checks the retained examples and counts, and accepts a faithful record of failure. The saved JSONL files cannot reconstruct every raw timestamp.
+Choose distinct CPUs in the allowed affinity mask. If namespaces are unavailable, coordinate exclusive use of port 18096 and omit the launcher. Keep a fresh directory per capture. Raw replay reports losses with exit 1. All three saved histories have losses. [Summary validation](summary.py) checks the retained examples and counts, and accepts a faithful record of failure. The saved JSONL files cannot reconstruct every raw timestamp.
 
 At 99ca0ff reviewer `native` reproduced both raw replays and the build metadata in a detached checkout. The reviewer showed that a summary could claim zero long Python sleeps while retaining a 382 ms sleep for a failed attempt. Validation now compares retained failures and percentile ranks to the counts, requires all five hash fields and compares the four common build identities across captures. These checks cannot authenticate the original binaries or recover unretained samples. Both raw replays still match the saved JSONL files byte for byte.
 
 ## A loss after a short sleep
 
 A [third capture](integration.jsonl) on 9454157 retained eight EOFs. In
-`3-ordinary-native`, client 18 lost follow-up 28 only 30.193 ms after the
-previous send. Its sleep took 30.031 ms and the pause after verifying the
-previous reply took 30.033 ms. The other three instrumented losses followed
+`3-ordinary-native`, [client 18](client18.json) started follow-up 28 just 30.193 ms after the
+previous attempt. Its sleep took 30.031 ms and the pause after verifying the
+previous reply took 30.033 ms. Reviewer `review139` traced a further
+324.241 ms between the attempt and the [sample after sendall](../../../library/idle_slots.py#L202-L218).
+EOF was observed 0.116 ms later. The interval spans client scheduling,
+the Python wrapper and the socket call. It cannot date delivery to the server. The other three instrumented losses followed
 sleeps of 361–369 ms that crossed 100 ms after the marker. A long client
 sleep cannot account for every loss. There is no timestamp for the server's
 idle decision in these runs.

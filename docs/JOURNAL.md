@@ -3078,3 +3078,17 @@ run. Native Rattle remains unverified for this schedule.
 We had tests for past bugs and for what other servers taught us. Nobody could say which sentence of RFC 9112 had none. So we took every sentence with MUST, SHOULD or MAY from the published text, 267 in all, and asked who it binds. [118 bind our servers](../evidence/RFC9112.md). A public test holds 102 of them, three have only a fixture test, eight are deliberate exceptions and five are gaps with an issue. The largest gap was plain: a target too long for the request line gets 400 where the RFC says 414 ([#133](https://github.com/davidfowl/http11/issues/133)).
 
 [The new test](../tests/library/rfc9112.py) sends 110 requests to each server for the rows that had no public test, and all three gave the same answers. We then gave C# three faults: it took `http/1.1` in lower case, read `closed` as `close`, and skipped 17 empty list elements where the bound is 16. The two older request tests passed that build. The new one failed on exactly those three rows. [A checker](../evidence/check-rfc9112.py) refuses the list when a cited test is renamed. It cannot tell whether a test is a good test of its sentence.
+
+## 299 · When did the client actually send?
+
+The [sleep probe](../tests/server/admission/sleep_return) put a C timestamp
+between the native sleep and the return to Python. In two captures, 520 of
+530 whole-request sleeps lasting at least 100 ms reached that length only
+after the marker. Both measured losses followed that pattern.
+
+A third capture lost four replies in each whole-request arm. One client
+slept 30.031 ms, began its next attempt and reached the timestamp after
+sendall 324.241 ms later. EOF followed 0.116 ms after that. The interval
+includes scheduling and socket work. It gives no arrival time or server
+decision. All split requests completed. Keep the original thresholds and
+all three failing replays.

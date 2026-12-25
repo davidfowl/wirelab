@@ -85,3 +85,19 @@ class Timing(unittest.TestCase):
         next(r for r in rows if r["misses"])["misses"][0]["error"] = "timeout"
         with self.assertRaisesRegex(ValueError, "EOF"):
             report(rows)
+
+    def test_short_sleep_before_delayed_send_sample(self):
+        client = json.loads((HERE / "client18.json").read_text())
+        rows = map(json.loads, (HERE / "integration.jsonl").read_text().splitlines())
+        launch = next(r for r in rows if r["name"] == "3-ordinary-native")
+        miss = next(m for m in launch["misses"] if m["index"] == 18)
+        for key, value in client["failure"].items():
+            self.assertEqual(miss[key], value)
+        self.assertEqual(miss["sleep"], client["sleep"][-1])
+        self.assertEqual(miss["native"][1:4], client["markers"][-1])
+        self.assertEqual(kind(miss["native"]), "short")
+        previous, attempt = client["sends"][-2:]
+        self.assertEqual(attempt - previous, miss["since_send_ns"])
+        self.assertEqual(attempt - client["replies"][-1], miss["pause_ns"])
+        self.assertEqual(client["sent"][-1] - attempt, 324_241_339)
+        self.assertEqual(miss["failed"] - client["sent"][-1], 116_142)
