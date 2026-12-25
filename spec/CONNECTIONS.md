@@ -54,7 +54,7 @@ nginx starts before it is completely full. We wait until no slot is left, so a l
 | Clients idle after a reply | 10 s | about 0.1 s |
 | Clients that never sent a byte | 10 s | about 0.1 s |
 
-In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection.
+In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection. A connection that is already closing counts, so its neighbor does not close for the same client. The first version missed that and closed two for one client in 7 of 968 trials. The fixed one did so in 0 of 1,088.
 
 ### How can we tell whether a connection closed too soon?
 

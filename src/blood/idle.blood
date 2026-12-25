@@ -100,6 +100,7 @@ priv fn take_slot(listener: Acceptor) {
 }
 
 priv fn leave_slot(listener: Acceptor, index: u64) {
+    let _ = listener.released.fetch_add(1, .SeqCst)
     let times = listener.since.view_of()
     times[index].store(BUSY, .SeqCst)
     let _ = listener.taken.fetch_sub(1, .SeqCst)
@@ -107,7 +108,10 @@ priv fn leave_slot(listener: Acceptor, index: u64) {
 
 // Up to an eighth of the waiting connections go at once, as in nginx's
 // ngx_drain_connections, so a long queue does not wait one interval each.
+// A connection already given up counts toward the eighth until its slot is
+// free. If a slot was freed while we looked, the client may already have it.
 priv fn should_give_up(listener: Acceptor, index: u64) -> bool needs { std.sys.Poll, std.sys.Clock } {
+    let released = listener.released.load(.SeqCst)
     let times = listener.since.view_of()
     let mine = times[index].load(.SeqCst)
     if std.sys.Clock.now() - mine < CROWD_INTERVAL_NS || !is_full(listener) { return false }
@@ -115,13 +119,13 @@ priv fn should_give_up(listener: Acceptor, index: u64) -> bool needs { std.sys.P
     let longer: u64 = 0
     for i in 0..times.len {
         let since = times[i].load(.SeqCst)
-        if since != BUSY && since != GIVEN_UP {
+        if since != BUSY {
             waiting += 1
-            if since < mine { longer += 1 }
+            if since < mine || since == GIVEN_UP { longer += 1 }
         }
     }
     let share = if waiting / 8 > 1 { waiting / 8 } else { 1 }
-    longer < share && has_queued_peer(listener)
+    longer < share && has_queued_peer(listener) && listener.released.load(.SeqCst) == released
 }
 
 // A readable listener has a client in its queue. Without one, waiting

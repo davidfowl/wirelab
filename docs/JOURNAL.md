@@ -2335,3 +2335,11 @@ The clue was [which command ran first](../evidence/README.md#which-blood-program
 The [replay](../evidence/blood_build/README.md) now starts in two fresh trees, fixes command order, compares binary hashes and exercises each server. It also sends every hints export through Lean. A reviewer removed the entry module and the proof still passed. We had asked whether a particular branch made the right decision. The entry point played no role in that theorem.
 
 We now reject incomplete exports before running Lean. Whether the native execution reaches that branch and preserves its semantics through optimization remains open.
+
+## 207 · After you. No, after you.
+
+A Blood worker decides alone whether to give up its idle connection. We thought that made it simple. Then a test failed once: one client was waiting and two connections had closed.
+
+The first worker was already leaving, but its slot was not free yet. The second looked, saw a full listener and someone waiting, and left too. It took eight processes at once to see it again, in 7 of 968 tries. Now a connection on its way out [still counts](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot), and 1,088 tries closed one each.
+
+C# has a single task that chooses, so nobody there can be too polite.
