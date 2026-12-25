@@ -150,7 +150,7 @@ sequenceDiagram
 
 [Admission.tla](../tla/Admission.tla) explores three competing decisions, including reads that fail and writes that finish. A decision using an old snapshot admits too much. Early return and failure to return a charge break accounting. With only the upper bound and eventual completion, the leaking server passes. See the [portable controls](../conformance#3-connect-an-implementation-to-a-proof) for assumptions and commands. The [socket checks](../tests/library/admission.py) exercise competing heads and paused producers in all three public libraries. Their interleavings are samples.
 
-These reservations apply to buffered handlers. The [streaming handlers](REQUEST-END.md) in all three libraries read into application memory and take no decoded-body reservation. Each charge counts decoded content once. Copies, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A handler that outlives its deadline [keeps its charge](#what-if-the-handler-outlives-its-deadline). See the [four-upload measurements](../bench/UPLOADS.md).
+These reservations apply to buffered handlers. The [streaming handlers](REQUEST-END.md) in all three libraries read into application memory and take no decoded-body reservation. Each charge counts decoded content once. Copies, application-owned memory after the exchange, request heads, transport buffers and responses require [separate accounting](#what-can-a-connection-hold-besides-its-body). A handler that outlives its deadline [keeps its charge](#what-if-the-handler-outlives-its-deadline). See the [four-upload measurements](../bench/UPLOADS.md).
 
 ### What if one process runs several listeners?
 
@@ -174,6 +174,42 @@ It was not a leak. The Blood runtime raises an allocator setting so that freed b
 These are medians of five short loopback runs on a shared machine. The kernel must supply fresh pages for each large body. The library cannot do this for a response body that the handler builds in memory. A worker keeps up to its largest one, so [stream](../src/blood/README.md) large responses. Setting `MALLOC_MMAP_THRESHOLD_=131072` for the process returns those too.
 
 The reservation is address space, so it counts against `ulimit -v` and against a host with strict overcommit (`vm.overcommit_memory=2`), 34 MiB for each large upload in progress. We have not tested either setting.
+
+### What can a connection hold besides its body?
+
+Limits on the head, the trailers and the response head bound the rest. We filled each one to the last byte on 32 and then 160 connections and [divided the difference](../bench/connection_ceiling). One more byte had to be refused.
+
+| Memory per connection | C# live heap | C# RSS | Blood RSS |
+|---|---:|---:|---:|
+| Idle after one small request | 19 KiB | 24 KiB | 111 KiB |
+| Idle after a 16 MiB upload | 16 KiB | 152 KiB | 119 KiB |
+| Largest request head, handler running | 153 KiB | 150 KiB | 204 KiB |
+| Largest head, trailers and response head together | 488 KiB | 517 KiB | 478 KiB |
+
+The last row includes about 63 KiB of response fields that the test handler creates itself. Where we used two field shapes, the table gives the larger result. C# strings take two bytes per character, so a 64 KiB head becomes 128 KiB.
+
+These are measurements at the limits, not proofs. They leave out kernel socket buffers, which [can hold megabytes for a peer that stops reading](../bench/PRESSURE.md), and everything the application allocates. Rattle has not been measured.
+
+### How much memory does a server need?
+
+**Blood.** Allow the empty process, 512 KiB per worker and the body budget.
+
+**C#.** Set `DOTNET_GCHeapHardLimit` to 512 KiB per connection plus twice the body budget, and allow 80 MiB of process memory on top. The budget counts twice because the server collects a chunked body in blocks and then copies them into one array. With the defaults of 128 connections and a 128 MiB budget, that is a 320 MiB heap limit and 400 MiB for the process. .NET reads the setting as hexadecimal, so this one is `0x14000000`.
+
+Our first C# rule added up live memory with no heap limit, and it was wrong. Under [mixed traffic](../bench/soak) the process reached 263 MiB where the sum was 107 MiB. The collector lets dead objects pile up until it decides to run, and only a heap limit makes it run sooner. In a container with a memory limit .NET sets one by itself.
+
+The 512 KiB has little to spare. With 160 connections at every limit, a heap of 512 KiB each served them all and 448 KiB each did not. An upload that does not fit then fails and [closes its connection](../src/csharp/Http11/README.md#what-if-the-server-itself-fails-on-a-connection). Add the memory your handlers use.
+
+**How does that compare?** We read the pinned sources and did not run their tests.
+
+| Server | Default limit on request fields | What it does with a large body |
+|---|---|---|
+| nginx | [Four 8 KiB buffers](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3632-L3634) after a first 1 KiB one | Keeps [two pages](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3935-L3937) by default and writes the rest [to a file](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L562-L590) |
+| Kestrel | [32 KiB](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L26) | Streams it. Unread input [stops at 1 MiB](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L20), and [a test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/FunctionalTests/MaxRequestBufferSizeTests.cs#L115) checks that the client is paused |
+| Go | [1 MiB](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1022) | Streams it to the handler |
+| Ours | 64 KiB, and another 64 KiB of trailers | Buffers it under the shared budget, or streams it if the handler asks |
+
+Our buffered handlers are the exception. nginx needs no process-wide body budget because it spills to disk, and Kestrel and Go leave it to the application. That is why a deployment of ours has to size the budget, and why large uploads should use the streaming handler.
 
 ### What if the handler outlives its deadline?
 

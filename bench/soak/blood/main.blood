@@ -1,0 +1,71 @@
+namespace soak
+
+struct App { budget: wire.RequestBodyBudget }
+
+priv fn size_of(path: [u8]) -> Option<u64> {
+    if path.len < 8 || !std.bytes.eq(path[0..7], b"/bytes/") { return .None }
+    let size: u64 = 0
+    for c in path[7..path.len] {
+        if c < 48 || c > 57 || size > 100000000 { return .None }
+        size = size * 10 + (c - 48).to_u64()
+    }
+    .Some(size)
+}
+
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        let path = req.path.view_of()
+        if std.bytes.eq(path, b"/free") {
+            let free = app.budget.available()
+            res.body.push_str("$free")
+        } else if std.bytes.eq(path, b"/sum") {
+            let sum: u64 = 0
+            for b in req.body.view_of() { sum = (sum * 31 + b.to_u64()) & 4294967295 }
+            let size = req.body.len()
+            res.body.push_str("$size $sum")
+        } else if size_of(path) is .Some(size) {
+            res.stream = .Some(wire.Stream { length: .Some(size) })
+        } else {
+            let target = req.target.view_of()
+            res.body.push_bytes(target[path.len..target.len])
+        }
+    }
+
+    // Byte i of a download is i modulo 251, so a gap or repeat shows.
+    fn produce(_app: App, req: wire.Request, write: [u8] -> bool) -> bool {
+        let .Some(size) = size_of(req.path.view_of()) else { return false }
+        let block = std.bytes.Bytes.new()
+        let at: u64 = 0
+        while at < size {
+            block.clear()
+            let end = if size - at > 16384 { at + 16384 } else { size }
+            while at < end { block.push_byte((at % 251).to_u8()); at += 1 }
+            if !write(block.view_of()) { return false }
+        }
+        true
+    }
+}
+
+// port, workers, budget. Prints "stopped" once a drain on stdin EOF ends.
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 3 { return 2 }
+        let app = App { budget: wire.RequestBodyBudget.new(std.num.parse_u64(args[2]) ?? 0) }
+        let options = wire.ServerOptions {
+            port: std.num.parse_u16(args[0]) ?? 0, workers: std.num.parse_u16(args[1]) ?? 0, backlog: 1024,
+            max_body_bytes: 4194304, header_timeout_ms: 2000, body_timeout_ms: 2000, write_timeout_ms: 2000,
+        }
+        let control = wire.Shutdown.new()
+        scope {
+            let serving = fork { try app.budget.listen_gracefully(options, app, control, 2000) }
+            let input = std.bytes.Bytes.new()
+            while (std.sys.Stdio.read_in(mut input) ?? 0) > 0 {}
+            control.stop()
+            let result = std.tasks.Task.join_ok(move serving)
+            if result is .Err(_) { return 1 }
+        }
+        std.sys.Stdio.write_out("stopped\n")?
+        0
+    }
+}

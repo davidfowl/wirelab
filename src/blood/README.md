@@ -136,6 +136,10 @@ budget.listen(options, app)?
 
 The pinned compiler refuses a function that serves connections and also forks itself to add workers. Fork a separate function for each worker, as the [test hosts](../../tests/library/blood/body_budget.blood) do.
 
+### How much memory should a deployment allow?
+
+Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need). Buffered request bodies over 256 KiB go back to the system after the exchange. A response body that you build in `res.body` stays with the worker thread, so use `res.stream` for large ones.
+
 ### How many workers can I ask for?
 
 Each worker holds a runtime thread for as long as it serves. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. That is 190 workers on a four-CPU machine with no lower limit.

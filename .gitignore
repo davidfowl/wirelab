@@ -24,3 +24,7 @@ src/blood/wire
 /tests/library/blood/checks
 /examples/client/blood/client
 /bench/connection_ceiling/blood/ceiling
+/bench/soak/blood/soak
+/bench/soak/soak.csv
+/bench/rollout/blood/rollout
+/bench/rollout/rollout.csv
