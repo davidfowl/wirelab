@@ -85,7 +85,7 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         with patch.multiple(run, CLIENTS=1, LARGE=16, Traffic=lambda port: fake.traffic,
                             time=clock, asyncio=loop):
             listener = SimpleNamespace(fileno=lambda: 7) if inherited else None
-            result = await run.exercise("C#" if inherited else "Rattle", commands, 2, lambda _: None, 0, listener)
+            result = await run.exercise("Rattle", commands, 2, lambda _: None, 0, listener)
         self.assertEqual(fake.started, [("previous", "o"), ("current", "n"), ("previous", "o")])
         return result
 
@@ -103,6 +103,9 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["queued_reply"] for row in rows], ["n", "o"])
         self.assertEqual((rows[-1]["old_replies"], rows[-1]["new_replies"]), (5, 2))
         self.assertEqual(set(rows[0]), set(rows[1]))
+        self.assertEqual((rows[-1]["old_handlers"], rows[-1]["new_handlers"]), (5, 2))
+        self.assertEqual(rows[-1]["final_stop_result"], "Drained")
+        self.assertEqual([row["refused_connections"] for row in rows], [0, 0])
         _, missed = await self.replay(("Drained 1", "Drained 2", "Drained 3"),
                                       labels=[None, "n", "o"], inherited=True)
         self.assertIn("no ordinary reply from the initial process", missed)

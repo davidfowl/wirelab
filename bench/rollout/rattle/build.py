@@ -1,4 +1,4 @@
-"""Build the same rollout probe against two revisions of the native Rattle library."""
+"""Build the rollout probe against two revisions of the native Rattle library."""
 from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
@@ -28,7 +28,14 @@ def native(graph, base, work, destination, *, before_activation=False):
         (out / name).symlink_to((base / OUT / name).resolve(strict=True))
     (work / "external").symlink_to((base / "external").resolve(strict=True))
     # Reuse the proved public example target, never the example executable.
-    shutil.copyfile(HERE / "rollout.rs", work / "examples/hello.rs")
+    if before_activation:
+        # The original public API cannot compile the additional constructor.
+        probe = subprocess.check_output(
+            ["git", "show", "d32eb5e5af07196156039cb37a548524b8586fe6:bench/rollout/rattle/rollout.rs"],
+            cwd=ROOT)
+        (work / "examples/hello.rs").write_bytes(probe)
+    else:
+        shutil.copyfile(HERE / "rollout.rs", work / "examples/hello.rs")
     targets = {t["id"]: t["label"] for t in graph["targets"]}
     for name, stages in (("outbound", LIBRARY), ("http11", LIBRARY),
                          ("hello", ("Bodies", "Theorem", "Verdict"))):
