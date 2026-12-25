@@ -197,3 +197,48 @@ theorem premature :
 #print axioms premature
 
 end DuplexResponse
+
+namespace DuplexResponse.Admission
+
+-- #58. The inspector resolves and removes four-byte metadata operands.
+-- Branch displacements remain measured on the original byte stream.
+-- Input is the failure reference sampled at the volatile load. Some false
+-- represents a duplex reader without an error. None is an ordinary writer.
+def sample (getter : List Nat) (failed : Bool) : Option Bool :=
+  match getter with
+  -- ldarg.0, volatile., ldfld failure, ldnull, cgt.un / ceq, ret
+  | [2,254,19,123,20,254,3,42] => some failed
+  | [2,254,19,123,20,254,1,42] => some (!failed)
+  | _ => none
+
+-- Permission here means reaching the ordinary length and busy checks.
+-- The first branch skips pop, ldc.i4.0, br.s on a non-null reader.
+-- The second skips the getter call on null. The third must jump over
+-- ldstr, newobj IOException and throw exactly when the test is false.
+def permits (getter block : List Nat) (reader : Option Bool) : Option Bool :=
+  match block with
+  | [7,123,37,45,4,38,22,43,5,40,branch,11,114,115,122] => do
+    let flag ← match reader with
+      | none => some false
+      | some failure => sample getter failure
+    match branch with
+    | 44 => some (!flag)
+    | 45 => some flag
+    | _ => none
+  | _ => none
+
+def Exact (getter block : List Nat) : Prop :=
+  permits getter block none = some true ∧
+  permits getter block (some false) = some true ∧
+  permits getter block (some true) = some false
+
+-- Conditional on execution reaching this block with the right receiver.
+-- A failed read immediately before a new operation cannot admit that
+-- operation, even if all of the caller's later events look successful.
+theorem afterFailure (getter block : List Nat) (ok : Exact getter block)
+    (c : Cursor) (prior later : List Event) (clean : .failed ∉ prior) :
+    permits getter block (some true) = some false ∧
+    run c .joined (prior ++ .failed :: later) = ⟨writes prior, false⟩ :=
+  ⟨ok.2.2, stopped c .joined prior later clean⟩
+
+end DuplexResponse.Admission

@@ -244,7 +244,7 @@ bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool separators = args is ["RequestSeparators" or "ParseRequestLine", _];
-bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "ReadRequestAsync" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
+bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "ReadRequestAsync" or "SendAsync" or "ReadFailed" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
 var asm=Assembly.LoadFile(Path.GetFullPath(separators || forward || upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 MethodInfo method;
@@ -331,13 +331,22 @@ if (separators) {
     if (method.ReturnType!=typeof(int) || method.GetMethodBody()!.ExceptionHandlingClauses.Count!=0 ||
         !method.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[]{typeof(bool),typeof(int),typeof(int)}))
         throw new InvalidDataException();
+} else if (dispatch && args[0] == "ReadFailed") {
+    var reader = asm.GetType("Http11.HttpRequestBody", true)!;
+    method = reader.GetProperty("Failed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetMethod!;
+    if (!reader.IsSealed || method.ReturnType != typeof(bool) || method.GetMethodBody()!.ExceptionHandlingClauses.Count != 0)
+        throw new InvalidDataException("Unexpected upload failure check");
 } else if (delivery) {
     method=wire.GetMethod("PublishPartial",BindingFlags.NonPublic|BindingFlags.Static)!;
 } else {
     var sessionName=dispatch ? args[0] : switching ? "AcceptSwitch" : ordinary ? "Head" : "Session";
     var visibility=sessionName=="Upload" ? BindingFlags.Public|BindingFlags.Instance : sessionName is "RequestOnce" or "Exchange" ? BindingFlags.Public|BindingFlags.Static :
         BindingFlags.NonPublic|BindingFlags.Instance;
-    var owner = sessionName is "HandoffAsync" ? asm.GetType("Http11.ClientConnection", true)! : wire;
+    var owner = sessionName switch {
+        "HandoffAsync" => asm.GetType("Http11.ClientConnection", true)!,
+        "SendAsync" => asm.GetType("Http11.HttpResponseBody", true)!,
+        _ => wire
+    };
     var session=owner.GetMethod(sessionName,visibility)!;
     var machine=session.GetCustomAttribute<AsyncStateMachineAttribute>()!.StateMachineType;
     method=machine.GetInterfaceMap(typeof(IAsyncStateMachine)).TargetMethods.Single(m=>m.Name.EndsWith("MoveNext"));
