@@ -65,7 +65,12 @@ priv fn require_threads(workers: u64) needs { std.tasks.Tasks } fails { std.sys.
 }
 
 priv fn validate_server(options: ServerOptions, capacity: u64) fails { std.sys.IoError } {
-    if !valid_switch_options(options) || options.port == 0 || options.backlog <= 0 ||
+    if options.port == 0 || options.backlog <= 0 { fail std.sys.io_of(std.os.EINVAL, "") }
+    validate_limits(options, capacity)?
+}
+
+priv fn validate_limits(options: ServerOptions, capacity: u64) fails { std.sys.IoError } {
+    if !valid_switch_options(options) ||
         options.workers == 0 || options.workers.to_u64() > MAX_WORKERS ||
         options.max_requests == 0 || options.max_requests > MAX_REQUESTS ||
         options.max_body_bytes > MAX_BODY_BYTES || capacity < options.max_body_bytes {

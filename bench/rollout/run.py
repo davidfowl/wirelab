@@ -20,6 +20,8 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OLD = "4d43be2d2766796c89c485bdbdd07d8684040d64"
+ORIGINAL_PROBE = "c871c40b232d47391580b63f721e006607e28e33"
+ACTIVATION = "04abc43e911cbb4be1aa30ba20f9eed287dc17be"
 SOURCE = {"C#": "src/csharp", "Blood": "src/blood"}
 PROGRAM = {"C#": "csharp", "Blood": "blood"}
 CLIENTS, PAUSE = 24, 1.0
@@ -27,12 +29,36 @@ CLIENTS, PAUSE = 24, 1.0
 LARGE = 512 * 16384
 
 
-def build(name, folder, source):
+def pinned(commit, path):
+    return subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=ROOT)
+
+
+def with_listener(name, source):
+    """Backport just the listener layer in the temporary old source tree."""
+    files = ("HttpServer.cs", "ServerOptions.cs", "Server.cs") if name == "C#" else ("listener.blood", "shutdown.blood")
+    for file in files:
+        path = source / file
+        data = pinned(ACTIVATION, f"{SOURCE[name]}/{file}")
+        if file == "Server.cs":
+            # Keep the old request/response loop and its reservation lifetime.
+            boundary = b"    static bool Token(char c)"
+            prefix, _ = data.split(boundary)
+            _, original = path.read_bytes().split(boundary)
+            data = prefix + boundary + original
+        path.write_bytes(data)
+    return source
+
+
+def build(name, folder, source, *, legacy=False):
     """Build the rollout server on the library in `source`, a directory."""
     (folder / "src").mkdir(parents=True)
     shutil.copytree(source, folder / SOURCE[name], ignore=shutil.ignore_patterns("bin", "obj", "wire"))
     here = folder / "bench/rollout" / PROGRAM[name]
-    shutil.copytree(HERE / PROGRAM[name], here, ignore=shutil.ignore_patterns("bin", "obj", "rollout"))
+    shutil.copytree(HERE / PROGRAM[name], here, ignore=shutil.ignore_patterns("bin", "obj", "rollout", ".blood"))
+    if legacy:
+        # The unmodified older library cannot compile the new overloads.
+        file = "Program.cs" if name == "C#" else "main.blood"
+        (here / file).write_bytes(pinned(ORIGINAL_PROBE, f"bench/rollout/{PROGRAM[name]}/{file}"))
     shutil.copy(ROOT / "global.json", folder)
     (folder / "workspace.blood").write_text('Workspace { members: ["src/blood", "bench/rollout/blood"] }\n')
     command = (["dotnet", "build", "-c", "Release", "--disable-build-servers", "--verbosity", "quiet"] if name == "C#"
@@ -55,6 +81,9 @@ class Traffic:
         self.port, self.running = port, True
         # The only version that may answer. None while a swap is under way.
         self.expected = None
+        self.connections = self.fresh_unanswered = self.gap_connections = 0
+        self.replacing = False
+        self.last_reply = dict.fromkeys("on", 0.0)
         self.replies = dict.fromkeys("on", 0)
         self.closed = dict.fromkeys(("GET", "POST"), 0)
         self.wrong, self.refused, self.answered = [], [], []
@@ -62,9 +91,14 @@ class Traffic:
     async def client(self, seed):
         pick, reader, writer = random.Random(seed), None, None
         while self.running:
-            if writer is None:
+            fresh = writer is None
+            in_gap = fresh and self.replacing
+            if fresh:
                 try:
                     reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+                    self.connections += 1
+                    if in_gap:
+                        self.gap_connections += 1
                 except OSError:
                     self.refused.append(time.monotonic())
                     await asyncio.sleep(.002)
@@ -90,13 +124,19 @@ class Traffic:
                     self.wrong.append(f"{method}: answered by {who}, expected {self.expected}")
                 else:
                     self.replies[who] += 1
-                    self.answered.append((time.monotonic(), who))
+                    self.last_reply[who] = time.monotonic()
+                    self.answered.append((self.last_reply[who], who))
                 if b"connection: close" in low:
                     writer.close()
                     writer = None
             except (OSError, EOFError) as error:
-                # Nothing came back. The server closed the kept connection as
-                # we sent, and the client has to retry.
+                # A reused socket can close before the next request is
+                # admitted. A new connection opened after exit has no such
+                # old owner. Count a reset even if no bytes reached a handler.
+                if fresh:
+                    self.fresh_unanswered += 1
+                if in_gap:
+                    self.wrong.append(f"{method}: lost first reply on a gap connection")
                 partial = getattr(error, "partial", b"")
                 if head or partial:
                     self.wrong.append(f"{method}: cut off after {len(head)} + {len(partial)} bytes")
@@ -107,31 +147,70 @@ class Traffic:
             writer.close()
 
 
-async def roll(name, commands, swaps, note):
-    with socket.create_server(("127.0.0.1", 0)) as probe:
-        port = probe.getsockname()[1]
+async def roll(name, commands, swaps, note, *, inherited=False):
+    with socket.create_server(("127.0.0.1", 0), backlog=1024) as listener:
+        port = listener.getsockname()[1]
+        if inherited:
+            listener.setblocking(False)
+        else:
+            listener.close()
+        return await exercise(name, commands, swaps, note, port, listener if inherited else None)
+
+
+async def exercise(name, commands, swaps, note, port, listener):
     traffic, rows, missed, ran, server = Traffic(port), [], [], dict.fromkeys("on", 0), None
 
     async def start(who):
-        child = await asyncio.create_subprocess_exec(*commands[who], str(port), who, stdin=subprocess.PIPE,
-                                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        limit = time.monotonic() + 10
-        while True:
-            if child.returncode is not None:
-                raise RuntimeError(f"{who} did not start: {(await child.stderr.read())[:300]}")
-            try:
-                _, writer = await asyncio.open_connection("127.0.0.1", port)
-                writer.close()
+        args = [*commands[who], str(port), who]
+        options = {}
+        if listener:
+            # Connect once with no worker present. TCP success alone cannot
+            # show that a new process accepted the original connection.
+            fd = listener.fileno()
+            args.append(str(fd))
+            options["pass_fds"] = (fd,)
+            reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 5)
+            writer.write(b"GET /?ready HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+        child = None
+        try:
+            child = await asyncio.create_subprocess_exec(*args, stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+            if listener:
+                data = await asyncio.wait_for(reader.read(), 10)
+                head, _, body = data.partition(b"\r\n\r\n")
+                fields = head.lower().split(b"\r\n")[1:]
+                if (not head.startswith(b"HTTP/1.1 200 ") or body != who.encode() + b"?ready0"
+                        or b"content-length: 8" not in fields or b"connection: close" not in fields):
+                    raise RuntimeError(f"{who}: missing or wrong queued reply {data[:120]!r}")
+                traffic.replies[who] += 1
                 return child
-            except OSError:
-                if time.monotonic() > limit:
-                    raise RuntimeError(f"{who} is not listening") from None
-                await asyncio.sleep(.002)
+            limit = time.monotonic() + 10
+            while True:
+                if child.returncode is not None:
+                    raise RuntimeError(f"{who} did not start: {(await child.stderr.read())[:300]}")
+                try:
+                    _, ready = await asyncio.open_connection("127.0.0.1", port)
+                    ready.close()
+                    return child
+                except OSError:
+                    if time.monotonic() > limit:
+                        raise RuntimeError(f"{who} is not listening") from None
+                    await asyncio.sleep(.002)
+        except BaseException:
+            if child and child.returncode is None:
+                child.kill()
+                await child.wait()
+            raise
+        finally:
+            if listener:
+                writer.close()
 
     async def stop(child, who):
         child.stdin.close()
         output = (await asyncio.wait_for(child.communicate(), 15))[0].decode().split()
-        result, calls = output[-2:]
+        if child.returncode or len(output) != 2:
+            raise RuntimeError(f"{who}: unexpected exit {child.returncode} or stop report {output!r}")
+        result, calls = output
         ran[who] += int(calls)
         return result
 
@@ -149,12 +228,16 @@ async def roll(name, commands, swaps, note):
             if result != "Drained":
                 missed.append(f"swap {swap}: the stop ended as {result}")
             who = "n" if who == "o" else "o"
+            traffic.replacing = listener is not None
             server = await start(who)
+            traffic.replacing = False
             await asyncio.sleep(.2)
             # The old process has exited. What it sent may still be in the
             # clients' socket buffers, and a lost reply will never arrive.
             limit = time.monotonic() + 5
-            while ran[gone] != traffic.replies[gone] and time.monotonic() < limit:
+            while time.monotonic() < limit:
+                if ran[gone] == traffic.replies[gone] and traffic.last_reply[who] > stopped:
+                    break
                 await asyncio.sleep(.01)
             if ran[gone] != traffic.replies[gone]:
                 missed.append(f"swap {swap}: {gone} ran {ran[gone]} requests, clients have {traffic.replies[gone]} replies")
@@ -164,12 +247,26 @@ async def roll(name, commands, swaps, note):
             rows.append({"server": name, "swap": swap, "to": {"o": "old", "n": "new"}[who], "stop_ms": round((stopped - begin) * 1000, 1),
                          "refused_for_ms": round((after[0] - gap[0]) * 1000, 1) if gap and after else 0,
                          "get_unanswered": traffic.closed["GET"] - closed["GET"], "post_unanswered": traffic.closed["POST"] - closed["POST"]})
+            if listener:
+                rows[-1].update(connect_errors=len(gap), queued_reply=who,
+                                first_reply_ms=round((after[0] - stopped) * 1000, 1) if after else None,
+                                old_replies=traffic.replies["o"], new_replies=traffic.replies["n"],
+                                connections=traffic.connections)
+                rows[-1].update(fresh_unanswered=traffic.fresh_unanswered, gap_connections=traffic.gap_connections)
+            if not after:
+                missed.append(f"swap {swap}: no ordinary replies from {who}")
             note(rows[-1])
         traffic.running = False
         await asyncio.wait_for(asyncio.gather(*clients), 15)
         result = await stop(server, who)
         if result != "Drained" or ran[who] != traffic.replies[who]:
             missed.append(f"at the end: {result}, {who} ran {ran[who]} requests, clients have {traffic.replies[who]} replies")
+        if listener:
+            # Include any final in-flight requests in the cumulative counts.
+            rows[-1].update(old_replies=traffic.replies["o"], new_replies=traffic.replies["n"],
+                            connections=traffic.connections, fresh_unanswered=traffic.fresh_unanswered)
+            if traffic.refused:
+                missed.append(f"{len(traffic.refused)} connection attempts failed")
         missed += traffic.wrong[:5]
         note(f"{name}: {traffic.replies['o']} replies from the old build, {traffic.replies['n']} from the new")
         return rows, missed
@@ -178,11 +275,15 @@ async def roll(name, commands, swaps, note):
             client.cancel()
         if server and server.returncode is None:
             server.kill()
+            await server.wait()
 
 
-def pair(name, work, old=OLD, new=None):
+def pair(name, work, old=OLD, new=None, *, inherited=False):
     """Commands for the old and the new build. `new` may name altered sources."""
-    return {"o": build(name, work / "old", revision(name, old, work / "archive")),
+    source = revision(name, old, work / "archive")
+    if inherited:
+        with_listener(name, source)
+    return {"o": build(name, work / "old", source, legacy=not inherited),
             "n": build(name, work / "new", new or ROOT / SOURCE[name])}
 
 
@@ -190,12 +291,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--servers", nargs="+", default=list(SOURCE), choices=SOURCE)
     parser.add_argument("--swaps", type=int, default=20)
+    parser.add_argument("--inherited", action="store_true", help="hold one listening socket through every swap")
     parser.add_argument("--csv", default="rollout.csv")
     args = parser.parse_args()
+    if args.swaps <= 0:
+        parser.error("--swaps must be positive")
     rows, failed = [], False
     for name in args.servers:
         with tempfile.TemporaryDirectory() as tmp:
-            result, missed = asyncio.run(roll(name, pair(name, Path(tmp)), args.swaps, lambda row: print(row, flush=True)))
+            commands = pair(name, Path(tmp), inherited=args.inherited)
+            result, missed = asyncio.run(roll(name, commands, args.swaps, lambda row: print(row, flush=True),
+                                              inherited=args.inherited))
         rows += result
         failed |= bool(missed)
         print(f"{name}: " + ("every limit held" if not missed else "missed limits\n  " + "\n  ".join(missed)), flush=True)

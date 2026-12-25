@@ -21,7 +21,7 @@ TLC = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Activation", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "forward.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
@@ -541,6 +541,7 @@ def model(work, jar):
                                         "serial": "Independent", "leak": "deadlock"})
     check_model(work, jar, "Recovery", {"early": None}, omit="Held")
     check_slot_failure(work, jar)
+    check_activation(work, jar)
     check_model(work, jar, "Startup", {"early": "Ready", "skip": "Joined", "hold": "deadlock"})
     check_model(work, jar, "Startup", {"skip": None}, omit="Joined")
 
@@ -559,6 +560,13 @@ def model(work, jar):
 
     # A leaked reservation obeys the upper bound and can finish every peer.
     check_model(work, jar, "Admission", {"leak": None}, omit="Accounting")
+
+
+def check_activation(work, jar):
+    check_model(work, jar, "Activation", {"shutdown": "SharedSocket", "drop": "PreserveQueue",
+                                         "abort": "KeepGranted", "late": "NoLate",
+                                         "twice": "Once", "serial": "deadlock"})
+    check_model(work, jar, "Activation", {"drop": None}, omit="PreserveQueue")
 
 
 def check_slot_failure(work, jar):
@@ -584,6 +592,15 @@ def check_model(work, jar, name, faults, omit=None):
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
         if prop in ("Deadline", "Announce", "NoFlush"):
             expected = f"Action property {prop} is violated"
+        if name == "Activation" and prop == "PreserveQueue":
+            # Check that the control exercises a queued peer while the old POST
+            # remains admitted and the supervisor still holds the listener.
+            before, after = [dict(re.findall(r"(\w+) = (.+)", state))
+                             for state in result.stdout.split("State ")[-2:]]
+            if (before.get("peer") != '"queued"' or before.get("stopped") != "TRUE"
+                    or after.get("peer") != '"reset"' or after.get("post") != '"granted"'
+                    or after.get("listening") != "TRUE" or after.get("copies") != '{"host"}'):
+                raise RuntimeError("unexpected queue loss trace\n" + result.stdout)
         if name == "ClosePolicy" and prop:
             from close_policy import schedules
             last = dict(re.findall(r"(\w+) = (.+)", result.stdout.split("State ")[-1]))
@@ -775,6 +792,12 @@ def check_model(work, jar, name, faults, omit=None):
                 phase, free = ('"probe"', "1") if fault == "inline" else ('"waiting"', "0")
                 valid = (last.get("phase") == phase and last.get("free") == free
                          and last.get("far") == "TRUE" and last.get("released") == "FALSE")
+            elif name == "Activation":
+                # The old server waits for its POST body. The client wants the
+                # GET reply first, but the new server waits for the old one.
+                valid = (last.get("hold") == "TRUE" and last.get("post") == '"granted"'
+                         and last.get("peer") == '"queued"' and last.get("copies") == '{"host"}'
+                         and last.get("stopped") == "TRUE" and last.get("listening") == "TRUE")
             elif name == "Startup":
                 # The native replay denies the second worker stack while
                 # the first child is waiting at the readiness gate.

@@ -2216,3 +2216,10 @@ We had tested our servers against careful clients and hostile ones, but never be
 We first wrote that no hidden request reached a handler. That was wrong. Go split four of them into two requests and sent us both. The driver looked only for requests the proxy had missed, so it dropped the ones the proxy had sent.
 
 So we broke our servers to see if the test could tell. When they ignored the length of a GET, the hidden request ran behind all four. Only one of the 37 cases noticed. A long list of attacks is still a list, and each mistake needs its own entry.
+## 193 · A port can stay open while a request disappears
+
+A supervisor kept the listener open. We deliberately accepted a queued GET and discarded the connection. The upload already in progress completed. A fresh GET succeeded. Only the original client could tell that its request was gone.
+
+In [TLA+](../tla/README.md#who-serves-the-queued-request-during-a-restart), a reset counts as a terminal outcome. Remove just `PreserveQueue` and the faulty model passes the remaining checks in 136 distinct states. We now check the [original connection](../spec/ACTIVATION.md) and distinguish losing a first reply from losing a request on a reused socket.
+
+The [version swaps](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) ran twenty times each on C# and Blood with a listener backport on the old build. All 40 queued GETs reached the expected replacements. All 1,019 ordinary connections got a first response. Yet 955 attempts on reused connections went unanswered. In one swap the first ordinary reply arrived 1,449.6 ms after the old process exited. A supervisor can preserve the queue while a client still runs out of time.
