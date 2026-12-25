@@ -180,6 +180,25 @@ def verify_idle(server, budget):
     verify_poll(poll, budget, spent)
     check(expired.us - poll.us >= poll.value, "poll ended before timeout")
     check(fin.us - server[0].us >= budget * 1000, "idle close preceded deadline")
+    # The worker may have been descheduled between accept and timer setup.
+    # The phase starts somewhere in that interval. Require the full budget
+    # even from the later marker before treating this trace as a witness.
+    check(fin.us - server[1].us >= budget * 1000, "inconclusive idle timer origin")
+
+
+def check_idle_control():
+    # A delayed first arm conceals a 1 ms poll after a 100 ms receive.
+    # The old accept-to-FIN check alone counted this as a full 300 ms.
+    short = [Event(0, "accepted"), Event(207000, "armed", 100000),
+             Event(313000, "EAGAIN"), Event(314000, "poll", 1000),
+             Event(315100, "idle expiry"), Event(316000, "FIN")]
+    try:
+        verify_idle(short, 300)
+    except AssertionError as error:
+        if str(error) != "inconclusive idle timer origin":
+            raise
+    else:
+        raise AssertionError("accepted an ambiguous idle wait")
 
 
 def verify(case, server, client):
@@ -300,6 +319,7 @@ def run(binary, mode, case):
 
 
 def main():
+    check_idle_control()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, nargs="?", default=Path("src/rattle/bazel-bin/handler_checks"))
     parser.add_argument("--json", type=Path, help="save the observed event order and timings")

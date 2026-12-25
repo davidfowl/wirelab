@@ -3,6 +3,7 @@ import argparse
 from contextlib import ExitStack
 import hashlib
 import json
+import os
 from math import ceil
 from pathlib import Path
 import select
@@ -43,6 +44,11 @@ def idle(address, pid, cpu):
             response(reader, 200, HELLO)
             peers.append((peer, reader))
 
+        # The initial receive can wake during the old 100 ms settling
+        # interval. Include that interval separately from the quiet sample.
+        first_switches = switches(pid)
+        first_cpu = cpu()
+        first_time = time.monotonic_ns()
         time.sleep(.1)
         quiet(peers)
         initial = switches(pid)
@@ -61,7 +67,10 @@ def idle(address, pid, cpu):
             response(reader, 200, HELLO)
             assert reader.read(1) == b""
     return dict(idle_peers=PEERS, idle_wall_ms=round(wall / 1e6, 3),
-                idle_cpu_us=round(used / 1e3, 3), context_switches=changes, rss_kib=rss)
+                idle_cpu_us=round(used / 1e3, 3), context_switches=changes, rss_kib=rss,
+                settle_ms=round((start - first_time) / 1e6, 3),
+                settle_cpu_us=round((charged - first_cpu) / 1e3, 3),
+                settle_switches=initial - first_switches)
 
 
 def serial(address, cpu, batches):
@@ -85,10 +94,17 @@ def serial(address, cpu, batches):
                 p99_client_us=round(p99 / 1e3, 3), serial_wall_ms=round(wall / 1e6, 3))
 
 
-def trial(binary, batches, row):
+def trial(binary, batches, row, server_cpu=None):
     row["sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
     port = free_port()
-    with server([str(binary.resolve()), str(port)], port) as process:
+    command = [str(binary.resolve()), str(port)]
+    if server_cpu is not None:
+        command = ["taskset", "-c", str(server_cpu), *command]
+    with server(command, port) as process:
+        row["client_cpus"] = sorted(os.sched_getaffinity(0))
+        row["server_cpus"] = sorted(os.sched_getaffinity(process.pid))
+        if server_cpu is not None and row["server_cpus"] != [server_cpu]:
+            raise RuntimeError("unexpected server affinity")
         address = ("127.0.0.1", port)
         cpu = process_clock(process.pid)
         row.update(idle(address, process.pid, cpu))
@@ -99,6 +115,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", type=Path, required=True, help="baseline hello executable")
     parser.add_argument("--after", type=Path, default=Path("src/rattle/bazel-bin/hello"))
+    parser.add_argument("--server-cpu", type=int, help="pin the listener separately with Linux taskset")
     parser.add_argument("--pairs", type=int, default=2)
     parser.add_argument("--batches", type=int, default=24, help="measured connections per process")
     args = parser.parse_args()
@@ -110,7 +127,7 @@ def main():
         for name in (("before", "after") if pair % 2 else ("after", "before")):
             row = dict(pair=pair, build=name)
             try:
-                trial(getattr(args, name), args.batches, row)
+                trial(getattr(args, name), args.batches, row, args.server_cpu)
             except (OSError, AssertionError, RuntimeError) as error:
                 row["error"] = repr(error)
                 failed = True

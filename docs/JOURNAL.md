@@ -2863,3 +2863,13 @@ The peers start their clocks at different events. A client checking for EOF just
 All 32 controls passed. Lowering the reader's priority and adding competition on its CPU produced 15 short replies and one inconclusive failure. We kept all 16 failures. Client scheduling can consume the budget even when the client starts reading promptly. The original [#97](https://github.com/davidfowl/http11/issues/97) report has no timing to establish that this happened then.
 
 Independent replay caught a problem in our measurements. A trace containing only listener shutdown could pass on a complete response. The [checks](../tests/server/shutdown/test_mixed.py) now require the three peer histories. We also keep the portable result when a trace cannot be decoded.
+
+## 277 · Can a proxy still reuse an expired connection?
+
+A POST through [Go's reverse proxy](../bench/idle_fin#what-did-a-proxy-client-see) failed with 502 in eight of nine attempts just after native Rattle's ten-second idle limit. The proxy could still see an open socket. After we changed the wait, all nine POSTs completed on fresh upstream connections. Early requests still reused the socket. The [direct observations](../tests/library/IDLE-FIN.md#one-short-receive-before-poll) measure when a client saw EOF. They cannot guarantee when Linux will wake a worker.
+
+Polling first added 64 polls to 64 serial GETs. Trying one short receive first removed those polls and added a wake on silent connections. Including the settling interval in our [CPU measurements](../bench/idle_fin#what-does-one-short-receive-cost) revealed the extra work. Server CPU per GET varied in both directions.
+
+[Lean](../lean/IdlePoll.lean) checks how the waits share one deadline. The [compiled reader check](../evidence/REFILL.md#can-a-short-receive-extend-the-head-deadline) still rejected a reader using its old clock sample after a read. Neither check predicts the proxy's choice of socket.
+
+Two broader checks remain open. [#139](https://github.com/davidfowl/http11/issues/139) still received 400 where the test expected 501. Under build load a C# client waited 1,015.849 ms against the 1,000 ms admission target. On a separate retry it took 14 ms to admit the new client after a reply, then busy client 70 saw EOF on follow-up 9. Its next send started 83.68 ms after the previous reply and 172.48 ms after the previous send. We lack the server timestamps to attribute this failure. [#4](https://github.com/davidfowl/http11/issues/4) stays open.

@@ -288,6 +288,13 @@ SAW_BYTE = {
      ("or", "edx,r8d"), ("mov", "BYTE PTR [rbp+0x28],dl")): "r8",
 }
 
+# The stale #131 build keeps the first sample in r10. This sequence
+# computes the payload address from the reader's allocation and cursor.
+PAYLOAD = [
+    ("mov", "rdx,QWORD PTR [rcx+0x8]"), ("mov", "r9,QWORD PTR [rcx+0x28]"),
+    ("mov", "rcx,QWORD PTR [rcx+0x20]"), ("lea", "rsi,[rdx+rcx*1]"),
+]
+
 
 def paths(code):
     # #131 inserts a read-only probe flag at the old read_error offset.
@@ -334,6 +341,13 @@ def paths(code):
                 break
             if op == "sete":
                 require(code[pc + 1] == ("movzx", "eax,al"), "Partial register not extended")
+            if code[pc:pc + 4] == PAYLOAD:
+                require(state.regs.get("rcx") == Address("reader"), "Unexpected payload source")
+                for load in PAYLOAD[:3]:
+                    step(state, *load)
+                store(state, "rsi", None)  # payload address, never a clock observation
+                pc += 4
+                continue
             if op == "cmovbe":
                 # Inlined unsigned min(remaining, 100 ms) in the TCP reader.
                 require(probe and not state.read and state.regs.get("r10") == Sample(1)

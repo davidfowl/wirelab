@@ -35,6 +35,7 @@ python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
 python -m tests.server.idle_reuse.run --replay tests/server/idle_reuse/fixture
 lean lean/IdleBatch.lean
+lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
 bash evidence/check-metadata.sh

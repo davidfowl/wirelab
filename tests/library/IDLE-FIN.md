@@ -54,9 +54,11 @@ In the seven cells with EOF alone, the client skipped the second GET. These tria
 
 ## What changed in the Rattle listener?
 
+### First experiment with poll before every empty read
+
 An independent baseline replay at [eef8d59](https://github.com/davidfowl/http11/commit/eef8d59) still lacked EOF at +244.5 ms. It arrived at +248.2 ms. The client sent two additional GETs in separate trials at +49.6 and +68.7 ms and got EOF without a reply both times.
 
-A blocking read with `SO_RCVTIMEO` can wake after the absolute deadline. The [first-byte path](../../src/rattle/src/phase.rs) now checks the connection's input buffer first. With nothing buffered it waits for [TCP readability](../../src/rattle/src/shutdown.rs) using Linux `poll`. It issues the usual timed read only on readiness. The slot stays idle across interruptions. The same clock still governs the read and the rest of the head. Transport callbacks supplied by a host retain their own wait policy.
+A blocking read with `SO_RCVTIMEO` can wake after the absolute deadline. The [first-byte experiment](https://github.com/davidfowl/http11/blob/3524f3f/src/rattle/src/phase.rs) checks the connection's input buffer first. With nothing buffered it waits for [TCP readability](../../src/rattle/src/shutdown.rs) using Linux `poll`. It issues the usual timed read only on readiness. The slot stays idle across interruptions. The same clock still governs the read and the rest of the head. Transport callbacks supplied by a host retain their own wait policy.
 
 The [Go server](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L2290-L2331) can release buffers while idle and give the next header a fresh deadline. We kept our existing single budget and retained buffers. Go's [TestServerIdleTimeout](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5906-L5958) checks successful reuse before expiry and a different connection afterward. We read that test and added the before-expiry control to our direct socket observer. We did not run the Go test. Using a socket directly lets us see a late close even when an HTTP client might retry.
 
@@ -73,6 +75,28 @@ All three hosts returned a second 200 around eight seconds. Both rounds saw Ratt
 
 **Keep the mixed results.** The independent baseline and first changed run both exited 1. The C# connection reset on the +20 ms probe after actual sends at +36.6 and +37.2 ms. On the repeat, C# returned EOF at +74.5 ms without a response to the GET sent at +29.1 ms. That last schedule passes the passive gate. [#137](https://github.com/davidfowl/http11/issues/137) tracks the C# observations. The Rattle improvement is a sample, with no guarantee about proxy retries, scheduling tails or other kernels.
 
+## One short receive before poll
+
+The [second candidate](../../src/rattle/src/phase.rs) keeps the first read cheap for a prompt client. With a head budget over 100 ms, the worker arms one receive for at most 100 ms, further limited by the remaining time. A successful read still checks the original deadline. On a receive timeout (Linux EAGAIN) or interruption, the worker consults the same clock, polls for the remaining time and arms a normal timed read on readiness. A timeout-setup failure, EOF or terminal read error ends the attempt. Buffered bytes skip the wait. A budget of 100 ms or less goes directly to poll.
+
+The native hello at `02609af` (`2d5cf8143c4231ee`) ran alongside Blood `7150588eec6d1bb4` and .NET 11 Example `22796ec9d639dbb3` with Http11 `c20f84c39b59642e` on loopback ports 18296–18298. Linux x86-64 with four CPUs of quota, concurrent builds. These are [observed EOF times](../../bench/idle_fin/results/timing.jsonl) relative to the estimated limit. The clocks at the client and the server start at different events.
+
+| Server | Silent EOF offsets, ms | Reuse around 8 seconds | +20, +60, +100 ms checks |
+| --- | --- | --- | --- |
+| C# | 66.2, 26.3, −2.1, 30.4 | Second 200 | EOF before all three sends |
+| Blood | 12.0, 41.4, 4.1, −7.3 | Second 200 | EOF before all three sends |
+| Native Rattle | 15.2, 7.3, 7.2, 10.3 | Second 200 | EOF before all three sends |
+
+The first native server replay reported `shutdown.olderFixed.finish` as inconclusive because reader setup consumed the separation between deadlines. The unchanged repeat passed 374 schedules including all 24 shutdown schedules. Both runs passed 3,486 handoffs and 48 request-body schedules. The server replay excludes client profiles.
+
+An independent checkout matched all 60 native input hashes and both the hello and handler binaries to their verdicts. A split POST at 8.002 and 8.083 seconds followed by a pipelined GET returned two complete 200 responses. Another client sent only the first byte after six seconds and saw EOF at 10.038 seconds. The first byte did not buy ten more seconds.
+
+The [handler check](head_timeline.py) uses a 300 ms deadline in each of two server modes. On a silent peer the socket timer expired and the next polls requested 197 and 165 ms. The server shut down output at 301.9 and 301.3 ms after accept. Injecting a delay into a successful read gave a 200 at 150 ms and a header timeout at 450 ms. This separates a receive cap from a head deadline. All 22 schedules and both idle preflights passed on native handler `4259cee002431a51`. The [compiled call-site check](../../verification/head_refill.py) found one shared reader in the two modes with 12 symbolic paths and two distinct refill traces.
+
+A reviewer found that an observer could count 207 ms between accept and arming the socket toward a supposedly successful 300 ms wait. We cannot locate the phase origin exactly between those two timestamps. The idle witness now requires a full interval even from the later marker. A shorter observation is inconclusive. A real 101 ms limit can expire during the first receive alone, with no subsequent poll. The 300 ms schedule specifically requires evidence of the fallback. It cannot classify every possible budget or scheduling delay.
+
+[See the CPU, latency and system call comparisons](../../bench/idle_fin). No wake-up interval is guaranteed by these measurements.
+
 ### What can we check independently of the scheduler?
 
 ```sh
@@ -85,7 +109,7 @@ python -m tests.library.head_timeline
 * The [Rattle proof](../../src/rattle/proofs/Lib.antt) establishes the syscall wrapper's buffer precondition for one initialized entry. The arithmetic proof assumes monotonic samples and the stated conversion. It does not check the compiler's arithmetic, Linux wake-up time or the peer.
 * [Scripted compatibility reads](rattle/first_byte.rs) exercise interruptions, short waits, buffered successors and errors. Returning EOF on a short poll or losing a poll error both failed the controlled tests. Native [handler traces](head_timeline.py) check real calls separately.
 
-### From the checked source to the binary
+### Earlier compiled checks on the poll-first experiment
 
 At `acc5a8d`, an independent reviewer matched all 60 declared source snapshot hashes to the build inputs and compared the two tested executables with their verdicts. The native handler digest starts with `090b6404df44bb73`. The [compiled reader check](../../verification/head_refill.py) follows the buffered and streaming entries to the same refill routine. It checks the new readiness branch, including retry, and still rejects an older caller that ignored the first read result. The previous checker relied on an older stack layout and also failed on the baseline adapter. This check depends on the pinned compiler's code layout. It does not identify the indirect callback or prove the Linux scheduler.
 
@@ -96,6 +120,6 @@ python conformance/suite.py conformance/project.json --servers-only "Native Ratt
 
 Both modes reached one reader with eight symbolic paths and two distinct refill traces. Lean replay passed for each mode. The server replay passed 374 schedules, 48 body schedules and 3,486 handoffs. The first 18 real traces passed too. Replacing a successful poll's budget with 30 seconds or renewing it after interruption exposed a gap in the original observer. The stricter check rejects both changes in the saved traces while accepting the originals.
 
-Faster idle notification has a cost. See the [paired CPU and latency measurements](../../bench/idle_fin). A serial GET with no read-ahead now takes one extra syscall. None of the timings above establish a general performance advantage.
+Faster idle notification has a cost. See the [paired CPU and latency measurements](../../bench/idle_fin). The poll-first candidate took one extra syscall per serial GET with no read-ahead. The second candidate avoids that wait on prompt requests. None of the timings above establish a general performance advantage.
 
 On the first run with the stricter observer, the early-close check received response bytes under load. All 18 traces passed unchanged on the next full run. This timing result remains unresolved. The broader interop suite also still expects a different status for repeated transfer codings ([#139](https://github.com/davidfowl/http11/issues/139)).

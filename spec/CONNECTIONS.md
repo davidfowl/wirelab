@@ -162,6 +162,21 @@ In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the liste
 
 A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
 
+### When does an idle timeout become visible to the next caller?
+
+The ten-second limit bounds when our listener accepts the next head. A proxy can still see a reusable connection after the worker's clock has expired. RFC 9112 §9.5 permits asynchronous close. For an ordinary POST, the cost of this gap can be a failed request because the intermediary cannot assume it is safe to retry.
+
+Our [native Rattle listener](../src/rattle/src/phase.rs) uses one absolute deadline for the first byte and the rest of the head. The 100 ms receive cap selects a waiting mechanism. The separate 100 ms threshold for yielding a slot under pressure decides which idle worker may close. Changing either leaves the other independent.
+
+| Arrival with a 300 ms head budget | Required behavior |
+| --- | --- |
+| A successor is already buffered | Inspect the buffer without polling the socket. |
+| The first receive returns data at 150 ms | Continue with the remaining 150 ms. The receive cap alone cannot reject the data. |
+| The receive returns EAGAIN at 110 ms | Poll with at most 190 ms remaining. Recompute on interruption and before reading. |
+| The last read succeeds at exactly 300 ms | Expire the head without dispatching it. |
+
+[Lean](../lean/IdlePoll.lean) checks the strict deadline for any finite list of wait durations. The [native traces and controls](../tests/library/IDLE-FIN.md#one-short-receive-before-poll) exercise actual calls. Neither guarantees a maximum delay between expiry and the client observing FIN. Keep upstream idle lifetimes shorter than the listener's and measure the margin under load.
+
 ### Why did one waiter displace 30 peers?
 
 One listen queue entry can make a socket readable for several polls. A poll tells us **someone is waiting**. It cannot count distinct arrivals. [#145](https://github.com/davidfowl/http11/issues/145) recorded 30 closures among 128 idle connections when only one client arrived. The test allows 16. We had no trace of those workers. We can reproduce the exact count on the [old watcher](https://github.com/davidfowl/http11/blob/d19c8ac/src/csharp/IdleSlots.cs) by holding the selected reads across the next poll.
