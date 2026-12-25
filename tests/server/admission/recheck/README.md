@@ -44,6 +44,14 @@ The scripted transport lets us delay the retry itself. At 100 ms the watcher can
 
 The ordinary whole run used 1.656 server CPU seconds, 6,268,824 managed bytes and 46,940,160 bytes peak RSS. The ordinary split run used 2.094 seconds, 7,257,832 managed bytes and 48,123,904 bytes peak RSS. These are separate workloads with different completed work. Two logged failures followed retirement decisions. One ordering and all three ordinary causes are unresolved. Both capture and replay failed the original check. The deliberately short timer was rejected at 16 ticks. [#4](https://github.com/davidfowl/http11/issues/4) remains open.
 
+## What repeated without the other test jobs?
+
+The separate idle-slots test originally lost follow-up 16 for client 104. Run alone, all 128 busy clients completed, the slowest of 128 queued clients took 107 ms and 6,400 waits plus 2,560 connections left no extra descriptors.
+
+The [longer repeat](repeat.jsonl) still failed. The ordinary whole-GET launch verified 5,215 replies, lost one and never attempted 32. Its client paused 33.485 ms before the lost request. Without worker events its cause is unknown. The logged whole-GET launch verified 5,177, lost three and never attempted 68. It recorded **three more recovered requests** on the new path. All three failed attempts began after receive shutdown was recorded on their respective sockets, by 12.234, 30.777 and 29.524 ms for clients 5, 8 and 82. Both split launches verified 5,248. No threshold changed.
+
+These are two captures of a timing-sensitive workload. The repeat ran after the other local tests finished on a shared machine. Neither capture measures the frequency of this race in deployment.
+
 ## Reproduce
 
 Use the repository root. The retained traces include clock samples on Linux and verified reply times. Replay checks the records. The live test verifies HTTP bytes again. This host denied private network namespaces, so we ran directly with the shared port lock on 18096.

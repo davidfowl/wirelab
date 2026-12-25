@@ -40,6 +40,13 @@ def report(root):
         if logged:
             rows = list(timeline.events(folder / "server.log"))
             misses = progress.observe(trace, rows, misses)
+            for miss in misses:
+                if miss["observation"] == "unknown":
+                    continue
+                port = trace["clients"][miss["index"]]["port"]
+                shutdown = timeline.one([e for e in rows if e.port == port], "shutdown")
+                miss["receive_shutdown_ns"] = shutdown.ns
+                timeline.ordered(miss["cancelled_ns"], shutdown.ns, miss["send_shutdown_ns"])
             summary["rechecks"] = sum(e.name == "recheck_read" for e in rows)
             if not split:
                 summary["recovered"] = list(recoveries(trace, rows))
