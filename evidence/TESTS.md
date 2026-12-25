@@ -45,12 +45,17 @@ Run `./verify.sh compat` in the provisioned workspace for the compatibility resu
 Run `bash evidence/clone-sources.sh` and `python evidence/check-citations.py`
 from the project root to initialize and check the [submodules](../comparison/sources).
 Use `python evidence/check-citations.py --pins-only` to check the index and
-URLs without fetching any upstream source. The [lock](sources.lock) also includes h11, the nginx
-tests and the historical Blood HTTP library. The comparison clone of Blood
-is separate from the compiler checkout. The [check](citations.log) verifies
-the revision, file and line bounds for pinned GitHub line links in the top
-level Markdown files under spec and evidence. It checks that these files agree
-with Git. Verifying each interpretation still requires reading the source.
+URLs without fetching any upstream source. The [lock](sources.lock) also includes
+h11, nginx-tests and the historical Blood HTTP library. The Blood comparison
+submodule is separate from the compiler checkout.
+
+The [recorded run](citations.log) used
+`python evidence/check-citations.py --rattle ../.tools/rattle`. It checks
+the revision, file and line bounds for pinned GitHub line links in the
+top-level spec and evidence Markdown, walkthrough, journal and TLA+ notes.
+Without `--rattle`, the three runtime links are checked against the
+[toolchain revision](../scripts/setup-toolchains.sh) only. Verifying each
+interpretation still requires reading the source.
 
 The [nginx tail tests](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/range.t#L83-L102)
 check the final ten bytes of a 1,000-byte resource using three spellings.

@@ -1,10 +1,11 @@
-132 pinned line references checked in spec, evidence, walkthrough, journal and TLA+ notes
+162 pinned line references checked in spec, evidence, walkthrough, journal and TLA+ notes
 anomalyco/blood 4
+anthropics/rattle 3
 apache/httpd 10
-dotnet/aspnetcore 29
-golang/go 42
-nginx/nginx 17
-nginx/nginx-tests 12
+dotnet/aspnetcore 39
+golang/go 51
+nginx/nginx 21
+nginx/nginx-tests 13
 nodejs/llhttp 4
-nodejs/node 11
+nodejs/node 14
 python-hyper/h11 3
