@@ -12,8 +12,9 @@ Fifteen checks, including the [simulation](../tests/library/csharp/SimulationChe
 |---|---:|---:|---:|---:|---|
 | `src/csharp/Server.cs` | 321 | 15 | 138 | 168 | [server-socket-free.csv](mutation/server-socket-free.csv) |
 | `src/csharp/HttpRequestBody.cs` | 19 | 5 | 9 | 5 | [request-body-socket-free.csv](mutation/request-body-socket-free.csv) |
+| `src/csharp/Application.cs` | 228 | 17 | 97 | 114 | [application-socket-free.csv](mutation/application-socket-free.csv) |
 
-What caught the 138 in `Server.cs`: the simulation 64, the chunk line check 23, the handoff lifetime check 10, the request line check 9, the buffered schedule 8, and others 24. In `HttpRequestBody.cs` the streaming schedule caught 7 of the 9.
+What caught the 138 in `Server.cs`: the simulation 64, the chunk line check 23, the handoff lifetime check 10, the request line check 9, the buffered schedule 8, and others 24. In `HttpRequestBody.cs` the streaming schedule caught 7 of the 9. In `Application.cs`, which writes responses, the buffered schedule caught 29 of the 97, the asynchronous response check 18, and the simulation, the read publication check and the response writer check 10 each. That run used sixteen checks, with the streaming schedule added.
 
 The 168 survivors are **not** 168 missing tests. This stage never starts a listener, so all 21 faults in the listener code survive it. It never runs the client paths that share this file, and it does not include the conformance gate. By area: listener 21 of 22 survive, parser helpers 39 of 93, body reads 18 of 44, the request line 12 of 23, the request loop 78 of 139.
 
