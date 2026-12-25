@@ -60,3 +60,11 @@ rattle_binary(
     srcs = ["examples/apps.rs", "examples/apps_board.rs", "examples/apps_jobs.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
+
+rattle_binary(
+    name = "activation",
+    proved = True,
+    root = "checks/activation.rs",
+    srcs = ["checks/activation.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)

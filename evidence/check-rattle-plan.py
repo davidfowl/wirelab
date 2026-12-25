@@ -13,7 +13,7 @@ PROJECT=ROOT/'src/rattle'
 def query(project):
     return json.loads(subprocess.check_output([
         'bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch',
-        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :store + :client_example + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //upgrade:upgrade + //reset:reset + //clock:clock'],cwd=project))
+        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :activation + :store + :client_example + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //upgrade:upgrade + //reset:reset + //clock:clock'],cwd=project))
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -106,6 +106,7 @@ def audit(graph,project):
             'Expected the native Upgrade reader')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
+                         ('activation', 'checks/activation.rs'),
                          ('client_example', 'examples/client_example.rs'), ('handler_checks', 'checks/handler.rs')):
         example = stage('//:' + name, 'Theorem')
         linked = stage('//:' + name, 'Verdict')
