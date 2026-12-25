@@ -41,6 +41,11 @@ def read_reply(reader, second=False, close=False):
 
 
 def check_reply(wire, second, close):
+    head, separator, _ = wire.partition(b"\r\n\r\n")
+    lines = head.split(b"\r\n")
+    require(separator and len(lines) < 63 and all(
+        b"\r" not in line and b"\n" not in line and len(line) <= 8190 for line in lines
+    ), "wrong head boundaries")
     reader = io.BytesIO(wire)
     fields = response(reader, 404 if second else 200, b"Not found" if second else idle.HELLO)
     require(not reader.read(), "extra response bytes")
@@ -192,7 +197,10 @@ def validate(row, language):
         require(times["quiet"] - times["waiter_sent"] >= idle.SETTLE * 1e9, "short silence")
     else:
         elapsed = times["retired"] - times["upstream"]
-        require(elapsed >= (idle.IDLE_MS - int(language == "csharp")) * MS, "early EOF")
+        # A 100-tick difference spans strictly more than 99 ms at
+        # millisecond resolution, even across a tick boundary.
+        minimum = (idle.IDLE_MS - 1) * MS + 1 if language == "csharp" else idle.IDLE_MS * MS
+        require(elapsed >= minimum, "early EOF")
         require(times["admitted"] - times["queued"] < idle.LIMIT * 1e9, "idle admission missed")
     return (times["admitted"] - times["queued"]) / MS
 

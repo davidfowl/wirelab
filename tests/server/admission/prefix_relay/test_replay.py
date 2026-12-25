@@ -56,3 +56,19 @@ class Trace(unittest.TestCase):
         row["events"][-3][0] = "second"
         with self.assertRaisesRegex(ValueError, "no stale failure"):
             validate(row, "csharp")
+
+    def test_exact_tick(self):
+        row = self.get("hold")
+        events = {e[0]: e for e in row["events"]}
+        events["retired"][1] = events["upstream"][1] + 99_000_000
+        with self.assertRaisesRegex(ValueError, "early EOF"):
+            validate(row, "csharp")
+        events["retired"][1] += 1
+        validate(row, "csharp")
+
+    def test_reply_lines(self):
+        row = self.get("hold")
+        first, = (e for e in row["events"] if e[0] == "first")
+        first[2] = first[2].replace("0d0a", "0a")
+        with self.assertRaisesRegex(ValueError, "wrong head boundaries"):
+            validate(row, "csharp")
