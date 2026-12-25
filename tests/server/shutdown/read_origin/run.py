@@ -1,5 +1,6 @@
 """Observe the portable deadline with a real .NET host on a shared Linux CPU."""
 import argparse
+from decimal import Decimal
 import hashlib
 import json
 import os
@@ -132,6 +133,9 @@ def check(row, case):
         raise ValueError("missing observation window")
     if delay == "none" and ("sleep" in c or "awake" in c):
         raise ValueError("unexpected observer delay")
+    # Only the early-readiness control can interrupt the silence guard.
+    if timer == 1000 and c["returned"] < c["sent"] + 950 * MS:
+        raise ValueError("incomplete body deadline silence")
     if timer == 750 and delay == "none":
         # The peer can close before the handler logs its catch. The portable
         # driver kills the child on the first failure. Do not invent a stamp.
@@ -187,6 +191,10 @@ def check(row, case):
             if not stamp or not (c["awake"] - 51000 <= c["sent"] + (1000 + float(stamp[1])) * MS
                                  <= c["returned"] + 51000):
                 raise ValueError("lower observation outside sampled interval")
+            # check_grace formats the same sample twice, each to 0.1 ms.
+            since = re.search(r", (\d+\.\d) ms since origin\)$", error)
+            if not since or abs(Decimal(since[1]) - 1000 - Decimal(stamp[1])) > Decimal("0.1"):
+                raise ValueError("inconsistent time since origin")
             ordered(c["guard"], c["sleep"], h["caught"], h["published"], c["awake"], c["returned"])
             if c["awake"] < c["sent"] + 1100 * MS:
                 raise ValueError("missing lower pause")

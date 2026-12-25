@@ -60,3 +60,24 @@ For each phase the short timer alone produced an early readiness failure. The po
 ## Rechecking the reader change in #157
 
 The [plain](plain-refresh.jsonl) and [instrumented](refresh.jsonl) schedules ran again against 6cb6bce, using the drivers at d4b841b. Both sets of twelve ordinary trials passed and all eight diagnostic controls failed in the expected way. The body and trailer cases still distinguished an early catch from a late observation. The original two misses remain release evidence against the earlier build. These shutdown schedules do not run the repeated busy-client workload in #4. Two additional tests check the refreshed capture and both plain series.
+
+## Integration replay
+
+At [0b43493](https://github.com/davidfowl/http11/commit/0b43493), all twelve
+[plain](plain-integration.jsonl) and twelve [traced](integration.jsonl)
+ordinary trials passed on CPU 0 while the compiler bootstrap ran. The plain
+library hash differed from both prior captures. Only the traced build maps
+its source path to a fixed directory. Its library hash matched the refresh.
+The median observer wait without and with competition was 17.6 and 40.9 ms
+in plain trials, 14.2 and 20.9 ms in traced trials. These are whole-trial
+observer waits. The delayed lower controls measured server arm to catch
+at 757.0 and 999.5 ms for bodies, 763.0 and 1,006.1 ms for trailers.
+All four produced an inconclusive observation. All eight controls reproduced.
+
+Reviewer `review139` reproduced the six Lean results and saved verdicts,
+including rows 9 and 11, then found two replay gaps. The old replay accepted
+a guard ending before 950 ms and conflicting elapsed times for one sample.
+The updated tests reject eight altered records across those two cases.
+The two times in the diagnostic are rounded separately to tenths of a
+millisecond. Replay allows one tenth of a millisecond between their implied
+origins. It cannot detect a consistently fabricated timeline.

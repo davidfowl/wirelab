@@ -69,6 +69,24 @@ class Checks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(row, CASES[index])
 
+    def test_missing_silence(self):
+        for i in (0, 9, 15, 19):
+            with self.subTest(i=i):
+                row = rows()[i]
+                client = row["client"]
+                client["returned"] = client["sent"] + 950 * MS - 1
+                with self.assertRaisesRegex(ValueError, "silence"):
+                    check(row, CASES[i])
+
+    def test_conflicting_origin(self):
+        for i in (13, 14, 17, 18):
+            with self.subTest(i=i):
+                row = rows()[i]
+                prefix = row["error"].rsplit(", ", 1)[0]
+                row["error"] = prefix + ", 0.1 ms since origin)"
+                with self.assertRaisesRegex(ValueError, "since origin"):
+                    check(row, CASES[i])
+
     def test_impossible_stop(self):
         for stop in (True, 0.1):
             row = rows()[0]
@@ -87,12 +105,13 @@ class Checks(unittest.TestCase):
     def test_new_reader(self):
         with redirect_stdout(StringIO()):
             self.assertEqual(replay(HERE / "refresh.jsonl"), [])
+            self.assertEqual(replay(HERE / "integration.jsonl"), [])
         current = json.loads((HERE / "refresh.jsonl").read_text().splitlines()[0])
         self.assertNotEqual(current["hashes"]["Http11.dll"], rows()[0]["hashes"]["Http11.dll"])
 
     def test_uninstrumented_runs(self):
-        libraries = set()
-        for name in ("plain.jsonl", "plain-refresh.jsonl"):
+        libraries = []
+        for name in ("plain.jsonl", "plain-refresh.jsonl", "plain-integration.jsonl"):
             records = list(map(json.loads, (HERE / name).read_text().splitlines()))
             for row, case in zip(records, CASES[:12], strict=True):
                 self.assertEqual((row["phase"], row["pair"], row["busy"]), case[:3])
@@ -102,5 +121,6 @@ class Checks(unittest.TestCase):
                 self.assertIs(row["result"]["restart"], True)
                 self.assertTrue(0 < row["result"]["read_ms"] <= 1350)
                 self.assertTrue(0 < row["result"]["stop_ms"] <= 6000)
-            libraries.add(records[0]["hashes"]["Http11.dll"])
-        self.assertEqual(len(libraries), 2)
+            libraries.append(records[0]["hashes"]["Http11.dll"])
+        self.assertNotEqual(libraries[0], libraries[1])
+        self.assertEqual(len(set(libraries)), 3)
