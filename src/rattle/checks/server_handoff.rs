@@ -2,7 +2,7 @@
 // the HTTP parser, eligibility decision and all writes of HTTP bytes.
 use super::window::{Script, Trace};
 use http11::{Response, Server, ServerHandoff, ServerOptions, ServerProtocol, ServerTransport, TimedRead};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, BufRead, IoSlice, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -73,9 +73,85 @@ fn options() -> ServerOptions {
     }
 }
 
+// RFC 9110 §10.1.1 and RFC 9112 §9.3. Only a flush releases bytes
+// to this peer. Each read requires the preceding response to be visible.
+struct Buffered<'a> {
+    steps: &'a [(&'a str, &'a str)],
+    pending: Vec<u8>,
+    visible: &'a RefCell<Vec<u8>>,
+}
+
+impl Read for Buffered<'_> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        let (expected, next) = self.steps[0];
+        assert!(self.visible.borrow().ends_with(expected.as_bytes()), "read before flushing {expected:?}");
+        assert!(self.pending.is_empty());
+        self.visible.borrow_mut().clear();
+        self.steps = &self.steps[1..];
+        dst[..next.len()].copy_from_slice(next.as_bytes());
+        Ok(next.len())
+    }
+}
+
+impl TimedRead for Buffered<'_> {
+    fn read_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) }
+}
+
+impl ServerTransport for Buffered<'_> {
+    fn write_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) }
+}
+
+impl Write for Buffered<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.pending.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.visible.borrow_mut().extend_from_slice(&self.pending);
+        self.pending.clear();
+        Ok(())
+    }
+}
+
+fn buffered_writes() -> io::Result<()> {
+    let server = ServerProtocol::new(options())?;
+    let visible = RefCell::new(Vec::new());
+    let steps = [
+        ("", "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1\r\nExpect: 100-continue\r\n\r\n"),
+        ("HTTP/1.1 100 Continue\r\n\r\n", "a"),
+        ("Content-Length: 1\r\n\r\na", "GET /fixed HTTP/1.1\r\nHost: test\r\n\r\n"),
+        ("Content-Length: 1\r\n\r\nb", "GET /chunks HTTP/1.1\r\nHost: test\r\nConnection: TE\r\nTE: trailers\r\n\r\n"),
+        ("1\r\nc\r\n0\r\nX-End: ok\r\n\r\n", "HEAD /head HTTP/1.1\r\nHost: test\r\n\r\n"),
+        ("Content-Length: 1\r\n\r\n", "GET /end HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"),
+    ];
+    let peer = Buffered { steps: &steps, pending: Vec::new(), visible: &visible };
+    let result = server.serve_transport(peer, |req| match req.path() {
+        "/" => Response::new(200, req.body),
+        "/fixed" => Response::stream(200, Some(1), |out| out.write(b"b")),
+        "/chunks" => {
+            let mut response = Response::stream(200, None, |out| out.write(b"c"));
+            response.trailers.push(("X-End".to_owned(), b"ok".to_vec()));
+            response
+        }
+        "/head" => Response::new(200, b"d".to_vec()),
+        "/end" => Response::new(200, b"e".to_vec()),
+        _ => panic!("unexpected request"),
+    });
+    assert!(result.is_some());
+    assert!(visible.borrow().ends_with(b"Connection: close\r\nContent-Length: 1\r\n\r\ne"));
+    visible.borrow_mut().clear();
+    let bad = Buffered { steps: &[("", "GET / HTTP/1.1\r\n\r\n")], pending: Vec::new(), visible: &visible };
+    assert!(server.serve_transport(bad, |_| panic!("missing Host")).is_some());
+    assert!(visible.borrow().starts_with(b"HTTP/1.1 400 "));
+    assert!(visible.borrow().ends_with(b"Connection: close\r\nContent-Length: 0\r\n\r\n"));
+    Ok(())
+}
+
 // Simulate a transport returning success after its requested wait, as
 // can happen with OS timer rounding. No timing threshold is asserted.
 pub fn write_budget() -> io::Result<()> {
+    buffered_writes()?;
     const GET: &str = "GET / HTTP/1.1\r\nHost: test\r\n\r\n";
     const HEAD: &str = "HEAD / HTTP/1.1\r\nHost: test\r\n\r\n";
     const POST: &str = "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1\r\nExpect: 100-continue\r\n\r\na";
@@ -96,6 +172,13 @@ pub fn write_budget() -> io::Result<()> {
         ("rejection", "GET / HTTP/1.1\r\n\r\n", "late", 0),
         ("connect", CONNECT, "late", 1),
         ("upgrade", UPGRADE, "late-flush", 1),
+        ("continue", POST, "flush", 0),
+        ("continue", POST, "late-flush", 0),
+        ("buffered", GET, "flush", 1),
+        ("stream", GET, "late-flush", 1),
+        ("chunked", GET, "flush", 1),
+        ("head", HEAD, "late-flush", 1),
+        ("rejection", "GET / HTTP/1.1\r\n\r\n", "flush", 0),
         ("retry", GET, "interrupt", 1),
     ];
     for (case, request, mode, expected_calls) in cases {
@@ -129,6 +212,7 @@ pub fn write_budget() -> io::Result<()> {
         });
         assert_eq!(result.is_some(), success, "{case}");
         assert_eq!(calls, expected_calls, "{case}");
+        if matches!(mode, "flush" | "late-flush") { assert_eq!(trace.flushes.get(), 1, "{case}"); }
         assert!(trace.dropped.get());
         let sent = trace.sent.borrow();
         let log = events.lock().unwrap();
@@ -144,7 +228,7 @@ pub fn write_budget() -> io::Result<()> {
             "chunked" => assert!(sent.ends_with(b"3\r\nabc\r\n0\r\n\r\n")),
             "retry" => {
                 assert!(sent.ends_with(b"\r\n\r\nabc"));
-                assert_eq!(log.waits.len(), (sent.len() - 3).div_ceil(7) + 2);
+                assert_eq!(log.waits.len(), (sent.len() - 3).div_ceil(7) + 3);
                 assert!(log.waits.last() < log.waits.first());
             }
             _ => assert!(sent.ends_with(b"\r\n\r\nabc")),

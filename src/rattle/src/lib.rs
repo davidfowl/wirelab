@@ -223,8 +223,7 @@ impl Write for Output<'_> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.socket.write_timeout(self.budget.wait()?)?;
-        self.socket.flush()?;
+        self.socket.flush_with_timeout(self.budget.wait()?)?;
         self.budget.wait()?;
         Ok(())
     }
@@ -623,7 +622,9 @@ impl ServerProtocol {
     }
 
     fn reject(&self, socket: &mut dyn ServerTransport, status: &str) -> Option<()> {
-        date::reject(&mut Output::new(socket, self.options.write_timeout), status)
+        let mut output = Output::new(socket, self.options.write_timeout);
+        date::reject(&mut output, status)?;
+        output.flush().ok()
     }
 
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
@@ -674,9 +675,11 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "503 Service Unavailable");
             };
             if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
-                // The body read and final response start their own clocks.
-                Output::new(reader.get_mut(), self.options.write_timeout)
-                    .write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
+                // RFC 9110 §10.1.1. The peer may be waiting for the grant
+                // before sending a body. See spec/HANDOFF.md and #66.
+                let mut grant = Output::new(reader.get_mut(), self.options.write_timeout);
+                grant.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
+                grant.flush().ok()?;
             }
             if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             let head_only = h.method == "HEAD";
@@ -732,9 +735,13 @@ impl ServerProtocol {
                 };
                 (stream.produce)(&mut writer).ok()?;
                 writer.complete(&envelope.end).ok()?;
+                output = writer.output;
             } else {
                 output.write_parts(&envelope.head, &response.body, &envelope.end).ok()?;
             }
+            // RFC 9112 §9.3. Finish this response before a new read can
+            // block. A late or failed flush ends the session even on close.
+            output.flush().ok()?;
             if close { break; }
         }
         Some(())
