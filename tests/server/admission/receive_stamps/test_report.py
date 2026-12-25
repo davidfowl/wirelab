@@ -53,3 +53,44 @@ class Evidence(unittest.TestCase):
                 row["after"][0] = row["worst"]["start"] - 1
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate(row, row["name"])
+
+    def assert_invalid(self, name, *changes):
+        rows = Path(__file__).with_name("first.jsonl").read_text().splitlines()
+        for change in changes:
+            row = next(r for r in map(json.loads, rows) if r["name"] == name)
+            validate(row, name)
+            change(row)
+            with self.subTest(line=change.__code__.co_firstlineno), self.assertRaises(ValueError):
+                validate(row, name)
+
+    def test_selected_interval(self):
+        self.assert_invalid("1-ordinary-stamp",
+            lambda r: r["worst"].update(index=128),
+            lambda r: r["worst"].update(number=40),
+            lambda r: r["worst"].update(port=65536),
+            lambda r: r["worst"].update(next=r["worst"]["verified"]),
+            lambda r: r.update(max_width_ns=0),
+            lambda r: r.update(max_width_ns=r["max_width_ns"] + 1),
+            lambda r: r.update(pauses_at_least_100ms=r["gaps"]["pause"] + 1),
+            lambda r: r["to_verified_ms"].update({"100": 0}))
+
+    def test_conflicting_observations(self):
+        self.assert_invalid("3-ordinary-stamp",
+            lambda r: r.update(worst=r["misses"][0]["previous"]),
+            lambda r: r["worst"].update(index=r["misses"][0]["index"]),
+            lambda r: r["worst"].update(port=r["misses"][0]["previous"]["port"]),
+            lambda r: r["misses"][0]["previous"].update(port=r["misses"][1]["previous"]["port"]))
+
+    def test_plain_failure(self):
+        def impossible_round(row):
+            row["misses"][0]["number"] += 30
+            row["replies"] += 30
+            row["unattempted"] -= 30
+
+        self.assert_invalid("2-ordinary-plain",
+            impossible_round,
+            lambda r: r["misses"][0].update(index=128),
+            lambda r: r["misses"][0].update(failed=0),
+            lambda r: r["misses"][0].update(pause_ns=-1),
+            lambda r: r["misses"][0].update(sleep=[r["misses"][0]["sleep"][0]] * 2),
+            lambda r: r["misses"].reverse())

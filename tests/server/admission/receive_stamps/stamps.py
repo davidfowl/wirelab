@@ -30,20 +30,25 @@ def _sample(sample):
     return left, wall, right
 
 
-def bounds(before, after, packet, start, end):
+def offsets(before, after):
     """Assume a constant realtime minus monotonic offset across both samples
-    and the receive. Overlapping samples cannot prove that assumption. Clip
-    to the send and verification observations for this response.
+    and the receive. Overlapping samples cannot prove that assumption.
     """
     left, wall, right = _sample(before)
     later, now, last = _sample(after)
-    packet, start, end = map(_ns, (packet, start, end))
-    if right > later or start > end:
+    if right > later:
         raise ValueError("reversed measurement")
     offset_lo = max(wall - right, now - last)
     offset_hi = min(wall - left, now - later)
     if offset_lo > offset_hi:
         raise ValueError("inconsistent clock offsets")
+    return offset_lo, offset_hi
+
+
+def bounds(before, after, packet, start, end):
+    """Clip the clock interval to this response's send and verification."""
+    offset_lo, offset_hi = offsets(before, after)
+    packet, start, end = map(_ns, (packet, start, end))
     lo, hi = max(start, packet - offset_hi), min(end, packet - offset_lo)
     if lo > hi:
         raise ValueError("receipt outside exchange")

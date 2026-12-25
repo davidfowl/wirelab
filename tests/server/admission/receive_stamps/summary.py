@@ -7,22 +7,76 @@ from statistics import median
 from tests.library import busy_progress as progress
 from .report import classify, prove
 from .run import schedule
-from .stamps import bounds
+from .stamps import bounds, offsets
 
 HERE = Path(__file__).resolve().parent
+
+
+def in_range(n, low, high):
+    return type(n) is int and low <= n <= high
+
+
+def check_misses(row):
+    start, end = row["server"]["start_ns"], row["server"]["end_ns"]
+    last = start
+    failed = {}
+    for miss in row["misses"]:
+        index, number = miss["index"], miss["number"]
+        if (not in_range(index, 0, progress.SLOTS - 1) or index in failed or
+                not in_range(number, 1, progress.ROUNDS)):
+            raise ValueError("invalid failed request")
+        failed[index] = number
+        pause = miss["pause_ns"]
+        progress.timeline.ordered(last, miss["failed"], end)
+        progress.timeline.ordered(0, pause, miss["since_send_ns"], miss["failed"] - start)
+        last = miss["failed"]
+        if number > 1:
+            before, after = miss["sleep"]
+            progress.timeline.ordered(start, before, before + progress.PAUSE, after, last)
+            if after - before > pause or round(pause / progress.MS, 3) > row["pause_ms"]["100"]:
+                raise ValueError("inconsistent failed pause")
+        elif "sleep" in miss:
+            raise ValueError("unexpected first sleep")
+    return failed
+
+
+def check_sample(row, sample, width):
+    start, verified, follow = sample["start"], sample["verified"], sample["next"]
+    progress.timeline.ordered(row["before"][2], start, verified, follow, row["after"][0])
+    pair = bounds(row["before"], row["after"], sample["packet"], start, verified)
+    if pair != (sample["lo"], sample["hi"]) or classify(sample) != sample["kind"]:
+        raise ValueError("incorrect receive interval")
+    lo, hi = pair
+    worst = row["worst"]
+    if (hi - lo > width or verified - hi > worst["verified"] - worst["hi"] or
+            round((lo - start) / progress.MS, 3) > row["to_packet_ms"]["100"] or
+            round((verified - hi) / progress.MS, 3) > row["to_verified_ms"]["100"]):
+        raise ValueError("selected interval exceeds reported maximum")
+    # The initial request has no preceding suffix and no following sleep.
+    if sample["number"] and (follow - verified < progress.PAUSE or
+            round((follow - verified) / progress.MS, 3) > row["pause_ms"]["100"] or
+            round((verified - start) / progress.MS, 3) > row["reply_ms"]["100"]):
+        raise ValueError("inconsistent follow-up timing")
 
 
 def validate(row, name):
     if row["name"] != name or row["waiter_error"] is not None or "inconclusive" in row:
         raise ValueError("unexpected launch or missing waiter")
+    if ("exception" in row) != bool(row["misses"]):
+        raise ValueError("workload exception disagrees with losses")
     if (row["failed"] != len(row["misses"]) or
             row["replies"] + row["failed"] + row["unattempted"] != progress.SLOTS * (progress.ROUNDS + 1) or
             sum(progress.ROUNDS - m["number"] for m in row["misses"]) != row["unattempted"]):
         raise ValueError("wrong request counts")
-    if len({m["index"] for m in row["misses"]}) != row["failed"]:
-        raise ValueError("duplicate failed peer")
+    failed = check_misses(row)
+    slept = row["replies"] + row["failed"] - 2 * progress.SLOTS
+    pauses = row["pauses_at_least_100ms"]
+    if not in_range(pauses, 0, slept):
+        raise ValueError("invalid long pause count")
     if name.endswith("plain"):
-        if any(key in row for key in ("stamps", "worst", "gaps", "before", "after")):
+        if (any(key in row for key in ("stamps", "worst", "gaps", "before", "after",
+                                      "max_width_ns", "to_packet_ms", "to_verified_ms")) or
+                any("previous" in m for m in row["misses"])):
             raise ValueError("plain run must have no stamps")
         return []
     if (set(row["gaps"]) != {"pause", "before_verification", "ambiguous", "short"} or
@@ -30,6 +84,15 @@ def validate(row, name):
         raise ValueError("invalid interval counts")
     if row["stamps"] != row["replies"] or sum(row["gaps"].values()) != row["replies"] + row["failed"] - progress.SLOTS:
         raise ValueError("missing packet observations")
+    # Only the initial follow-ups are excluded from the pause distribution.
+    if not pauses <= row["gaps"]["pause"] <= pauses + progress.SLOTS:
+        raise ValueError("inconsistent pause counts")
+    low, high = offsets(row["before"], row["after"])
+    progress.timeline.ordered(row["server"]["start_ns"], row["before"][0],
+                              row["after"][2], row["server"]["end_ns"])
+    width = row["max_width_ns"]
+    if not in_range(width, 0, high - low):
+        raise ValueError("width exceeds clock overlap")
     samples = [row["worst"]]
     for miss in row["misses"]:
         previous = miss["previous"]
@@ -42,16 +105,17 @@ def validate(row, name):
             start, end = miss["sleep"]
             progress.timeline.ordered(previous["verified"], start, start + progress.PAUSE, end, previous["next"])
         samples.append(previous)
-    seen = {}
+    seen, ports, peers = {}, {}, {}
     for sample in samples:
-        progress.timeline.ordered(row["before"][2], sample["start"], sample["verified"],
-                                  sample["next"], row["after"][0])
-        key = sample["index"], sample["number"]
-        if seen.setdefault(key, sample) != sample:
+        index, number, port = sample["index"], sample["number"], sample["port"]
+        if (not in_range(index, 0, progress.SLOTS - 1) or
+                not in_range(number, 0, failed.get(index, progress.ROUNDS) - 1) or
+                not in_range(port, 1, 65535) or ports.setdefault(index, port) != port or
+                peers.setdefault(port, index) != index):
+            raise ValueError("invalid verified request or peer")
+        if seen.setdefault((index, number), sample) != sample:
             raise ValueError("conflicting records for one exchange")
-        pair = bounds(row["before"], row["after"], sample["packet"], sample["start"], sample["verified"])
-        if pair != (sample["lo"], sample["hi"]) or classify(sample) != sample["kind"]:
-            raise ValueError("incorrect receive interval")
+        check_sample(row, sample, width)
     counts = Counter(s["kind"] for s in seen.values())
     if any(count > row["gaps"][kind] for kind, count in counts.items()):
         raise ValueError("missing selected intervals")
@@ -95,6 +159,6 @@ def report(rows):
 
 
 if __name__ == "__main__":
-    for label in ("first", "repeat"):
+    for label in ("first", "repeat", "integration"):
         print(label)
         report([json.loads(line) for line in (HERE / (label + ".jsonl")).read_text().splitlines()])
