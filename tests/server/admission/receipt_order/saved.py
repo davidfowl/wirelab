@@ -6,13 +6,13 @@ from . import delayed, report
 ROOT = report.HERE / "results"
 
 
-def replay():
+def capture(folder):
     samples = []
     for name in ("verified", "held"):
-        sample = report.control(ROOT / name, name == "held")
+        sample = report.control(folder / name, name == "held")
         print(name, *sample)
         samples.append(sample)
-    rows = list(map(json.loads, (ROOT / "first.jsonl").read_text().splitlines()))
+    rows = list(map(json.loads, (folder / "first.jsonl").read_text().splitlines()))
     failed = []
     for row, (name, case) in zip(rows, report.schedule(), strict=True):
         samples.extend(report.check(row, name))
@@ -29,8 +29,17 @@ def replay():
         print("median client CPU, server CPU, allocated bytes, peak RSS",
               median(r["client_cpu_ns"] for r in group) / 1e6, median(r["server"]["cpu_ns"] for r in group) / 1e6,
               *(median(r["server"][k] for r in group) for k in ("allocated_bytes", "peak_rss_bytes")))
+    report.prove(samples)
+    return failed
+
+
+def replay():
+    failed = []
+    for folder in (ROOT, ROOT / "integration"):
+        print(folder.name)
+        failed.extend(capture(folder))
     control = json.loads((ROOT / "delayed.json").read_text())
-    samples.extend(delayed.validate(control))
+    samples = delayed.validate(control)
     print("delayed", samples[-1], "ns after send shutdown",
           control["misses"][0]["worker"]["follow"] - control["misses"][0]["worker"]["close"])
     report.prove(samples)

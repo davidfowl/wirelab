@@ -65,6 +65,8 @@ def check_events(row, target):
     if port != w["port"] or port == waiter["port"] or timeline.connection(own, progress.SLOTS).slot != w["slot"]:
         raise ValueError("different selected peer")
     accepted = timeline.connection(waiting, progress.SLOTS)
+    timeline.ordered(waiter["start"], waiter["connected"], waiter["sent"], waiter["received"])
+    timeline.ordered(waiter["start"], accepted.ns, timeline.one(waiting, "respond").ns, waiter["received"])
     if (accepted.slot != row["pressure"]["slot"] or accepted.ns != w["waiter_accept"] or
             waiter["start"] != row["gate"]["waiter"] or
             any(row[k] != v for k, v in progress.queue_delay(waiter, events).items())):
@@ -83,7 +85,12 @@ def check_events(row, target):
             client["sleep"][0] != target["sleep"] or
             trace["packets"][1] != target["previous"]["packet"]):
         raise ValueError("different selected exchange")
-    bounds(row["before"], row["after"], trace["packets"][1], w["send"], w["received"])
+    if len(client["sends"]) != 3 or len(client["replies"]) != 2 or len(client["sent"]) != 2:
+        raise ValueError("unexpected number of exchanges")
+    for i, (packet, verified) in enumerate(zip(trace["packets"], client["replies"], strict=True)):
+        bounds(row["before"], row["after"], packet, client["sends"][i], verified)
+    timeline.ordered(client["sends"][0], client["replies"][0], client["sends"][1],
+                     client["sent"][0], client["replies"][1], target["sleep"][1], row["gate"]["start"])
 
 
 def validate(row):
