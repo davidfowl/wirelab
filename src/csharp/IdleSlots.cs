@@ -21,7 +21,6 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     {
         const long Busy = -1;
         internal const long Retiring = -2;
-        bool closing;
         CancellationTokenSource? pending;
         internal Socket? Peer;
         long since = Busy;
@@ -42,14 +41,11 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         {
             // If the watcher won it now owns the old source, even if it
             // hasn't called Cancel yet. Never pass that token to a later read.
-            // #145. A positive read returns to Busy. A cancelled idle
-            // read holds its selection through teardown until Release.
-            if (Interlocked.Exchange(ref since, closing ? Retiring : Busy) == Retiring) pending = null;
+            if (Interlocked.Exchange(ref since, Busy) == Retiring) pending = null;
         }
 
         internal void Release()
         {
-            closing = false;
             Resume();
             pending?.Dispose();
             pending = null;
@@ -82,7 +78,6 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         // Otherwise a split request could lose its suffix and get a 400.
         internal void EndIdleRead()
         {
-            closing = true;
             try { Peer?.Shutdown(SocketShutdown.Receive); }
             catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { }
         }

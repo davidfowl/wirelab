@@ -56,7 +56,7 @@ CONTROLS = (
      "{ slots[oldest[i].Index].Close(oldest[i].Since); count--; }", "readable candidate blocked idle peer"),
     ("IdleSlots.cs", "if (since == Slot.Retiring) return;", "",
      "repeated selection during reads: 30 retired, expected 16"),
-    ("IdleSlots.cs", "closing = true;", "closing = false;",
+    ("Wire.cs", "            waiting = null;", "",
      "repeated selection during drain: 30 retired, expected 16"),
     ("Server.cs", "deadline.CancelAfter(settings.ShutdownTimeout);",
      "deadline.CancelAfter(settings.ShutdownTimeout + TimeSpan.FromMilliseconds(1));",

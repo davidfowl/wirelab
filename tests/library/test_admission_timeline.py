@@ -31,6 +31,17 @@ trace 20 replied 7 9000"""))
         later = Event(15, "queued", -1, 0)
         self.assertEqual(correlate(self.client, [later, *self.rows]), correlate(self.client, self.rows))
 
+    def test_delayed_release_holds_one_batch(self):
+        # 16 distinct selections, then a second scan before any release.
+        rows = [r for r in self.rows if r.name != "release" or r.slot == 7]
+        rows += [Event(13, "retire", n, 8000 + n) for n in range(1, 16) if n != 7]
+        rows += [Event(14, "queued", -1, 0), Event(15, "second_scan", -1, 0)]
+        held = correlate(self.client, reversed(rows))
+        self.assertEqual((held["retired"], held["second_scan"]), (16, 15))
+        for extra in [Event(15, "retire", 16, 8016), Event(14, "release", 0, 8000)]:
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "first batch"):
+                correlate(self.client, [*rows, extra])
+
     def test_only_release_changes(self):
         held = correlate(self.client, self.rows)
         released = correlate(self.client, [Event(14, "release", 7, 8007)

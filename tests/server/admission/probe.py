@@ -42,12 +42,15 @@ def build(work: Path) -> Path:
                 {
                     await AdmissionTrace.BeforeRetirement();
                     CloseLongestIdle();
+                    AdmissionTrace.Scanned();
                 }"""),
     ])
     reply = "if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"
     instrument(library / "Server.cs", [
         ("try { await Serve(accepted); }", "slot.Trace.Accept(accepted);\n                try { await Serve(accepted); }"),
-        ("idle.Release(slot);", "idle.Release(slot);\n                        await slot.Trace.Released();"),
+        ("idle.Release(slot);", """await slot.Trace.BeforeRelease();
+                        idle.Release(slot);
+                        await slot.Trace.Released();"""),
         (reply, 'idleSlot?.Trace.Mark("respond");\n                ' + reply + '\n                idleSlot?.Trace.Mark("replied");'),
     ])
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],

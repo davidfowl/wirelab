@@ -59,6 +59,9 @@ sealed partial class Wire(Stream transport, CancellationToken token,
             // Only idle retirement is EOF. Keep shutdown and header deadline
             // cancellation on the ordinary connection path (#119).
             waiting.EndIdleRead();
+            // #145. Leave the selection visible until Release publishes
+            // a vacancy. A read that returned data still resumes below.
+            waiting = null;
             end = 0;
         }
         finally { waiting?.Resume(); }

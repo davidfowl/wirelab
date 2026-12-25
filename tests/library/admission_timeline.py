@@ -16,7 +16,7 @@ from tests.server.admission.probe import ROOT, build
 LIMIT = int(idle_slots.LIMIT * 1_000_000_000)
 DELAY_MS = LIMIT // 1_000_000 + 250  # Cross the target even if the queue is visible immediately.
 MARKERS = ("queued", "retire", "release", "accept", "respond", "received")
-EXPECTED = {"normal": "onTime", "before": "retire", "after": "accept", "reader": "received"}
+EXPECTED = {"normal": "onTime", "batch": "onTime", "before": "retire", "after": "accept", "reader": "received"}
 
 
 @dataclass(frozen=True, order=True)
@@ -82,6 +82,16 @@ def correlate(client, rows):
     stamps = [start, *(t[k] for k in MARKERS)]
     if stamps != sorted(stamps):
         raise ValueError("inconsistent server order or clock domain")
+    if any(r.name == "second_scan" for r in window):
+        second = one(window, "second_scan")
+        retired = [r for r in window if r.name == "retire"]
+        expected = min(32, max(1, idle_slots.SLOTS["csharp"] // 8))
+        if (len(polls) < 2 or not queued.ns <= retire.ns <= polls[1].ns <= second.ns <= release.ns
+                or any(r.name == "release" and r.ns < second.ns for r in window)
+                or any(not queued.ns <= r.ns <= polls[1].ns for r in retired)
+                or len(retired) != expected or len({r.slot for r in retired}) != expected):
+            raise ValueError("one waiting client must retire only the first batch before release")
+        t.update(second_scan=second.ns, retired=len(retired))
     if old_polls:
         t["last_empty_poll"] = old_polls[-1]
     # A client may finish before the server's write continuation runs.
@@ -110,16 +120,20 @@ def run(app, case, folder, work):
         summary.write_text(json.dumps(client) + "\n")
 
     t = correlate(client, events(log.read_text()))
+    if case == "batch" and "second_scan" not in t:
+        raise AssertionError("missing second watcher scan")
     cut = classify(t)
     summary.write_text(json.dumps(dict(t, pending=cut, limit=LIMIT)) + "\n")
     offsets = " ".join(f"{k}={(t[k]-t['start'])/1e6:.3f}" for k in MARKERS)
     print(f"{case} slot {t['slot']} port {t['port']} ms {offsets} pending={cut}", flush=True)
-    if case == "normal" and miss is not None:
+    if case == "batch":
+        print(f"one waiter, {t['retired']} retirements, second scan at {(t['second_scan']-t['start'])/1e6:.3f} ms")
+    if EXPECTED[case] == "onTime" and miss is not None:
         # Stop at the first real miss. Verify the evidence without starting
         # another process or confusing the failed run with a passing control.
         prove(work, [t])
         raise miss
-    if cut != EXPECTED[case] or (miss is None) != (case == "normal"):
+    if cut != EXPECTED[case] or (miss is None) != (EXPECTED[case] == "onTime"):
         raise AssertionError(f"{case}: expected {EXPECTED[case]}, got {cut}") from miss
     if case == "reader" and t.get("replied", t["received"]) > t["start"] + LIMIT:
         raise AssertionError("slow reader control needs a completed server write within budget")
