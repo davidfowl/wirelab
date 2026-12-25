@@ -2565,3 +2565,11 @@ That last one reverses a decision from three entries ago. We had written that a 
 We fixed two of the three gaps the replay found. All three servers now [skip exactly one CRLF](../spec/FRAMING.md#why-skip-exactly-one-empty-line-before-a-request) before a request line, and refuse a repeated `Content-Length` or `Authorization`. The second replay then showed something the first could not. Go refuses `Content-Length: 5,5` and accepts the same length on two lines. nginx refuses the two lines. We had assumed "what nginx and Go do" was one rule. It is two, and we took the stricter half of each.
 
 Blood taught us where a check may live. We put the repeat check in the shared field parser and a counter in the shared request record. A proof that pins the compiled client upload path failed, because that path shares both. The check now sits in the server's own loop with a local counter, and the proof passes unchanged. The full proof script, both server gates and 31 native Rattle checks passed on the result. Seven altered C# servers fail the [framing test](../tests/library/framing_edges.py).
+
+## 237 · 168 survivors, and what they do not mean
+
+We wrote a [tool that breaks the C# server](../evidence/MUTATION.md) one small way at a time and runs the tests. Of 321 faults in the main file, the checks that need no socket caught 138. The simulation alone caught 64 of them, more than any older check.
+
+168 survived. It would be easy to report that as 168 missing tests. It is not. That stage never starts a listener, so every fault in the listener survives it. When we retried the first few with the server gate, most died. Eleven lived. Three of those are real: the gate does not notice a connection that is never registered with the idle watcher, nothing notices `NoDelay` turned off, and no test sends a field name of one letter.
+
+We stopped the second stage early because it held the test ports for hours, and the replay of Go's and nginx's tests was worth more. The count that matters, survivors of every test we have, is still unknown.

@@ -25,6 +25,9 @@ CHANGES = {
         "still open"),
     "serve a body that arrives at its deadline": (SERVER, "static bool WithinBodyBudget(long elapsed, long limit) => elapsed < limit;",
         "static bool WithinBodyBudget(long elapsed, long limit) => elapsed <= limit;", "a body that arrived at its deadline was served"),
+    "report a byte after the end of an upload": ("src/csharp/HttpRequestBody.cs", "        if (IsComplete) return 0;\n",
+        "        if (IsComplete) return 1;\n", "read the wrong bytes"),
+    "never wake a reader that waits for the upload to end": ("src/csharp/HttpRequestBody.cs", "            pending?.TrySetResult();\n", "", "still open eight minutes"),
     "never time a handler": (APPLICATION, "                lifetime.CancelAfter(options.HandlerTimeout);\n", "", "was cancelled after"),
     "never time a write": ("src/csharp/HttpResponseBody.cs", "        lifetime.CancelAfter(limit);\n", "", "a blocked reply was abandoned after"),
     "answer a request line before its fields arrive": (SERVER, "                var line = await RequestLine(true);\n",
@@ -55,6 +58,10 @@ def run(change):
         if done.returncode == 0:
             first = done.stdout
             done = subprocess.run(["dotnet", checks, "schedule", "5000"], text=True, capture_output=True, timeout=120)
+            done.stdout = first + done.stdout
+        if done.returncode == 0:
+            first = done.stdout
+            done = subprocess.run(["dotnet", checks, "stream-schedule", "5000"], text=True, capture_output=True, timeout=120)
             done.stdout = first + done.stdout
     if not edit:
         assert done.returncode == 0, done.stderr

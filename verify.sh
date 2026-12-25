@@ -129,6 +129,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll schedule
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   python -u evidence/check-simulation.py
   python -u evidence/check-request-deadline.py
   python -u evidence/check-read-publication.py
