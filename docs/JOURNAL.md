@@ -2747,3 +2747,19 @@ The same pass settled the empty-label question from the nginx replay. A host nam
 Every server test binds a fixed port, so two agents on one machine could not both run the gates. One session held the ports while the others waited or edited without testing. A [small launcher](../tools/netns.py) now gives a command its own network namespace with only a loopback interface. Each agent's servers then listen on the same port numbers without seeing each other, and eight helpers ran gates at once.
 
 The limit that remains is the processor. Tests that measure time can fail on a loaded machine, so a failed timing test gets one rerun by itself before anyone calls it a bug.
+
+## 261 · Does a reply on connection 129 mean there are too many clients?
+
+Only if the first 128 were still using their slots. [#118](https://github.com/davidfowl/http11/issues/118) reported an extra reply or an unexpected EOF. We reproduced EOF on Blood. The test held only idle peers. Just when it expected silence, the [idle policy](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) allowed retirement. The 16,384 ceiling for C# had caused confusion too. Its default remains 128.
+
+The [new check](../tests/library#independent-connections) separates free slots, idle replacement and uploads waiting for one byte. Each 100 Continue proves an uploader reached HTTP processing. All three listeners served the waiting request after one uploader finished and preserved every other upload. A [temporary C# build](../tests/library/isolation_control.py) with 129 slots sent a complete extra reply. At 054d1ef, challenge118 reproduced that result in a separate checkout and passed three default-capacity trials. They pointed out that evicting an uploader would give the same extra reply. We now require every upload to finish and reuse its socket before crediting the control. The strengthened control passed.
+
+A quarter-second quiet period can miss delayed service. This checks an observable schedule. It cannot reconstruct the instant a worker claimed a slot or qualify busy-client progress under load.
+
+The server-only suite passed Blood and native Rattle. [C# shutdown](https://github.com/davidfowl/http11/issues/128) took 2,221.9 ms with a 2,000 ms allowance on the first run. All 24 shutdown schedules passed on the isolated C# repeat. The first miss remains open.
+
+## 262 · Which files belong in a reproducible build?
+
+An isolated copy of the Blood package compiled, but lint lost sight of its callers. Copying the package into a one-member workspace still reported nine unwired exports. Keeping the [listener checks](../tests/library/blood) as a second member cleared every warning without changing the library or suppressing lint.
+
+At bdd0c59, blood122 ran [all five build histories](../evidence/check-blood-order.py) with the same callers in fresh workspaces. All three lint runs passed. All five executables were 564,904 bytes with SHA-256 `7c9f3b70e3bc10064c85f4d10cc8a47c7ca5d1195f4b69a1e1e125ad4cc0c9de`. This records one toolchain and source revision. The earlier observations of different hashes still stand for those earlier builds.
