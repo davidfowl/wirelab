@@ -14,6 +14,10 @@ public sealed record ServerOptions
     /// Each slot awaits accept or serves one connection asynchronously.
     /// Choose 1 through 16,384 within the host's socket and memory limits.
     public int MaxConnections { get; init; } = 128;
+    /// <summary>Maximum live TCP connections per IPv4 address or IPv6 /64 on
+    /// this listener. Zero disables the limit. Proxies share their own address.
+    /// For ServeConnectionAsync the host owns admission.</summary>
+    public int MaxConnectionsPerAddress { get; init; }
     // Preserve the original option for callers that set an explicit bound.
     public int Workers { get => MaxConnections; init => MaxConnections = value; }
     public int Backlog { get; init; } = 128;
@@ -78,6 +82,7 @@ public sealed record ServerOptions
         }
         ArgumentNullException.ThrowIfNull(TimeProvider);
         if (MaxConnections is < 1 or > 16_384) throw new ArgumentOutOfRangeException(nameof(MaxConnections));
+        if (MaxConnectionsPerAddress < 0) throw new ArgumentOutOfRangeException(nameof(MaxConnectionsPerAddress));
         if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
         if (BodyBudget is { } budget)
         {
