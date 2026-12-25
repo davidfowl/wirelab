@@ -108,6 +108,9 @@ impl Write for Buffered<'_> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        // One flush per completed response. Writing individual chunks
+        // must not force a flush for every part.
+        assert!(self.visible.borrow().is_empty() && !self.pending.is_empty());
         self.visible.borrow_mut().extend_from_slice(&self.pending);
         self.pending.clear();
         Ok(())
@@ -141,6 +144,27 @@ fn buffered_writes() -> io::Result<()> {
     assert!(result.is_some());
     assert!(visible.borrow().ends_with(b"Connection: close\r\nContent-Length: 1\r\n\r\ne"));
     visible.borrow_mut().clear();
+    // Streaming dispatch consumes its own upload. Require a flushed grant
+    // before the first read, and one final flush across both output chunks.
+    let upload = [
+        ("", "POST / HTTP/1.1\r\nHost: test\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\n\r\n"),
+        ("HTTP/1.1 100 Continue\r\n\r\n", "1\r\na\r\n0\r\n\r\n"),
+    ];
+    let peer = Buffered { steps: &upload, pending: Vec::new(), visible: &visible };
+    let result = server.serve_transport_streaming(peer, |_, input| {
+        let mut byte = [0];
+        input.read_exact(&mut byte).unwrap();
+        assert_eq!(&byte, b"a");
+        input.drain().unwrap();
+        Response::stream(200, None, |output| {
+            output.write(b"b")?;
+            output.write(b"c")
+        })
+    });
+    assert!(result.is_some());
+    assert!(visible.borrow().ends_with(b"1\r\nb\r\n1\r\nc\r\n0\r\n\r\n"));
+    visible.borrow_mut().clear();
+
     let bad = Buffered { steps: &[("", "GET / HTTP/1.1\r\n\r\n")], pending: Vec::new(), visible: &visible };
     assert!(server.serve_transport(bad, |_| panic!("missing Host")).is_some());
     assert!(visible.borrow().starts_with(b"HTTP/1.1 400 "));
