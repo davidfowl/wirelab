@@ -8,7 +8,8 @@ using System.Threading.Tasks;
 
 // One instance owns the unread bytes on a connection. Stop at the first
 // complete line so the next parser can consume any buffered suffix.
-sealed partial class Wire(Stream transport, CancellationToken token) : IDisposable
+sealed partial class Wire(Stream transport, CancellationToken token,
+    Http11.ServerOptions? settings = null, CancellationToken stopping = default) : IDisposable
 {
     const int Limit = Http11.Limits.BodyBytes;
     // Only the connection owns these buffers. Handler-visible bodies must
