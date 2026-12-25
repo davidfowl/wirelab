@@ -43,6 +43,7 @@ bash evidence/check-ranges.sh
 bash evidence/check-port.sh
 python evidence/case_index.py --check
 python -u evidence/cve_matrix.py --check
+python -u evidence/check-rfc9112.py
 python evidence/check-switch-screen.py
 python tools/generate.py
 bash verification/prove.sh
@@ -263,6 +264,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.framing_edges
   python -u -m tests.library.cve_public
   python -u -m tests.library.legacy
+  python -u -m tests.library.rfc9112
   python -u -m tests.library.response_injection
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py

@@ -63,6 +63,8 @@ No. A registered name with a leading dot or two dots in a row gets 400, in the `
 
 [RFC 3986 §3.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2) allows empty labels. nginx refuses [two dots in a row](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2386-L2391), and a host that is empty once a trailing dot is removed, because a host name often becomes part of a file path or a lookup key. It accepts a single leading dot. We have no old clients to keep working, so we refuse that too. Go checks only the characters. The [public test](../tests/library/framing_edges.py) pins nine refused and four accepted forms on all three servers. IP literals in brackets are not names and are unaffected.
 
+An empty `Host` field gets 400 too. [RFC 9112 §3.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2) asks a client to send one when the target URI has no authority. An `http` or `https` URI always has a host, so no request to these servers can need it.
+
 ## What the comparison sources taught us
 
 Paths use the revisions in [sources.lock](../evidence/sources.lock).
