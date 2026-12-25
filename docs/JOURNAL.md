@@ -2066,3 +2066,11 @@ No. We [followed the clock result](../evidence/REFILL.md) through the native ser
 For both compiled readers, the return decision after a modeled successful refill agrees with [the independent clock](../lean/PhaseClock.lean) for any number of gaps adding up to the observed elapsed time. We still trust the extraction and the clock. The result covers the return tag and timeout flag. We kept the handler tests to observe the actual bytes.
 
 During independent replay at [1a7c05f](https://github.com/davidfowl/http11/commit/1a7c05f), reviewer `boundary_checks` spotted an equivalent change in our arithmetic control. Subtracting at equality gives zero either way. We reversed the comparison instead. Rejecting an unfamiliar instruction alone tells us only that it fell outside the decoder's vocabulary.
+
+## 174 · How many times did we check the clock for nine reads?
+
+It depends on whose reads we count. The transport served the same 64 KiB POST in nine reads every time. With an 8 KiB destination the C# handler got data nine times. With a 256-byte destination it got data 257 times. The server checked elapsed time **20 times in one case and 516 times in the other**. It checked twice per data read even when the next bytes were already in memory.
+
+We [compared both widths inside each process](../bench/csharp/request_cost/pulls/README.md) so a fixed cost per connection would cancel. The deadline change added a median 74.8 ns of CPU per additional data read under default tiering and 100.3 ns with tiering off. All 16 groups showed an increase. Fourteen exceeded both gaps between repeat launches. Managed allocation stayed flat as reads got smaller.
+
+That gives us a place to look for [an optimization](https://github.com/davidfowl/http11/issues/33). It still leaves the cost of each clock sample unknown. [Entry 173](#173--is-it-enough-to-find-both-clock-calls) shows why reusing the answer from before a wait can change the bytes a handler sees.
