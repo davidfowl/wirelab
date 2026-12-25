@@ -21,6 +21,8 @@ def series():
                            client_cpu_ns=2000000, client_wait_ns=1000000, allocated_bytes=8192,
                            peak_rss_bytes=2**24, p50_ns=1000, p99_ns=2500, worker_wait_ns=None,
                            throttled_ns=0, meter_sha="1"*64, store_sha="2"*64, request_sha="3"*64,
+                           meter=dict(start_ns=0, end_ns=20000000, worker_wait_ns=None,
+                                      allocated_bytes=8192, peak_rss_bytes=2**24),
                            library_sha=("4" if side == "before" else "5")*64)
 
 
@@ -34,6 +36,26 @@ def slow(rows, tier, cpu, wall):
 class Report(TestCase):
     def setUp(self):
         self.rows = list(series())
+
+    def test_counter_and_binary_identity(self):
+        manifest = {"sha256": {r["build"]: {"Store.dll": r["store_sha"], "Http11.dll": r["library_sha"]}
+                               for r in self.rows}}
+        report.samples(self.rows, manifest)
+        manifest["sha256"]["before"]["Http11.dll"] = "9" * 64
+        with self.assertRaises(ValueError):
+            report.samples(self.rows, manifest)
+        for field in ("allocated_bytes", "worker_wait_ns", "peak_rss_bytes", "end_ns"):
+            rows = list(series())
+            rows[2]["meter"][field] = 1
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                report.samples(rows)
+
+    def test_impossible_duration(self):
+        for change in (dict(wall_ns=1), dict(p99_ns=8192001), dict(meter=None)):
+            rows = list(series())
+            rows[0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                report.samples(rows)
 
     def test_order_and_count(self):
         r = self.rows
@@ -84,7 +106,7 @@ class Report(TestCase):
                                   capture_output=True, text=True, timeout=10)
 
     def test_cli_preserves_both_tiers_and_missing_waits(self):
-        self.rows[0]["worker_wait_ns"] = 3000000
+        self.rows[0]["worker_wait_ns"] = self.rows[0]["meter"]["worker_wait_ns"] = 3000000
         result = self.cli()
         self.assertEqual(result.returncode, 0, result.stderr)
         for text in ("1.000 us/req", "2.00 B/req", "500000.0 req/s", "p99 2.500 us",

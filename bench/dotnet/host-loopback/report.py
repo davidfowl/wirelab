@@ -19,7 +19,7 @@ def schedule():
                 yield tier, pair, build
 
 
-def samples(rows):
+def samples(rows, manifest=None):
     data = {}
     environment = set()
     libraries = {}
@@ -43,6 +43,21 @@ def samples(rows):
         if min(row[k] for k in ("cpu_ns", "wall_ns", "client_cpu_ns", "peak_rss_bytes",
                                 "p50_ns")) == 0 or row["p99_ns"] < row["p50_ns"]:
             raise ValueError(f"invalid timings or memory in {key}")
+        if row["p99_ns"] > row["wall_ns"]:
+            raise ValueError(f"response longer than the entire measurement in {key}")
+        meter = row.get("meter")
+        if not isinstance(meter, dict) or any(
+            field not in meter or meter[field] != row[field]
+            for field in ("worker_wait_ns", "allocated_bytes", "peak_rss_bytes")
+        ):
+            raise ValueError(f"inconsistent server counters in {key}")
+        if (not all(type(meter.get(k)) is int for k in ("start_ns", "end_ns"))
+                or meter["end_ns"] - meter["start_ns"] < row["wall_ns"]):
+            raise ValueError(f"meter interval too short in {key}")
+        if manifest is not None:
+            hashes = manifest["sha256"][row["build"]]
+            if (hashes["Http11.dll"] != row["library_sha"] or hashes["Store.dll"] != row["store_sha"]):
+                raise ValueError(f"deployment differs from manifest in {key}")
         placement = row["server_cpu"], row["client_cpu"]
         if placement[0] == placement[1]:
             raise ValueError(f"shared CPU in {key}")
@@ -90,9 +105,9 @@ def summary(data, tier, build):
           f"throttled {mid('throttled_ns', 1e6):.3f} ms ({sum(r['throttled_ns'] > 0 for r in rows)}/8 affected)")
 
 
-def main(path):
+def main(path, manifest=None):
     with path.open() as source:
-        data = samples(json.loads(line) for line in source)
+        data = samples((json.loads(line) for line in source), manifest)
     flagged = []
     for tier in TIERS:
         print(f"{tier} tiering, medians of eight launches per build")
@@ -101,6 +116,9 @@ def main(path):
         cpu, wall, losses, alert = compare(data, tier)
         print(f"  median paired change  CPU {float(cpu):+.3f}%, elapsed {float(wall):+.3f}%, "
               f"both slower in {losses}/8 pairs")
+        tails = [100 * (data[tier, pair, "after"]["p99_ns"] / data[tier, pair, "before"]["p99_ns"] - 1)
+                 for pair in PAIRS]
+        print(f"  median paired p99 change {median(tails):+.1f}%, higher in {sum(t > 0 for t in tails)}/8 pairs")
         if alert:
             flagged.append(tier)
     if flagged:
@@ -110,8 +128,9 @@ def main(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
+    parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
     try:
-        main(args.path)
-    except (ValueError, OSError) as error:
+        main(args.path, json.loads(args.manifest.read_text()) if args.manifest else None)
+    except (ValueError, KeyError, TypeError, OSError) as error:
         parser.error(str(error))
