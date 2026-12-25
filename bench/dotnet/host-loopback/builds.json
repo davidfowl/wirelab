@@ -1,0 +1,26 @@
+{
+  "store": "7331e8afd9a9faf020977e3ebae7fc5aa6798b02",
+  "libraries": {
+    "before": "a506c3fa90d9da128d8c1e2be594793c60313039",
+    "after": "23b5ceb2446efc3f265bd28923819e21d7a978f4"
+  },
+  "sdk": "11.0.101",
+  "runtimes": [
+    "Microsoft.AspNetCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.AspNetCore.App]",
+    "Microsoft.NETCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.NETCore.App]"
+  ],
+  "sha256": {
+    "before": {
+      "Http11.dll": "c368a5e4049ae3e692104e5b612ae6e14fd776704a42ed19ca9918eb86812bf3",
+      "Store.deps.json": "fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579",
+      "Store.dll": "316ccb37ab2a9f94123b6996a9e3162fb59901b7f552a1b98239decc7d25b201",
+      "Store.runtimeconfig.json": "8c019e2c7c9acc0440d8b263897f7b0079b1c6895307921604be20e732900366"
+    },
+    "after": {
+      "Http11.dll": "8bfb8c76c3075fbe5126eefbbf5a839284694c93a6f964150f2e7995afd698d7",
+      "Store.deps.json": "fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579",
+      "Store.dll": "316ccb37ab2a9f94123b6996a9e3162fb59901b7f552a1b98239decc7d25b201",
+      "Store.runtimeconfig.json": "8c019e2c7c9acc0440d8b263897f7b0079b1c6895307921604be20e732900366"
+    }
+  }
+}
