@@ -48,7 +48,8 @@ For all seven servers, use the pinned comparison sources and run in the same she
 ```sh
 dotnet build comparison/boundary/kestrel -c Release
 go build -o "$out/origin" comparison/boundary/origin.go
-bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$out/nginx"
+git submodule update --init --depth 1 -- comparison/sources/nginx
+bash comparison/boundary/build-nginx.sh comparison/sources/nginx "$out/nginx"
 python -m bench.pressure --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx" > "$out/all.csv"
 python -m bench.pressure --report "$out/all.csv"
 ```

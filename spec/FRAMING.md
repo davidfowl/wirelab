@@ -43,7 +43,7 @@ The last coding is chunked, so the receiver can locate the end. The current serv
 | `chunked, gzip` | No | 400 and close. |
 | `chunked, chunked` | Repeated chunked violates the sender rule | Our receiver rejects and closes. |
 
-[Order and quoting](../evidence/CODINGS.md) · [Kestrel's final-coding test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/MessageBodyTests.cs#L664-L676) · [Direct wire cases](../tests/framing/transfer_checks.py)
+[Order and quoting](../evidence/CODINGS.md) · [Kestrel's final-coding test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L664-L676) · [Direct wire cases](../tests/framing/transfer_checks.py)
 
 ## Step 3 · Select a boundary for an ordinary message
 

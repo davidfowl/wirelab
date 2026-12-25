@@ -242,7 +242,8 @@ Use Linux with Python 3.10 or newer, Git, a C toolchain, PCRE2 development heade
 out=$(mktemp -d)
 dotnet build comparison/boundary/kestrel -c Release
 go build -o "$out/origin" comparison/boundary/origin.go
-bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$out/nginx"
+git submodule update --init --depth 1 -- comparison/sources/nginx
+bash comparison/boundary/build-nginx.sh comparison/sources/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 

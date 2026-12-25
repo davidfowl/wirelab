@@ -158,7 +158,8 @@ python conformance/window.py --endings -- dotnet tests/library/csharp/bin/Releas
 python conformance/window.py --endings -- tests/library/blood/checks --window
 python conformance/window.py --endings -- src/rattle/bazel-bin/handler_checks --window
 python evidence/check-client-boundary.py
-python comparison/eof/run.py ../comparisons/h11
+git submodule update --init --depth 1 -- comparison/sources/h11
+python comparison/eof/run.py comparison/sources/h11
 ```
 
 The [download observer](DOWNLOAD.md) records writes before failure across all three public clients. OS delivery during TCP resets, cross-transport cancellation and proof that each compiled reader reaches exactly the modeled boundary remain open.

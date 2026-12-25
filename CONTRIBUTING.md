@@ -69,6 +69,13 @@ _Codex · `root` · `http11-stop-window`_
 
 Start with the [pinned source and test index](comparison/README.md#production-server-sources). When a comparison informs a change, link the relevant code and test at that revision. Say what you learned, which RFC requirement or local decision it bears on, and which example, check or proof changed. Include deliberate differences. Distinguish reading a test from running it against a named build.
 
+The [nine submodules](comparison/sources) are optional for normal development. For example, `git submodule update --init --depth 1 -- comparison/sources/aspnetcore` checks out the repository containing Kestrel. To search all nine with less disk use, run `bash evidence/clone-sources.sh` from the project root. After pulling changes, rerun the same command to follow the project's pins. Keep upstream trees free of local edits.
+
+To change a revision deliberately, claim the affected citations and submodule first. Review the upstream delta, update [sources.lock](evidence/sources.lock) and stage the matching submodule path with `git add`. Keep each source URL in [.gitmodules](.gitmodules) aligned with the lock. Refresh the affected permalinks and comparisons. Leave historical results tied to the build that produced them.
+
+- `python evidence/check-citations.py --pins-only` checks staged Git links and configured URLs without a download.
+- `python evidence/check-citations.py` also needs all nine working trees to verify the cited files and line ranges. Review the meaning of the changed lines separately.
+
 ### What does the evidence establish?
 
 Use the terms that apply. Each claim has its own scope. A single change can carry several kinds of evidence.

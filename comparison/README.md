@@ -15,7 +15,19 @@ The standalone HTTP/1.1 servers and clients live in [src](../src). This director
 
 ## Production server sources
 
-The links below work without a local checkout. The [source lockfile](../evidence/sources.lock) records the Git revision and paths for each upstream repository. These are comparison sources only. They are optional for building our libraries.
+[Browse all nine submodules](sources) on GitHub. Each entry opens the revision reviewed for this project. A plain clone builds without downloading them.
+
+| Submodule under `comparison/sources/` | Where to look |
+|---|---|
+| `aspnetcore` | Kestrel in `src/Servers/Kestrel` |
+| `nginx` and `nginx-tests` | Server in `src/http` and the separate Perl test suite |
+| `go` | Go's `src/net/http` implementation and tests |
+| `node` and `llhttp` | Node's HTTP library and parallel tests, plus the parser's own repository |
+| `httpd` | Apache HTTP Server in `modules/http` and `server` |
+| `h11` | Python protocol state machine and tests under `h11` |
+| `blood` | Historical `pkg/http` comparison library, separate from the compiler and our server |
+
+### Code and tests to start with
 
 | Server | Code | Tests to start with |
 |---|---|---|
@@ -24,11 +36,22 @@ The links below work without a local checkout. The [source lockfile](../evidence
 | Go | [src/net/http/server.go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go) | [Read deadlines, shutdown and Early Hints](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go) |
 | Node | [lib/internal/http/server.js](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js) | [A timeout in the second pipelined request](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/test/parallel/test-http-server-request-timeout-pipelining.js) |
 
-For local searches, run this from the repository root. It creates or updates sparse checkouts in `../comparisons/` for all entries, including nginx-tests and Node’s llhttp parser. On a shared machine, check for existing work there first. The script changes those checkouts to the locked revisions.
+### Fetch the sources
+
+Run from the repository root. Choose the smallest checkout that answers your question.
 
 ```sh
+# One server and its tests
+git submodule update --init --depth 1 -- comparison/sources/nginx comparison/sources/nginx-tests
+
+# Or all nine, limited to the paths used for comparisons on first checkout
 bash evidence/clone-sources.sh
+python evidence/check-citations.py
 ```
+
+For complete working trees in a fresh clone, use `git submodule update --init --depth 1 -- comparison/sources`. This checks out all files at each pinned revision and can take substantially more disk space. The helper leaves existing full checkouts full. To expand a sparse checkout later, run `git -C comparison/sources/go sparse-checkout disable`.
+
+After pulling, use the same initialization command to update the sources you need. `git submodule status` prefixes an uninitialized path with `-` and a different revision with `+`. The [lockfile](../evidence/sources.lock) lists the sparse paths and revisions. [Pin maintenance](../CONTRIBUTING.md#how-can-i-compare-a-production-server) explains the checks. Older sibling checkouts in `../comparisons/` are left untouched.
 
 For example, [Go's Early Hints test](PARITY.md#a-feature-that-passes-on-the-wire-and-is-missing-from-the-api) inspired a loopback comparison that checks both interim headers and a second request. Seeing the right final response still leaves a question for the application. Could it observe each hint?
 

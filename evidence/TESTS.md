@@ -43,7 +43,9 @@ Run `./verify.sh compat` in the provisioned workspace for the compatibility resu
 ## Auditing the upstream citations
 
 Run `bash evidence/clone-sources.sh` and `python evidence/check-citations.py`
-from the project root. The [lock](sources.lock) also includes h11, the nginx
+from the project root to initialize and check the [submodules](../comparison/sources).
+Use `python evidence/check-citations.py --pins-only` to check the index and
+URLs without fetching any upstream source. The [lock](sources.lock) also includes h11, the nginx
 tests and the historical Blood HTTP library. The comparison clone of Blood
 is separate from the compiler checkout. The [check](citations.log) verifies
 the revision, file and line bounds for pinned GitHub line links in the top

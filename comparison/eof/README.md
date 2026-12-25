@@ -7,7 +7,8 @@
 Use Go 1.27.5 and a trusted local checkout of python-hyper/h11 at db194cfc436a6f803cc5f0640029f5453d025f0e. The source links above identify the review revisions. The replay uses the Go standard library installed with the selected toolchain.
 
 ```sh
-python comparison/eof/run.py ../comparisons/h11 > eof-comparison.json
+git submodule update --init --depth 1 -- comparison/sources/h11
+python comparison/eof/run.py comparison/sources/h11 > eof-comparison.json
 ```
 
 [The driver](run.py) passes every prefix of the six [EOF vectors](../../conformance/cases.json) to [Go](main.go) and h11 in memory. It follows 103 with a final head, counts decoded bytes even on error, checks their prefix, and verifies completion, successful status and body against the portable cases. For complete framed messages it withholds EOF. Go gets a sentinel error if it tries to read beyond the supplied bytes. h11 must reach EndOfMessage before requesting more input.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make a sibling so the pinned toolchain, comparison sources and port locks
+# Make a sibling so the pinned toolchain and port locks
 # resolve to the same locations as in the development tree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,7 +11,7 @@ case "$mode" in
 esac
 target=$(mktemp -d "$root/http11-snapshot.XXXXXXXX")
 echo "$target"
-tar --exclude='.git' --exclude='bin' --exclude='obj' --exclude='.blood' --exclude='__pycache__' \
+tar --exclude='.git' --exclude='./comparison/sources' --exclude='bin' --exclude='obj' --exclude='.blood' --exclude='__pycache__' \
     --exclude='*.olean' --exclude='./dafny/Http.cs' --exclude='./dafny/Http-cs.dtr' \
     --exclude='./lean/frame' --exclude='./lean/Frame.c' --exclude='./comparison/blood-frame/frame' \
     --exclude='./comparison/blood-http/wire' --exclude='./src/blood/wire' \

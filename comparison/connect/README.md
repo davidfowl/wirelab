@@ -8,7 +8,8 @@ Build the [library adapters](../../tests/library) and [examples](../../examples)
 
 ```sh
 work=$(mktemp -d)
-bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$work/nginx"
+git submodule update --init --depth 1 -- comparison/sources/nginx
+bash comparison/boundary/build-nginx.sh comparison/sources/nginx "$work/nginx"
 python -m comparison.connect.run --nginx "$work/nginx/objs/nginx" > "$work/results.csv"
 diff -u comparison/connect/results.csv "$work/results.csv"
 ```
