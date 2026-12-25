@@ -1,0 +1,212 @@
+[
+ {
+  "test": "TestServerConnectionReuse/small body full duplex",
+  "cases": 1,
+  "why": "Same bytes and same expectation as TestServerConnectionReuse/small body. Only the Go handler differs."
+ },
+ {
+  "test": "TestServerConnectionReuse/large body full duplex",
+  "cases": 1,
+  "why": "Same bytes and same expectation as TestServerConnectionReuse/large body. Only the Go handler differs."
+ },
+ {
+  "test": "TestServerConnectionReuse/100-continue unconsumed small body",
+  "cases": 1,
+  "why": "Go skips this case itself (go.dev/issue/75933)."
+ },
+ {
+  "test": "TestServerConnectionReuse/small wrapped body",
+  "cases": 1,
+  "why": "Same bytes and same expectation as TestServerConnectionReuse/small body. Only the Go handler differs."
+ },
+ {
+  "test": "TestServerConnectionReuse/large wrapped body",
+  "cases": 1,
+  "why": "Same bytes and same expectation as TestServerConnectionReuse/large body. Only the Go handler differs."
+ },
+ {
+  "test": "TestServerValidatesHostHeader/HTTP/1.1 'Host: 1.2.3.4\\\\r\\\\n'",
+  "cases": 1,
+  "why": "The table lists this row twice."
+ },
+ {
+  "test": "TestServerValidatesHostHeader/PRI * HTTP/2.0 ''",
+  "cases": 1,
+  "why": "The HTTP/2 connection preface. Not an HTTP/1.1 case."
+ },
+ {
+  "test": "TestHandlersCanSetConnectionClose11",
+  "cases": 1,
+  "why": "The handler sets Connection: close. Our example handlers do not."
+ },
+ {
+  "test": "TestHandlersCanSetConnectionClose10",
+  "cases": 1,
+  "why": "The handler sets Connection: close. Our example handlers do not."
+ },
+ {
+  "test": "TestHTTP2UpgradeClosesConnection",
+  "cases": 1,
+  "why": "The HTTP/2 connection preface."
+ },
+ {
+  "test": "TestHTTP10KeepAlive204Response",
+  "cases": 1,
+  "why": "Needs a handler that answers 204."
+ },
+ {
+  "test": "TestHTTP11KeepAlive204Response",
+  "cases": 1,
+  "why": "Needs a handler that answers 204."
+ },
+ {
+  "test": "TestHTTP10KeepAlive304Response",
+  "cases": 1,
+  "why": "Needs a handler that answers 304."
+ },
+ {
+  "test": "TestOptionsHandler",
+  "cases": 1,
+  "why": "Checks what the handler sees. Nothing is asserted on the wire."
+ },
+ {
+  "test": "TestIssue13893_Expect100",
+  "cases": 1,
+  "why": "Checks that the handler sees the Expect field. Nothing on the wire."
+ },
+ {
+  "test": "TestReadRequest/15 http2 client preface",
+  "cases": 1,
+  "why": "The HTTP/2 connection preface."
+ },
+ {
+  "test": "TestReadRequestErrors/2",
+  "cases": 1,
+  "why": "Empty input. There is no request to send."
+ },
+ {
+  "test": "TestParseHexUint/ffffffffffffffff and 0 to 1234",
+  "cases": 1236,
+  "why": "A chunk of 2^64-1 bytes cannot be sent, and the 1235 small sizes add nothing on the wire."
+ },
+ {
+  "test": "TestHandlerBodyClose",
+  "cases": 8,
+  "why": "Asserts how far Go reads ahead when a handler closes the body. Bodies up to 1 MiB."
+ },
+ {
+  "test": "TestServerUnreadRequestBodyLittle",
+  "cases": 1,
+  "why": "Asserts Go's internal read buffer length."
+ },
+ {
+  "test": "TestServerUnreadRequestBodyLarge",
+  "cases": 1,
+  "why": "A 1 MiB body. TestServerConnectionReuse/large body covers the close."
+ },
+ {
+  "test": "TestHandlerFinishSkipBigContentLengthRead",
+  "cases": 1,
+  "why": "Asserts Go's internal read buffer length."
+ },
+ {
+  "test": "TestRequestBodyTimeoutClosesConnection",
+  "cases": 1,
+  "why": "Needs a 600 ms pause inside the body and a server read timeout."
+ },
+ {
+  "test": "TestRequestLimit",
+  "cases": 1,
+  "why": "The request is built by Go's client, so the bytes are not in the test. TestServerValidatesHeaders has a 431 case."
+ },
+ {
+  "test": "TestContentLengthZero",
+  "cases": 2,
+  "why": "Needs a handler that writes nothing."
+ },
+ {
+  "test": "TestHTTP1ServerIdentityResponse",
+  "cases": 1,
+  "why": "Needs a handler that writes a short body."
+ },
+ {
+  "test": "TestHTTP1ServerSwitchingProtocolsWithoutHijack",
+  "cases": 2,
+  "why": "Needs a handler that answers 101."
+ },
+ {
+  "test": "TestServerCONNECTSuccess and TestServerCONNECTFailure",
+  "cases": 2,
+  "why": "Need a handler that answers CONNECT."
+ },
+ {
+  "test": "TestServerHandlersCanHandleH2PRI",
+  "cases": 1,
+  "why": "The HTTP/2 connection preface."
+ },
+ {
+  "test": "TestServerTimeouts, TestServerIdleTimeout, TestServerCancelsReadHeaderTimeoutWhenIdle and similar",
+  "cases": 6,
+  "why": "Timing and server settings."
+ },
+ {
+  "test": "TestTLSServerRejectHTTPRequests",
+  "cases": 1,
+  "why": "TLS."
+ },
+ {
+  "test": "Hijack, CloseNotifier, ConnState and background read tests",
+  "cases": 9,
+  "why": "Go handler and server API behaviour."
+ },
+ {
+  "test": "TestServerBufferedChunking, TestHeaderToWire, early hints and other rawResponse tests",
+  "cases": 10,
+  "why": "Assert what a Go handler's calls put in the reply."
+ },
+ {
+  "test": "TestServerIdleKeepAlive and TestServerAbortsWriteOnConnReadError",
+  "cases": 3,
+  "why": "Timing and handler context."
+ },
+ {
+  "test": "TestStarRequest",
+  "cases": 1,
+  "why": "The test returns early if the request does not parse, so it asserts nothing."
+ },
+ {
+  "test": "TestParseHTTPVersion",
+  "cases": 17,
+  "why": "Version strings alone, not requests. TestServerValidatesHostHeader has version cases."
+ },
+ {
+  "test": "TestParseContentLength",
+  "cases": 6,
+  "why": "Values alone. TestServerRequestBodyLength sends the same values in requests."
+ },
+ {
+  "test": "TestChunkReaderTooMuchOverhead",
+  "cases": 1,
+  "why": "About 100 MB of chunk extensions."
+ },
+ {
+  "test": "TestChunkReaderByteAtATime",
+  "cases": 1,
+  "why": "A million one-byte chunks."
+ },
+ {
+  "test": "TestChunk, TestChunkReadMultiple, TestChunkReadPartial, TestChunkEndReadError, TestChunkReaderAllocs",
+  "cases": 5,
+  "why": "Reader API behaviour: buffering, partial reads and allocations."
+ },
+ {
+  "test": "TestBodyReadBadTrailer and TestFinalChunkedBodyReadEOF",
+  "cases": 2,
+  "why": "A reader API and a response body."
+ },
+ {
+  "test": "Benchmarks in serve_test.go",
+  "cases": 5,
+  "why": "Not tests. They assert nothing."
+ }
+]

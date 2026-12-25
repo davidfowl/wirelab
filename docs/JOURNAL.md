@@ -2539,3 +2539,9 @@ Our architecture page said we were behind Apache on clients that stall in the mi
 What we lack is slots. With 1,024 of them a slow attack needs few connections. The page now says [stricter on time, behind on capacity](ARCHITECTURE.md#how-does-this-compare-with-the-servers-we-study). The reading also showed a cost we had not written down: our fixed 30 second body limit refuses an honest upload on a slow link, where Apache's rate rule lets it finish. That is [#101](https://github.com/davidfowl/http11/issues/101).
 
 We also timed a client that gets its reply and then says nothing. All three servers closed it at 10.0 seconds.
+
+## 233 · What does Go's test suite ask of a server?
+
+Go's `net/http` tests hold many requests written out byte for byte, with a check on the reply. We read them at the pinned commit and turned them into [202 cases](../comparison/replay/go/cases.json): 133 with Go's exact bytes and 69 adapted, mostly so that our `/echo` handler reads a body that Go's test handler reads at `/`. A [script](../comparison/replay/go/extract.py) takes the bytes from Go's string literals, so nothing was retyped. A [runner](../comparison/replay/README.md) sends each case to one server and marks it agree, differ or unknown.
+
+The replay has not been run yet. The test ports were in use, so we checked only what needs no server: the case file, the reply parser and the send loop over a local socket pair. About a third of the cases come from Go's parser tests, which assert an error but no status, so for those only accept or reject can be compared. [#75](https://github.com/davidfowl/http11/issues/75) stays open until the three servers have been run.
