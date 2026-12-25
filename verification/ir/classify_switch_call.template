@@ -1,60 +1,59 @@
-bb_24:
-  %r_42.b8 = load i8, ptr %slot_12, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_42 = trunc i8 %r_42.b8 to i1
-  %bz8_44 = zext i1 %r_42 to i8
-  store i8 %bz8_44, ptr %slot_7, align 1
-  %gep_f_45 = getelementptr inbounds i8, ptr %arg_1, i64 544
-  %r_43.b8 = load i8, ptr %gep_f_45, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_43 = trunc i8 %r_43.b8 to i1
-  %r_44.b8 = load i8, ptr %slot_5, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_44 = trunc i8 %r_44.b8 to i1
-  %gep_f_46 = getelementptr inbounds i8, ptr %arg_1, i64 535
-  %r_45.b8 = load i8, ptr %gep_f_46, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_45 = trunc i8 %r_45.b8 to i1
-  %gep_f_47 = getelementptr inbounds i8, ptr %arg_1, i64 536
-  %r_46.b8 = load i8, ptr %gep_f_47, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_46 = trunc i8 %r_46.b8 to i1
-  %r_47.b8 = load i8, ptr %slot_6, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_47 = trunc i8 %r_47.b8 to i1
-  %r_48.b8 = load i8, ptr %slot_2, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_48 = trunc i8 %r_48.b8 to i1
-  %gep_f_48 = getelementptr inbounds i8, ptr %arg_1, i64 537
-  %r_49.b8 = load i8, ptr %gep_f_48, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_49 = trunc i8 %r_49.b8 to i1
-  %r_50.b8 = load i8, ptr %slot_7, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_50 = trunc i8 %r_50.b8 to i1
-  %r_51 = call fastcc i1 @blood$wire_wire.server_handoff_gate$HASH(i1 %r_43, i1 %r_44, i1 %r_45, i1 %r_46, i1 %r_47, i1 %r_48, i1 %r_49, i1 %r_50)
-  %bz8_49 = zext i1 %r_51 to i8
-  store i8 %bz8_49, ptr %slot_8, align 1
-  %gep_f_50 = getelementptr inbounds i8, ptr %arg_1, i64 544
-  %r_52.b8 = load i8, ptr %gep_f_50, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_52 = trunc i8 %r_52.b8 to i1
-  br i1 %r_52, label %bb_26, label %bb_27
-bb_25:
-  br label %bb_30
-bb_26:
-  %r_53.b8 = load i8, ptr %slot_8, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_53 = trunc i8 %r_53.b8 to i1
-  %r_54 = xor i1 %r_53, true
-  br i1 %r_54, label %bb_28, label %bb_29
-bb_27:
-  br label %bb_25
-bb_28:
+bb_50:
+  %r_65.b8 = load i8, ptr %slot_18, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_65 = trunc i8 %r_65.b8 to i1
+  %bz8_54 = zext i1 %r_65 to i8
+  store i8 %bz8_54, ptr %slot_9, align 1
+  %gep_f_55 = getelementptr inbounds i8, ptr %arg_1, i64 544
+  %r_66.b8 = load i8, ptr %gep_f_55, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_66 = trunc i8 %r_66.b8 to i1
+  %r_67.b8 = load i8, ptr %slot_5, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_67 = trunc i8 %r_67.b8 to i1
+  %gep_f_56 = getelementptr inbounds i8, ptr %arg_1, i64 535
+  %r_68.b8 = load i8, ptr %gep_f_56, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_68 = trunc i8 %r_68.b8 to i1
+  %r_69.b8 = load i8, ptr %slot_7, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_69 = trunc i8 %r_69.b8 to i1
+  %r_70.b8 = load i8, ptr %slot_8, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_70 = trunc i8 %r_70.b8 to i1
+  %r_71.b8 = load i8, ptr %slot_2, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_71 = trunc i8 %r_71.b8 to i1
+  %gep_f_57 = getelementptr inbounds i8, ptr %arg_1, i64 537
+  %r_72.b8 = load i8, ptr %gep_f_57, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_72 = trunc i8 %r_72.b8 to i1
+  %r_73.b8 = load i8, ptr %slot_9, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_73 = trunc i8 %r_73.b8 to i1
+  %r_74 = call fastcc i1 @blood$wire_wire.server_handoff_gate$HASH(i1 %r_66, i1 %r_67, i1 %r_68, i1 %r_69, i1 %r_70, i1 %r_71, i1 %r_72, i1 %r_73)
+  %bz8_58 = zext i1 %r_74 to i8
+  store i8 %bz8_58, ptr %slot_10, align 1
+  %gep_f_59 = getelementptr inbounds i8, ptr %arg_1, i64 544
+  %r_75.b8 = load i8, ptr %gep_f_59, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_75 = trunc i8 %r_75.b8 to i1
+  br i1 %r_75, label %bb_52, label %bb_53
+bb_51:
+  br label %bb_56
+bb_52:
+  %r_76.b8 = load i8, ptr %slot_10, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_76 = trunc i8 %r_76.b8 to i1
+  %r_77 = xor i1 %r_76, true
+  br i1 %r_77, label %bb_54, label %bb_55
+bb_53:
+  br label %bb_51
+bb_54:
   ret i16 400
-bb_29:
-  br label %bb_25
-bb_30:
-  %r_57 = select i1 true, i8 0, i8 0
-  %gep_f_51 = getelementptr inbounds i8, ptr %arg_1, i64 544
-  %r_58.b8 = load i8, ptr %gep_f_51, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_58 = trunc i8 %r_58.b8 to i1
-  %r_59 = xor i1 %r_58, true
-  br i1 %r_59, label %bb_32, label %bb_33
-bb_31:
-  br label %bb_36
-bb_32:
-  %r_60.b8 = load i8, ptr %slot_8, align 1, !range !{i8 0, i8 2}, !noundef !{}
-  %r_60 = trunc i8 %r_60.b8 to i1
-  br i1 %r_60, label %bb_34, label %bb_35
-bb_33:
-  br label %bb_31
+bb_55:
+  br label %bb_51
+bb_56:
+  %r_80 = select i1 true, i8 0, i8 0
+  %gep_f_60 = getelementptr inbounds i8, ptr %arg_1, i64 544
+  %r_81.b8 = load i8, ptr %gep_f_60, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_81 = trunc i8 %r_81.b8 to i1
+  %r_82 = xor i1 %r_81, true
+  br i1 %r_82, label %bb_58, label %bb_59
+bb_57:
+  br label %bb_62
+bb_58:
+  %r_83.b8 = load i8, ptr %slot_10, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_83 = trunc i8 %r_83.b8 to i1
+  br i1 %r_83, label %bb_60, label %bb_61
+bb_59:
+  br label %bb_57

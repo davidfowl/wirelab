@@ -177,6 +177,11 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-blood-handoff.py
   python evidence/check-switch-deadline.py
   python evidence/check-blood-server.py
+  (cd tests/server/upgrade/blood && blood check && blood lint && blood build -o upgrade)
+  python -u -m tests.server.upgrade.blood.run tests/server/upgrade/blood/upgrade
+  python -u -m tests.server.upgrade.blood.stop tests/server/upgrade/blood/upgrade
+  python -u -m tests.server.upgrade.blood.proof
+  python -u -m tests.server.upgrade.blood.mutation
   python evidence/check-native-upgrade.py
   python evidence/check-server-handoff.py
   dotnet run --project tests/server/upgrade -c Release

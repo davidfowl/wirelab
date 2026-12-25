@@ -13,7 +13,8 @@ pub struct Request {
     pub headers: Vec<Field> = [],
     pub trailers: Vec<Field> = [],
     pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
-    /// Set only for an eligible GET. The application still chooses whether to switch.
+    /// Selected offer. A streaming handler must finish reading or draining
+    /// the request before accepting the switch.
     pub upgrade_protocol: Option<str> = .None,
 }
 

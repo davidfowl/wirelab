@@ -63,9 +63,9 @@ def check(work):
             code = csharp(assembly, "handoff-ready")
             print(key, hashlib.sha256(assembly.read_bytes()).hexdigest(), "HandoffReady", code.hex())
             print(f"def SwitchBytes.{key} : List Nat := {list(code)}", file=definitions)
-    for module in ("RequestEnd", "RequestEndIL", "UpgradeAfterBody"):
+    for module in ("UpgradeRule", "RequestEnd", "RequestEndIL", "UpgradeAfterBody"):
         shutil.copy(ROOT / "lean" / (module + ".lean"), work)
-    for module in ("RequestEnd", "RequestEndBytes", "RequestEndIL", "SwitchBytes"):
+    for module in ("UpgradeRule", "RequestEnd", "RequestEndBytes", "RequestEndIL", "SwitchBytes"):
         compile_lean(work, module)
     compile_lean(work, "UpgradeAfterBody", "UpgradeAfterBody.linked", "UpgradeAfterBody.suffix",
                  "UpgradeAfterBody.escapes", "UpgradeAfterBody.missingEnd")

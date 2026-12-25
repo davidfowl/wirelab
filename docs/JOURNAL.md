@@ -2355,3 +2355,11 @@ A Blood worker decides alone whether to give up its idle connection. We thought 
 The first worker was already leaving, but its slot was not free yet. The second looked, saw a full listener and someone waiting, and left too. It took eight processes at once to see it again, in 7 of 968 tries. Now a connection on its way out [still counts](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot), and 1,088 tries closed one each.
 
 C# has a single task that chooses, so nobody there can be too polite.
+
+## 209 · What came out of the echo server?
+
+We asked the [Blood handler](../tests/server/upgrade/blood/main.blood) to read three bytes and accept an Upgrade. For Content-Length the next byte belonged to the new protocol. For chunked input the same handler had read the same `abc`, yet HTTP still owned the chunk terminator, zero chunk and trailers.
+
+We [removed the final close check](../tests/server/upgrade/blood/mutation.py) in a temporary build. Both complete uploads worked. Stopping after one byte of the fixed body made the new owner echo `bc`. Stopping after all three chunked data bytes made it echo [the remaining HTTP framing](../spec/HANDOFF.md#does-the-last-data-byte-finish-the-upload-in-blood). Checking the status catches the premature switch. Checking the echo tells us exactly which bytes crossed the boundary.
+
+The .NET and Blood proofs now import [one eligibility rule](../lean/UpgradeRule.lean). C# passes a separate draining flag. Blood folds shutdown into the close decision. The proofs assume the callers do this correctly. We tested that assumption on the Blood listener by asking the handler to stop the server immediately before accepting a fully consumed upload. It closed with 500 and drained. We also checked that a buffered upload remains charged through the owner callback and that the charge is released even if a flush fails.

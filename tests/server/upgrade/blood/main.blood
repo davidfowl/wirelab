@@ -1,0 +1,188 @@
+namespace upgrade
+
+priv struct App {
+    stream: bool,
+    mode: str,
+    grants: u64,
+    chunked: bool,
+    budget: wire.RequestBodyBudget,
+    first: std.sync.Semaphore = std.sync.Semaphore.new(0),
+    owners: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    flushes: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+}
+
+// Every nonempty upload fills the configured capacity or exceeds it.
+// Streaming reserves nothing. A buffered reservation spans the owner too.
+priv fn check_charge(app: App) {
+    let free = if app.stream || app.mode == "zero" { app.budget.capacity() } else { 0 }
+    assert app.budget.available() == free
+}
+
+priv fn policy_denied(mode: str) -> bool {
+    mode == "default" || mode == "method-only" || mode == "body-only" || mode == "lowercase"
+}
+
+priv fn check_methods() fails { std.sys.IoError } {
+    if (try wire.ServerProtocol.new(wire.ServerOptions { upgrade_methods: [] })) is .Ok(_) { assert false }
+    for invalid in ["", "CONNECT", "a b", "é"] {
+        let options = wire.ServerOptions { upgrade_methods: ["GET", invalid.clone()] }
+        if (try wire.ServerProtocol.new(move options)) is .Ok(_) { assert false }
+    }
+    // A maximal token must still leave space for the shortest request line suffix.
+    let token = std.bytes.Bytes.new()
+    for _ in 0..(8192 - b" / HTTP/1.1".len) { token.push_byte(65) }
+    let _ = wire.ServerProtocol.new(wire.ServerOptions { upgrade_methods: [token.to_str_ascii() ?? ""] })?
+    token.push_byte(65)
+    let too_long = wire.ServerOptions { upgrade_methods: [token.to_str_ascii() ?? ""] }
+    if (try wire.ServerProtocol.new(move too_long)) is .Ok(_) { assert false }
+}
+
+priv fn check_trailers(chunked: bool, fields: Vec<wire.Field>) {
+    if !chunked { assert fields.len() == 0; return }
+    assert fields.len() == 1
+    assert std.bytes.eq(fields[0].name.view_of(), b"x-end")
+    assert std.bytes.eq(fields[0].value.view_of(), b"yes")
+}
+
+priv fn check_offer(app: App, req: wire.Request) {
+    check_charge(app)
+    assert app.flushes.load(std.sync.Ordering.SeqCst) == app.grants
+    if app.mode == "zero" || policy_denied(app.mode) {
+        assert req.upgrade_protocol is .None
+    } else {
+        let .Some(protocol) = req.upgrade_protocol else { assert false; return }
+        assert protocol == "chat/Ab"
+    }
+}
+
+priv fn decide(app: App, mut res: wire.Response) {
+    if app.mode == "decline" || policy_denied(app.mode) { res.status = 403 }
+    else { res.accept_upgrade() }
+}
+
+impl wire.Handler for App {
+    fn stream_request(app: App, req: wire.Request) -> bool {
+        app.stream && !std.bytes.eq(req.path.view_of(), b"/next")
+    }
+
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.path.view_of(), b"/next") {
+            assert app.mode == "decline" || policy_denied(app.mode)
+            assert app.budget.available() == app.budget.capacity()
+            res.status = 204
+            return
+        }
+        check_offer(app, req)
+        if app.mode == "zero" { assert req.body.len() == 0 }
+        else { assert std.bytes.eq(req.body.view_of(), b"abc") }
+        check_trailers(app.chunked, req.trailers)
+        decide(app, mut res)
+    }
+
+    fn handle_stream(app: App, req: wire.Request, mut res: wire.Response, length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        check_offer(app, req)
+        assert req.body.len() == 0 && req.trailers.len() == 0
+        if app.mode == "zero" { assert length is .Some(0); res.accept_upgrade(); return }
+        if app.chunked { assert length is .None }
+        else { assert length is .Some(3) }
+        let data = std.bytes.Bytes.new()
+        let .Data(n) = read(mut data, .Read(1)) else { assert false; return }
+        assert n == 1 && std.bytes.eq(data.view_of(), b"a")
+        if app.mode == "held" { app.first.release(1) }
+        if app.mode == "partial" { res.accept_upgrade(); return }
+        // RFC 9112 §§6.3 and 7.1. The last fixed-length octet completes
+        // the request. The same decoded bytes in chunks do not.
+        if app.mode == "last" {
+            while data.len() < 3 {
+                let .Data(count) = read(mut data, .Read(2)) else { assert false; return }
+                assert count > 0
+            }
+            assert std.bytes.eq(data.view_of(), b"abc")
+            res.accept_upgrade()
+            return
+        }
+        match read(mut data, .Drain) {
+            .End(fields) => check_trailers(app.chunked, fields),
+            .Failed => {
+                assert app.mode == "truncated" || app.mode == "quota"
+                assert read(mut data, .Drain) is .Failed
+            },
+            .Data(_) => { assert false },
+        }
+        // Even an explicit accept cannot override a failed body read.
+        decide(app, mut res)
+    }
+
+    fn handoff(app: App, _req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>, write: [u8] -> bool) -> bool {
+        assert app.flushes.load(std.sync.Ordering.SeqCst) == app.grants + 1
+        check_charge(app)
+        let _ = app.owners.fetch_add(1, std.sync.Ordering.SeqCst)
+        let received = std.bytes.Bytes.new()
+        loop {
+            let .Some(count) = read(mut received, 3) else { return false }
+            if count > 3 { return false }
+            if count == 0 { break }
+        }
+        let sent = write(received.view_of())
+        check_charge(app)
+        sent
+    }
+
+    fn ended(app: App, outcome: wire.ExchangeOutcome) {
+        app.metrics.record(outcome)
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "options" { check_methods()?; return 0 }
+        if args.len() == 1 && args[0] == "stop" { return stop_probe()? }
+        if args.len() != 4 { return 2 }
+        let limit: u64 = if args[1] == "quota" { 2 } else { 3 }
+        let app = App {
+            stream: args[0] == "stream", mode: args[1].clone(),
+            grants: if args[2] == "grant" { 1 } else { 0 }, chunked: args[3] == "chunked",
+            budget: wire.RequestBodyBudget.new(limit),
+        }
+        let options = wire.ServerOptions {
+            max_body_bytes: limit,
+            upgrade_protocol: .Some("chat/Ab"), upgrade_methods: ["GET", "POST"], allow_upgrade_with_body: true,
+        }
+        if app.mode == "default" { options = wire.ServerOptions { max_body_bytes: limit, upgrade_protocol: .Some("chat/Ab") } }
+        if app.mode == "method-only" { options.allow_upgrade_with_body = false }
+        if app.mode == "body-only" { options.upgrade_methods = ["GET"] }
+        let server = app.budget.protocol(move options)?
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
+        defer { std.sys.Net.close(move listener) ?? () }
+        let port = std.sys.Net.local_port(listener)?
+        std.sys.Stdio.write_out("$port\n")?
+        let peer = std.sys.Net.accept(listener)?
+        scope {
+            let signal = fork {
+                if app.stream && app.mode == "held" {
+                    app.first.acquire(1)
+                    std.sys.Stdio.write_out("first\n") ?? ()
+                }
+            }
+            let result = try server.serve_connection(move peer, app) {
+                let index = app.flushes.fetch_add(1, std.sync.Ordering.SeqCst)
+                if index < app.grants || app.mode == "fail-switch" { check_charge(app) }
+                !(app.mode == "fail-grant" && index == 0 || app.mode == "fail-switch" && index == app.grants)
+            }
+            std.tasks.Task.join_ok(move signal)
+            if app.budget.available() != app.budget.capacity() { return 1 }
+            if (result is .Err(_)) != (app.mode == "fail-grant" || app.mode == "fail-switch") { return 1 }
+        }
+        let owners = app.owners.load(std.sync.Ordering.SeqCst)
+        let flushes = app.flushes.load(std.sync.Ordering.SeqCst)
+        let completed = app.metrics.count(.Completed)
+        let rejected = app.metrics.count(.Rejected)
+        let failed = app.metrics.count(.ApplicationFailed)
+        let broken = app.metrics.count(.TransportFailed)
+        std.sys.Stdio.write_out("$owners $flushes $completed $rejected $failed $broken\n")?
+        0
+    }
+}

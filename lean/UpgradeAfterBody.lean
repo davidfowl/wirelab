@@ -1,16 +1,9 @@
+import UpgradeRule
 import RequestEndIL
 import SwitchBytes
 
 namespace UpgradeAfterBody
 open SwitchBytes
-
--- RFC 9110 §7.8 and RFC 9112 §6.3. A complete request includes the
--- trailer terminator. The local policy also requires a live connection.
--- A CONNECT must use the tunnel callback. Other methods require a selected
--- offer. This is eligibility before status, envelope, write and flush checks.
-abbrev Eligible (closing complete draining tunnel connect selected : Bool) : Prop :=
-  closing = false ∧ complete = true ∧ draining = false ∧
-  tunnel = connect ∧ (connect = false → selected = true)
 
 -- Decode the entire HandoffReady helper. The normal prefix loads close and
 -- branches to the false return. The altered build omits that instruction pair.
@@ -39,7 +32,7 @@ theorem retirement : RequestEnd.Exact retire := by
 -- on refusal. Buffered dispatch supplies complete=true through its pump.
 theorem linked (closing complete draining tunnel connect selected : Bool) :
     execute ready (retire closing complete) draining tunnel connect selected =
-      some (decide (Eligible closing complete draining tunnel connect selected)) := by
+      some (decide (UpgradeRule.Eligible closing complete draining tunnel connect selected)) := by
   cases closing <;> cases complete <;> cases draining <;> cases tunnel <;>
     cases connect <;> cases selected <;> decide
 

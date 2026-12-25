@@ -142,7 +142,19 @@ pub fn main() -> u8 fails { std.sys.IoError } {
 }
 ```
 
-`ServerOptions` now owns its optional strings and no longer derives `Copy`. CONNECT requires an exact target and Host match, including the configured port. For GET, `upgrade_protocol` on the request is populated only for an eligible offer. Choose whether to accept in `handle`. An acceptance with an incompatible status, body, stream, trailer or reserved field fails before commitment. See the [eligibility and consent rules](../../spec/HANDOFF.md#when-may-a-server-publish-the-channel).
+CONNECT requires an exact target and Host match, including the configured port. By default, setting `upgrade_protocol` allows only GET with no body, transfer coding or expectation. To allow a POST upload too, configure both the method list and the upload policy.
+
+```blood
+let options = wire.ServerOptions {
+    upgrade_protocol: .Some("chat/Ab"),
+    upgrade_methods: ["GET", "POST"],
+    allow_upgrade_with_body: true,
+}
+```
+
+Method names are case-sensitive. The upload policy applies to **every** listed method. To permit uploads only on POST, list only POST or apply a narrower rule in the handler. CONNECT uses `tunnel_authority` separately.
+
+`req.upgrade_protocol` identifies a candidate. The server can call `stream_request` before reserving memory or sending 100. In `handle` the body and trailers are ready. In `handle_stream`, read or drain through `.End` before calling `res.accept_upgrade()`. The last `.Data` completes a fixed-length body but leaves framing unread for chunks. A premature acceptance yields a closing 500. Failed reads keep their HTTP error. A buffered upload remains charged against the server's budget through `handoff`, which can inspect `req.body`. See the [two handler implementations](../../tests/server/upgrade/blood/main.blood) and [eligibility and consent rules](../../spec/HANDOFF.md#when-may-a-server-publish-the-channel).
 
 The [Upgrade reader](handoff.blood) counts empty members across the entire field list. The [counter experiment](../../spec/HANDOFF.md#can-a-proved-helper-get-the-wrong-count) checks selected emitted instructions and shows why a per-line allowance changes the result.
 
