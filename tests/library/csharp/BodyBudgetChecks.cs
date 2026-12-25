@@ -34,7 +34,11 @@ static class BodyBudgetChecks
         await Streaming();
         await Load();
         foreach (var stage in Enum.GetValues<Stage>()) await Overstay(stage);
-        Console.WriteLine("10 shared body budget checks passed.");
+        foreach (var stage in Enum.GetValues<Stage>())
+            foreach (var outcome in new[] { TaskStatus.RanToCompletion, TaskStatus.Faulted, TaskStatus.Canceled })
+                await CancelDuring(stage, outcome);
+        foreach (bool cancel in new[] { false, true }) await PendingWrite(cancel);
+        Console.WriteLine("18 shared body budget checks passed.");
     }
 
     // One peer holds two bytes. The other server must see that charge, and
@@ -216,6 +220,112 @@ static class BodyBudgetChecks
         await Free(name + ", then released", budget);
         using (var other = await server.Send(Three)) await Expect(name + ", then released", other, Grant);
         await server.Stop();
+    }
+
+    static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
+
+    sealed class Upload(bool pauseEnd = false) : TestConnection(
+        "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc"u8.ToArray())
+    {
+        public readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string Reply => Encoding.ASCII.GetString(output.WrittenSpan);
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
+        {
+            if (pauseEnd && bytes.Span.SequenceEqual("0\r\n\r\n"u8))
+            {
+                Writing.SetResult();
+                await Release.Task;
+            }
+            await base.WriteAsync(bytes, token);
+        }
+    }
+
+    static async Task Cancelled(Task serving)
+    {
+        try { await serving.WaitAsync(Limit); }
+        catch (OperationCanceledException) { return; }
+        throw new InvalidDataException("The host cancelled an exchange that reported success");
+    }
+
+    // End the exchange before allowing the application to touch the body again.
+    // Normal return, a late fault and task cancellation all end ownership.
+    static async Task CancelDuring(Stage stage, TaskStatus outcome)
+    {
+        var budget = new RequestBodyBudget(4);
+        using var peer = new Upload();
+        using var stop = new CancellationTokenSource();
+        var respond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new InvalidOperationException("late application failure");
+        string name = $"cancelled {stage}, outcome={outcome}";
+
+        async Task<HttpResponse> Resume(HttpRequest request, CancellationToken token)
+        {
+            await peer.Release.Task;
+            if (!token.IsCancellationRequested || budget.Available != 1 || !request.Body.Span.SequenceEqual("abc"u8))
+                throw new InvalidDataException($"{name}: lost cancellation, reservation or request data");
+            if (outcome == TaskStatus.Faulted) throw failure;
+            if (outcome == TaskStatus.Canceled) token.ThrowIfCancellationRequested();
+            return new HttpResponse(200);
+        }
+
+        Task<HttpResponse> Start(HttpRequest request, CancellationToken token)
+        {
+            var task = Resume(request, token);
+            entered.SetResult(task);
+            return task;
+        }
+
+        // Suspend the handler first. The producer's pending task must take
+        // over from the completed handler when the exchange is cancelled.
+        async ValueTask<HttpResponse> StreamReply(HttpRequest request)
+        {
+            await respond.Task;
+            return HttpResponse.Stream((_, ct) => new ValueTask(Start(request, ct)));
+        }
+
+        var serving = HttpServer.ServeConnectionAsync(peer, Options(budget), (request, token) =>
+            stage == Stage.Handler ? new ValueTask<HttpResponse>(Start(request, token)) : StreamReply(request), stop.Token);
+        if (stage == Stage.Producer) respond.SetResult();
+        var pending = await entered.Task.WaitAsync(Limit);
+        stop.Cancel();
+        await Cancelled(serving);
+        string committed = peer.Reply;
+        if (pending.IsCompleted || budget.Available != 1 ||
+            (stage == Stage.Handler ? committed != "" : !committed.StartsWith(Reply) ||
+                !committed.EndsWith("Transfer-Encoding: chunked\r\n\r\n")))
+            throw new InvalidDataException($"{name}: wrong state at exchange end");
+
+        peer.Release.SetResult();
+        try { await pending.WaitAsync(Limit); }
+        catch (InvalidOperationException error) when (error == failure) { }
+        catch (OperationCanceledException) when (outcome == TaskStatus.Canceled) { }
+        if (pending.Status != outcome) throw new InvalidDataException($"{name}: got {pending.Status}");
+        await Free(name, budget);
+        if (peer.Reply != committed) throw new InvalidDataException($"{name}: wrote after cancellation");
+    }
+
+    // Reverse the order. The producer has returned, but the exchange still
+    // owns the charge until the transport finishes the terminal chunk.
+    static async Task PendingWrite(bool cancel)
+    {
+        var budget = new RequestBodyBudget(4);
+        using var peer = new Upload(pauseEnd: true);
+        using var stop = new CancellationTokenSource();
+        bool produced = false;
+        var response = HttpResponse.Stream((_, _) => { produced = true; return ValueTask.CompletedTask; });
+        var serving = HttpServer.ServeConnectionAsync(peer, Options(budget), (_, _) => ValueTask.FromResult(response), stop.Token);
+        await peer.Writing.Task.WaitAsync(Limit);
+        if (cancel) stop.Cancel();
+        if (!produced || serving.IsCompleted || budget.Available != 1)
+            throw new InvalidDataException("Lost the reservation before the final write completed");
+        peer.Release.SetResult();
+        if (cancel) await Cancelled(serving);
+        else await serving.WaitAsync(Limit);
+        if (budget.Available != 4 || peer.Reply.EndsWith("0\r\n\r\n") == cancel)
+            throw new InvalidDataException("Wrong charge or terminal chunk after transport completion");
     }
 
     static void Validation()

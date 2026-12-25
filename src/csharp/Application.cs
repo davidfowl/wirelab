@@ -51,7 +51,16 @@ sealed partial class Wire
                 phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
                 var operation = handler!(request, token);
-                response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
+                if (operation.IsCompletedSuccessfully) response = operation.Result;
+                else
+                {
+                    var task = operation.AsTask();
+                    // WaitAsync can finish before the handler. Publish the
+                    // original task before cancellation can win that race.
+                    PendingApplication = task;
+                    response = await task.WaitAsync(token);
+                    PendingApplication = null;
+                }
             }
             else
             {
@@ -142,7 +151,7 @@ sealed partial class Wire
             // Only normal producer completion can authorize the staged zero chunk
             // or a successor. RFC 9112 §§7.1, 8 and 9.3.
             var body = new HttpResponseBody(transport, deadline, streaming.ContentLength, chunked);
-            await body.ProduceAsync(streaming.Producer!);
+            await body.ProduceAsync(streaming.Producer!, this);
         }
         if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);
         if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);

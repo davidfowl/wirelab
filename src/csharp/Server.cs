@@ -561,7 +561,11 @@ sealed partial class Wire
                 if (!committed) await Write(Start(ex is Rejection r ? r.Status : 400, true) + "Content-Length: 0\r\n\r\n");
                 return;
             }
-            finally { reservation.Dispose(); }
+            finally
+            {
+                reservation.Release(PendingApplication);
+                PendingApplication = null;
+            }
         }
     }
 }

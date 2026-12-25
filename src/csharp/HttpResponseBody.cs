@@ -144,7 +144,7 @@ public sealed class HttpResponseBody
         }
     }
 
-    internal async ValueTask ProduceAsync(AsyncResponseBodyWriter produce)
+    internal async ValueTask ProduceAsync(AsyncResponseBodyWriter produce, Wire wire)
     {
         try
         {
@@ -152,7 +152,15 @@ public sealed class HttpResponseBody
             var token = deadline.Token;
             var operation = produce(this, token);
             if (operation.IsCompletedSuccessfully) operation.GetAwaiter().GetResult();
-            else await operation.AsTask().WaitAsync(token);
+            else
+            {
+                var task = operation.AsTask();
+                // A producer can retain the upload even after its writer
+                // is invalidated. The reservation follows the original task.
+                wire.PendingApplication = task;
+                await task.WaitAsync(token);
+                wire.PendingApplication = null;
+            }
             deadline.Check();
         }
         catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && broken))

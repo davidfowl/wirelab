@@ -38,7 +38,7 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     /// <summary>Optional ordered metadata, sent only when the peer accepts trailers.</summary>
     public List<HttpField> Trailers { get; } = [];
 
-    object? source;
+    readonly object? source;
     readonly int? generatedLength;
     internal AsyncResponseBodyWriter? Producer => source as AsyncResponseBodyWriter;
 
@@ -85,9 +85,6 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
         };
 
     internal bool GeneratesBody => source != null;
-
-    // The application may reuse one response for many requests. Copy it.
-    internal HttpResponse Replace(AsyncResponseBodyWriter producer) => new(this) { source = producer };
 
     internal int Fill(Span<byte> destination)
     {
