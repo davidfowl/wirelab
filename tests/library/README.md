@@ -406,7 +406,9 @@ Six altered builds must each fail with the message their change should cause. Th
 
 Build the Blood test program, then run `python -m tests.library.body_budget`. The [driver](body_budget.py) starts [six servers in one process](blood/body_budget.blood). Four share four bytes and two keep their own. It follows the C# schedules above, and also checks that a streaming body takes no charge. It does not cover a handler that outlives its deadline, because Blood runs the handler on the connection's own worker.
 
-`python evidence/check-blood-body-budget.py` builds six broken versions. Each must fail with the message its change should cause. The driver speaks only HTTP and one stop command, so a Rattle probe can reuse it.
+The load test starts fresh servers with a shared seven-byte budget. One three-byte upload must raise the peak of bytes held by handlers from zero to three. After 400 competing uploads, the reported peak must be between three and seven. The server reserves capacity before a handler receives any bytes, so the driver checks reservations separately.
+
+`python evidence/check-blood-body-budget.py` changes the library six ways and separately makes the probe report a constant zero peak. Each build must fail for the predicted reason. The driver speaks only HTTP and one stop command, so a Rattle probe can reuse it.
 
 ## Late body reads in Blood
 
