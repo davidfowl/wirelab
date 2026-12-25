@@ -1,6 +1,6 @@
 # What changes when we add a proxy?
 
-For listener lifecycle checks, see [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready) and [per-slot recovery](Recovery.tla). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.
+For listener lifecycle checks, see [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready) [per-slot recovery](Recovery.tla) and [listener activation](#who-serves-the-queued-request-during-a-restart). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.
 
 The [close policy model](ClosePolicy.tla) covers a second question. Can enabling compatibility change Upgrade or let a client skip a closing 103? The [experiment](../spec/CONNECT.md#can-a-connect-setting-change-an-upgrade) maps four counterexamples to the same scripted transport used by all three clients. It runs with the portable suite.
 
@@ -579,3 +579,26 @@ Run `python conformance/check.py --tlc ../scratch/tla2tools.jar`. The [configura
 | Return bytes after notifying the host | `AtReport` fails | The reporter sees zero, the next request sees three |
 
 Delete only `AtReport` and the late refund passes all remaining checks. The model and test observe the same sequence at this boundary. Neither establishes that every compiled exception path follows it.
+
+## Who serves the queued request during a restart?
+
+[Activation](Activation.tla) starts after one worker has sent `100 Continue` for a POST. A second client sends a GET on a different connection. The supervisor keeps its listening socket open throughout the change. When the old server stops accepting, it can release its copy and finish the admitted POST independently. The replacement inherits another copy. Only the replacement may dispatch the GET.
+
+The [socket replay](../evidence/check-listener-activation.py) exercises the case in which the GET is already queued. Withhold the POST body, stop admissions on A, start B, receive B's GET reply, then finish the POST on A. Reverse A and B for rollback. Waiting for A to exit before starting B leaves each participant waiting for another. This is a [deployment rule](../spec/ACTIVATION.md), independent of how either server parses requests.
+
+**Bounds and assumptions.** One supervisor, two processes with one slot each, one change in either direction, two valid requests. The GET can also arrive during or after the change. The POST body can arrive any time after stop or wait for the GET outcome. Model steps include both orders of releasing and inheriting descriptors. Closing one copy leaves the underlying socket usable. Stopping admissions is atomic and precedes starting the replacement. The model assumes working peers, sufficient backlog, no timeout and a successful launch. It excludes an accept already in flight at stop, crashes, descriptor numbering, byte segmentation and OS scheduling delays.
+
+The [configuration](Activation.cfg) checks safety, deadlock and eventual completion. Every work step advances a finite phase, so weak fairness of their disjunction excludes indefinite stuttering while work remains. Only a finished run explicitly idles. The pinned TLC run generated 240 states, 112 distinct.
+
+| Change | Counterexample |
+|---|---|
+| Shut down the listening socket when releasing the old copy | `SharedSocket` fails even though the host still holds a descriptor. |
+| Reset the queued peer during release | `PreserveQueue` fails while the POST remains granted and the socket keeps listening. |
+| Abort the admitted POST on release | `KeepGranted` fails. |
+| Let the old worker dispatch the GET after completing the POST | `NoLate` fails before release of the old copy. |
+| Deliver the same GET twice | `Once` fails even with the correct generation. |
+| Start the replacement only after the POST reply | Deadlock with only the host holding the listener, the GET queued and the POST waiting for its body. |
+
+**What can a weaker specification miss?** Counting a reset as a terminal outcome lets the system make progress without serving the queued client. Delete only `PreserveQueue` and the queue reset passes every remaining check in 136 distinct states. A successful restart and an open port alone cannot establish continuity.
+
+Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the repository root. The [portable runner](../conformance/check.py) checks both the queue-loss and deadlock traces. The exported kit includes the model, configuration and controls. The socket replay lives in the project.
