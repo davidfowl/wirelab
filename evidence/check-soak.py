@@ -1,7 +1,8 @@
 """Run the mixed traffic briefly on libraries that leak. Each must be caught.
 
 Eight seconds per busy period, three periods, for the clean build and every
-altered one. The long run is `python -m bench.soak.run`."""
+altered one. Name a server to check only that one. The long run is
+`python -m bench.soak.run`."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,7 +19,7 @@ LEAKED = "    static readonly System.Collections.Generic.List<object> Leaked = n
 # File and its replacements, then the limit each change must miss.
 CHANGES = {
     "C#": {
-        "lose one byte of each charge": ("src/csharp/ServerApplication.cs", [("== 0) budget.Return(bytes);", "== 0) budget.Return(bytes - 1);")],
+        "lose one byte of each charge": ("src/csharp/RequestBodyBudget.cs", [("Interlocked.Add(ref _available, bytes);", "Interlocked.Add(ref _available, bytes - 1);")],
                                          "budget bytes free"),
         "keep every socket open": ("src/csharp/Server.cs", [(SOCKET, "var socket = accepted; lock (Leaked) Leaked.Add(accepted);"), (FIELD, LEAKED)],
                                    "sockets, first quiet count was"),
@@ -53,7 +54,8 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("bin", "obj"))
     shutil.copy(ROOT / "global.json", copy)
     (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "bench/soak/blood"] }\n')
-    for name, changes in CHANGES.items():
+    for name in sys.argv[1:] or CHANGES:
+        changes = CHANGES[name]
         if missed := short(copy, name):
             raise RuntimeError(f"{name}: {missed}")
         print(f"{name}: every limit held", flush=True)
