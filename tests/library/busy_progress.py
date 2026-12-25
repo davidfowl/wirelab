@@ -133,7 +133,7 @@ def observe(trace, rows, failures):
     return results
 
 
-def workload(folder, *, split, hook=None, probe=None, server_cpu=None):
+def workload(folder, *, split, hook=None, probe=None, server_cpu=None, driver=None):
     folder.mkdir()
     trace = dict(mode="busy", split=split, policy="cancel-read")
     if probe:
@@ -159,7 +159,8 @@ def workload(folder, *, split, hook=None, probe=None, server_cpu=None):
                     trace["metrics"] = metrics
                     trace["start_ns"] = time.monotonic_ns()
                     try:
-                        idle_slots.busy(PORT, SLOTS, trace=trace, split=split)
+                        run = driver or idle_slots.busy
+                        run(PORT, SLOTS, trace=trace, split=split)
                     finally:
                         trace["end_ns"] = time.monotonic_ns()
     except (AssertionError, OSError) as error:
