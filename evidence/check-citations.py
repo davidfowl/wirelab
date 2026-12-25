@@ -58,6 +58,21 @@ if args.rattle:
         raise SystemExit(f"Expected Rattle toolchain {rattle_rev}")
     repos["anthropics/rattle"] = args.rattle, rattle_rev
 
+
+def source_lines(path, file):
+    target = path / file
+    if target.is_file():
+        return len(target.read_bytes().splitlines())
+    # A runtime citation can fall outside the HTTP source cone. Only
+    # skip-worktree entries may use the pinned blob, never a local deletion.
+    # A partial clone can fetch that one file on demand.
+    if (not target.exists() and
+            git("config", "--bool", "--default", "false", "core.sparseCheckout", cwd=path) == "true" and
+            git("ls-files", "-t", "--", file, cwd=path) == f"S {file}"):
+        return len(subprocess.check_output(["git", "cat-file", "blob", "HEAD:" + file], cwd=path).splitlines())
+    return 0
+
+
 pattern = re.compile(r"https://github.com/([^/]+/[^/]+)/blob/([0-9a-f]{40})/([^# )]+)#L(\d+)(?:-L(\d+))?")
 counts = Counter()
 errors = []
@@ -76,9 +91,7 @@ for doc in documents:
             errors.append(f"{doc.name} unrecognized upstream pin {match.group()}")
             continue
         path, pin = repos[name]
-        target = path / file
-        if (pin != rev or not target.is_file() or
-                not 1 <= int(start) <= int(end or start) <= len(target.read_bytes().splitlines()) or
+        if (pin != rev or not 1 <= int(start) <= int(end or start) <= source_lines(path, file) or
                 subprocess.run(["git", "diff", "--quiet", "HEAD", "--", file], cwd=path).returncode):
             errors.append(f"{doc.name} {match.group()}")
         counts[name] += 1
