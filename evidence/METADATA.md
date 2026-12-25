@@ -51,3 +51,28 @@ the cap. On success the following pipelined request must still work. On
 failure the staged handler must return 400 and close. The live handler
 after commitment can only abort. [Results](metadata.log) cover [C#](../src/csharp/Server.cs),
 [Blood](../src/blood/server.blood) and [the dialect under rustc](../src/rattle/src/message.rs).
+
+## Does a handler that drains still spend the same budget?
+
+Yes, in the [public server checks](../tests/library/chunk_metadata.py) at [f048c74](https://github.com/davidfowl/http11/commit/f048c74). We checked the same 128 data bytes twice on C#, Blood and native Rattle. The first handler buffers them. The second reads one byte and then asks the server to drain the rest. The peer waits for that first read before it sends the rest. It includes one trailer and a queued GET.
+
+| Framing bytes | Buffered | Read one byte and drain |
+|---:|---|---|
+| 1,048,575 | Exact echo, trailer observed, then GET | One trailer at completion, then GET |
+| 1,048,576 | Same | Same |
+| 1,048,577 | 400 and close, no successor | 400 and close, no completion or successor event |
+
+The [new theorem](../lean/Metadata.lean) `Metadata.exactWithTrailers` allows any list of already classified trailer lines. The final blank line costs two bytes in each limit but occurs once on the wire. Each trailer field and its CRLF count only toward the trailer limit. Arbitrary successor bytes cancel from the length equation. The [controls](check-metadata.sh) separately drop one delimiter charge and omit the blank line from the trailer limit. Both must break verification.
+
+The [C# cursor](../src/csharp/Server.cs) now parses the borrowed bytes before the next refill. The decoded body, line budget and extension table are unchanged. Hex conversion trusts .NET 11's `Utf8Parser`. The parser consumes individual octets, so quoted values can retain non-ASCII bytes. [Hosted checks](../tests/library/csharp/ChunkLineChecks.cs) exercise this on uploads and downloads. The proof assumes the reader found the right lines. It does not verify conversion, table dispatch, buffer lifetime or the compiled caller.
+
+[Allocation and CPU comparison](../bench/csharp/chunk_lines) · [Go and Node case mappings](CVE-TESTS.md)
+
+After building the public examples and the request-body adapters, run from the repository root.
+
+```sh
+source env.sh
+bash evidence/check-metadata.sh
+python -m tests.library.chunk_metadata
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll chunk-line
+```

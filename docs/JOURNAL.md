@@ -2391,3 +2391,9 @@ In [native Rattle](../spec/HANDOFF.md#when-can-native-rattle-send-101) a handler
 Rattle accepted a helper that ignored closure after we removed one clause. Lean showed that the weaker rule permits both outcomes for any missing nonempty suffix. Restoring the clause fixed that ambiguity. The proof still takes the reader's completion signal on trust. The TCP test withholds the last LF to check the caller. An independent replay of the first 8,422 read schedules at 5b644ac prompted a positive custom-method case. The final build passed 9,246.
 
 The [seven-server comparison](../bench/servers) changed another assumption. Blood served more GETs per second than nginx in every four-client trial but spent more CPU per request at the median. A throughput target alone would hide that tradeoff.
+
+## 214 · A byte budget can hide a string per chunk
+
+A [Go and Node issue we track](../evidence/METADATA.md) led to a separate budget for chunk framing. The old .NET 11 implementation passed the boundary tests and still allocated a string for every chunk-size line. Holding the application payload at 128 bytes exposed the cost. Dividing it into 128 chunks added 3,040 managed bytes compared with one chunk. [The new reader](../bench/csharp/chunk_lines) borrows each line until the next refill. The difference fell to zero in four pairs. The processor still has to parse every chunk.
+
+We also changed the experiment. The streaming handler reads one byte, then drains the rest. All three servers accepted the exact limit with a trailer and a queued GET. One extra framing byte gave a closing 400. The [original Lean theorem](../lean/Metadata.lean) used an empty trailer section. The new theorem counts field lines separately and includes the final blank line in both budgets. A control that omitted that second charge failed. Connecting these lengths to the actual readers remains open.

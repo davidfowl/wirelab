@@ -47,6 +47,7 @@ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, wi
         foreach (int width in new[] { 1, 7, 8192 })
         {
             await UploadCheck(chunks, width, 204);
+            await UploadCheck(chunks.Replace("000A", "000a"), width, 204);
             await using var client = new ClientConnection(new TestConnection(Encoding.Latin1.GetBytes(Download + chunks), width), "test");
             var reply = await client.SendAsync(new ClientRequest("GET", "/"));
             Contents(reply.Body, reply.Trailers);
@@ -56,6 +57,6 @@ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, wi
             foreach (string line in new[] { "1000001", "ffffffff", "100000000", new string('F', 8192) })
                 await UploadCheck(line + "\r\n", width, 413);
         }
-        Console.WriteLine("Chunk lines passed 36 uploads and 3 downloads at three read widths.");
+        Console.WriteLine("Chunk lines passed 39 uploads and 3 downloads at three read widths.");
     }
 }
