@@ -38,7 +38,7 @@ A handler can retain `HttpRequest.Body`. [BodyBuffer](../BodyBuffer.cs) stages i
 
 The [stateful example](../../../comparison/boundary/csharp/Program.cs) keeps request data in a concurrent dictionary. Requests on one connection dispatch serially, while separate workers may access the dictionary concurrently. The handler copies the body before retaining it.
 
-Timeouts are independent. The header budget covers the request line and all fields. The body budget includes chunk metadata and trailers. The handler and response writer each get a separate deadline. `DrainTimeout` bounds teardown and `AcceptRetryDelay` sets the pause after a failed accept.
+Timeouts are independent. The header budget covers the request line and all fields. The body budget includes chunk metadata and trailers. The handler and response writer each get a separate deadline. `DrainTimeout` bounds [the wait for late bytes](../../../spec/TEARDOWN.md#why-is-there-no-byte-limit) and `AcceptRetryDelay` sets the pause after a failed accept.
 
 [Application.cs](../Application.cs) validates the complete response head before sending it. A handler exception before commitment produces a 500 and closes the connection if the connection is still active. A failed write ends the exchange. The [response deadline](../../../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) covers the head, producer, body and trailer writes together. A custom stream must honor cancellation and complete outstanding operations before the connection can release their memory.
 

@@ -18,4 +18,3 @@ priv const MAX_TIMEOUT_MS: u64 = 2147483647
 // A single transport operation can transfer at most this many bytes.
 // Line, section and decoded payload limits are independent of read size.
 priv const IO_BLOCK_BYTES: u64 = 8192
-priv const DRAIN_READS: u64 = 8

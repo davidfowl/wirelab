@@ -18,10 +18,10 @@ a socket with unread input can send a reset. The status alone misses this.
 
 Our direct listeners end HTTP processing, shut down the TCP write side,
 then discard late input. Already buffered data is abandoned with the
-session. The discard loop can perform at most eight successful reads of
-up to 8,192 bytes each. A 100 ms budget starts at output shutdown. EOF
-or a socket error ends the loop. These numbers are local choices. A slow
-or prolific peer can outlast them. Handoff traffic stays with its new
+session. A 100 ms budget starts at output shutdown. EOF or a socket
+error ends the loop earlier. Rattle also stops after eight reads of up
+to 8,192 bytes each. These numbers are local choices. A slow peer can
+outlast them. Handoff traffic stays with its new
 owner until that handler finishes. Failed writes or an unsuccessful
 shutdown can still lead to an immediate close.
 
@@ -31,6 +31,28 @@ shutdown can still lead to an immediate close.
   separate discard buffer after normal return. Exceptions may skip staged shutdown.
 * [Rattle library and fixture](../src/rattle/src/phase.rs) share one loop that recomputes the time remaining
   before each read. Kernel timeout rounding and scheduling affect timing.
+
+## Why is there no byte limit?
+
+C# and Blood used to stop after eight reads as well. A client that was
+still sending a refused upload then got a reset, and the reset could
+destroy the 413 before the client read it. Behind Apache up to 22 of 40
+refused uploads arrived as a 502. A longer wait did not help. Without the
+byte limit none of 960 were lost ([#51](https://github.com/davidfowl/http11/issues/51)).
+
+nginx [discards until a time limit](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c)
+and counts no bytes. We read that code and did not run its tests.
+
+A slot is held no longer than before, because a silent client could
+already keep it for the whole wait. A client that keeps sending can make
+the server read for that long. An upload that takes longer than 100 ms to
+arrive can still lose its reply. Raise `DrainTimeout` or `drain_timeout_ms`
+if your clients send large uploads over slow links. Each such client then
+holds its slot for longer.
+
+The [wire test](../tests/library/teardown.py) sends 1 MiB late and requires
+the reply and a clean EOF. It then sends without stopping and requires the
+connection to end. Rattle keeps its limit until we can build it (#13).
 
 ## Why test the public listener separately?
 
@@ -56,7 +78,7 @@ A reset after the discard budget runs out remains possible.
 
 [Lean](../lean/Teardown.lean) models read admissions with elapsed time,
 positive sizes, and EOF. It checks the exact prefix and byte bound for any cutoff and read
-count, then specializes to 65,536 bytes and the default 100 ms. The [negative controls](../evidence/teardown.log) admit a read at
+count. For C# and Blood it shows that time alone decides. For Rattle it specializes to 65,536 bytes and the default 100 ms. The [negative controls](../evidence/teardown.log) admit a read at
 the cutoff or an extra byte per read. Each violates the bound. The
 model assumes correct clock samples. No wall-clock scheduling guarantee
 or proof of TCP behavior follows.

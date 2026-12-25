@@ -95,11 +95,10 @@ sealed partial class Wire
                     try
                     {
                         var window = discard.AsMemory(0, Limits.ReadBufferBytes);
-                        for (int i = 0; i < Limits.DrainReads; i++)
-                        {
-                            closing.Token.ThrowIfCancellationRequested();
-                            if (await socket.ReceiveAsync(window, SocketFlags.None, closing.Token) == 0) break;
-                        }
+                        // Time is the only bound. Stopping after a byte count resets a
+                        // client that is still sending, which can destroy the reply.
+                        do closing.Token.ThrowIfCancellationRequested();
+                        while (await socket.ReceiveAsync(window, SocketFlags.None, closing.Token) != 0);
                     }
                     finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }
                 }

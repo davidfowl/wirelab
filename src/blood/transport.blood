@@ -114,7 +114,9 @@ priv fn finish_output(peer: std.os.Fd, drain_timeout_ms: u64) needs { std.sys.Ne
     std.sys.Net.shutdown_write(peer)?
     let until = deadline(drain_timeout_ms)
     let discard = std.bytes.Bytes.new()
-    for block in 0..DRAIN_READS {
+    // Time is the only bound. Stopping after a byte count resets a client
+    // that is still sending, which can destroy the reply.
+    loop {
         discard.clear()
         if receive(peer, mut discard, until)? == 0 { return }
     }

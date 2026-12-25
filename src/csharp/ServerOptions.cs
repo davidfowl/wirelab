@@ -28,7 +28,8 @@ public sealed record ServerOptions
     public TimeSpan HandoffTimeout { get; init; } = TimeSpan.FromSeconds(5);
     /// One deadline across all connections after a graceful stop.
     public TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(30);
-    /// Per-connection wait for late peer bytes after sending FIN.
+    /// Per-connection wait for late peer bytes after sending FIN. A client
+    /// still sending after this can lose the reply to a reset.
     public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromMilliseconds(100);
     public int MaxBodyBytes { get; init; } = Limits.BodyBytes;
     /// Limit on reserved decoded request bytes for one listener or one
@@ -90,5 +91,4 @@ internal static class Limits
     internal const int LineBytes = 8 * 1024;
     internal const int ChunkOverhead = 1024 * 1024;
     internal const int BodyBytes = 16 * 1024 * 1024;
-    internal const int DrainReads = 8;
 }
