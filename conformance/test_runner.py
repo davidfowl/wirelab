@@ -367,6 +367,26 @@ class ObserverTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     shutdown.body_prefix(io.BytesIO(data), False, b"1")
 
+    def test_shutdown_writer_short_eof(self):
+        with patch.object(shutdown, "LENGTH", 4), patch("shutdown.time.monotonic", side_effect=[10.75, 11.02]):
+            with self.assertRaises(shutdown.ShortWrite) as short:
+                shutdown.read_writer(io.BytesIO(b"33"), 3, False, 10, 1000, .015)
+        self.assertEqual(str(short.exception), "graceful write length expected 4, got 2")
+        case = self.cases["shutdown.mixed.expire"]
+        with patch("shutdown.schedule", side_effect=short.exception):
+            [failure] = shutdown.observe_cases([case], ["host"], 0)
+        self.assertFalse(failure["passed"])
+        self.assertEqual(failure["error"], "writer 3 delivered 2 of 4 bytes, EOF 1020.0 ms since stop "
+                         "(grace 1000 ms, draining at 15.0 ms, resumed at 750.0 ms)")
+        self.assertEqual(failure["writer"], 3)
+        self.assertEqual(failure["received_bytes"], 2)
+        self.assertEqual(failure["eof_ms"], 1020.0)
+
+    def test_shutdown_writer_full_eof(self):
+        with patch.object(shutdown, "LENGTH", 4), patch("shutdown.time.monotonic", side_effect=[10.1, 10.25]):
+            result = shutdown.read_writer(io.BytesIO(b"2222"), 2, False, 10, 1000, .015)
+        self.assertEqual(result, (4, 250.0))
+
     def test_shutdown_writer_events(self):
         with patch.object(shutdown, "control_line", side_effect=[
                 b"interrupted 2", b"interrupted 3", b"interrupted 1"]):
