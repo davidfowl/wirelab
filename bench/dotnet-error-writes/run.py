@@ -32,9 +32,9 @@ def setup(work):
         shutil.copy(HERE / name, bench)
     original = build(bench)
     lib = prepare(work / "utf8", True)
-    private = build(lib)
+    shipped = build(lib)
     apps = {}
-    for key, path in (("stock", original), ("utf8", private)):
+    for key, path in (("stock", original), ("utf8", shipped)):
         app = work / ("run-" + key)
         shutil.copytree(original, app)
         if key == "utf8":
@@ -50,7 +50,7 @@ def invoke(app, *args, **kwargs):
 
 def controls(work, app):
     lib = work / "utf8/src/csharp/Http11"
-    writer = lib / "ErrorWriter.cs"
+    writer = lib.parent / "ResponseBuffer.cs"
     original = writer.read_text()
     for old, new, message in (
         ("Reset();", "", "Incorrect status or Date"),
