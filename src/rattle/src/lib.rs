@@ -685,8 +685,17 @@ impl ServerProtocol {
         for index in 0..self.options.max_requests {
             if let Some(slot) = worker { slot.phase(false)?; }
             let mut head = Phase::new(reader, self.options.header_timeout);
-            if let Some(slot) = idle { head.first_byte(slot); }
-            let first = message::line(&mut head, &mut line, message::LINE_WIRE);
+            // A failed idle read ends this request attempt. In particular,
+            // bytes buffered by a late refill must never reach the parser.
+            let ready = match idle {
+                Some(slot) => head.first_byte(slot),
+                None => Ok(true),
+            };
+            let first = match ready {
+                Ok(true) => message::line(&mut head, &mut line, message::LINE_WIRE),
+                Ok(false) => return Some(()),
+                Err(_) => None,
+            };
             if first == Some(false) { return Some(()); }
             let mut exchange = outcomes::Exchange {
                 observer: if head.saw_byte { self.options.observer.as_deref() } else { None },
