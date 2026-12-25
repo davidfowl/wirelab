@@ -1,0 +1,71 @@
+# Checking one byte at a time
+
+The [prefix search](../../README.md) regressed on short paths and early
+escapes. This [second candidate](../../membership.patch) uses safe
+`ByteSet.contains` to replace the comparisons on each ordinary path or
+query byte. A percent sign still takes the original two-hex-digit branch.
+The authority grammar stays scalar. There is no size cutoff.
+
+Use the [same build and paired methodology](../../README.md#reproduce-on-linux)
+and select the membership patch. The standalone probe now also samples the
+child process's total user plus system CPU from Python's `resource.getrusage`
+before and after each invocation. That measurement includes startup and
+exit. The inner wall clock spans only the repeated calls. Neither measures
+just a single request in isolation.
+
+```sh
+source env.sh
+out=$(mktemp -d)
+python -m bench.blood.scans.build "$out" --variant membership
+python -m bench.blood.scans.check "$out"
+python -m bench.blood.scans.run "$out" --client-cpu 0 --server-cpu 3 > "$out/paired.csv"
+taskset -c 3 python -m bench.blood.scans.probe "$out" > "$out/probe.csv"
+python -m bench.blood.scans.report "$out/paired.csv" "$out/probe.csv"
+```
+
+The [exploratory probe](busy-probe.csv) ran on CPU 1 during compilation
+elsewhere, with elapsed time only. The [second probe](replay-probe.csv)
+ran on CPU 0 while a separate build occupied CPU 3. It recorded lower
+process CPU in 12/12 short, 10/12 long, 12/12 early, 11/12 late and
+10/12 dense pairs. The host run and matching probe below use CPU 3 with
+the same native probe binary.
+
+Both examples passed `blood check`, the bounded scalar comparison and
+32 split-write query cases with a pipelined successor per host. The clean
+build reproduced the exploratory probe byte for byte. Relative to the
+prefix experiment, the baseline hash is unchanged and the candidate
+executable shrank from 530,824 to 529,800 bytes. File size does not
+establish a runtime allocation difference.
+
+```text
+37067fab318f24c715986baf2b7091935992f52b410d26e448de876057c67153  baseline
+4e748dbd59fc8139c42b47433e00d3041a342c51b331fb1b4c5462afca959e69  candidate
+73f4ba2089b7b2429eca8470b41fc44a7a749a8bd7f8c45210d061a596fa218a  probe
+```
+
+## Decision
+
+**Keep this variant experimental.** In the [standalone run](probe.csv),
+the candidate won 59 of 60 process CPU pairs across five inputs. The
+[public host run](paired.csv) won only 32 of 72 CPU pairs. A CPU win
+counts a pair with lower candidate CPU per operation. The two experiments
+answer different questions and the server is what we ship.
+
+Medians below are baseline → membership. Scanner CPU includes its process
+overhead apportioned across the iterations. Host CPU and elapsed values are
+per verified GET. The p99 column is the median of host-run p99s.
+
+| Case | Scanner CPU (ns) | Host CPU (µs) | Lower host CPU | Wall (µs) | p99 (µs) |
+|---|---:|---:|---:|---:|---:|
+| Short | 15.7 → 8.5 | 25.32 → 27.15 | 5/12 | 69.98 → 84.62 | 496 → 556 |
+| Long | 9,708 → 5,481 | 66.49 → 55.88 | 6/12 | 160.75 → 120.89 | 1,998 → 842 |
+| Split | Same input as long | 70.58 → 58.60 | 6/12 | 159.86 → 130.91 | 1,442 → 998 |
+| Early | 10,001 → 5,540 | 65.66 → 76.86 | 5/12 | 157.40 → 209.67 | 1,525 → 1,864 |
+| Late | 9,541 → 5,533 | 73.22 → 80.19 | 7/12 | 161.40 → 160.36 | 1,606 → 1,095 |
+| Dense | 3,644 → 2,576 | 49.53 → 94.38 | 3/12 | 115.88 → 217.25 | 663 → 2,147 |
+
+Median RSS by case stayed between 2,428 and 2,496 KiB. Some other builds
+shared the CPU quota. A seven-nanosecond saving on a short path would be
+small beside a 25-microsecond exchange even if the compiler generated the
+same scan in the host. No causal slowdown or reliable server gain can be
+inferred from these noisy timings. Retain the losses in any follow-up.

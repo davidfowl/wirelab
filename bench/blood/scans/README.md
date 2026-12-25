@@ -3,7 +3,10 @@
 [#141](https://github.com/davidfowl/http11/issues/141) compares the scalar
 [request-target validator](../../../src/blood/target.blood) at
 [df42ae0](https://github.com/davidfowl/http11/commit/df42ae043f71461bfa54ee515af94118739b4809)
-with [one patch](candidate.patch) applied to a temporary workspace.
+with two variants applied to temporary workspaces. This page covers
+[prefix search](candidate.patch). The [membership follow-up](results/membership/README.md)
+compares one ordinary byte at a time, including short-path and early-escape
+controls.
 The public [Blood example](../../../examples/blood) and the repository's
 server sources stay unchanged.
 

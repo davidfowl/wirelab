@@ -21,11 +21,12 @@ def probe(target, scalar, out):
         subprocess.run(["blood", "build", "-o", out / "probe"], cwd=package, check=True)
 
 
-def build(work, out):
+def build(work, out, patch):
     for package in ("src/blood", "examples/blood"):
         (work / package).mkdir(parents=True)
         for src in (ROOT / package).glob("*.blood"):
-            shutil.copyfile(src, work / package / src.name)
+            if src.is_file():
+                shutil.copyfile(src, work / package / src.name)
     (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "examples/blood"] }\n')
     lib = work / "src/blood"
     app = work / "examples/blood"
@@ -35,7 +36,9 @@ def build(work, out):
     scalar = source[start:end].replace("fn component(", "fn scalar_component(", 1)
     for variant in ("baseline", "candidate"):
         if variant == "candidate":
-            subprocess.run(["git", "apply", str(HERE / "candidate.patch")], cwd=work, check=True)
+            subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
+            if (lib / "target.blood").read_text() == source:
+                raise RuntimeError("patch skipped, set TMPDIR outside the repository")
         binary = out / variant
         subprocess.run(["blood", "check"], cwd=app, check=True)
         subprocess.run(["blood", "build", "-o", binary], cwd=app, check=True)
@@ -50,8 +53,10 @@ def build(work, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--variant", choices=("prefix", "membership"), default="prefix")
     args = parser.parse_args()
+    patch = HERE / ("candidate.patch" if args.variant == "prefix" else "membership.patch")
     args.output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as work:
-        target, original = build(Path(work), args.output.resolve())
+        target, original = build(Path(work), args.output.resolve(), patch)
     probe(target, original, args.output.resolve())
