@@ -111,5 +111,6 @@ python evidence/case_index.py --check
 ```
 
 Omit `--replay` for just TLC, the graph comparison and Lean.
-[Run log](after-final.log) · [Source hashes](after-final.inputs) ·
+[Model run under TLC 1.7.4](after-final-tlc.log) · [Its source hashes](after-final-tlc.inputs) ·
+[Earlier run with the server and Go replays](after-final.log) · [Its source hashes](after-final.inputs) ·
 [Walkthrough page 52](../walkthrough.html) · [CVE ledger](CASES.md)

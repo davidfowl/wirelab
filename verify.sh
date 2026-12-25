@@ -121,6 +121,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-request-deadline.py
   python -u evidence/check-response-deadline.py
   tests/library/blood/checks --response-writes
+  python -u evidence/check-late-read.py
   python -u -m tests.library.outcomes
   src/rattle/bazel-bin/handler_checks --server-write-budget
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime

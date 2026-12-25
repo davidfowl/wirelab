@@ -172,8 +172,8 @@ This uses the shipped runtime. The latest main-branch Kestrel tests are
 source references, separate from runtime binaries.
 
 [scripts/setup-toolchains.sh](../scripts/setup-toolchains.sh) installs the pinned Lean,
-Dafny, Bazel and Blood releases and the SDK beside the checkout, checking each download
-against a recorded SHA-256. Install Clang 19, LLD 19 and rustup first. Pass `--rattle` to
+Dafny, Bazel, TLA+ and Blood releases and the SDK beside the checkout, checking each download
+against a recorded SHA-256. Install Clang 19, LLD 19, rustup and Java first. Pass `--rattle` to
 bootstrap the Rattle compiler too and compare it with the [recorded hash](../evidence/rattle-bootstrap.log).
 
 See [env.sh](../env.sh) for workspace-local paths. Versions used here are Lean

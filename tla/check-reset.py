@@ -74,7 +74,7 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O for client assertions")
-    if hashlib.sha256(JAR.read_bytes()).hexdigest() != "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7":
+    if hashlib.sha256(JAR.read_bytes()).hexdigest() != "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88":
         raise RuntimeError("Unexpected TLC jar")
     cuts = check("none")
     check("lastChunk", weak=True)

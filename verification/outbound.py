@@ -124,12 +124,13 @@ def field(modules):
 
 
 def check_call(modules, name, symbol, result, encoder="encode_response"):
-    # Both the live clock and the response-write probe specialize the
-    # encoder through reply_start. Require both and check every IR copy.
+    # The live clock and the clocks of the response-write and late-read
+    # schedules each specialize the encoder through reply_start. Require all
+    # three and check every IR copy.
     pattern = rf"^define [^\n]*@blood\$wire_wire\.({encoder}_[a-f0-9]+)\$"
     specializations = {fn for text in modules.values() for fn in re.findall(pattern, text, re.M)}
-    if len(specializations) != 2:
-        raise ValueError(f"Expected two {encoder} specializations, found {len(specializations)}")
+    if len(specializations) != 3:
+        raise ValueError(f"Expected three {encoder} specializations, found {len(specializations)}")
     call = f"call fastcc {result} @blood$wire_wire.{name}${symbol}("
     for specialization in sorted(specializations):
         _, callers = definitions(modules, specialization)

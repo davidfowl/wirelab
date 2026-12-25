@@ -12,6 +12,11 @@ priv struct Script {
     write_cut: Option<u64> = .None,
     // Report the cut as a kernel timeout, before any deadline of ours.
     host_timeout: bool = false,
+    // Reads past this offset finish late, or wait until the task is cancelled.
+    late_from: Option<u64> = .None,
+    late_ns: u64 = 0,
+    cancel: bool = false,
+    cancelling: bool = false,
     largest_vector_body: u64 = 0,
     flush_ms: u64 = 0,
     writes: std.bytes.Bytes = std.bytes.Bytes.new(),
@@ -22,6 +27,10 @@ priv struct Script {
 
 priv fn sent_bytes(state: std.sync.Shared<std.sync.Mutex<Script>>) -> u64 {
     std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 { s.sent })
+}
+
+priv fn cancelling(state: std.sync.Shared<std.sync.Mutex<Script>>) -> bool {
+    std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool { s.cancelling })
 }
 
 priv fn timed_out(state: std.sync.Shared<std.sync.Mutex<Script>>) -> bool {
@@ -47,8 +56,16 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
             if count == 0 { s.ended = true }
             into.push_bytes(s.input.view_range(s.fetched, s.fetched + count))
             s.fetched += count
+            if count > 0 && s.late_from is .Some(from) && s.fetched > from && s.cancel { s.cancelling = true }
             count
         })
+        if cancelling(state) {
+            // Nothing sets this flag. Wake often, in case cancellation came first.
+            let idle = std.sync.WaitFlag.new()
+            while !std.tasks.scope_cancelled() { let _ = idle.wait_cancel(.Some(1000000)) }
+            // Cleanup may read again with cancellation masked.
+            std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| { s.cancelling = false })
+        }
         if n == 0 && fault { fail std.sys.io_of(std.os.ECONNRESET, "scripted read") }
         n
     }

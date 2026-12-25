@@ -3,7 +3,7 @@ from duplex_bridge import check
 import hashlib,re,shutil,subprocess,tempfile
 root=Path(__file__).resolve().parent
 jar=root.parents[1]/'scratch/tla2tools.jar'
-if hashlib.sha256(jar.read_bytes()).hexdigest()!='b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7':
+if hashlib.sha256(jar.read_bytes()).hexdigest()!='936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88':
     raise RuntimeError('unexpected TLC jar')
 for fault,expect in [('none','No error has been found'),('serial','Deadlock reached'),
                      ('late','Deadlock reached'),('hint','Invariant NoHintStop is violated'),
