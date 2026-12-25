@@ -131,6 +131,21 @@ priv fn Acceptor.release(move listener: Acceptor) needs { std.sys.Net } {
     }
 }
 
+/// Serve a listening, nonblocking socket opened by the host. Move a
+/// dedicated descriptor. The host retains the original and its accept queue.
+pub fn listen_on<H: ?Discard + Handler + std.Shareable>(move fd: std.os.Fd, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
+    budget.listen_on(move fd, options, app)?
+}
+
+pub fn RequestBodyBudget.listen_on<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move fd: std.os.Fd, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = Acceptor.adopt(move fd, options, budget.capacity)?
+    defer { listener.release() }
+    // A nonblocking listener needs the polling path when no peer is ready.
+    let control = Shutdown.new()
+    controlled_workers(listener, options, app, control, budget.free, 0, options.workers.to_u64())
+}
+
 /// One absolute grace interval covers all outstanding transactions. Application
 /// waits must cooperate with task cancellation. See spec/SHUTDOWN.md.
 pub fn listen_gracefully<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
@@ -140,22 +155,58 @@ pub fn listen_gracefully<H: ?Discard + Handler + std.Shareable>(options: ServerO
 
 /// Like wire.listen_gracefully, but charge request bodies to this budget.
 pub fn RequestBodyBudget.listen_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    if !control.once.try_acquire(1) { fail std.sys.io_of(std.os.EINVAL, "") }
-    errdefer { control.failed.notify_all(); control.bound.notify_all(); control.draining.notify_all() }
-    if grace_ms == 0 || grace_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
-    require_threads(options.workers.to_u64())?
-    let fd = bind_listener(options, budget.capacity)?
-    std.sys.Net.set_nonblocking(fd, true) catch {
-        std.sys.IoError { kind, path } => {
-            std.sys.Net.close(move fd) ?? ()
-            fail std.sys.IoError { kind, path }
-        }
-    }
+    serve_gracefully(.None, options, app, control, grace_ms, budget)?
+}
+
+/// Take a separate descriptor for a nonblocking listener. Draining closes
+/// our descriptor without shutting down the host's socket or queued peers.
+pub fn listen_on_gracefully<H: ?Discard + Handler + std.Shareable>(move fd: std.os.Fd, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
+    budget.listen_on_gracefully(move fd, options, app, control, grace_ms)?
+}
+
+pub fn RequestBodyBudget.listen_on_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move fd: std.os.Fd, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    serve_gracefully(.Some(move fd), options, app, control, grace_ms, budget)?
+}
+
+priv fn Acceptor.new(move fd: std.os.Fd, workers: u16) -> Acceptor {
     let slots = Vec.new_linear<HeadWait>()
-    for _ in 0..options.workers.to_u64() {
+    for _ in 0..workers.to_u64() {
         slots.push_linear(HeadWait { stopping: std.sync.WaitFlag.new(), wake: std.sync.Mutex.new<Option<std.sys.Waker>>(.None) })
     }
-    let listener = Acceptor { socket: std.sync.Mutex.new<Option<std.os.Fd>>(.Some(move fd)), slots: move slots }
+    Acceptor { socket: std.sync.Mutex.new<Option<std.os.Fd>>(.Some(move fd)), slots: move slots }
+}
+
+// O_NONBLOCK belongs to the shared open file description. The host
+// sets it once before passing any descriptors. See spec/ACTIVATION.md.
+priv fn Acceptor.adopt(move fd: std.os.Fd, options: ServerOptions, capacity: u64) -> Acceptor needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    errdefer { std.sys.Net.close(move fd) ?? () }
+    require_threads(options.workers.to_u64())?
+    validate_limits(options, capacity)?
+    Acceptor.new(move fd, options.workers)
+}
+
+priv fn prepare_listener(move inherited: Option<std.os.Fd>, options: ServerOptions, capacity: u64, grace_ms: u64) -> Acceptor needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    if grace_ms == 0 || grace_ms > MAX_TIMEOUT_MS {
+        if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+        fail std.sys.io_of(std.os.EINVAL, "")
+    }
+    if move inherited is .Some(fd) { return Acceptor.adopt(move fd, options, capacity)? }
+
+    require_threads(options.workers.to_u64())?
+    let fd = bind_listener(options, capacity)?
+    errdefer { std.sys.Net.close(move fd) ?? () }
+    std.sys.Net.set_nonblocking(fd, true)?
+    Acceptor.new(move fd, options.workers)
+}
+
+priv fn serve_gracefully<H: ?Discard + Handler + std.Shareable>(move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64, budget: view RequestBodyBudget) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    if !control.once.try_acquire(1) {
+        if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+        fail std.sys.io_of(std.os.EINVAL, "")
+    }
+    errdefer { control.failed.notify_all(); control.bound.notify_all(); control.draining.notify_all() }
+    let listener = prepare_listener(move inherited, options, budget.capacity, grace_ms)?
     defer { listener.release() }
     scope {
         let token = std.tasks.scope_token()
