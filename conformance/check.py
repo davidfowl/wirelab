@@ -15,7 +15,7 @@ ROOT = HERE.parent
 MODULES = ("Forward", "Handoff", "Relay", "EchoRelay", "HandoffReads", "Upgrade", "HandoffDecision", "ConnectPolicy", "ServerHandoff",
            "Sections", "RequestLineSplit", "StrictLine", "SectionWire", "FieldWire", "UpgradeFields", "UpgradeMember", "Policy", "Pressure", "Chunks", "ChunkSafety", "Writes", "Trailers", "TrailerPairs", "TrailerBody",
            "InterruptedTrailers", "Outstanding", "PhaseClock", "VectoredWrite", "PipelineWrite", "DelayedDelivery", "Retirement", "SwitchDeadline", "ClientPipeline", "ClientReuse", "ClientBoundary", "ReadEnd", "Download", "ClientWindow", "Duplex", "UploadPolicy",
-           "Expect", "ContinueWait", "SourceRead", "RequestEnd", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown", "ReadShutdown", "ReaderDeadlines", "ReadPublication")
+           "Expect", "ContinueWait", "SourceRead", "RequestEnd", "StreamLength", "StreamCommit", "BodyBudget", "BodyStorage", "Shutdown", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "EarlyHints")
 TLC = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 
@@ -81,7 +81,7 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         if result.returncode or "sorryAx" in result.stdout:
             raise RuntimeError(result.stdout)
-        if name in ("Pressure", "VectoredWrite", "RequestLineSplit", "Forward", "Check", "ConnectPolicy", "EchoRelay", "SwitchDeadline", "Retirement", "DelayedDelivery", "PipelineWrite", "ClientPipeline", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
+        if name in ("Pressure", "VectoredWrite", "RequestLineSplit", "Forward", "Check", "ConnectPolicy", "EchoRelay", "SwitchDeadline", "Retirement", "DelayedDelivery", "PipelineWrite", "ClientPipeline", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "EarlyHints", "ShutdownDecision", "ClientBoundary", "ReadEnd", "Download", "SourceRead", "RequestEnd", "HandoffReads", "UpgradeFields", "UpgradeMember", "UpgradeControl"):
             claims = ("upgradeRoles", "upgradeCombine", "serverHandoff", "clientHandoff", "candidateExact", "candidateCommit", "candidateSegmentation", "candidateFits", "candidateProbes",
                           "clientReady", "clientSuffix", "clientWindow", "clientCursor", "clientLostByte", "uploadStops", "continueStarts",
                           "shutdownLive", "shutdownOther", "pressureProgress", "Pressure.stalled", "Pressure.enabledIff")
@@ -100,6 +100,9 @@ def proofs(work, adapter, client, reuse, upload, gate, pressure, shutdown, actio
                 claims = ("Forward.boundary", "Forward.roundtrip", "Forward.agreement", "Forward.distinct", "Forward.route")
             if name == "ReadShutdown":
                 claims = ("ReadShutdown.permitted", "ReadShutdown.renewed")
+            if name == "EarlyHints":
+                claims = tuple("EarlyHints." + theorem for theorem in
+                               ("interval", "excess", "allowance", "partialStops", "pipeline", "omission"))
             if name == "ReadPublication":
                 claims = tuple("ReadPublication." + theorem for theorem in
                                ("authorization", "copyExact", "published", "rejected", "responseIff",

@@ -1,6 +1,12 @@
 using Http11;
 using System.Net.Sockets;
 
+if (args is ["--early-hints", var hintsPort])
+{
+    await EarlyHintsChecks.Listen(int.Parse(hintsPort));
+    return;
+}
+
 if (args is ["retirement"])
 {
     await RetirementChecks.Check();

@@ -59,6 +59,19 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     public static HttpResponse AcceptUpgrade(ServerHandoffHandler handler) =>
         new(101, null, new Switch(false, handler ?? throw new ArgumentNullException(nameof(handler))));
 
+    internal Func<CancellationToken, ValueTask<HttpResponse>>? AfterHints =>
+        source as Func<CancellationToken, ValueTask<HttpResponse>>;
+
+    /// <summary>Send a 103 with a Link field. The server flushes this head before invoking next.
+    /// Add other Link fields to Headers if needed. Return another hint or a final response from next.
+    /// All hints, continuations and the final response share one write deadline.</summary>
+    public static HttpResponse EarlyHints(string link, Func<CancellationToken, ValueTask<HttpResponse>> next)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(link);
+        ArgumentNullException.ThrowIfNull(next);
+        return new(103, null, next) { Headers = { new("Link", link) } };
+    }
+
     /// <summary>Representation length in bytes, or null for an unknown-length stream.</summary>
     public int? ContentLength => source is null ? Body.Length : generatedLength;
 
