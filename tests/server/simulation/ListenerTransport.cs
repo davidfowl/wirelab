@@ -14,6 +14,23 @@ public sealed class ScriptedSocket : IDisposable
     internal int Attempts, Accepts, Disposals, Retirements, Fin, ReadAttempts;
     internal int Queued => backlog.Count;
 
+    // #121. Bytes can be queued on the socket while the outstanding read
+    // still awaits completion. Deliver exactly those bytes when scheduled.
+    byte[] buffered = [];
+    public int Available => buffered.Length;
+    internal void QueueInput(ReadOnlySpan<byte> bytes)
+    {
+        if (Available != 0) throw new InvalidOperationException("Input already queued");
+        buffered = bytes.ToArray();
+    }
+
+    internal void DeliverInput()
+    {
+        var bytes = buffered;
+        buffered = [];
+        Stream.Feed(bytes);
+    }
+
     // Metadata checked by RequireListener and the accepted socket setup.
     public SocketType SocketType => SocketType.Stream;
     public ProtocolType ProtocolType => ProtocolType.Tcp;

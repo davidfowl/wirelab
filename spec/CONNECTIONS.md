@@ -145,7 +145,7 @@ Our local policy requires **all** five conditions. [The C# read race](#can-a-cli
 2. Another client is in the accept queue.
 3. The connection is waiting for a request and no byte of it has been read.
 4. It has waited at least 100 ms.
-5. It is among the longest waiting eighth, or is the single longest.
+5. Prefer the longest waits. Each scan can retire at most an eighth of the eligible peers, rounded down with a minimum of one when any qualify. C# retains at most 32 candidates and skips a peer if its stamp changed or its socket already reports queued input.
 
 nginx starts before it is completely full. We wait until no slot is left, so a listener that is not full never closes a connection early.
 
@@ -291,7 +291,7 @@ python -m tests.library.busy_timeline --replay ../scratch/busy
 
 Use new capture directories. The five controlled orders cover stale selection, a complete read, a late send, a split GET and deferred cancellation. The full command adds 128 clients attempting 40 follow-ups each. Replay uses saved client JSON and server logs. The full run and its replay both exit nonzero on a busy failure even if Lean verifies the timestamps.
 
-[The busy-client target remains open](https://github.com/davidfowl/http11/issues/121). In one run the client waited 266 ms after the last reply and started sending after the server closed. Protecting a completed read cannot guarantee a reply to a future send. The [admission observer](../tests/library/admission_timeline.py) also saw the same queued client on two polls before accept. It times from the first observation and still requires a unique release and accept on the replacement slot.
+[The busy-client target remains open](https://github.com/davidfowl/http11/issues/4). In one run the client waited 266 ms after the last reply and started sending after the server closed. Protecting a completed read cannot guarantee a reply to a future send. The [admission observer](../tests/library/admission_timeline.py) also saw the same queued client on two polls before accept. It times from the first observation and still requires a unique release and accept on the replacement slot.
 
 ### Does the server keep working when all 128 clients pause?
 
@@ -313,7 +313,7 @@ Here `…` includes the rest of the request through its final CRLF. The extra G 
 | Second | 5,219 / 1 / 28 | 5,248 / 0 / 0 | 5,248 / 0 / 0 | 5,248 / 0 / 0 |
 | Third | 5,228 / 1 / 19 | 5,248 / 0 / 0 | 4,947 / 12 / 289 | 5,248 / 0 / 0 |
 
-The first traced failure began after send shutdown. In the third traced run, nine local sends returned before the server's whole-millisecond scan time. Three more returned before the candidate log. In all twelve cases the worker observed a cancelled read. [#121](https://github.com/davidfowl/http11/issues/121) asks whether the socket already had bytes ready. **The cause of each ordinary DLL miss remains unknown.** A trace from a separate process cannot supply its missing events.
+The first traced failure began after send shutdown. In the third traced run, nine local sends returned before the whole millisecond of the scan began. The preceding listener poll places two more before the scan. One returned later but before the watcher logged its candidate. In all twelve cases the worker observed a cancelled read. [#121](https://github.com/davidfowl/http11/issues/121) tests a socket with a byte already waiting. The earlier trace did not record this fact. **The cause of each ordinary DLL miss remains unknown.** A trace from a separate process cannot supply its missing events.
 
 **What did the pause cost?** The third run used the [ordinary example](../examples/csharp) with a [startup hook](../tests/server/admission/metrics/StartupHook.cs). No HTTP method was instrumented. The hook samples the .NET global work queue with at most one outstanding callback, spaced at least 25 ms apart. Its latency includes dispatch and scheduling. It does not identify the worker that handled any GET.
 
@@ -346,6 +346,32 @@ python -m tests.library.busy_progress --replay ../scratch/progress --active-only
 ```
 
 The full capture and replay exit nonzero on any loss. The last command checks only the two active schedules and the early timer control. A pass there leaves the full verdict unchanged.
+
+### What if a byte is waiting in the socket?
+
+A local send can finish before the watcher scans. That still leaves three different server states.
+
+| Server observation | C# listener action |
+|---|---|
+| No input reported, idle read outstanding | Try to claim the same idle stamp and cancel that read. |
+| Socket reports a byte, worker has yet to receive it | Skip this peer and try the next oldest eligible candidate. |
+| Read already returned a byte, worker has yet to clear the stamp | Preserve that result even if the watcher claimed the stamp. |
+
+The [watcher](../src/csharp/IdleSlots.cs) asks `Socket.Available` only for selected candidates under pressure. The check consumes no bytes. A zero is a snapshot. Input may arrive immediately afterwards or already be in a completing read. That is why the [earlier cancellation rule](#who-can-end-a-pending-read) still matters. Skipping a peer leaves the retirement budget intact. If the oldest 32 candidates all become unavailable, an idle 33rd peer can wait until a later poll.
+
+In the [scripted listener](SIMULATION.md) a read is already pending. At 99 ms we queue `G` without completing that read. At 100 ms the old listener retired the peer. The changed listener leaves it open. With a second idle slot the waiting client gets that slot at the same poll. With one slot it waits until the reader has received the suffix, served the GET and spent another 100 ticks idle.
+
+The [Linux loopback check](../tests/server/admission/ready.py) uses a different ordering. A private build pauses the reader after it publishes its idle stamp but **before** it issues the next receive. A client sends `G` and a second client queues. Only a positive byte count releases the reader on the passing path. After the worker receives that byte, the client sends the suffix. In three runs, both clients got complete replies. The watcher reclaimed the first slot after 195, 196 and 192 fresh ticks.
+
+```sh
+source env.sh
+python -m tests.server.admission.ready
+python tests/server/simulation/listener.py --controls
+```
+
+**Cost and limits.** The measured ordinary example ran the same 128 × 40 follow-ups used above. The active schedule completed all 5,248 incumbent replies. The original writes completed 5,221 with one miss and 26 subsequent requests never attempted. The server used 1.606 and 2.691 CPU seconds respectively, allocating 7,434,720 and 6,283,184 managed bytes. The extra clients waited 1,044.56 and 429.59 ms for complete replies. These are single runs of different workloads. The slot bookkeeping check still measured 208 bytes per first wait and zero over 10,000 warmed uncontested waits.
+
+A separate private run lost nine replies with the original writes. Six attempts began after send shutdown and two more after the retirement decision. One order was unresolved. No positive availability check was logged during that run. The controlled case establishes a specific fix. The original busy-client verdict remains a failure.
 
 ## What if the client stops reading?
 

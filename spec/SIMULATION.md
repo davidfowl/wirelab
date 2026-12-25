@@ -41,6 +41,7 @@ The exchange tests call the ordinary .NET 11 library through ServeConnectionAsyn
 | Path | Rule checked throughout the schedule | Change that must fail |
 |---|---|---|
 | [Listener](../tests/server/simulation/ListenerSchedules.cs) | Capacity, retirement only under pressure, one owner per peer, shutdown at equality | Remove a slot, skip idle registration, ignore the waiting queue or add one millisecond to shutdown |
+| [Readable input](CONNECTIONS.md#what-if-a-byte-is-waiting-in-the-socket) | Preserve a queued byte before completion of a pending read. Admit a waiting client on a second idle slot when possible. | Remove the availability check or charge a skipped peer against the retirement budget |
 | [100 and 103](../tests/library/csharp/InterimScheduleChecks.cs) | The grant precedes upload progress and costs one slot. Each hint flushes before its callback. | Omit the grant or give its slot back |
 | [Pipeline](PIPELINING.md) | Two requests can arrive in one read. The successor waits for the first final reply. | Stop after an upload that received 100 |
 | [Duplex](../tests/library/csharp/DuplexScheduleChecks.cs) | An incomplete upload or expired clock cannot authorize the final zero chunk or reuse. | Allow the producer to return with unread input |
@@ -49,6 +50,8 @@ The exchange tests call the ordinary .NET 11 library through ServeConnectionAsyn
 ## What ran?
 
 On .NET SDK 11.0.101 the 1,000 listener schedules accepted 4,503 peers. There were 256 accept retries, 1,000 idle retirements (503 after a reply), 500 borrowed listeners, 500 clean drains and 500 shutdown timeouts.
+
+Two additional fixed schedules queue the first byte separately from completing a receive. They run once per invocation, outside the seed totals. The first uses one slot. The second puts a genuinely idle peer behind the readable one. The six changed-listener runs each failed at the expected assertion.
 
 Two runs of 5,000 seeds per exchange family gave identical counts. There were 2,497 Continue grants, 4,575 hint callbacks and 2,503 single-write pipelines. Among 1,000 successful duplex exchanges the pending read finished first 664 times and the pending write 336 times. The remaining 4,000 ended through EOF, unread input or one of two deadlines. CONNECT and Upgrade each completed 625 echoes, 417 with buffered input, plus 625 cancellations, 625 timeouts and 625 owner failures.
 

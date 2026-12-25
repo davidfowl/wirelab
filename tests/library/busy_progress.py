@@ -94,7 +94,10 @@ def order(observation):
         return "after receive shutdown"
     if observation["decision_ns"] < observation["follow"]:
         return "after retirement decision"
-    if observation["sent"] < observation["scan"] * MS:
+    # The last positive listener poll precedes the sample used by the scan.
+    # It can sharpen the lower bound even within the same millisecond.
+    scan_lower = max(observation["poll"], observation["scan"] * MS)
+    if observation["sent"] < scan_lower:
         return "send returned before scan"
     if observation["sent"] < observation["candidate"]:
         return "send returned before candidate log"
@@ -125,7 +128,7 @@ def observe(trace, rows, failures):
             continue
         results.append(dict(**failure, observation=order(t), ticks=t["scan"] - t["stamp"],
                             previous_reply_ns=t["received"], next_attempt_ns=t["follow"],
-                            sent_ns=t["sent"], scan_ms=t["scan"], candidate_ns=t["candidate"],
+                            sent_ns=t["sent"], queued_ns=t["poll"], scan_ms=t["scan"], candidate_ns=t["candidate"],
                             cancelled_ns=t["read_cancel"], send_shutdown_ns=t["close"]))
     return results
 
@@ -216,6 +219,7 @@ def report(folder, split, logged):
     summary, failures = summarize(trace)
     if logged:
         rows = list(timeline.events(folder / "server.log"))
+        summary["readable_skips"] = sum(e.name == "readable" for e in rows)
         if not summary["waiter_error"]:
             summary.update(queue_delay(trace["waiter"], rows))
             failures = observe(trace, rows, failures)
