@@ -240,6 +240,23 @@ if (args is ["read-publication"])
     return;
 }
 
+if (args is ["exchange-schedule", ..])
+{
+    int schedules = args.Length > 1 ? int.Parse(args[1]) : 5000;
+    try
+    {
+        Simulation.InterimScheduleChecks.Check(schedules);
+        Simulation.DuplexScheduleChecks.Check(schedules);
+        Simulation.SwitchScheduleChecks.Check(schedules);
+    }
+    catch (InvalidDataException error)
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args is ["stream-schedule", ..])
 {
     try { Simulation.StreamScheduleChecks.Check(args.Length > 1 ? int.Parse(args[1]) : 20000); }

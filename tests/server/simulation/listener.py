@@ -1,0 +1,84 @@
+"""Run production slot and shutdown code against a scripted TCP transport."""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+ALIASES = {"Server.cs": ("Socket", "NetworkStream", "TcpListener"),
+           "IdleSlots.cs": ("Socket",), "HttpServer.cs": ("Socket",)}
+TYPES = {"Socket": "ScriptedSocket", "NetworkStream": "ScriptedNetworkStream", "TcpListener": "ScriptedListener"}
+
+
+def prepare(work):
+    shutil.copy(ROOT / "global.json", work)
+    sources = work / "src/csharp"
+    shutil.copytree(ROOT / "src/csharp", sources, ignore=shutil.ignore_patterns("bin", "obj"))
+    for name, aliases in ALIASES.items():
+        file = sources / name
+        imports = "".join(f"using {alias} = Simulation.{TYPES[alias]};\n" for alias in aliases)
+        file.write_text(imports + file.read_text())
+    app = sources / "Http11"
+    for name in ("ManualClock", "ScriptedStream", "ScheduleContext"):
+        shutil.copy(ROOT / "tests/library/csharp" / f"{name}.cs", app)
+    for name in ("ListenerTransport", "ListenerSchedules"):
+        shutil.copy(HERE / f"{name}.cs", app)
+    return app
+
+
+def run(app, count, failure=None):
+    build = subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers",
+                            "-p:OutputType=Exe", "-p:ImplicitUsings=enable", "-v:q"],
+                           cwd=app, text=True, capture_output=True, timeout=180)
+    if build.returncode:
+        raise RuntimeError(build.stdout + build.stderr)
+    result = subprocess.run(["dotnet", "bin/Release/net11.0/Http11.dll", str(count)],
+                            cwd=app, text=True, capture_output=True, timeout=120)
+    if failure is None:
+        if result.returncode or f"{count} listener schedules" not in result.stdout:
+            raise AssertionError(result.stderr + result.stdout)
+        print(result.stdout.strip(), flush=True)
+    elif result.returncode != 1 or failure not in result.stderr:
+        raise AssertionError(result.stderr + result.stdout)
+    else:
+        print("Caught", failure, flush=True)
+
+
+CONTROLS = (
+    ("Server.cs", "new Task[settings.MaxConnections]", "new Task[settings.MaxConnections - 1]",
+     "wrong accept capacity"),
+    ("Server.cs", "idle.Take(slot, accepted);", "", "idle watcher missed the waiting client"),
+    ("IdleSlots.cs", " && listener.Poll(0, SelectMode.SelectRead)", " || listener.Poll(0, SelectMode.SelectRead)", "idle peer lost without a waiter"),
+    ("Server.cs", "deadline.CancelAfter(settings.ShutdownTimeout);",
+     "deadline.CancelAfter(settings.ShutdownTimeout + TimeSpan.FromMilliseconds(1));",
+     "shutdown deadline missed"),
+)
+
+
+def controls(app):
+    for source, old, new, failure in CONTROLS:
+        path = app.parent / source
+        original = path.read_text()
+        if original.count(old) != 1:
+            raise ValueError(f"Expected one {old} in {path}")
+        path.write_text(original.replace(old, new))
+        try:
+            run(app, 100, failure)
+        finally:
+            path.write_text(original)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--count", type=int, default=1000)
+    parser.add_argument("--controls", action="store_true", help="also test four changed listeners")
+    args = parser.parse_args()
+    if args.count < 1:
+        parser.error("choose a positive schedule count")
+    with tempfile.TemporaryDirectory() as tmp:
+        app = prepare(Path(tmp))
+        run(app, args.count)
+        if args.controls:
+            controls(app)

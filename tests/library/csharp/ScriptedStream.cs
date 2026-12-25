@@ -122,7 +122,17 @@ sealed class ScriptedStream : Stream
     public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Flush() { }
+    // Stream's default FlushAsync posts to the thread pool, outside the
+    // scheduler. A completed write already reached this in-memory peer.
+    public int Flushes { get; private set; }
+    public override void Flush() => Flushes++;
+    public override Task FlushAsync(CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return Task.FromCanceled(token);
+        Flush();
+        return Task.CompletedTask;
+    }
+
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) { lock (output) output.Write(buffer.AsSpan(offset, count)); }
 }
