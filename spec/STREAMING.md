@@ -240,22 +240,55 @@ now checks for the first byte before entering the EOF handler for the
 start line. It accepts bytes already buffered from the preceding read.
 Subsequent field lines always count as part of a started message.
 
-[HeadEOF.exact](../lean/HeadEOF.lean) checks the two call arguments, the
-prefetch guard and the translation of an EOF exception under a restricted
-CIL interpretation. [The extractor](../verification/head_path.py) checks
-metadata, instruction locations and exception regions. The theorem
-assumes the session reaches the right call site, the current line prefix
-is tracked correctly, Fill preserves unread input, Line raises on EOF,
-and the runtime resumes and dispatches exceptions correctly. The existing
-outer-handler check covers the choice of 400 before commitment. Writing
-to a real socket is outside this proof.
+### Does CRLF by itself start a request?
 
-The [wire test](../tests/server/head_eof_checks.py) exercises all 51 cuts of a
-50-byte GET head on a fresh socket and after one complete request in
-the same write. [Results](../evidence/head-eof-live.log) cover all
-three implementations. [Compiled controls](../evidence/head-eof-proof.log)
-flip the two arguments independently. One sends an unsolicited response
-on idle close. The other loses the error after a complete request line.
+[RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) recommends
+ignoring at least one empty line before a request. Our C# reader ignores
+one complete CRLF. The response to an orderly write shutdown therefore
+depends on exactly where the stream ends.
+
+| Bytes received before EOF | Reader waiting for input | Result |
+|---|---|---|
+| None | First request-line byte | Silent close |
+| `\r` | LF to finish the first line | 400 |
+| `\r\n` | First request-line byte after the ignored line | Silent close |
+| `\r\nG` | Remainder of the request line | 400 |
+| `GET / HTTP/1.1\r\n` | First field or end of fields | 400 |
+
+A proof about the first read and the fields missed the extra read after
+CRLF. The old extractor stopped on the third call. [HeadEOF.prefixCut
+and exactAfter](../lean/HeadEOF.lean) now cover the cuts within that prefix
+and count request bytes after it. HeadEOF.exact retains the ordinary case.
+
+### What connects the proof to .NET?
+
+[The extractor](../verification/head_path.py) finds all three call arguments
+in the Release assembly. It checks the synchronous awaiter path, the
+empty-line branch, the local passed to the parser and the field loop.
+Lean checks the prefetch guard and exception translation. At the successful
+quota branch it checks that the store clears the same commitment flag
+that the [outer handler](../lean/EOFIL.lean) reads.
+
+This is a restricted CIL interpretation. We assume the session reaches
+the corresponding read without an intervening change to commitment,
+the input prefix is tracked correctly, Fill preserves unread input and
+LineBytes raises on EOF. The metadata reader, async suspension and
+resumption, exception dispatch and transport remain trusted. The proof
+selects a response. Delivery over a socket is tested separately.
+
+The [shared wire test](../tests/server/head_eof_checks.py) and its
+[historical results](../evidence/head-eof-live.log) cover 51 cuts of a
+50-byte GET head, fresh and after one request. The [original compiled
+controls](../evidence/head-eof-proof.log) covered two arguments.
+
+The [current C# check](../evidence/check-head-eof.py) rebuilds Direct.dll
+and Http11.dll and runs Lean on both. It exercises Direct.dll at 51 cuts
+without the prefix and 53 with it, following zero, one and two complete
+requests. Each case checks any preceding responses before the final
+outcome. Flipping each of the three arguments, reversing the empty-line
+branch or incorrectly treating request three as already committed changes
+a loopback result. Each altered assembly must also fail the corresponding
+theorem or extractor check.
 
 ```sh
 source env.sh
