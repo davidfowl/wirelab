@@ -10,11 +10,23 @@ use std::time::Duration;
 /// A duplex transport. Each blocking operation must honor its most recent timeout.
 pub trait ServerTransport: TimedRead + Write {
     fn write_timeout(&self, timeout: Duration) -> io::Result<()>;
+
+    /// Release all buffered bytes within the remaining write budget.
+    fn flush_with_timeout(&mut self, timeout: Duration) -> io::Result<()> {
+        self.write_timeout(timeout)?;
+        self.flush()
+    }
 }
 
 impl ServerTransport for TcpStream {
     fn write_timeout(&self, timeout: Duration) -> io::Result<()> {
         self.set_write_timeout(Some(timeout))
+    }
+
+    fn flush_with_timeout(&mut self, _timeout: Duration) -> io::Result<()> {
+        // TcpStream has no user-space output buffer. Its flush cannot block,
+        // so reprogramming SO_SNDTIMEO here would add a syscall per response.
+        self.flush()
     }
 }
 
@@ -121,8 +133,7 @@ impl<T: ServerTransport> Write for Channel<'_, T> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.reader.get_ref().write_timeout(self.budget.wait()?)?;
-        self.reader.get_mut().flush()?;
+        self.reader.get_mut().flush_with_timeout(self.budget.wait()?)?;
         self.budget.wait()?;
         Ok(())
     }

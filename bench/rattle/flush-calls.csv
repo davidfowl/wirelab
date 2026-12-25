@@ -1,0 +1,7 @@
+server,case,sha256,pairs,sendto,sendmsg,send_timeouts
+before,stream.fixed,cd027fbafddad882022040eb9bc9e28a89bb2bc070277f09f61410b0bbfbc34b,10,40,0,40
+after,stream.fixed,c9ddf3e1f4476ea8427119aaf951531f15c86ab507160dbe49cad090977b17de,10,40,0,40
+before,stream.chunked,cd027fbafddad882022040eb9bc9e28a89bb2bc070277f09f61410b0bbfbc34b,10,30,20,50
+after,stream.chunked,c9ddf3e1f4476ea8427119aaf951531f15c86ab507160dbe49cad090977b17de,10,30,20,50
+before,stream.tail,cd027fbafddad882022040eb9bc9e28a89bb2bc070277f09f61410b0bbfbc34b,10,30,20,50
+after,stream.tail,c9ddf3e1f4476ea8427119aaf951531f15c86ab507160dbe49cad090977b17de,10,30,20,50

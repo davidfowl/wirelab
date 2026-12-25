@@ -108,7 +108,9 @@ The server checks status and optional application headers before writing 200 or 
 
 For an application that already owns a duplex transport, create one `ServerProtocol::new(options)?` and share it across connections. Call `protocol.serve_transport(transport, handler)` for each one. It consumes the transport and shares the buffered request budget. The host manages concurrency and final teardown. The TCP listener already handles those tasks.
 
-Implement `TimedRead`, `Write` and `ServerTransport`. Respect the latest read or write timeout, make ordinary HTTP writes visible without waiting for a later flush, and report errors on failure. The [test transport](checks/server_handoff.rs) observes the explicit switch flush, limits each read and records the exact position when the callback starts. The [portable server checks](../../conformance#transfer-a-server-connection) run without binding a listener.
+Implement `TimedRead`, `Write` and `ServerTransport`. Honor the latest read or write timeout. A transport can buffer output. Its `flush` must release pending bytes to the underlying connection or report failure. The server [flushes 100 Continue before reading the body](../../spec/HANDOFF.md#can-both-peers-wait-after-the-server-writes-100) and flushes each completed final response before waiting for more requests or returning. Streaming writes can stay buffered until completion.
+
+The default `ServerTransport::flush_with_timeout` applies the remaining write timeout and calls `flush`. Direct [TCP flush](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/third_party/rust/std/src/net/tcp.rt#L233-L235) returns immediately, so its override skips an extra [socket option call](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/third_party/rust/std/src/net/socket/options.rt#L120-L122). The [test transport](checks/server_handoff.rs) observes the explicit switch flush, limits each read and records the exact position when the callback starts. The [portable server checks](../../conformance#transfer-a-server-connection) run without binding a listener.
 
 ## Client transports
 
@@ -161,7 +163,7 @@ Each nonempty write produces a chunk when the length is unknown or optional trai
 
 ## Bounding response writes
 
-One `write_timeout` covers a final response, starting when the server begins to write the head. Buffered and streaming responses share this rule. Short writes, interrupted calls, the body producer and trailers spend the remaining time. The server checks elapsed time again after a successful write. If the last byte returns late, the client may have received it, but the server closes without dispatching a pipelined successor. A separate budget covers 100 Continue before body reads. A successful CONNECT or Upgrade uses `handoff_timeout` for the switching head, flush and callback.
+One `write_timeout` covers a final response, starting when the server begins to write the head. Buffered and streaming responses share this rule. Short writes, interrupted calls, the body producer, trailers and the final flush spend the remaining time. The server checks elapsed time again after each successful write or flush. If the last byte returns late, the client may have received it, but the server closes without dispatching a pipelined successor. A separate budget covers 100 Continue before body reads. A successful CONNECT or Upgrade uses `handoff_timeout` for the switching head, flush and callback.
 
 The [native clock contract](clock/src/lib.rt) proves the remaining-time calculation. The [transport checks](checks/server_handoff.rs) exercise how the server uses it. Run `bazel-bin/handler_checks --server-write-budget` after building the checks. A blocked socket still occupies a worker, and the clock cannot preempt an application callback.
 
@@ -175,7 +177,7 @@ The library and the protocol fixture use the [same scoped workers and phase read
 | `accept_retry_delay` | 100 ms | Pause after accept failure. Interrupted calls retry immediately |
 | `header_timeout` | 10 s | Start line and all headers, including refills |
 | `body_timeout` | 30 s | Entire request body, including chunk framing and trailers |
-| `write_timeout` | 30 s | One response across all writes, including the streaming producer |
+| `write_timeout` | 30 s | One response across all writes, the streaming producer and flush |
 | `handoff_timeout` | 5 s | Switching head, flush and protocol callback together |
 | `drain_timeout` | 100 ms | How long to read late input after [output shutdown](../../spec/TEARDOWN.md) |
 | `max_requests` | 100 | Request count per connection |

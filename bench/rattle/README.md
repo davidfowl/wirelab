@@ -53,3 +53,31 @@ taskset -c 3,4 python -m bench.streaming --rattle-before "$before" \
 ```
 
 The first revision predates the tracing script. To repeat that trace use `--after` with the absolute path to that binary from the current checkout. The [trace CSV](calls.csv) includes the measured executable hashes. We replayed native Rattle compiler actions with cached dependencies. A clean, independent release build remains open.
+
+## Does supporting buffered transports add a syscall to each TCP response?
+
+The [server flushes](../../spec/HANDOFF.md#can-both-peers-wait-after-the-server-writes-100) after 100 Continue and every complete response. A buffered transport usually needs to set the remaining timeout before releasing its buffer. Rattle's [plain TCP implementation](../../src/rattle/src/server_handoff.rs) has no such buffer. Its flush returns immediately and leaves the socket timeout alone.
+
+The [Linux trace](flush-calls.csv) counted the same calls on both builds. Across ten two-response connections per mode, fixed responses used 40 sends and 40 send timeout settings. Both chunked modes used 50 sends and 50 settings. This comparison covers direct TCP. A custom transport can perform additional work on flush.
+
+The [timed runs](flush.csv) use the same two-response workload as above. Eight paired launches per mode alternate order on CPUs 3 and 4. Each process handles 256 warm-up connections followed by 1,024 measured connections. RSS is measured at the end of each run. The change column is the median of the eight paired differences in server CPU time.
+
+| Mode | Median CPU µs/connection before → after | Paired change µs | Median end RSS KiB before → after |
+|---|---:|---:|---:|
+| Fixed length | 103.79 → 108.83 | +4.61 | 2,100 → 2,104 |
+| Chunked | 89.67 → 89.81 | +7.33 | 2,130 → 2,094 |
+| Chunked with trailers | 105.96 → 125.49 | −1.15 | 2,162 → 2,124 |
+
+A [longer repeat](flush-repeat.csv) increased the measured connections per process to 4,096. Median paired CPU changes were −1.66, −19.61 and −18.72 µs respectively. Fixed and chunked switched direction. For trailers the paired differences spanned −93 to +37 µs on the repeat. The two runs do not establish a consistent CPU advantage. Median end RSS moved by at most 38 KiB in either run. This measures process residency, including shared pages, on a short workload.
+
+For both builds, use the test application at [cedc962](https://github.com/davidfowl/http11/commit/cedc962). For the baseline, restore only `src/rattle/src/lib.rs` and `src/rattle/src/server_handoff.rs` from [14821be](https://github.com/davidfowl/http11/commit/14821be) in a separate checkout. Build `:handler_checks` in each. The traces record both binary hashes. The measured binaries came from replaying the native Bazel actions with cached dependencies. Each matched its adjacent verdict.
+
+With `before` pointing to the baseline executable, run from the changed checkout after sourcing `env.sh`.
+
+```sh
+python -m bench.rattle.calls "$before" > /tmp/flush-calls.csv
+taskset -c 3,4 python -m bench.streaming --rattle-before "$before" \
+    --trials 8 --warmup 256 --pairs 1024 > /tmp/flush.csv
+```
+
+For the longer repeat, use `--pairs 4096` and a separate output file.
