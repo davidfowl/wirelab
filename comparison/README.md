@@ -17,13 +17,14 @@ The standalone HTTP/1.1 servers and clients live in [src](../src). This director
 
 ## Production server sources
 
-[Browse all nine submodules](sources) on GitHub. Each entry opens the revision reviewed for this project. A plain clone builds without downloading them.
+[Browse all source submodules](sources) on GitHub. Each entry opens the revision reviewed for this project. A plain clone builds without downloading them.
 
 | Submodule under `comparison/sources/` | Where to look |
 |---|---|
 | `aspnetcore` | Kestrel in `src/Servers/Kestrel` |
 | `nginx` and `nginx-tests` | Server in `src/http` and the separate Perl test suite |
 | `go` | Go's `src/net/http` implementation and tests |
+| `caddy` | [Caddy review and advisory list](../evidence/CADDY.md) · server and reverse proxy in `modules/caddyhttp`, integration tests in `caddytest` |
 | `node` and `llhttp` | Node's HTTP library and parallel tests, plus the parser's own repository |
 | `httpd` | Apache HTTP Server in `modules/http` and `server` |
 | `h11` | Python protocol state machine and tests under `h11` |
@@ -36,6 +37,7 @@ The standalone HTTP/1.1 servers and clients live in [src](../src). This director
 | Kestrel | [src/Servers/Kestrel/Core/src/Internal/Http](https://github.com/dotnet/aspnetcore/tree/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http) | [Body reads and timeout handling](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs) |
 | nginx | [src/http](https://github.com/nginx/nginx/tree/52f869bc2629281372a8cf5756881d467afec23b/src/http) | [Graceful shutdown with pipelined HEADs](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_keepalive_shutdown.t) |
 | Go | [src/net/http/server.go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go) | [Read deadlines, shutdown and Early Hints](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go) |
+| Caddy | [Deadline calculation](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/idletimeout.go#L67-L82) · [server shutdown](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/app.go#L870-L902) | [Upload cap](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/idletimeout_test.go#L532-L566) · [previous configuration](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/app_test.go#L34-L100) |
 | Node | [lib/internal/http/server.js](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js) | [A timeout in the second pipelined request](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/test/parallel/test-http-server-request-timeout-pipelining.js) |
 
 ### Fetch the sources
@@ -46,7 +48,10 @@ Run from the repository root. Choose the smallest checkout that answers your que
 # One server and its tests
 git submodule update --init --depth 1 -- comparison/sources/nginx comparison/sources/nginx-tests
 
-# Or all nine, limited to the paths used for comparisons on first checkout
+# Caddy and its tests
+git submodule update --init --depth 1 -- comparison/sources/caddy
+
+# Or all pinned repositories, limited to the paths used for comparisons on first checkout
 bash evidence/clone-sources.sh
 python evidence/check-citations.py
 ```

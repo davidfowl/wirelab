@@ -4,6 +4,8 @@
 
 [Open the interactive walkthrough](../walkthrough.html) • [24 CVE records](CASES.md) • [Upstream tests and generalized properties](TESTS.md) • [Full goal matrix](../docs/COVERAGE.md)
 
+[Caddy review and advisory index](CADDY.md) separates upstream inventory from cases with implementation evidence.
+
 ## Screening protocol
 
 [inventory.py](inventory.py) reads the CVE Program baseline whose URL and SHA-256 digest are pinned in [inventory.json](inventory.json). The archive label is 2026-12-23 UTC. Run `python evidence/inventory.py ../scratch/cves.zip` from http11. The script checks the archive digest, keeps PUBLISHED records, checks unique IDs, then applies six case-insensitive signal groups to the CNA title, English descriptions and problem types. It never uses exploit details as a test oracle.
