@@ -214,6 +214,7 @@ pub fn read_head_with_upgrade<R: BufRead>(
     let mut empty_protocols = 0;
     let mut protocols = 0;
     let mut expectations = crate::expectations::Expectations::new();
+    let (mut authorization, mut proxy_authorization) = (false, false);
     for (key, value) in &headers {
         if response_to == Some("CONNECT") && status / 100 == 2 &&
             (key == "content-length" || key == "transfer-encoding") { continue; }
@@ -224,7 +225,17 @@ pub fn read_head_with_upgrade<R: BufRead>(
                 }
                 host = Some(std::str::from_utf8(value).ok()?);
             }
+            // Two sets of credentials let two readers pick different ones.
+            "authorization" | "proxy-authorization" if response_to.is_none() => {
+                let seen = if key == "authorization" { &mut authorization } else { &mut proxy_authorization };
+                if *seen { return None; }
+                *seen = true;
+            }
             "content-length" => {
+                // RFC 9110 §8.6 lets a recipient accept equal lengths in a
+                // list or on two lines. nginx and Go refuse any repeat in a
+                // request, and so do we (#104). Responses keep the lenient rule.
+                if response_to.is_none() && (canonical.is_some() || value.contains(&b',')) { return None; }
                 for member in value.split(|&c| c == b',') {
                     let mut digits = trim(member);
                     if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {

@@ -8,14 +8,14 @@
  ],
  "port": 19096,
  "cases": "comparison/replay/go/cases.json",
- "commit": "51047d39365017ca6248b3b229a0140eccd6d356",
- "date": "2026-12-25 11:26 UTC",
+ "commit": "c0ad2caa1201b745ae08157bbb564fc80d71ff04",
+ "date": "2026-12-25 12:12 UTC",
  "timeout": 5.0,
  "idle": 1.0,
  "restarts": 0,
  "totals": {
-  "agree": 149,
-  "differ": 42,
+  "agree": 148,
+  "differ": 43,
   "unknown": 11
  },
  "results": [
@@ -511,40 +511,42 @@
    "name": "TestServerRequestBodyLength/identical CL comma",
    "kind": "framing",
    "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8028-L8038",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "closes": false,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -557,41 +559,43 @@
    "name": "TestServerRequestBodyLength/identical CL duplicate",
    "kind": "framing",
    "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8041-L8051",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 404,
+     "ours": 400,
      "verdict": "unknown",
      "why": "the upstream status comes from its test handler, so only accept or reject is compared"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "closes": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "closes": false,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -605,40 +609,42 @@
    "name": "TestServerRequestBodyLength/identical CL duplicate [adapted: /echo]",
    "kind": "framing",
    "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8041-L8051",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 200,
-     "verdict": "agree"
+     "ours": 400,
+     "verdict": "differ"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "closes": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "closes": false,
+    "closes": true,
     "reset": false,
-    "bytes": 80,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -1410,7 +1416,7 @@
    "name": "TestServerConnectionReuse/small body",
    "kind": "persistence",
    "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7751-L7760",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 200,
@@ -1425,8 +1431,8 @@
     },
     "closes": {
      "upstream": false,
-     "ours": true,
-     "verdict": "differ"
+     "ours": false,
+     "verdict": "agree"
     },
     "interim": {
      "upstream": [],
@@ -1436,21 +1442,19 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 ",
-     "HTTP/1.1 400 "
+     "HTTP/1.1 404 "
     ],
     "statuses": [
-     404,
-     400
+     404
     ],
     "status": 404,
     "version": "HTTP/1.1",
     "connection": [],
     "interim": [],
-    "served": 2,
-    "closes": true,
+    "served": 1,
+    "closes": false,
     "reset": false,
-    "bytes": 215,
+    "bytes": 123,
     "rejected": false
    },
    "upstream": {
@@ -1466,7 +1470,7 @@
    "name": "TestServerConnectionReuse/small body [adapted: /echo]",
    "kind": "persistence",
    "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7751-L7760",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 200,
@@ -1480,8 +1484,8 @@
     },
     "closes": {
      "upstream": false,
-     "ours": true,
-     "verdict": "differ"
+     "ours": false,
+     "verdict": "agree"
     },
     "interim": {
      "upstream": [],
@@ -1491,21 +1495,19 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK",
-     "HTTP/1.1 400 "
+     "HTTP/1.1 200 OK"
     ],
     "statuses": [
-     200,
-     400
+     200
     ],
     "status": 200,
     "version": "HTTP/1.1",
     "connection": [],
     "interim": [],
-    "served": 2,
-    "closes": true,
+    "served": 1,
+    "closes": false,
     "reset": false,
-    "bytes": 168,
+    "bytes": 76,
     "rejected": false
    },
    "upstream": {
@@ -6830,32 +6832,32 @@
    "name": "TestReadRequestErrors/6 Content-Length '6 ', '6' and '6' [adapted: Host]",
    "kind": "framing",
    "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L890-L894",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 ",
      "HTTP/1.1 400 "
     ],
     "statuses": [
-     404,
      400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 2,
+    "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 215,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",
@@ -7057,30 +7059,32 @@
    "name": "TestReadRequestErrors/9 HEAD with Content-Length 0 twice [adapted: Host]",
    "kind": "framing",
    "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L903-L906",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "closes": false,
+    "closes": true,
     "reset": false,
-    "bytes": 117,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",

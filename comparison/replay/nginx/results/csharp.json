@@ -4,18 +4,18 @@
  "command": [
   "dotnet",
   "examples/csharp/bin/Release/net11.0/Example.dll",
-  "19096"
+  "19106"
  ],
- "port": 19096,
+ "port": 19106,
  "cases": "comparison/replay/nginx/cases.json",
- "commit": "70a85ff07f05698423e352bb1ad72429718701e4",
- "date": "2026-12-25 11:28 UTC",
+ "commit": "c0ad2caa1201b745ae08157bbb564fc80d71ff04",
+ "date": "2026-12-25 12:11 UTC",
  "timeout": 5.0,
  "idle": 1.0,
  "restarts": 0,
  "totals": {
-  "agree": 193,
-  "differ": 184,
+  "agree": 200,
+  "differ": 177,
   "unknown": 6
  },
  "results": [
@@ -7792,17 +7792,17 @@
    "name": "http_headers_multi.t: duplicate Content-Length rejected (line 245)",
    "kind": "framing",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_headers_multi.t#L245-L246",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -7817,12 +7817,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -7831,8 +7831,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 142,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -7908,17 +7908,17 @@
    "name": "http_headers_multi.t: duplicate authorization rejected",
    "kind": "headers",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_headers_multi.t#L263-L265",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -7933,12 +7933,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -7947,8 +7947,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 142,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -8250,17 +8250,17 @@
    "name": "http_headers_multi.t: duplicate Content-Length rejected (line 283)",
    "kind": "framing",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_headers_multi.t#L283-L284",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -8275,12 +8275,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -8289,8 +8289,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 142,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -8535,17 +8535,17 @@
    "name": "http_headers_multi.t: duplicate Authorization rejected",
    "kind": "headers",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_headers_multi.t#L293-L294",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -8560,12 +8560,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -8574,8 +8574,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 142,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -9639,12 +9639,12 @@
    "name": "control_api.t: bare CRLF rejected",
    "kind": "request-line",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/control_api.t#L166",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 400,
-     "verdict": "agree"
+     "ours": null,
+     "verdict": "differ"
     },
     "rejected": {
      "upstream": true,
@@ -9653,32 +9653,26 @@
     },
     "closes": {
      "upstream": true,
-     "ours": true,
-     "verdict": "agree"
+     "ours": false,
+     "verdict": "differ"
     },
     "served": {
      "upstream": 1,
-     "ours": 1,
-     "verdict": "agree"
+     "ours": 0,
+     "verdict": "differ"
     }
    },
    "ours": {
-    "lines": [
-     "HTTP/1.1 400 "
-    ],
-    "statuses": [
-     400
-    ],
-    "status": 400,
-    "version": "HTTP/1.1",
-    "connection": [
-     "close"
-    ],
+    "lines": [],
+    "statuses": [],
+    "status": null,
+    "version": null,
+    "connection": null,
     "interim": [],
-    "served": 1,
-    "closes": true,
+    "served": 0,
+    "closes": false,
     "reset": false,
-    "bytes": 92,
+    "bytes": 0,
     "rejected": true
    },
    "upstream": {
@@ -19056,17 +19050,17 @@
    "name": "http_headers_multi.t: duplicate Content-Length rejected (line 245) [adapted: /]",
    "kind": "framing",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_headers_multi.t#L245-L246",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -19081,12 +19075,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -19095,8 +19089,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 148,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -19174,17 +19168,17 @@
    "name": "http_headers_multi.t: duplicate authorization rejected [adapted: /]",
    "kind": "headers",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_headers_multi.t#L263-L265",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -19199,12 +19193,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -19213,8 +19207,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 148,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -19522,17 +19516,17 @@
    "name": "http_headers_multi.t: duplicate Content-Length rejected (line 283) [adapted: /]",
    "kind": "framing",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_headers_multi.t#L283-L284",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -19547,12 +19541,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -19561,8 +19555,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 148,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -19812,17 +19806,17 @@
    "name": "http_headers_multi.t: duplicate Authorization rejected [adapted: /]",
    "kind": "headers",
    "source": "https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_headers_multi.t#L293-L294",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
@@ -19837,12 +19831,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 "
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -19851,8 +19845,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 148,
-    "rejected": false
+    "bytes": 92,
+    "rejected": true
    },
    "upstream": {
     "status": 400,

@@ -31,8 +31,15 @@ CASES = [
     ("signed Content-Length", "CVE-2018-7159", post(b"Content-Length: +5\r\n", BODY), 400, None),
     ("hexadecimal Content-Length", "CVE-2018-7159", post(b"Content-Length: 0x5\r\n", BODY), 400, None),
     ("two different lengths in one field", "CVE-2018-7159", post(b"Content-Length: 5, 6\r\n", BODY), 400, None),
-    # RFC 9110 §8.6 lets a recipient accept a list of identical lengths.
-    ("the same length twice in one field", "RFC 9110 §8.6", post(b"Content-Length: 5,5\r\n", BODY), 200, BODY),
+    # RFC 9110 §8.6 lets a recipient accept identical lengths. nginx and Go
+    # refuse any repeat, and so do we (#104).
+    ("the same length twice in one field", "RFC 9110 §8.6", post(b"Content-Length: 5,5\r\n", BODY), 400, None),
+    ("the same length on two lines", "RFC 9110 §8.6", post(b"Content-Length: 5\r\nContent-Length: 5\r\n", BODY), 400, None),
+    ("the same length spelled 5 and 05", "RFC 9110 §8.6", post(b"Content-Length: 5\r\ncontent-length: 05\r\n", BODY), 400, None),
+    ("a leading zero in one length", "RFC 9110 §8.6", post(b"Content-Length: 05\r\n", BODY), 200, BODY),
+    ("two Authorization fields", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: a " + MARK + b"\r\nAuthorization: b\r\n\r\n", 400, None),
+    ("two Proxy-Authorization fields", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nProxy-Authorization: a\r\nproxy-authorization: a\r\n\r\n", 400, None),
+    ("one Authorization field", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: a\r\n\r\n", 200, b"Hello World!"),
     # Optional white space around a value is not part of it (CVE-2019-15606).
     ("space after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5 \r\n", BODY), 200, BODY),
     ("tab after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5\t\r\n", BODY), 200, BODY),
@@ -49,12 +56,16 @@ CASES = [
     ("space after the chunk size", "CVE-2015-3183", chunked(b"5 "), 400, None),
     ("negative chunk size", "CVE-2002-0392", chunked(b"-5"), 400, None),
     # RFC 9112 §2.2 says a server SHOULD ignore at least one empty line before
-    # a request line. We refuse them. Skipping them without a bound was
-    # CVE-2003-0132. See spec/FRAMING.md for the cost.
-    ("one empty line before the request", "CVE-2003-0132", b"\r\n" + GET, 400, None),
+    # a request line. Go's test client sends a CRLF after a body. We skip
+    # exactly one CRLF. Skipping without a bound was CVE-2003-0132.
+    ("one empty line before the request", "CVE-2003-0132", b"\r\n" + GET, 200, b"Hello World!"),
+    ("a CRLF after a body, then a request", "Go TestServerConnectionReuse",
+     b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n" + BODY + b"\r\n" + GET, 200, BODY, 2),
+    ("a CRLF after a body, then nothing", "Go TestServerConnectionReuse", post(b"Content-Length: 5\r\n", BODY + b"\r\n"), 200, BODY),
     ("two empty lines before the request", "CVE-2003-0132", b"\r\n\r\n" + GET, 400, None),
     ("100,000 empty lines before the request", "CVE-2003-0132", b"\r\n" * 100000 + GET, 400, None),
     ("a bare LF before the request", "CVE-2003-0132", b"\n" + GET, 400, None),
+    ("an empty line, then a bare LF", "CVE-2003-0132", b"\r\n\n" + GET, 400, None),
     # An error reply must not repeat what the client sent
     # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).
     ("control byte in the target", "CVE-2007-6203", b"GET /<" + MARK + b">\x01 HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
@@ -84,7 +95,7 @@ def exchange(port, data):
         return received
 
 
-def check_case(name, port, what, data, status, body):
+def check_case(name, port, what, data, status, body, replies=1):
     start = time.monotonic()
     where = f"{name}, {what}"
     try:
@@ -93,7 +104,7 @@ def check_case(name, port, what, data, status, body):
         raise AssertionError(f"{where}: no reply and no close in 5 s") from None
     took = time.monotonic() - start
     assert took < 3, f"{where}: took {took:.1f} s"
-    assert reply.count(b"HTTP/1.1 ") == 1, f"{where}: {reply.count(b'HTTP/1.1 ')} replies"
+    assert reply.count(b"HTTP/1.1 ") == replies, f"{where}: {reply.count(b'HTTP/1.1 ')} replies"
     head, _, content = reply.partition(b"\r\n\r\n")
     got = int(head.split(b" ", 2)[1])
     assert got == status, f"{where}: status {got}, expected {status}"
@@ -102,17 +113,22 @@ def check_case(name, port, what, data, status, body):
         assert MARK not in reply, f"{where}: the error reply repeats request bytes"
         assert b"connection: close" in head.lower(), f"{where}: the error reply does not announce the close"
     else:
+        if replies > 1:
+            # Each further reply must be the GET's own 200, not a reply to the stray line.
+            rest = content[len(body):]
+            content = content[:len(body)]
+            assert rest.count(b"HTTP/1.1 200") == replies - 1, f"{where}: later replies {rest[:40]!r}"
         assert content == body, f"{where}: body {content!r}"
 
 
 def check(name):
     command, port = EXAMPLES[name]
     with server(command + [str(port)], port):
-        for what, _, data, status, body in CASES:
-            check_case(name, port, what, data, status, body)
+        for what, _, data, status, body, *more in CASES:
+            check_case(name, port, what, data, status, body, *more)
         reply = exchange(port, GET)
         assert reply.startswith(b"HTTP/1.1 200"), f"{name}: no reply after the malformed requests"
-    refused = sum(body is None for *_, body in CASES)
+    refused = sum(case[4] is None for case in CASES)
     print(name, f"{refused} malformed requests refused with an empty reply, {len(CASES) - refused} accepted, then served a GET", flush=True)
 
 

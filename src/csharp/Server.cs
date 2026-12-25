@@ -408,6 +408,10 @@ sealed partial class Wire
                     static state => ((CancellationTokenSource)state!).Cancel(), timeout);
                 timeout.CancelAfter(options.HeaderTimeout);
                 var line = await RequestLine(true);
+                // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
+                // send a CRLF after a body. Exactly one, so the skip is bounded
+                // (CVE-2003-0132). See spec/FRAMING.md.
+                if (line.IsEmpty) line = await RequestLine(true);
                 var (method, target, versionError) = ParseRequestLine(line.Span);
                 if (versionError == 505)
                 {
@@ -428,6 +432,7 @@ sealed partial class Wire
                 used = Quota.Debit(used);
                 List<HttpField>? headers = app.CaptureHeaders ? [] : null;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
+                bool authorization = false, proxyAuthorization = false;
                 var chain = new TransferChain();
                 var preferences = new TransferChain();
                 for (int count = 0; ; count++)
@@ -454,13 +459,21 @@ sealed partial class Wire
                             break;
                         case "upgrade": negotiation.Upgrade(value, app.UpgradeProtocol); break;
                         case "connection": negotiation.Connection(value); break;
+                        // RFC 9110 §8.6 lets a server accept equal lengths in a
+                        // list or on two lines. nginx and Go refuse any repeat, and
+                        // so do we. One value has one reader (#104).
                         case "content-length":
-                            foreach (string item in value.Split(','))
-                            {
-                                int n = Count(item.Trim(' ', '\t'), 10);
-                                if (length >= 0 && n != length) throw new InvalidDataException();
-                                length = n;
-                            }
+                            if (length >= 0) throw new InvalidDataException();
+                            length = Count(value, 10);
+                            break;
+                        // Two sets of credentials let two readers pick different ones.
+                        case "authorization":
+                            if (authorization) throw new InvalidDataException();
+                            authorization = true;
+                            break;
+                        case "proxy-authorization":
+                            if (proxyAuthorization) throw new InvalidDataException();
+                            proxyAuthorization = true;
                             break;
                         // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
                         // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),

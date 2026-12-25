@@ -115,13 +115,19 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
     let mut line = Vec::new();
     for index in 0..MAX_REQUESTS {
         let mut head = Phase::new(stream, Duration::from_secs(phase::HEADER_SECONDS));
-        match message::line(&mut head, &mut line, message::LINE_WIRE) {
-            Some(false) => return Some(()),
-            Some(true) => {}
-            None if head.timed_out => return None,
-            None => {
-                return crate::date::reject(stream.get_mut(), "400 Bad Request");
+        // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
+        // send a CRLF after a body. Exactly one, so the skip is bounded
+        // (CVE-2003-0132). See spec/FRAMING.md.
+        for attempt in 0..2 {
+            match message::line(&mut head, &mut line, message::LINE_WIRE) {
+                Some(false) => return Some(()),
+                Some(true) => {}
+                None if head.timed_out => return None,
+                None => {
+                    return crate::date::reject(stream.get_mut(), "400 Bad Request");
+                }
             }
+            if attempt == 1 || !line.is_empty() { break; }
         }
         if message::unsupported_major(&line) {
             let head = date::start("505 HTTP Version Not Supported")?;

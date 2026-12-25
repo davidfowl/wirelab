@@ -686,7 +686,13 @@ impl ServerProtocol {
             if let Some(slot) = worker { slot.phase(false)?; }
             let mut head = Phase::new(reader, self.options.header_timeout);
             if let Some(slot) = idle { head.first_byte(slot); }
-            let first = message::line(&mut head, &mut line, message::LINE_WIRE);
+            let mut first = message::line(&mut head, &mut line, message::LINE_WIRE);
+            // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
+            // send a CRLF after a body. Exactly one, so the skip is bounded
+            // (CVE-2003-0132). See spec/FRAMING.md.
+            if first == Some(true) && line.is_empty() {
+                first = message::line(&mut head, &mut line, message::LINE_WIRE);
+            }
             if first == Some(false) { return Some(()); }
             let mut exchange = outcomes::Exchange {
                 observer: if head.saw_byte { self.options.observer.as_deref() } else { None },

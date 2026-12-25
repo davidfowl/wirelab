@@ -2559,3 +2559,9 @@ We sent [585 requests taken from their test suites](../comparison/replay/RESULTS
 Three differences are ours to fix. We refuse every HTTP/1.0 request, and nginx's test helpers speak HTTP/1.0, as do ApacheBench and HAProxy's health check. We accept a repeated `Content-Length` when the values are equal, and both of them refuse it. And we answer a stray CRLF after a body with a 400.
 
 That last one reverses a decision from three entries ago. We had written that a client sending a stray CRLF would have to reconnect. Go's own test client sends one. The replay showed our 400 arriving on the connection where the client expects its next reply. Reading the RFC told us the rule was optional. Sending another project's test told us what the rule is for.
+
+## 236 · When the references disagree with each other
+
+We fixed two of the three gaps the replay found. All three servers now [skip exactly one CRLF](../spec/FRAMING.md#why-skip-exactly-one-empty-line-before-a-request) before a request line, and refuse a repeated `Content-Length` or `Authorization`. The second replay then showed something the first could not. Go refuses `Content-Length: 5,5` and accepts the same length on two lines. nginx refuses the two lines. We had assumed "what nginx and Go do" was one rule. It is two, and we took the stricter half of each.
+
+Blood taught us where a check may live. We put the repeat check in the shared field parser and a counter in the shared request record. A proof that pins the compiled client upload path failed, because that path shares both. The check now sits in the server's own loop with a local counter, and the proof passes unchanged. The full proof script, both server gates and 31 native Rattle checks passed on the result. Seven altered C# servers fail the [framing test](../tests/library/framing_edges.py).
