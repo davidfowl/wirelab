@@ -2335,3 +2335,15 @@ The clue was [which command ran first](../evidence/README.md#which-blood-program
 The [replay](../evidence/blood_build/README.md) now starts in two fresh trees, fixes command order, compares binary hashes and exercises each server. It also sends every hints export through Lean. A reviewer removed the entry module and the proof still passed. We had asked whether a particular branch made the right decision. The entry point played no role in that theorem.
 
 We now reject incomplete exports before running Lean. Whether the native execution reaches that branch and preserves its semantics through optimization remains open.
+
+## 207 · A handler can accept before HTTP is finished
+
+Kestrel's [request-body reader](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L144-L153) explains why it skips Upgrade on uploads. Someone still has to consume the body. We kept the bodyless GET default and added a [.NET opt-in](../src/csharp/Http11/README.md#upgrading-after-a-post). Now the streaming handler can see a matching offer, read the metadata it needs and decide whether to accept it.
+
+Our first question was where to put the last byte. Our first discovery was about the **first** byte. A client waiting for 100 Continue will never send it if a host-supplied stream buffers the grant. We now flush 100 before asking for more input. Removing just that flush stopped the [controlled peer](../tests/server/upgrade/Transport.cs) at the first read after a 119-byte head.
+
+Then we removed the final close check. Every open, complete upload still got the right decision. The changed server also sent 101 when the handler had read **zero** bytes of a three-byte body. [Lean](../lean/UpgradeAfterBody.lean) now checks the composition of two compiled decisions. It assumes the completion flag reflects the entire encoded request. On a reviewer's suggestion we also had the handler catch a failed drain and accept anyway. The library retained the failure and sent a closing 413.
+
+In [TLC](../spec/HANDOFF.md#what-can-a-proxy-observe), letting the callback start before 101 flushed broke the publication invariant. Removing just that invariant let the same model pass. Every byte could eventually arrive and the callback could still run too soon.
+
+One full .NET run during concurrent builds was inconclusive at `shutdown.olderFixed.finish`. Setup had used up the interval needed to distinguish two deadlines. The isolated rerun passed all 24 shutdown schedules with unchanged limits. The split, quota and handoff checks use controlled inputs and do not rely on that timing window.

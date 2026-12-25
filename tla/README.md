@@ -1,5 +1,7 @@
 # What changes when we add a proxy?
 
+[Upgrade after an upload](../spec/HANDOFF.md#what-can-a-proxy-observe) separates two flushes from proxy and client observation. [UploadUpgrade.tla](UploadUpgrade.tla) checks the 100 grant, the complete request boundary and publication after 101. Run `python tests/server/upgrade/check_model.py ../scratch/tla2tools.jar` for the baseline, three faulty servers and a weakened specification.
+
 For listener lifecycle checks, see [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready), [per-slot recovery](Recovery.tla) and [listener activation](#who-serves-the-queued-request-during-a-restart). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.
 
 The [close policy model](ClosePolicy.tla) covers a second question. Can enabling compatibility change Upgrade or let a client skip a closing 103? The [experiment](../spec/CONNECT.md#can-a-connect-setting-change-an-upgrade) maps four counterexamples to the same scripted transport used by all three clients. It runs with the portable suite.

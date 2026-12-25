@@ -88,9 +88,86 @@ flowchart LR
     G --> H
 ```
 
-1. **Eligibility.** [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires Connection to nominate Upgrade. The server can select a protocol from a longer offer. Compare names without ASCII case and versions exactly. [CONNECT](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) uses the destination instead. We restrict CONNECT to one configured authority with matching Host and Upgrade to one configured layer on GET. Our profile rejects switching with pending Expect, positive content length, transfer coding, close or an exhausted request budget.
+1. **Eligibility.** [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires Connection to nominate Upgrade. The server can select a protocol from a longer offer. Compare names without ASCII case and versions exactly. [CONNECT](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) uses the destination instead. We restrict CONNECT to one configured authority with matching Host. The common Upgrade profile selects one configured layer on GET. It excludes pending Expect, positive content length and transfer coding. [The .NET opt-in](#can-a-post-become-a-protocol-switch) covers other methods and completed uploads. A close decision or an exhausted request budget always rules out a switch.
 2. **Consent.** An eligible request can still get a 403. Only an explicit acceptance supplies an owner. We validate the status and extra fields before starting the write. The server emits 200 for a tunnel and 101 for Upgrade. Neither response has HTTP content or framing fields. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) puts the boundary at the end of the head.
 3. **Commitment.** A buffered write can succeed while a flush fails. Our library requires both to finish before the callback runs. A flush is a local transport observation. It says nothing about delivery to the peer. Once writing starts, a failure cannot produce a second status. After transfer the callback reads the buffered prefix before any further socket input. HTTP never resumes.
+
+### Can a POST become a protocol switch?
+
+The server has seen `Connection: Upgrade` and a matching `Upgrade: chat/Ab`. It has read the last content byte of a chunked POST. Can it send 101 now?
+
+**It still owes the HTTP reader the chunk terminator and trailers.** Consider the following bytes, with the last blank line split between reads.
+
+```text
+1\r\na\r\n0\r\nX-End: yes\r\n\r
+\n
+```
+
+If the protocol callback reads that last LF, it starts one byte too soon. If HTTP reads the first byte of the new protocol, it starts one byte too late. Even an empty chunked upload has a trailer section to finish.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant H as HTTP reader
+    participant A as Application
+    participant P as Protocol owner
+    C->>H: POST with Upgrade and Expect
+    H->>C: 100 Continue, flush
+    C->>H: One chunk, zero chunk and trailer
+    H->>A: Streaming read or drain still pending
+    C->>H: Last blank line
+    H->>A: Request complete, trailers available
+    A->>H: AcceptUpgrade
+    H->>C: 101 Switching Protocols, flush
+    H->>P: Transfer unread bytes
+    C->>P: Protocol data
+```
+
+[RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires the client to finish the request before using the new protocol. A server receiving both Upgrade and a 100-continue expectation must send 100 before 101. [RFC 9112 §§6.3 and 7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) determine where the upload ends. We require local flush completion at both transitions. A write to a buffering stream can finish while the peer still waits for permission to upload.
+
+[Kestrel's reader](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L144-L153) explicitly leaves upgrades with a body to ordinary HTTP. Its [fixed-length tests](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L159-L223) distinguish zero from one byte. Its [chunked test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L228-L263) checks that the normal reader wins. We used those distinctions in our [default and opt-in cases](../tests/server/upgrade/Methods.cs). This comparison is from source review.
+
+| Situation | .NET 11 server decision |
+|---|---|
+| Default options with a configured protocol | Only GET with absent or zero length and no transfer coding or Expect can qualify. |
+| [Opt-in methods and uploads](../src/csharp/Http11/README.md#upgrading-after-a-post) | Require exact method, nomination and matching offer. A streaming handler can see the candidate before the upload finishes. |
+| Buffered handler accepts | The normal reader has already consumed and validated the entire request. |
+| Streaming handler accepts too early | Closing 500. Even a fully buffered unread body belongs to HTTP. |
+| EOF inside framing when reading | Closing 400. A handler cannot convert a failed read into a switch. |
+| Handler declines after consuming the request | Ordinary HTTP response. A queued request can still be served if the connection is reusable. |
+| Flush fails | End the exchange. No protocol callback. |
+
+These choices are local policy. Blood and native Rattle still implement the common server profile. The public clients have separate handshake APIs.
+
+### What does checking the final switch decision buy us?
+
+[Lean](../lean/UpgradeAfterBody.lean) interprets the two Release CIL helpers that close an incomplete request and decide whether it may switch. For all 64 combinations of closing, complete, draining, tunnel acceptance, CONNECT and protocol selection, the result must equal an independent predicate. If completion exactly marks the encoded boundary, any segmentation that passes leaves precisely the new protocol suffix. The [checker](../verification/upgrade_after_body.py) compares the library bytes used in the tests with those it inspects.
+
+Remove the final close check and every open, complete request still gets the right answer. The altered binary sends 100 followed by 101 even when the streaming handler accepts without reading a single byte. The new theorem separates the two decisions for any missing nonempty suffix. The [transport tests](../tests/server/upgrade/Transport.cs) catch that change and check 1,612 splits. Another 482 schedules vary where a three-byte chunked upload splits and whether the limit is two or three bytes. Even when the handler catches the failed drain and returns an acceptance, exceeding the limit yields a closing 413 and no new owner. A separate [TCP peer](../tests/server/upgrade/Loopback.cs) waits for 100, withholds the final blank line, then checks the switched channel or a closing error.
+
+The old eight-input helper checks offer eligibility under the common profile. The new theorem assumes accurate classification, reader completion and caller wiring. Neither proof covers transport flushes, scheduling, the JIT or delivery to a peer. A second control removed only the 100 flush. The buffered transport check caught a read before the grant was flushed even though the ownership helpers were unchanged.
+
+```sh
+source env.sh
+dotnet build verification/inspect -c Release
+dotnet run --project tests/server/upgrade -c Release
+python -u verification/upgrade_after_body.py
+python -u tests/server/upgrade/check_model.py ../scratch/tla2tools.jar
+```
+
+### What can a proxy observe?
+
+A local write can finish before a proxy has anything to forward. The [TLA+ model](../tla/UploadUpgrade.tla) represents writing, flushing, relaying and observing each response as separate steps. A client either sends eagerly or waits for 100. A cooperating proxy forwards one ordered unit at a time. The client waits for 101 before sending its first opaque unit. The protocol callback can start after a local flush, even if the client has yet to see the response.
+
+| TLC run | Result | Corresponding server check |
+|---|---|---|
+| Both barriers present | 390 distinct states, no deadlock, eventual first opaque read | TCP test with a peer that waits for each response |
+| Skip the grant flush | Deadlock with 100 written but invisible, no upload sent | The transport refuses the first body read before the grant flush |
+| Permit 101 with one unit unread | Boundary invariant fails | Early acceptance with unread fixed bytes, EOF while waiting for the final LF |
+| Publish after writing 101 but before flushing | Publication invariant fails | Callback checks the complete flushed prefix. A failed flush must leave zero owners. |
+| Same early callback, omit Publication | 398 states pass all remaining properties | Eventual byte delivery alone misses an early callback |
+
+The [runner](../tests/server/upgrade/check_model.py) checks both the failure kind and the relevant trace state. The bounds are one POST, two fixed content units or those units followed by a zero chunk, one trailer and the final blank line. The model starts with a matching offer already at the server. The proxy forwards both responses. No timeouts, disconnects, flow-control limits or second HTTP requests are modeled here. Weak fairness of the combined work action suffices because every step advances a bounded counter or publishes once. Only the terminal state permits a self-loop in the explicit transition relation. These are bounded model results. The real TCP peer connects directly to the server.
 
 ### How could the proof pass with a missing flush?
 

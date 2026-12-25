@@ -205,12 +205,39 @@ static async ValueTask Echo(ServerHandoff channel, CancellationToken token)
 ```
 
 * CONNECT requires an exact configured destination with port and a matching Host. With a valid head, disabled CONNECT gets 501 and another destination gets 403. The handler can refuse with an ordinary error response, which ends the connection. Returning an ordinary 2xx for CONNECT is a handler error.
-* For GET, `request.UpgradeProtocol` identifies the configured protocol only if Connection nominates Upgrade and the offer includes it. Names compare without ASCII case, versions match exactly. The server selects one layer. Changing the application header collection cannot make a request eligible.
-* Both paths require another request slot, no close decision, no pending Expect, no transfer coding and no positive content length. The library generates the 200 or 101 head. Additional validated headers are allowed. Framing fields, bodies and trailers are forbidden.
+* For a permitted method (GET by default), `request.UpgradeProtocol` identifies the configured protocol only if Connection nominates Upgrade and the offer includes it. Names compare without ASCII case, versions match exactly. The server selects one layer. Changing the application header collection cannot make a request eligible.
+* Both paths require another request slot and no close decision. By default, pending Expect, transfer coding and positive content length rule out switching. The library generates the 200 or 101 head. Additional validated headers are allowed. Framing fields, bodies and trailers are forbidden.
 
 The [channel](../ServerHandoff.cs) becomes available after the complete head flushes. It uses the existing pooled receive window for read-ahead and delivers that prefix first. Await each operation. One read can overlap one write or flush. The callback borrows the channel until it returns. The server revokes access and cancels and drains abandoned I/O before releasing the receive buffer. Failures after the write starts end HTTP permanently. With `ServeConnectionAsync`, close the underlying stream after the task completes.
 
 `HandoffTimeout` defaults to five seconds total for writing the head and running the callback. Channel operations share that deadline. Pass the supplied token to other asynchronous work. A transport that ignores cancellation can delay cleanup. See the [proof and failure cases](../../../spec/HANDOFF.md#when-may-a-server-publish-the-channel).
+
+### Upgrading after a POST
+
+Use `UpgradeMethods` to replace the default method list. Names match exactly, including case. To accept framed uploads, also set `AllowUpgradeWithBody`. CONNECT keeps its separate authority policy.
+
+This example uses the `Echo` callback above. The offer is available as soon as the streaming handler starts. Read the content, or drain it if your application does not need it, before returning `AcceptUpgrade`.
+
+```csharp
+var uploads = new ServerOptions
+{
+    UpgradeProtocol = "chat/Ab",
+    UpgradeMethods = ["GET", "POST"],
+    AllowUpgradeWithBody = true
+};
+await HttpServer.ListenAsync(uploads, async (request, body, token) =>
+{
+    if (request is not { Path: "/chat", UpgradeProtocol: "chat/Ab" })
+        return new HttpResponse(403);
+
+    await body.DrainAsync();
+    return HttpResponse.AcceptUpgrade(Echo);
+});
+```
+
+Buffered handlers receive an already complete request. Streaming handlers must reach `body.IsComplete`, including the blank line after any request trailers. Accepting early yields a closing 500. A peer that ends a framed upload early gets a closing 400 when the reader observes EOF. With `Expect: 100-continue` and a framed upload, the server flushes 100 before reading more data. With no body to grant it skips the switch.
+
+[Follow the byte boundary and proof](../../../spec/HANDOFF.md#can-a-post-become-a-protocol-switch).
 
 ## Streaming a response
 
