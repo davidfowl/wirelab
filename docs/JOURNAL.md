@@ -2972,3 +2972,9 @@ A counter can look plausible on its own and contradict its parent. Four such edi
 A [private C# comparison](../tests/server/admission/reply_floor) changed the idle floor only after a successful reply. Stock lost two replies, leaving 36 follow-ups unattempted. The candidate verified 41,984 replies. When the only idle peer had just received a reply, the new client waited longer in all eight pairs. The median extra wait was 178 ms. Both policies met the one-second target in every idle check.
 
 Our first Lean model allowed the same connection to renew its stamp indefinitely. Independent review caught the missing 100-request quota. We kept the result about the rule in isolation and added a theorem for reusable replies. With one GET every 150 ticks, the last reusable reply can hold the slot until tick 15,000 in our simulation. Request 100 instead triggers an explicit close. The deadline for a waiter under general load remains open in [#4](https://github.com/davidfowl/http11/issues/4). The shipping default is unchanged.
+
+## 291 · How much does a string cost on an error path?
+
+The [C# comparison](../bench/dotnet-error-writes) kept the application binary fixed and exchanged the library. Writing directly into a span saved 504–592 managed bytes on six error paths. The successful reply still used 912 bytes. In six of eight tiered pairs a throwing handler took longer on both CPU and elapsed time. We kept the measurements and left the replacement private.
+
+Three deliberate changes exposed three distinct obligations. Reset a staged 200 before writing a 500. Preserve HEAD's length while omitting its content. Keep the lease until the write finishes. All three checks failed as intended. Even the correct wire examples could not make the EOF proof apply. Its metadata reader expects a string concatenation where the new call now sits. The replacement needs a new connection to the compiled code.
