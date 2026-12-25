@@ -20,7 +20,7 @@ class Replay:
         self.pending = deque()
         self.started = []
 
-    async def start(self, program, port, label, **options):
+    async def start(self, program, port, label, descriptor=None, **options):
         self.started.append((program, label))
         report, reply = next(self.reports)
         self.pending.append(reply)
@@ -40,7 +40,17 @@ class Replay:
         pass
 
     def write(self, data):
-        self.request = data
+        if data.startswith(b"GET /?ready "):
+            self.marker = data
+        else:
+            self.request = data
+
+    async def read(self):
+        # The supervisor queues one marker before starting each process.
+        assert self.marker.startswith(b"GET /?ready ")
+        self.marker = None
+        label = self.started[-1][1].encode()
+        return b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 8\r\n\r\n" + label + b"?ready0"
 
     async def readuntil(self, delimiter):
         while self.traffic.running and not self.pending:
@@ -62,7 +72,8 @@ class Replay:
 
 
 class Accounting(unittest.IsolatedAsyncioTestCase):
-    async def replay(self, reports=("Drained 1", "Drained 1", "Drained 2"), labels="ono", final="o", **options):
+    async def replay(self, reports=("Drained 1", "Drained 1", "Drained 2"), labels="ono", final="o",
+                     *, inherited=False, **options):
         fake = Replay(reports, labels, final, **options)
         fake.traffic = run.Traffic(0)
         # Advance the driver's deadlines without changing the event loop clock.
@@ -73,7 +84,8 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         commands = {"o": ["previous"], "n": ["current"]}
         with patch.multiple(run, CLIENTS=1, LARGE=16, Traffic=lambda port: fake.traffic,
                             time=clock, asyncio=loop):
-            result = await run.exercise("Rattle", commands, 2, lambda _: None, 0, None)
+            listener = SimpleNamespace(fileno=lambda: 7) if inherited else None
+            result = await run.exercise("C#" if inherited else "Rattle", commands, 2, lambda _: None, 0, listener)
         self.assertEqual(fake.started, [("previous", "o"), ("current", "n"), ("previous", "o")])
         return result
 
@@ -84,6 +96,16 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(r["old_replies"], r["new_replies"]) for r in rows], [(1, 1), (3, 1)])
         self.assertEqual([(r["old_handlers"], r["new_handlers"]) for r in rows], [(1, 0), (3, 1)])
         self.assertEqual(rows[-1]["final_stop_result"], "Drained")
+
+    async def test_inherited_markers_are_counted_separately_from_ordinary_work(self):
+        rows, missed = await self.replay(("Drained 2", "Drained 2", "Drained 3"), inherited=True)
+        self.assertEqual(missed, [])
+        self.assertEqual([row["queued_reply"] for row in rows], ["n", "o"])
+        self.assertEqual((rows[-1]["old_replies"], rows[-1]["new_replies"]), (5, 2))
+        self.assertEqual(set(rows[0]), set(rows[1]))
+        _, missed = await self.replay(("Drained 1", "Drained 2", "Drained 3"),
+                                      labels=[None, "n", "o"], inherited=True)
+        self.assertIn("no ordinary reply from the initial process", missed)
 
     async def test_compensating_old_process_counts_do_not_hide_first_stop(self):
         # Both reports add to the expected three old replies.

@@ -320,8 +320,7 @@ async def exercise(name, commands, swaps, note, port, listener):
         if listener:
             # Include any final in-flight requests in the cumulative counts.
             rows[-1].update(old_replies=traffic.replies["o"], new_replies=traffic.replies["n"],
-                            refused_connections=now["refused"] - previous["refused"],
-               connections=traffic.connections, fresh_unanswered=traffic.fresh_unanswered)
+                            connections=traffic.connections, fresh_unanswered=traffic.fresh_unanswered)
             if traffic.connect_failures:
                 missed.append(f"{len(traffic.connect_failures)} connection attempts failed")
         else:
