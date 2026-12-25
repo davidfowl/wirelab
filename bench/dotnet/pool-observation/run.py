@@ -96,6 +96,28 @@ def verify(row, case):
         if reused and (not pooled or reused >= suspended):
             raise ValueError("reuse without a previous pooled backing object")
 
+    # Fill has one read await. Each wait higher up requires a distinct
+    # suspended child, even though a child may finish before the parent checks.
+    fill, line, request = (stats[name] for name in METHODS)
+    if fill["awaits"] != fill["suspended"]:
+        raise ValueError("multiple awaits in one Fill")
+    # Each nonpipelined GET starts with a Fill. Every successful read
+    # delivers at least one byte, even under arbitrary TCP segmentation.
+    wire = sum(len(f"GET /{peer}/{n} HTTP/1.1\r\nHost: example.org\r\n\r\n")
+               for peer in range(peers) for n in range(N)) + peers * len("Connection: close\r\n")
+    if fill["calls"] > wire:
+        raise ValueError("more fills than input bytes")
+    if line["awaits"] > min(fill["calls"] - total, fill["suspended"]):
+        raise ValueError("field refill without a child read")
+    # A nested ReadLineBytes with multiple waits gives the parent at most one.
+    if request["awaits"] > fill["suspended"] - line["awaits"] + line["suspended"]:
+        raise ValueError("parent suspended without a pending read")
+    for counter in (fill, request):
+        if counter["reused"] > counter["suspended"] - peers:
+            raise ValueError("reused a still-pending initial read")
+    if request["awaits"] > request["suspended"] + total:
+        raise ValueError("only the start line can await twice")
+
 
 def replay(path):
     builds, groups = {}, {}

@@ -48,6 +48,33 @@ class Check(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "previous pooled"):
             self.run_rows(rows)
 
+    def test_parent_waits(self):
+        rows = read()
+        item = rows[0]["observed"]["stats"]["Fill"]
+        item["awaits"] += 1
+        with self.assertRaisesRegex(ValueError, "multiple awaits"):
+            self.run_rows(rows)
+        rows = read()
+        item = rows[0]["observed"]["stats"]["RequestLine"]
+        item["awaits"] = rows[0]["observed"]["stats"]["Fill"]["suspended"] + 1
+        with self.assertRaisesRegex(ValueError, "parent suspended"):
+            self.run_rows(rows)
+
+    def test_physical_limits(self):
+        rows = read()
+        rows[0]["observed"]["stats"]["Fill"]["calls"] = 10_000_000
+        with self.assertRaisesRegex(ValueError, "input bytes"):
+            self.run_rows(rows)
+        rows = read()
+        rows[0]["observed"]["stats"]["ReadLineBytes"].update(suspended=1, awaits=1)
+        with self.assertRaisesRegex(ValueError, "field refill"):
+            self.run_rows(rows)
+        rows = read()
+        item = rows[4]["observed"]["stats"]["Fill"]
+        item.update(reused=item["suspended"] - 1, migrated=0, reusedMigrated=0)
+        with self.assertRaisesRegex(ValueError, "still-pending"):
+            self.run_rows(rows)
+
     def test_identity(self):
         for name in ("Probe.dll", "Http11.dll"):
             rows = read()
