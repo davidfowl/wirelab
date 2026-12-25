@@ -2,7 +2,9 @@
 import io
 import json
 import socket
+import struct
 import subprocess
+import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -213,6 +215,55 @@ class HandoffTests(unittest.TestCase):
                 handoff.observe(case, f"200 20 {payload.hex()} {sent.hex()}")
 
 
+def partial_head_host(body, reset_after_release, port):
+    """Loopback control for #116. Vary the active body and the partial peer's reset order."""
+    address = ("127.0.0.1", port)
+
+    def command(expected):
+        line = sys.stdin.readline()
+        if not line:  # The strict observer stops at the first mismatch.
+            raise SystemExit
+        equal(line.rstrip(), expected, "control")
+
+    def accept(request, answer=b""):
+        peer, _ = listener.accept()
+        with peer.makefile("rb") as reader:
+            equal(reader.read(len(request)), request, "control request")
+        if answer:
+            peer.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(answer) + answer)
+        return peer
+
+    with socket.create_server(address) as listener:
+        print("ready")
+        probe = shutdown.fetch(b"/probe")
+        idle = accept(probe, b"ok")
+        partial = accept(probe + b"GET /next HTTP/1.1\r\nHost:", b"ok")
+        active = accept(shutdown.fetch(b"/held") + shutdown.NEXT)
+        print("entered")
+        command("stop")
+
+    def close_waiting_peers():
+        idle.close()
+        partial.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        partial.close()
+
+    if not reset_after_release:
+        close_waiting_peers()
+    print("draining")
+    command("release")
+    if reset_after_release:
+        close_waiting_peers()
+    active.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n" + body)
+    active.close()
+    print("stopped Drained 0")
+    command("restart")
+    with socket.create_server(address) as listener:
+        print("ready")
+        with accept(probe, b"new"):
+            command("stop")
+    print("stopped Drained 0")
+
+
 class ObserverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -298,6 +349,38 @@ class ObserverTests(unittest.TestCase):
             [failure] = suite.run.observe("shutdown", [wrong], ["host"], 0)
             self.assertFalse(failure["passed"])
             schedule.assert_not_called()
+
+    def test_shutdown_partial_head_reset_keeps_active_outcome(self):
+        case = self.cases["shutdown.held.finish"]
+        host = ("import sys; sys.path.insert(0, sys.argv[1]); from test_runner import partial_head_host; "
+                "partial_head_host(sys.argv[2].encode(), sys.argv[3] == 'after', int(sys.argv[4]))")
+        command = [sys.executable, "-u", "-c", host, str(CASES.parent)]
+        error = "Connection reset while waiting for partial head EOF"
+        [strict] = shutdown.observe_cases([case], command + ["done", "before"], 0)
+        self.assertFalse(strict["passed"])
+        self.assertEqual(strict["error"], error)
+        for body, reset, outcome in (("done", "before", "complete"), ("don", "before", "failed"),
+                                     ("done", "after", "complete")):
+            with self.subTest(body=body, reset=reset):
+                [result] = shutdown.observe_cases([case], command + [body, reset], 0, collect_peers=True)
+                self.assertFalse(result["passed"])
+                self.assertEqual(result["error"], error)
+                self.assertEqual(result["peers"], {"idle": "eof", "partialHead": "reset", "active": outcome})
+                if outcome == "failed":
+                    self.assertIn("received 3 of 4 bytes", result["activeError"])
+                else:
+                    self.assertNotIn("activeError", result)
+
+    def test_waiting_peers_share_one_deadline(self):
+        idle, partial = io.BytesIO(b""), io.BytesIO(b"")
+        observations = shutdown.PeerOutcomes()
+        observations.peers = dict(idle="open", partialHead="open", active="unobserved")
+        with patch("shutdown.time.monotonic", side_effect=[10, 10.75]), patch(
+                "shutdown.select.select", side_effect=[([partial], [], []), ([], [], [])]) as ready:
+            observations.waiting([idle, partial], 11)
+        self.assertIn("still open", observations.first_error)
+        self.assertEqual([call.args[-1] for call in ready.call_args_list], [1, .25])
+        self.assertEqual(observations.peers, dict(idle="open", partialHead="eof", active="unobserved"))
 
     def test_staggered_readers(self):
         for phase, kinds in shutdown.STAGGERED.items():

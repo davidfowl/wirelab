@@ -328,7 +328,45 @@ def writer_plan(phase, expire, resume):
     return tuple(i for i in (1, 2, 3) if i not in resume)
 
 
-def schedule(command, phase, expire, measure=False, port=0, resume=None, deadline=False):
+class PeerOutcomes:
+    """Optional diagnostics for the two waiting peers and one active exchange."""
+
+    def __init__(self):
+        self.peers = {}
+        self.first_error = None
+
+    def waiting(self, readers, cutoff):
+        # The same clock bounds both peers. A reset is final for that socket
+        # but must not end the observation of the other connections (#116).
+        pending = dict(zip(readers, (("idle", "idle EOF"), ("partialHead", "partial head EOF")), strict=True))
+        while pending:
+            ready, _, _ = select.select(list(pending), [], [], max(0, cutoff - time.monotonic()))
+            if not ready:
+                break
+            for reader in ready:
+                name, stage = pending.pop(reader)
+                try:
+                    expect_eof(reader, stage)
+                    self.peers[name] = "eof"
+                except ValueError as error:
+                    self.peers[name] = "reset" if isinstance(error.__cause__, ConnectionResetError) else "data"
+                    self.first_error = self.first_error or str(error)
+        if pending:
+            self.first_error = self.first_error or "waiting peer still open at the stop observation limit"
+
+    def result(self, error=None):
+        if not self.peers:
+            return {}
+        result = dict(peers=self.peers)
+        if self.peers["active"] == "observing":
+            self.peers["active"] = "failed"
+            result["activeError"] = error
+        elif error:
+            result["controlError"] = error
+        return result
+
+
+def schedule(command, phase, expire, measure=False, port=0, resume=None, deadline=False, *, outcomes=None):
     blocked = writer_plan(phase, expire, resume)
     with socket.socket() as reserve:
         reserve.bind((HOST, port))
@@ -398,10 +436,19 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                 raise ValueError("listener still accepting TCP connections")
         except ConnectionRefusedError:
             pass
-        for other, stage in zip(idle, ("idle EOF", "partial head EOF")):
-            expect_eof(other, stage)
-        waiting = [sock for sock, _, kind in active if kind != "write"]
         expires = sent + BODY_MS / 1000 if deadline else start + grace / 1000
+        tracking = outcomes is not None and bool(idle)
+        if tracking:
+            # Diagnostic run only. Release on the host's draining signal. Both
+            # waiting sockets stay connected while we check the active one.
+            # Sample their terminal states before ExitStack closes the readers,
+            # even on failure, sharing the original stop allowance below.
+            outcomes.peers = dict(idle="open", partialHead="open", active="unobserved")
+            stack.callback(outcomes.waiting, idle, start + grace / 1000 + 1)
+        else:
+            for other, stage in zip(idle, ("idle EOF", "partial head EOF")):
+                expect_eof(other, stage)
+        waiting = [sock for sock, _, kind in active if kind != "write"]
         check_grace(waiting, proc.stdout, 0, "after idle EOF", sent if deadline else start, expires)
 
         if measure and numbered:
@@ -435,6 +482,8 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             interruptions(proc, blocked)
         elif not staggered:
             for sock, reader, kind in active:
+                if tracking and not (kind == "write" and expire):
+                    outcomes.peers["active"] = "observing"
                 if kind in READS:
                     read_result(proc, sock, kind, expire or deadline)
                     observed = time.monotonic()
@@ -444,6 +493,8 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                     if deadline and read_ms >= BODY_MS * 1.35:
                         raise TimeoutError(f"body deadline extended to {read_ms:.1f} ms")
                 finish(sock, reader, kind, expire or deadline)
+                if tracking and not (kind == "write" and expire):
+                    outcomes.peers["active"] = "interrupted" if expire or deadline else "complete"
         observe(proc, "stopped TimedOut 0" if expire else "stopped Drained 0")
         elapsed = time.monotonic() - start
         if measure:
@@ -452,7 +503,11 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             for i in blocked:
                 received[i], eof[i] = read_writer(active[i-1][1], i, True, start, grace, draining)
         elif phase == "write" and expire:
+            if tracking:
+                outcomes.peers["active"] = "observing"
             body_prefix(active[0][1], True)
+            if tracking:
+                outcomes.peers["active"] = "interrupted"
         if expire and elapsed < grace / 1000 - 0.05:
             raise ValueError("shutdown expired prematurely")
         if elapsed > grace / 1000 + 1:
@@ -484,8 +539,9 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         return report
 
 
-def observe_cases(cases, command, port, measure=False):
+def observe_cases(cases, command, port, measure=False, *, collect_peers=False):
     for case in cases:
+        outcomes = PeerOutcomes() if collect_peers else None
         try:
             phase, expire = case["phase"], case["expire"]
             if type(expire) is not bool or (phase == "empty" and expire) or (phase == "mixed" and not expire):
@@ -495,7 +551,8 @@ def observe_cases(cases, command, port, measure=False):
                 raise ValueError("invalid body deadline schedule")
             ending = "deadline" if deadline else "expire" if expire else "finish"
             equal(case["id"], f"shutdown.{phase}.{ending}", "schedule")
-            report = schedule(command, phase, expire, measure, port, case.get("resume"), deadline)
+            report = schedule(command, phase, expire, measure, port, case.get("resume"), deadline,
+                              outcomes=outcomes)
         except Exception as exc:
             if isinstance(exc, ShortWrite) and exc.observation:
                 detail = exc.observation
@@ -505,8 +562,14 @@ def observe_cases(cases, command, port, measure=False):
                            f"resumed at {detail['resume_ms']} ms)")
                 yield dict(id=case["id"], passed=False, error=message, **detail)
                 return
-            yield dict(id=case["id"], passed=False, error=str(exc))
+            details = outcomes.result(str(exc)) if outcomes else {}
+            yield dict(id=case["id"], passed=False, error=(outcomes and outcomes.first_error) or str(exc), **details)
             return
+        if outcomes:
+            report.update(outcomes.result())
+            if outcomes.first_error:
+                yield dict(id=case["id"], passed=False, error=outcomes.first_error, **report)
+                return
         yield dict(id=case["id"], passed=True, schedules=1, **report)
 
 

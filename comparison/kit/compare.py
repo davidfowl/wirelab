@@ -27,6 +27,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "conformance"))
 import request_body  # noqa: E402
 import run  # noqa: E402
+import shutdown  # noqa: E402
 
 PROFILES = ("server", "storage", "stream", "pressure", "shutdown", "requestBody")
 WIRE = ("server", "storage", "stream")
@@ -187,10 +188,10 @@ def wire_rows(profile, cases, command):
                 yield dict(schedule=f"{case['id']}: {label}", **judge(case, writes, end_input, expected, address))
 
 
-def scripted_rows(results):
-    for schedule, error in results:
-        yield (dict(schedule=schedule, verdict="same") if error is None
-               else dict(schedule=schedule, verdict="decision", expected="as the profile", observed=error[:300]))
+def scripted_row(schedule, error):
+    if error is None:
+        return dict(schedule=schedule, verdict="same")
+    return dict(schedule=schedule, verdict="decision", expected="as the profile", observed=error[:300])
 
 
 def pressure_results(cases, command):
@@ -208,9 +209,17 @@ def pressure_results(cases, command):
 
 def shutdown_results(cases, command):
     for case in cases:
-        # A fresh process per schedule, so one failure cannot affect the next.
-        for result in run.observe("shutdown", [case], command, 0):
-            yield case["id"], None if result["passed"] else result["error"]
+        # The project schedule always decides the verdict. On a mismatch in
+        # a three-peer case, repeat in a fresh process with a different order:
+        # release on draining, then collect the two waiting peers' outcomes.
+        [strict] = shutdown.observe_cases([case], command, 0)
+        row = scripted_row(case["id"], strict.get("error"))
+        if not strict["passed"] and case["phase"] in ("held", "stream", "continue", "write", *shutdown.READS):
+            [probe] = shutdown.observe_cases([case], command, 0, collect_peers=True)
+            row["followUp"] = {k: probe[k] for k in ("peers", "activeError", "controlError") if k in probe}
+            if "peers" not in probe:
+                row["followUp"]["setupError"] = probe.get("error", "missing peer observations")
+        yield row
 
 
 def request_body_label(case):
@@ -237,10 +246,11 @@ def replay(server, command):
         cases = [c for c in vectors if c["id"].startswith(profile + ".")]
         if profile in WIRE:
             rows = wire_rows(profile, cases, argv)
-        elif profile == "requestBody":
-            rows = scripted_rows(request_body_results(argv))
+        elif profile == "shutdown":
+            rows = shutdown_results(cases, argv)
         else:
-            rows = scripted_rows((pressure_results if profile == "pressure" else shutdown_results)(cases, argv))
+            results = request_body_results(argv) if profile == "requestBody" else pressure_results(cases, argv)
+            rows = (scripted_row(label, error) for label, error in results)
         for row in rows:
             yield dict(profile=profile, **row)
 
