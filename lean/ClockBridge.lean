@@ -30,6 +30,30 @@ theorem late (limit : Nat) (fits : limit < 2^64) (before wait result : Nat)
   have : result = 0 := by omega
   simp [admit, this]
 
+-- Two calls can each meet the translated Rattle contract and still give
+-- opposite admission decisions. Characterize exactly those refills.
+theorem staleSample (limit : Nat) (fits : limit < 2^64)
+    (before wait first last : Nat)
+    (initial : clockSpec limit (min before (2^64 - 1)) first)
+    (completed : clockSpec limit (min (before + wait) (2^64 - 1)) last) :
+    (admit first ≠ none ∧ admit last = none) ↔
+      before < limit ∧ limit ≤ before + wait := by
+  rw [unique] at initial completed
+  simp [admit]
+  omega
+
+-- With a live pre-read sample the wait can be zero or exactly the
+-- remaining time. A rule that sees only the first sample cannot give
+-- the right answer to both, even if it always errs on the safe side.
+theorem needCompletion (limit before : Nat) (live : before < limit) :
+    ¬ ∃ allow : Bool, ∀ wait : Nat, (allow = true ↔ before + wait < limit) := by
+  rintro ⟨allow, correct⟩
+  have immediate := (correct 0).mpr (by omega)
+  have tie := (correct (limit - before)).mp immediate
+  omega
+
+#print axioms staleSample
+#print axioms needCompletion
 #print axioms unique
 #print axioms agreement
 #print axioms late
