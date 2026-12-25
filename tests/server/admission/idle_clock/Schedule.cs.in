@@ -1,0 +1,113 @@
+using Http11;
+using Simulation;
+
+static class Schedule
+{
+    // Only the timestamp representation varies. ManualClock still schedules
+    // all deadlines and the watcher's polls in ordinary TimeSpan units.
+    sealed class Clock(long hz, long origin) : TimeProvider
+    {
+        public readonly ManualClock Timer = new() { HoldTimers = false };
+        public override long TimestampFrequency => hz;
+        public override long GetTimestamp() =>
+            checked(origin + (long)((Int128)Timer.GetTimestamp() * hz / TimeSpan.TicksPerSecond));
+        public override DateTimeOffset GetUtcNow() => Timer.GetUtcNow();
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan due, TimeSpan period) =>
+            Timer.CreateTimer(callback, state, due, period);
+    }
+
+    static void Main()
+    {
+        bool legacy = @LEGACY@;
+        int count = 0;
+        foreach (long hz in new long[] { 100, 1000, 1500, 10_000_000, 1_000_000_000 })
+        {
+            Check(hz, 0); // Exactly 100 ms old at the first poll.
+            Check(hz, hz switch { 100 => 10, 1500 => 2, _ => 1 });
+        }
+        Check(1500, 30); // 105 native ticks, but only 70 ms of idle time.
+        Check(1000, 0, origin: -500);
+        Check(1_000_000_000, 1, origin: long.MaxValue - 1_000_000_000);
+        Check(1500, 0, queueAfterPoll: true);
+        Console.WriteLine($"{count} listener schedules checked on {(legacy ? "9f07f5f" : "current")}");
+
+        void Check(long frequency, int replyAt, long origin = 0, bool queueAfterPoll = false)
+        {
+            string label = $"{frequency} Hz, origin {origin}, reply {replyAt} ms, late queue {queueAfterPoll}";
+            var clock = new Clock(frequency, origin);
+            var context = new ScheduleContext();
+            var random = new Random(172);
+            using var stop = new CancellationTokenSource();
+            var listener = new ScriptedSocket();
+            Exception? error = null;
+            var options = new ServerOptions
+            {
+                MaxConnections = 1, TimeProvider = clock, ConnectionError = ex => error = ex
+            };
+            void Require(bool ok, string rule)
+            {
+                if (!ok || error != null)
+                    throw new InvalidDataException($"{label}, {clock.Timer.Elapsed}: {rule}", error);
+            }
+            void Step(Action act)
+            {
+                var saved = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(context);
+                try { act(); context.Drain(random); }
+                finally { SynchronizationContext.SetSynchronizationContext(saved); }
+            }
+            Task<ShutdownResult> result = null!;
+            Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+                (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+            ScriptedSocket first = null!, waiter = null!;
+            Step(() => first = listener.Connect());
+            if (legacy && frequency == 100)
+            {
+                if (error is not DivideByZeroException || first.ReadAttempts != 0 || first.Disposals != 1)
+                    throw new InvalidDataException($"{label}: expected division by zero before reading", error);
+                Console.WriteLine($"{label}: division by zero before reading");
+                error = null;
+            }
+            else
+            {
+                Require(first.ReadAttempts == 1, "expected initial read");
+                Step(() => clock.Timer.Advance(TimeSpan.FromMilliseconds(replyAt)));
+                Step(() => first.Stream.Feed("GET /first HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+                Require(first.ReadAttempts == 2 && first.Stream.Written.AsSpan().EndsWith("\r\n\r\n/first"u8),
+                    "missing first reply or next idle wait");
+                void Queue()
+                {
+                    waiter = listener.Connect();
+                    waiter.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+                    waiter.Stream.End();
+                }
+                if (!queueAfterPoll) Step(Queue);
+                Step(() => clock.Timer.Advance(TimeSpan.FromMilliseconds(100 - replyAt)));
+                bool early = legacy && frequency == 1500 && replyAt > 0;
+                bool stranded = legacy && origin < 0;
+                if (!early && (queueAfterPoll || replyAt > 0 || stranded))
+                {
+                    Require(first.Retirements == 0 && first.Disposals == 0 && listener.Accepts == 1 &&
+                            listener.Queued == (queueAfterPoll ? 0 : 1), "early retirement or admission");
+                    if (queueAfterPoll) Step(Queue);
+                    Step(() => clock.Timer.Advance(TimeSpan.FromMilliseconds(100)));
+                }
+                if (stranded)
+                {
+                    Require(listener.Queued == 1 && listener.Accepts == 1 && first.Retirements == 0,
+                            "expected negative stamp to be skipped at both polls");
+                    Console.WriteLine($"{label}: still waiting at 200 ms");
+                    Step(first.Stream.End);
+                }
+                Require(first.Retirements == (stranded ? 0 : 1) && first.Disposals == 1 &&
+                        listener.Accepts == 2 && listener.Queued == 0 && waiter.Disposals == 1 &&
+                        waiter.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8),
+                        "wrong retirement or missing waiter reply");
+                if (early) Console.WriteLine($"{label}: retired after {100 - replyAt} ms");
+            }
+            Step(stop.Cancel);
+            Require(result.IsCompletedSuccessfully && result.Result == ShutdownResult.Drained, "failed to drain");
+            count++;
+        }
+    }
+}
