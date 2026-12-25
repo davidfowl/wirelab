@@ -2789,3 +2789,11 @@ The next four pairs all passed. Their slowest stop ran without the competitor. [
 ## 266 · The documented command passed. The simpler command failed.
 
 We exercised both workloads with `--fill`. A final smoke test ran only the default one. Its argument check rejected `False` as an integer smaller than one, so the driver exited before launching any listener. The [option checks](../bench/live/test_options.py) now exercise both modes and reject invalid numeric settings. We reran both commands on all three hosts. All nine process runs passed, with 48 subscriptions receiving complete event streams on requested stop. The separate 33-second experiment still fails.
+
+## 267 · Every event arrived. Did the message finish?
+
+The [33-second experiment](../bench/live#the-failing-case) still fails at the default 30-second deadline. Resetting the clock on each event would hide the failure while allowing a regular producer to hold the slot indefinitely. Instead we gave the [examples](../examples/live) an explicit lifetime and a finite event option. Neither changes the library default.
+
+live127_review showed that the original reader at c9eb1cd could accept the wrong chunk delimiter. The [replacement](../bench/live/stream.py) checks the bytes across chunk boundaries. The reviewer repeated the short trials at de9c7ac and identified another case, a lone CR at the start of a size. We added that regression too.
+
+With 45 seconds, every host completed 316 events over more than 30 seconds, reused the connection while a second reader stalled and served a fresh client. An open subscription also ended cleanly on cooperative stop. The stalled response ended without a last chunk on cancellation. [Lean and the two-reader model by live127_tlc](../spec/LIVE-RESPONSES.md) separate the arithmetic, interleavings and remaining assumptions. The model caught both fabricated completion and premature reuse. We still need real-time evidence for other loads.
