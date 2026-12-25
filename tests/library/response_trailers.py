@@ -22,7 +22,12 @@ class DeclarationMismatch(AssertionError):
     """A complete response and successor passed, but the announcement differed."""
 
 
-def cases():
+def named_case(names, **options):
+    return dict(metadata=b"".join(b"X-Field: " + name + b"\r\n" for name in names),
+                fields=[(name, b"end") for name in names], **options)
+
+
+def cases(language=None):
     for size in (0, 1, 9, 10, 15, 16, 255, 256, 4095, 4096, 65535, 65536):
         yield dict(size=size)
     for offer, accepted in (
@@ -43,13 +48,35 @@ def cases():
         if status not in (200, 204, 205, 304):
             yield dict(status=status, size=0)
     yield dict(method=b"HEAD", size=257, chunked=False)
-    names = (b"X-Note", b"Server-Timing", b"x-NOTE", b"Content-Digest", b"Repr-Digest")
-    yield dict(metadata=b"".join(b"X-Field: " + name + b"\r\n" for name in names),
-               fields=[(name, b"end") for name in names])
+    yield named_case((b"X-Note", b"Server-Timing", b"x-NOTE", b"Content-Digest", b"Repr-Digest"))
     for close in (False, True):
         room = 96 if close else 97  # Date, Transfer-Encoding, Trailer, optional Connection
         for delta in (-1, 0, 1):
             yield dict(headers=room + delta, close=close, reject=delta > 0)
+    yield from budget_cases()
+    # Name and list punctuation must be distinguished before serialization.
+    # The fixture constructs the candidate from a number so the request
+    # parser never sees that character as part of an incoming field name.
+    for offer in (OFFER, b""):
+        yield named_case((b"X-A", b"X-B"), offer=offer, chunked=bool(offer))
+        yield dict(offer=offer, metadata=b"X-Field: X-A, X-B\r\n", reject=True)
+        for n in range(256):
+            yield dict(offer=offer, chunked=bool(offer), metadata=b"X-Char: %d\r\n" % n,
+                       fields=[(b"X-A%cB" % n, b"end")], reject=n not in TCHAR)
+    for invalid in (b"X-Invalid: yes\r\n", b"X-Field: Content-Length\r\n", b"X-Field: Host\r\n",
+                    b"X-Field: Connection\r\n", b"X-Field: x-bad name\r\n", b"X-Field: Authorization\r\n",
+                    b"X-Field: Transfer-Encoding\r\n", b"X-Field: Trailer\r\n"):
+        for offer in (OFFER, b""):
+            yield dict(metadata=ONE + invalid, offer=offer, reject=True)
+    if language == "csharp":
+        # Even when the peer declines trailers, the handler's metadata
+        # must fit the same field count, line and section limits.
+        for case in budget_cases():
+            yield dict(case, offer=b"", chunked=False)
+        yield from csharp_declarations()
+
+
+def budget_cases():
     for delta in (-1, 0, 1):
         count = 100 + delta
         yield dict(metadata=b"X-Tails: %d\r\n" % count, fields=[PADDING] * count, reject=delta > 0)
@@ -61,21 +88,26 @@ def cases():
         for widths in ([full + delta], [full] * 7 + [last + delta]):
             yield dict(metadata=b"".join(b"X-Width: %d\r\n" % n for n in widths),
                        fields=[(b"X-Pad", b"x" * n) for n in widths], reject=delta > 0)
-    # Name and list punctuation must be distinguished before serialization.
-    # The fixture constructs the candidate from a number so the request
-    # parser never sees that character as part of an incoming field name.
-    for offer in (OFFER, b""):
-        yield dict(offer=offer, chunked=bool(offer), metadata=b"X-Field: X-A\r\nX-Field: X-B\r\n",
-                   fields=[(b"X-A", b"end"), (b"X-B", b"end")])
-        yield dict(offer=offer, metadata=b"X-Field: X-A, X-B\r\n", reject=True)
-        for n in range(256):
-            yield dict(offer=offer, chunked=bool(offer), metadata=b"X-Char: %d\r\n" % n,
-                       fields=[(b"X-A%cB" % n, b"end")], reject=n not in TCHAR)
-    for invalid in (b"X-Invalid: yes\r\n", b"X-Field: Content-Length\r\n", b"X-Field: Host\r\n",
-                    b"X-Field: Connection\r\n", b"X-Field: x-bad name\r\n", b"X-Field: Authorization\r\n",
-                    b"X-Field: Transfer-Encoding\r\n", b"X-Field: Trailer\r\n"):
+
+
+def csharp_declarations():
+    # Only ASCII letters fold. '^' and '~' differ by the same bit as 'A'
+    # and 'a', but remain distinct tokens. Keep the first spelling in the
+    # declaration and every spelling in the actual trailer section.
+    standard = [b"sErVer-Timing", b"CONTENT-digest", b"repr-DIGEST"]
+    many = [b"X-Trace-%02d" % i for i in reversed(range(64))]
+    names = standard + [b"X-A^", b"x-a~"] + many + [many[-1].lower(), many[0].lower()]
+    names += [name.swapcase() for name in reversed(standard)]
+    yield named_case(names)
+
+    # Both distinct names fit individually. Count the separator exactly
+    # once and exclude the repeated name from the declaration budget.
+    first = b"X-" + b"a" * 4096
+    room = 8192 - len(b"Trailer: " + first + b", X-")
+    for delta in (-1, 0, 1):
+        names = [first, first.swapcase(), b"X-" + b"b" * (room + delta)]
         for offer in (OFFER, b""):
-            yield dict(metadata=ONE + invalid, offer=offer, reject=True)
+            yield named_case(names, offer=offer, chunked=bool(offer), reject=delta > 0)
 
 
 def check(address, *, metadata=ONE, fields=NOTE, method=b"GET", status=200, size=3, offer=OFFER,
@@ -129,7 +161,7 @@ def run(language):
     command, port = APPS[language]
     counts = Counter()
     with server(command + [str(port)], port):
-        for index, case in enumerate(cases()):
+        for index, case in enumerate(cases(language)):
             try:
                 counts[check(("127.0.0.1", port), **case)] += 1
             except Exception as error:

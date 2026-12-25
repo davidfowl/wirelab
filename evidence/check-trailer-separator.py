@@ -33,7 +33,7 @@ def build(work, language):
         project = Path("src/csharp/Http11/Http11.csproj")
         (work / project.parent).mkdir()
         shutil.copy(ROOT / project, work / project)
-        replace(work / "src/csharp/Application.cs", 'declaration.Append(", ")')
+        replace(work / "src/csharp/Application.cs", 'declaration.Append(", "u8)')
         subprocess.run(["dotnet", "build", "-c", "Release"], cwd=app, check=True)
         return ["dotnet", str(app / "bin/Release/net11.0/Checks.dll")]
     (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')

@@ -303,14 +303,15 @@ if (separators) {
 } else if (declaration) {
     var flags = BindingFlags.Static | BindingFlags.NonPublic;
     var append = wire.GetMethod("AppendDeclaredName", flags)!;
+    var buffer = asm.GetType("Wire+ResponseBuffer", true)!;
     if (append.IsGenericMethod || append.ReturnType != typeof(void) ||
-        !append.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(System.Text.StringBuilder), typeof(string) }) ||
+        !append.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { buffer.MakeByRefType(), typeof(int), typeof(string) }) ||
         append.GetMethodBody()!.ExceptionHandlingClauses.Count != 0 || append.GetMethodBody()!.LocalVariables.Count != 0)
         throw new InvalidDataException("Unexpected declaration helper signature");
     var caller = wire.GetMethod("SerializeTrailers", BindingFlags.Instance | BindingFlags.NonPublic);
     var fields = typeof(List<>).MakeGenericType(asm.GetType("Http11.HttpField", true)!);
-    if (caller is null || caller.IsGenericMethod || caller.ReturnType != typeof(string) ||
-        !caller.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { fields }))
+    if (caller is null || caller.IsGenericMethod || caller.ReturnType != typeof(void) ||
+        !caller.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { fields, typeof(bool) }))
         throw new InvalidDataException("Unexpected trailer serializer signature");
     method = args[0] == "declaration" ? append : caller;
 } else if (args is ["PrepareSwitch",_]) {
@@ -408,7 +409,17 @@ for(int pc=0;pc<bytes.Length;) {
     else if(op.OperandType==OperandType.InlineType) symbol=method.Module.ResolveType(BitConverter.ToInt32(bytes,pc)).FullName;
     else if(op.OperandType is OperandType.InlineMethod or OperandType.InlineField) {
         var member=method.Module.ResolveMember(BitConverter.ToInt32(bytes,pc))!;
-        if (chunkCalls == null) symbol=member.DeclaringType+"::"+member;
+        if (args is ["declaration", _] && op == OpCodes.Ldsflda) {
+            // Read the UTF-8 literal from the same RVA field used by the span constructor.
+            if (member is not FieldInfo field || field.Module != method.Module ||
+                !field.IsStatic || !field.IsInitOnly || (field.Attributes & FieldAttributes.HasFieldRVA) == 0)
+                throw new InvalidDataException("Unexpected declaration literal field");
+            var literal = RuntimeHelpers.CreateSpan<byte>(field.FieldHandle);
+            if (literal.Length != 3 || literal[2] != 0 || !System.Text.Ascii.IsValid(literal))
+                throw new InvalidDataException("Expected two ASCII declaration bytes and a null terminator");
+            symbol = Convert.ToHexString(literal[..2]);
+        }
+        else if (chunkCalls == null) symbol=member.DeclaringType+"::"+member;
         else if (!chunkCalls.TryGetValue(member, out symbol))
             throw new InvalidDataException($"Unexpected chunk call at {start}: {member}");
     }
