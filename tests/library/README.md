@@ -364,12 +364,16 @@ DOTNET_TieredCompilation=0 dotnet tests/library/csharp/bin/Release/net11.0/Check
 
 The [C# origin](../../spec/EARLY-HINTS.md) sends two 103s before the final status. The TCP test holds back work on the next response until the preceding head arrives.
 
+The same test takes library names. With `csharp blood rattle` it runs the gated GET, HEAD and POST exchange and an HTTP/1.0 request against each. For Blood and Rattle it also runs the [fault cases](../server/hints/run.py) over a socket: bad or oversized hints, the count limit, a failed flush and, for Rattle, reuse and the shared write budget. Blood still sends 103 to HTTP/1.0 ([#110](https://github.com/davidfowl/http11/issues/110)). The test records that as an expected difference. Build `tests/server/hints/blood/hints` and `src/rattle/bazel-bin/handler_checks` first. `RUST_CHECKS=/path/to/handler` with the name `rust` runs a rustc build of the Rattle host. [check-rattle-hints.py](../../evidence/check-rattle-hints.py) checks that the test fails on five altered Rattle builds.
+
 ```sh
 source env.sh
 dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll early-hints
 python -m tests.library.early_hints
 python evidence/check-early-hints.py
+python -m tests.library.early_hints blood rattle
+python evidence/check-rattle-hints.py
 lean lean/EarlyHints.lean
 ```
 

@@ -170,6 +170,28 @@ Pass `None` for an unknown length. The [writer](src/lib.rs) borrows each slice f
 
 Each nonempty write produces a chunk when the length is unknown or optional trailers are negotiated. The writer formats the size on the stack and offers it with the borrowed payload and CRLF in a [single vector](../../bench/rattle). A supplied length remains binding in both cases. Empty writes do nothing. If any write fails, propagate the error. A later success cannot undo that failure. The library owns the terminal chunk, trailer section and permission to process another request. See the [test handler](checks/handler.rs) and [proof boundaries](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
+## Sending Early Hints
+
+```rust
+fn page() -> http11::Response {
+    http11::Response::early_hints("</style.css>; rel=preload; as=style", || {
+        http11::Response::early_hints("</app.js>; rel=preload; as=script", || {
+            http11::Response::text(200, "hello")
+        })
+    })
+}
+```
+
+`Response::early_hints` takes one Link value and the next step. The server writes a `103 Early Hints` with that field, flushes it and then calls the step on the same worker. The step returns another hint or the final response. To put more Link fields in one 103, push them onto `headers` of the value that `early_hints` returned.
+
+- An HTTP/1.0 client gets no 103. The steps still run and it receives the final response alone.
+- A hint carries only Link fields. Any other field name, a value that is empty or has a control byte, a body, trailers, more than 100 fields, a line over 8,192 bytes or a section over 65,536 bytes gets a closing 500. No part of that hint is sent.
+- `ServerOptions.max_interim` (1 to 16, default 16) limits the 1xx responses for one request. A 100 Continue counts as one. One hint too many gets a closing 500.
+- One `write_timeout` covers the first hint, every step and the final response. If a hint write or flush fails, or time runs out, the server sends nothing more on that connection.
+- Hints cannot be used with CONNECT or be followed by a protocol switch. A streaming handler must finish reading the request before it returns the first hint.
+
+The final response is framed as it would be without hints, and the connection stays reusable. Use hints only where the client and every proxy in between handle 103. [Rules, example exchange and checks](../../spec/EARLY-HINTS.md#what-did-the-rattle-checks-add).
+
 ## Bounding response writes
 
 One `write_timeout` covers a final response, starting when the server begins to write the head. Buffered and streaming responses share this rule. Short writes, interrupted calls, the body producer, trailers and the final flush spend the remaining time. The server checks elapsed time again after each successful write or flush. If the last byte returns late, the client may have received it, but the server closes without dispatching a pipelined successor. A separate budget covers 100 Continue before body reads. A successful CONNECT or Upgrade uses `handoff_timeout` for the switching head, flush and callback.

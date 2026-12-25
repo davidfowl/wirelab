@@ -40,7 +40,7 @@ The [pinned Go writer](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c6
 | Situation | Local behavior |
 |---|---|
 | Valid hint | Emit only ordered Link fields, then flush and call the continuation. An ordinary 103 cannot serve as a final response. |
-| 100 Continue already sent | Charge one slot against `ServerOptions.MaxInterim` in C# or `ServerOptions.max_interim` in Blood. The default and ceiling are 16. |
+| 100 Continue already sent | Charge one slot against `ServerOptions.MaxInterim` in C# or `ServerOptions.max_interim` in Blood and Rattle. The default and ceiling are 16. |
 | Bad metadata, too many hints or a failing callback | At a complete boundary with time left, send one closing 500. |
 | Failed hint write or flush | Stop. Never start a callback, final response or queued request after an uncertain write. |
 | Expired write budget | Stop. Hints, callbacks, final content and trailers share one clock. |
@@ -74,4 +74,39 @@ python tests/server/hints/clock.py
 python -m tests.server.hints.ir
 ```
 
-[Run the C# checks](../tests/library/README.md#server-early-hints). Native Rattle still needs sender support. A successful transport flush alone cannot guarantee that a proxy will forward the hint.
+[Run the C# checks](../tests/library/README.md#server-early-hints). A successful transport flush alone cannot guarantee that a proxy will forward the hint.
+
+## What did the Rattle checks add?
+
+The [Rattle API](../src/rattle/README.md#sending-early-hints) is `Response::early_hints(link, next)`. It has the C# shape. The step `next` is a closure that returns another hint or the final response. The server follows the rules in the table above. It sends only Link fields, counts a 100 Continue against `ServerOptions.max_interim` (1 to 16, default 16), answers a bad hint with one closing 500 and stops after a failed write or flush. One `write_timeout` covers the first hint through the final flush.
+
+The [Rattle test host](../src/rattle/checks/hints.rs) takes the same modes as the Blood host. [One observer](../tests/library/early_hints.py) now runs against all three libraries. It checks the gated GET, HEAD and POST exchange with the same expected bytes for each. The [fault cases](../tests/server/hints/run.py) run against Blood and Rattle over a socket. They differ in one place. Blood writes `HTTP/1.1 500 ` with no reason phrase and Rattle writes `500 Internal Server Error`, as each does for every other refusal. Rattle adds four cases: a `Connection` field in a hint, trailers on a hint, a second request that uses its own full allowance, and a final body that arrives after the shared write budget has run out. C# checks the first two without a socket. An HTTP/1.0 request runs against all three.
+
+### What does an HTTP/1.0 client get?
+
+[RFC 9110 §15.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2) says a server must not send a 1xx response to an HTTP/1.0 client. [nginx skips the 103](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L646-L648) below HTTP/1.1. The [Go writer](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1306-L1320) has no such check in the lines we read. We read both and ran neither.
+
+| Library | Reply to `GET /hints HTTP/1.0` |
+|---|---|
+| C# | The final 200 alone, then close. The hint steps still run. |
+| Rattle | The same. |
+| Blood | Two 103s, then the 200. This breaks the rule. [#110](https://github.com/davidfowl/http11/issues/110) tracks the fix. |
+
+The test records the Blood reply as an expected difference. It fails when Blood stops sending the 103, so the entry cannot go stale.
+
+C# and Rattle do not check or count a hint that they drop for HTTP/1.0. A bad hint or a seventeenth hint therefore gets the final response there, where an HTTP/1.1 client gets a 500. We read this in both sources. No test sends a bad hint to HTTP/1.0.
+
+### Which altered Rattle builds does the test catch?
+
+[check-rattle-hints.py](../evidence/check-rattle-hints.py) builds the library and host with rustc, runs the test, then changes one rule at a time. The test caught all five changes: sending hints to HTTP/1.0, writing a Link value without checking it, accepting any field name, removing the count limit, and giving the final response a new write budget. These builds have no native verdict. The native build passes the same test unaltered.
+
+Not covered for Rattle: there is no Lean model of the Rattle hint loop and no virtual clock. The budget case uses real waits of 400 ms against a 600 ms budget. A partial hint write is not injected. Only a failed flush is.
+
+```sh
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+(cd tests/server/hints/blood && blood build -o hints)
+dotnet build tests/library/csharp -c Release
+python -m tests.library.early_hints csharp blood rattle
+python evidence/check-rattle-hints.py
+```

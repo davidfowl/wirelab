@@ -182,6 +182,10 @@ struct Stream {
     produce: Producer,
 }
 
+// RFC 8297 §2. The step after a flushed 103. It returns another hint or
+// the final response, and it runs at most once.
+type AfterHints = Box<dyn FnOnce() -> Response + Send>;
+
 // RFC 9112 §§8, 9.5. Partial writes and Interrupted retries spend the
 // same budget. Even a late success on the final byte must preclude reuse.
 struct Output<'a> {
@@ -238,6 +242,15 @@ impl Write for Output<'_> {
         self.socket.flush_with_timeout(self.budget.wait()?)?;
         self.budget.wait()?;
         Ok(())
+    }
+}
+
+impl Output<'_> {
+    // A closing error reply that spends the budget already running. After
+    // a 103 the hints, this reply and its flush share one clock.
+    fn refuse(mut self, status: &str) -> Option<()> {
+        date::reject(&mut self, status)?;
+        self.flush().ok()
     }
 }
 
@@ -302,6 +315,7 @@ impl ResponseBody<'_> {
 pub struct Response {
     stream: Option<Stream>,
     switch: Option<server_handoff::Switch>,
+    hints: Option<AfterHints>,
     pub status: usize,
     pub headers: Fields,
     pub body: Vec<u8>,
@@ -330,7 +344,7 @@ impl Response {
     }
 
     pub fn new(status: usize, body: Vec<u8>) -> Self {
-        Self { status, headers: Vec::new(), body, trailers: Vec::new(), stream: None, switch: None }
+        Self { status, headers: Vec::new(), body, trailers: Vec::new(), stream: None, switch: None, hints: None }
     }
 
     /// Supply an exact length, or None for chunked output. HEAD skips the producer.
@@ -339,6 +353,42 @@ impl Response {
         let mut response = Self::new(status, Vec::new());
         response.stream = Some(Stream { length, produce: Box::new(produce) });
         response
+    }
+
+    /// Send `link` in a 103 Early Hints (RFC 8297 §2), flush it, then call
+    /// `next` for another hint or the final response. Push more Link fields
+    /// onto `headers` to send them in the same 103. A hint carries only Link
+    /// fields. An HTTP/1.0 client gets no 103, only the final response
+    /// (RFC 9110 §15.2). All hints, `next` calls and the final response share
+    /// one `write_timeout`. Not for CONNECT or a protocol switch.
+    pub fn early_hints(link: &str, next: impl FnOnce() -> Response + Send + 'static) -> Self {
+        let mut response = Self::new(103, Vec::new());
+        response.headers.push(("Link".to_owned(), link.as_bytes().to_vec()));
+        response.hints = Some(Box::new(next));
+        response
+    }
+
+    // RFC 8297 §2, RFC 9110 §15.2 and RFC 9112 §6.3. A 103 ends at the empty
+    // line and has no content, framing or trailers. Check the whole section
+    // before any byte of it is sent. Only Link is allowed, as in the C# and
+    // Blood writers, so no framing or connection field can appear here. Go
+    // sends the handler's whole field map except the content fields
+    // (golang/go e580d34, src/net/http/server.go lines 1306-1320).
+    fn hint_section(&self, wire: &mut Vec<u8>) -> Option<()> {
+        if self.status != 103 || self.stream.is_some() || self.switch.is_some() || !self.body.is_empty()
+            || !self.trailers.is_empty() || self.headers.is_empty() || self.headers.len() > message::MAX_FIELDS {
+            return None;
+        }
+        wire.clear();
+        wire.extend_from_slice(b"HTTP/1.1 103 Early Hints\r\n");
+        for (name, value) in &self.headers {
+            // A value of only spaces and tabs names no resource.
+            if !name.eq_ignore_ascii_case("link") || !value.iter().any(|&c| c > 32) { return None; }
+            Self::append_field(wire, "Link", value, 0)?;
+        }
+        wire.extend_from_slice(b"\r\n");
+        if wire.len() > message::SECTION { return None; }
+        Some(())
     }
 
     pub fn text(status: usize, text: &str) -> Self {
@@ -458,6 +508,8 @@ fn trailer_name(name: &str) -> bool {
 }
 
 const MAX_WORKERS: usize = 1024;
+// The same default and ceiling as the C# and Blood servers (spec/EARLY-HINTS.md).
+const MAX_INTERIM: usize = 16;
 
 /// A decoded request-body limit shared by listeners and hosted transports.
 /// Clone the handle before passing it to each ServerOptions. Cloning keeps
@@ -502,6 +554,9 @@ pub struct ServerOptions {
     pub body_timeout: Duration,
     /// One absolute budget per ordinary response, including 100 Continue separately.
     pub write_timeout: Duration,
+    /// Most 1xx responses for one request, from 1 to 16. A 100 Continue
+    /// counts as one. A handler that asks for more gets a closing 500.
+    pub max_interim: usize,
     /// Exact CONNECT authority with port. None disables tunneling.
     pub tunnel_authority: Option<String>,
     /// One supported protocol name and optional version.
@@ -529,6 +584,7 @@ impl Default for ServerOptions {
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
+            max_interim: MAX_INTERIM,
             tunnel_authority: None,
             upgrade_protocol: None,
             upgrade_methods: vec!["GET".to_owned()],
@@ -555,6 +611,7 @@ impl ServerOptions {
             .map_or(self.max_buffered_body_bytes, RequestBodyBudget::capacity);
         if !(1..=MAX_WORKERS).contains(&self.workers)
             || !(1..=MAX_REQUESTS).contains(&self.max_requests)
+            || !(1..=MAX_INTERIM).contains(&self.max_interim)
             || !self.valid_handoff()
             || self.max_body_bytes > message::MAX_BODY
             || capacity < self.max_body_bytes
@@ -677,6 +734,14 @@ impl ServerProtocol {
         let mut output = Output::new(socket, self.options.write_timeout);
         date::reject(&mut output, status)?;
         output.flush().ok()
+    }
+
+    // The final response after a hint keeps the hint's clock.
+    fn output<'a>(&self, socket: &'a mut dyn ServerTransport, hinted: Option<phase::Budget>) -> Output<'a> {
+        match hinted {
+            Some(budget) => Output { socket, budget },
+            None => Output::new(socket, self.options.write_timeout),
+        }
     }
 
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
@@ -808,6 +873,49 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), status);
             }
             let close = outbound::request_close(close, input.is_complete()) != 0;
+            let mut response = response;
+            let mut hinted = None;
+            // RFC 9110 §15.2. An HTTP/1.0 client cannot take a 1xx response.
+            // Drop each hint and go on to the final response, as C# does.
+            // nginx also skips the 103 below HTTP/1.1 (nginx 52f869b,
+            // src/http/ngx_http_header_filter_module.c lines 646-648).
+            if h.legacy {
+                while let Some(next) = response.hints.take() {
+                    response = next();
+                    if worker.is_some_and(|slot| slot.cancelled()) { return None; }
+                }
+            }
+            if response.hints.is_some() {
+                // RFC 9112 §9.2. A 103 leaves this request outstanding. One
+                // write budget covers every hint, every step between them and
+                // the final response. A 100 Continue already used one slot.
+                let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
+                let granted = h.expect && (h.mode == policy::Mode::Chunks || h.size > 0);
+                let mut left = self.options.max_interim - granted as usize;
+                let mut section = Vec::new();
+                while let Some(next) = response.hints.take() {
+                    if tunnel || left == 0 || response.hint_section(&mut section).is_none() {
+                        return output.refuse("500 Internal Server Error");
+                    }
+                    left -= 1;
+                    // Go flushes each 1xx head before the handler goes on
+                    // (server.go line 1318). After a failed or late write
+                    // the boundary is unknown. Send nothing more.
+                    if output.write_all(&section).and_then(|_| output.flush()).is_err() {
+                        exchange.outcome = output.failure();
+                        return None;
+                    }
+                    response = next();
+                    if worker.is_some_and(|slot| slot.cancelled()) { return None; }
+                    if output.budget.remaining() == 0 {
+                        exchange.outcome = ExchangeOutcome::ResponseTimeout;
+                        return None;
+                    }
+                }
+                // A hint cannot be followed by a protocol switch.
+                if response.switch.is_some() { return output.refuse("500 Internal Server Error"); }
+                hinted = Some(output.budget);
+            }
             let stopping = worker.is_some_and(|slot| slot.stopping());
             if response.switch.is_some() {
                 // CONNECT has already passed destination validation. Only a
@@ -833,9 +941,9 @@ impl ServerProtocol {
             }
             let close = close || stopping || tunnel;
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy) else {
-                return self.reject(reader.get_mut(), "500 Internal Server Error");
+                return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
             };
-            let output = Output::new(reader.get_mut(), self.options.write_timeout);
+            let output = self.output(reader.get_mut(), hinted);
             if let Err(failure) = response.send(output, envelope) {
                 exchange.outcome = failure;
                 return None;

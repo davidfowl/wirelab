@@ -6,6 +6,7 @@ mod server_handoff;
 mod window;
 mod handoff;
 mod eof;
+mod hints;
 mod shutdown;
 mod outcomes;
 use http11::{Request, Response, Server, ServerOptions};
@@ -183,6 +184,7 @@ fn main() -> std::io::Result<()> {
     if port == "--source" { return source::observe(args.collect()); }
     if port == "--download" { return window::run(true); }
     if port == "--window" { return window::run(false); }
+    if port == "--early-hints" { return hints::run(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--eof" {
         return eof::run(&args.next().unwrap(), &args.next().unwrap(), args.next().unwrap().parse().unwrap());
     }
