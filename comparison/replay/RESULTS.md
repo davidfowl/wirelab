@@ -1,0 +1,57 @@
+[Replay](README.md) / What the first run showed
+
+# Replaying Go's and nginx's own tests
+
+We took the raw requests from Go's `net/http` tests and from nginx-tests at the pinned commits and sent the same bytes to our three public servers. Go and nginx themselves were not run. Their expected answers come from reading their tests.
+
+| Suite | Cases | Agree | Differ | Not comparable | Same answer from C#, Blood and Rattle |
+|---|---:|---:|---:|---:|---|
+| [Go](go/cases.json) | 202 | 149 | 42 | 11 | 202 of 202 |
+| [nginx-tests](nginx/cases.json) | 383 | 193 | 184 | 6 | 383 of 383 |
+
+Per-case tables are in `go/results/` and `nginx/results/`. The run was on 25 December 2026 at the commit named in those files, with the example servers on ports 19096 to 19098.
+
+**Our three servers gave the same status and the same close on all 585 requests.**
+
+No difference is a framing hole. Where the two lengths of a request disagree, or the framing is unclear, ours refuse and close.
+
+## Differences that are gaps
+
+| What | Cases | Issue |
+|---|---:|---|
+| Every HTTP/1.0 request gets 400. Go, nginx and Kestrel serve them. | 82 nginx, 5 Go | [#106](https://github.com/davidfowl/http11/issues/106) |
+| A CRLF after a request body gets its own 400, which a client can take for its next reply. Go's test client sends one. | 2 Go | [#105](https://github.com/davidfowl/http11/issues/105) |
+| A repeated `Content-Length` with equal values is accepted. Both refuse it. nginx also refuses a repeated `Authorization` and conditional fields. | 22 nginx, 1 Go | [#104](https://github.com/davidfowl/http11/issues/104) |
+
+## Differences we keep, and why
+
+| What | Cases | Why |
+|---|---:|---|
+| Bare LF line endings get 400. nginx accepts them, and its test helpers send them. | 59 nginx | [CRLF only](../../evidence/LINES.md). Two servers that disagree about a bare LF can disagree about where a request ends. |
+| `Transfer-Encoding` that does not end in `chunked` gets 400. Go and nginx answer 501. | 11 Go, 2 nginx | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) says the server MUST answer 400 and close. |
+| `Transfer-Encoding` together with `Content-Length` gets 400. Go accepts it and drops the length. | 6 Go | The RFC allows either. This is the classic smuggling input. |
+| No `Host` on an HTTP/1.1 request, an unbracketed IPv6 `Host`, or one with a zone gets 400. Go accepts them. | 4 Go | [RFC 9112 §3.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2) requires a valid `Host`. |
+| An empty `Host` value gets 400. Go accepts it. | 1 Go | Stricter than the grammar, which allows an empty host. No client we know of sends one. |
+| A length too long to count gets 413. Go answers 400. | 2 Go | We treat it as a size, as we do for chunk sizes. |
+| A header line of 2 MiB gets 400. Go answers 431. | 1 Go | 431 would say more. Not changed. |
+| A chunk size with leading zeros beyond 16 digits is accepted. Go refuses it. | 1 Go | The value is small and the line is bounded at 8 KiB. |
+| Raw UTF-8 bytes in a target get 400. nginx's control listener accepts them. | 1 nginx | A target is visible ASCII. A client must percent-encode. |
+
+## Differences that come from the test, not the server
+
+| What | Cases |
+|---|---:|
+| nginx's test sets a small body limit, or relies on a directive. Ours has other limits. | 8 nginx |
+| Go's handler answers without reading the body. Our example reads it first, so it waits for a body the test never sends, or reads the next request as the body the client promised. | 6 Go |
+| The answer comes from the application: `OPTIONS *`, `TRACE` and `CONNECT` reach our example and get 404 or 501. | 3 nginx, 1 Go |
+| nginx's control listener has its own parser, which accepts fewer versions. | 3 nginx |
+| We skip 100 Continue when the body arrived with the head, which the RFC allows. | 2 nginx |
+
+The counts in the last two tables were made by reading the result files, not by a script, and may be off by one or two.
+
+## What this run cannot show
+
+- The expected answers were read from test source. A misreading of a Perl helper or a Go table would not be caught.
+- 69 Go cases and 172 nginx cases are adapted: retargeted to `/` or `/echo`, given a `Host`, or converted to CRLF. The case files mark each one.
+- Our example applications are small. A case that needs a handler to act in a certain way is not comparable.
+- nginx's `closes` is inferred on most cases, because its helper reads until the server closes.

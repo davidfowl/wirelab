@@ -400,7 +400,10 @@ def named_servers():
 def command(args):
     if args.server:
         cmd, port = named_servers()[args.server]
-        return [str(part) for part in cmd], args.port or port, args.server
+        # The example takes its port as the last argument. --port must reach it.
+        if args.port:
+            cmd = [*cmd[:-1], str(args.port)]
+        return [str(part) for part in cmd], args.port or port, args.label or args.server
     if not args.port:
         raise SystemExit("--cmd needs --port")
     parts = shlex.split(args.cmd)

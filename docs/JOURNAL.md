@@ -2551,3 +2551,11 @@ The replay has not been run yet. The test ports were in use, so we checked only 
 nginx keeps its tests in a separate Perl suite of 515 files. We read it at the pinned commit and took [211 requests](../comparison/replay/nginx/cases.json) from 17 of them, each with what the test asserts: 68 about Host, 79 about the request line, and the rest about repeated headers, bodies, `Expect`, pipelining and limits. About half the expectations are a refusal that no directive produces. The others depend on the test's configuration, and [the notes](../comparison/replay/nginx/README.md) say which directive. Neither nginx nor our servers were run, and the replay has not been run yet.
 
 One thing was not what we assumed. The suite's [`http_get` helper](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/lib/Test/Nginx.pm#L845-L852) is a Perl here-document, so 108 of the requests end their lines with a bare LF and no CR. nginx accepts that. A server that does not would answer all 108 the same way and say nothing about hosts or targets, so each has a second copy with CRLF. Also, 43 cases come from nginx's control API, which has its own stricter parser. A difference there is a question, not a finding.
+
+## 235 · What do Go's and nginx's own tests say about us?
+
+We sent [585 requests taken from their test suites](../comparison/replay/RESULTS.md) to our three servers. C#, Blood and Rattle gave the same answer every time. They agreed with Go on 149 of 202 and with nginx on 193 of 383. None of the differences is a framing hole.
+
+Three differences are ours to fix. We refuse every HTTP/1.0 request, and nginx's test helpers speak HTTP/1.0, as do ApacheBench and HAProxy's health check. We accept a repeated `Content-Length` when the values are equal, and both of them refuse it. And we answer a stray CRLF after a body with a 400.
+
+That last one reverses a decision from three entries ago. We had written that a client sending a stray CRLF would have to reconnect. Go's own test client sends one. The replay showed our 400 arriving on the connection where the client expects its next reply. Reading the RFC told us the rule was optional. Sending another project's test told us what the rule is for.
