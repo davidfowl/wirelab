@@ -1,10 +1,10 @@
 //! Graceful stop on Linux. See spec/SHUTDOWN.md for admission and expiry.
 #[cfg(not(feature = "contracts"))]
 use super::outbound;
-use super::{phase::{Budget, Door}, Request, RequestBody, Response, Server};
+use super::{phase::{Budget, Door}, Request, RequestBody, Response, Server, ServerOptions, ServerProtocol};
 use std::io;
-use std::net::{Shutdown, TcpStream};
-use std::os::fd::OwnedFd;
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -27,6 +27,9 @@ struct Shared {
     // Never lock `state` first and then call into the door. A worker that
     // holds a client keeps the door's lock while it shuts down an idle peer.
     door: Door,
+    // Only one inherited acceptor polls at a time. It hands the turn
+    // back after claiming its slot, before reading from the connection.
+    accept_turn: Option<Mutex<()>>,
 }
 
 struct State {
@@ -60,23 +63,69 @@ impl Server {
     /// Consume the listener. Each occupied slot needs one extra socket
     /// descriptor so the coordinator can interrupt a blocked read or write.
     pub fn graceful(self, grace: Duration) -> io::Result<GracefulServer> {
+        GracefulServer::new(self, grace, false)
+    }
+}
+
+// Linux x86-64. The native toolchain supplies checked syscall wrappers.
+// The rustc compatibility build calls the same operations through libc.
+const F_GETFL: u32 = 3;
+const O_NONBLOCK: isize = 0o4000;
+const POLLIN: u8 = 1;
+// Polling releases the admission lock so stop never waits for traffic.
+// Only the acceptor's join can wait up to this interval on an empty queue.
+const STOP_POLL_MS: u32 = 10;
+
+#[cfg(feature = "contracts")]
+use std::os::linux;
+
+#[cfg(not(feature = "contracts"))]
+mod linux;
+
+fn wait_listener(listener: &TcpListener) -> bool {
+    let [a, b, c, d] = listener.as_raw_fd().to_le_bytes();
+    let mut entry = [a, b, c, d, POLLIN, 0, 0, 0];
+    #[cfg(feature = "contracts")]
+    let result = linux::poll(&mut entry, 1, STOP_POLL_MS);
+    #[cfg(not(feature = "contracts"))]
+    let result = linux::wait(&mut entry, STOP_POLL_MS);
+    result >= 0
+}
+
+impl GracefulServer {
+    /// Take a dedicated duplicate of a supervisor's listening TCP socket.
+    /// The host must keep it nonblocking for the lifetime of every generation.
+    /// Neither file status flags nor the shared accept queue are reset on stop.
+    pub fn from_listener(listener: TcpListener, options: ServerOptions, grace: Duration) -> io::Result<Self> {
+        let flags = linux::fcntl_getfl(listener.as_raw_fd() as u32, F_GETFL);
+        if flags < 0 || flags & O_NONBLOCK == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a nonblocking listener"));
+        }
+        let protocol = ServerProtocol::new(options)?;
+        Self::new(Server { listener, protocol }, grace, true)
+    }
+
+    fn new(server: Server, grace: Duration, inherited: bool) -> io::Result<Self> {
         if grace.is_zero() || grace.as_nanos() > u64::MAX as u128 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        // Linux shutdown(SHUT_RD) wakes every blocked accept and closes
-        // the backlog. Only use the duplicate for shutdown, never for I/O.
-        let listener = TcpStream::from(OwnedFd::from(self.listener.try_clone()?));
+        // shutdown(SHUT_RD) discards a Linux listener's queue, including
+        // the supervisor's copy. Reserve this wakeup for a private bind.
+        let listener = if inherited { None } else {
+            Some(TcpStream::from(OwnedFd::from(server.listener.try_clone()?)))
+        };
         let mut slots = Vec::new();
         // One worker more than slots, so one can hold a client at capacity.
-        let workers = self.protocol.options.workers + 1;
+        let workers = server.protocol.options.workers + 1;
         for _ in 0..workers { slots.push(None); }
         let state = State {
-            listener: Some(listener), slots, workers,
+            listener, slots, workers,
             grace, stopped: None, expired: false,
         };
-        let door = Door::new(self.protocol.options.workers);
-        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), door });
-        Ok(GracefulServer { server: self, control: ShutdownHandle { shared } })
+        let door = Door::new(server.protocol.options.workers);
+        let accept_turn = if inherited { Some(Mutex::new(())) } else { None };
+        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), door, accept_turn });
+        Ok(GracefulServer { server, control: ShutdownHandle { shared } })
     }
 }
 
@@ -85,9 +134,9 @@ impl ShutdownHandle {
     pub fn stop(&self) -> io::Result<()> {
         {
             let mut state = self.shared.state.lock().unwrap();
-            if let Some(listener) = &state.listener {
+            if state.stopped.is_none() && state.workers != 0 {
                 let start = Budget::start(state.grace);
-                listener.shutdown(Shutdown::Read)?;
+                if let Some(listener) = &state.listener { listener.shutdown(Shutdown::Read)?; }
                 state.listener = None;
                 state.stopped = Some(start);
                 state.interrupt();
@@ -135,6 +184,31 @@ impl Worker<'_> {
         Some(())
     }
 
+    // Called only by the elected acceptor. Never hold state during poll,
+    // a blocking accept, Door::enter, or a handler. The same lock as stop
+    // covers the final eligibility check and the nonblocking system call.
+    fn accept_inherited(&self, listener: &TcpListener) -> Option<io::Result<TcpStream>> {
+        let shared = &self.control.shared;
+        loop {
+            let state = shared.state.lock().unwrap();
+            if state.stopped.is_some() { return None; }
+            if !shared.door.may_accept() {
+                let pause = Duration::from_millis(super::phase::IDLE_MILLIS);
+                let _ = shared.changed.wait_timeout(state, pause).unwrap();
+                continue;
+            }
+            let accepted = listener.accept();
+            drop(state);
+            match accepted {
+                Ok((socket, _)) => return Some(Ok(socket)),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    if !wait_listener(listener) { return Some(Err(e)); }
+                }
+                Err(e) => return Some(Err(e)),
+            }
+        }
+    }
+
     fn run(&self, server: &Server, buffer: bool, handler: &impl Fn(Request, &mut RequestBody<'_>) -> Response) {
         let shared = &self.control.shared;
         let kick = |index: usize, choose: &dyn Fn() -> bool| {
@@ -144,13 +218,21 @@ impl Worker<'_> {
             }
         };
         while shared.door.ready(self.index, &|| self.stopping()) {
-            let accepted = server.listener.accept().and_then(|(socket, _)| {
+            let turn = shared.accept_turn.as_ref().map(|gate| gate.lock().unwrap());
+            let next = if turn.is_some() {
+                let Some(next) = self.accept_inherited(&server.listener) else { break };
+                next
+            } else {
+                server.listener.accept().map(|(socket, _)| socket)
+            };
+            let accepted = next.and_then(|socket| {
                 let duplicate = socket.try_clone()?;
                 Ok((socket, duplicate))
             });
             match accepted {
                 Ok((socket, duplicate)) => {
                     if !shared.door.enter(&kick, &|| self.stopping()) { break; }
+                    drop(turn);
                     let admitted = {
                         let mut state = shared.state.lock().unwrap();
                         let open = state.stopped.is_none();
@@ -164,10 +246,15 @@ impl Worker<'_> {
                         shared.door.clear(self.index);
                     }
                     shared.door.leave();
+                    if shared.accept_turn.is_some() {
+                        let _state = shared.state.lock().unwrap();
+                        shared.changed.notify_all();
+                    }
                     if !admitted { break; }
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => {
+                    drop(turn);
                     let state = shared.state.lock().unwrap();
                     let _ = shared.changed.wait_timeout_while(state, server.protocol.options.accept_retry_delay,
                         |s| s.stopped.is_none()).unwrap();

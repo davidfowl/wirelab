@@ -58,7 +58,8 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation)
+  cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
   cmp src/rattle/bazel-bin/client_example.verdict src/rattle/bazel-bin/client_example
   cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
   cmp src/rattle/bazel-bin/store.verdict src/rattle/bazel-bin/store
@@ -155,7 +156,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-blood-threads.py
   python -u evidence/check-slot-loss.py
   python -u evidence/check-soak.py
-  python -u evidence/check-listener-activation.py
+  python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u evidence/check-rollout.py
   python evidence/check-stop-window.py
   python evidence/check-shutdown.py

@@ -4,6 +4,7 @@ HTTP_DEPS = ["@rattle//library/std", "//lines:lines", "//framing:framing", "//ch
 COMPAT = ["src/gate.rs", "src/line_table.rs", "src/coding_table.rs", "src/upgrade_table.rs"]
 
 rattle_binary(
+    proofs = [],
     name = "wire",
     proved = True,
     srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/lib.rs"]),
@@ -13,6 +14,7 @@ rattle_binary(
 )
 
 rattle_library(
+    proofs = ["proofs/Lib.antt"],
     name = "http11",
     proved = True,
     root = "src/lib.rs",
@@ -22,6 +24,7 @@ rattle_library(
 )
 
 rattle_binary(
+    proofs = [],
     name = "hello",
     proved = True,
     root = "examples/hello.rs",
@@ -30,6 +33,7 @@ rattle_binary(
 )
 
 rattle_binary(
+    proofs = [],
     name = "store",
     proved = True,
     root = "examples/store.rs",
@@ -38,6 +42,7 @@ rattle_binary(
 )
 
 rattle_binary(
+    proofs = [],
     name = "handler_checks",
     proved = True,
     root = "checks/handler.rs",
@@ -46,6 +51,7 @@ rattle_binary(
 )
 
 rattle_binary(
+    proofs = [],
     name = "client_example",
     proved = True,
     root = "examples/client_example.rs",
@@ -54,6 +60,7 @@ rattle_binary(
 )
 
 rattle_binary(
+    proofs = [],
     name = "apps",
     proved = True,
     root = "examples/apps.rs",
@@ -62,6 +69,7 @@ rattle_binary(
 )
 
 rattle_binary(
+    proofs = [],
     name = "activation",
     proved = True,
     root = "checks/activation.rs",

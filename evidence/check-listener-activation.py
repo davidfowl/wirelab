@@ -2,7 +2,9 @@
 import argparse
 from contextlib import ExitStack
 from dataclasses import dataclass
+import json
 import os
+from runpy import run_path
 from pathlib import Path
 import select
 import shutil
@@ -256,6 +258,27 @@ def reject_blocking(probe):
             raise ValueError("rejecting a blocking listener changed the supervisor's socket")
 
 
+def build_control(base, graph_file):
+    """Make an inherited server shut down the supervisor's queue on stop."""
+    from rattle_probe import PROJECT, build, prepare, replace
+
+    plan = run_path(str(ROOT / "evidence/check-rattle-plan.py"))
+    graph = json.loads(graph_file.read_text()) if graph_file else plan["query"](PROJECT)
+    plan["audit"](graph, PROJECT)
+    with tempfile.TemporaryDirectory(dir=ROOT.parent / "scratch") as tmp:
+        work = Path(tmp)
+        prepare(work, base.resolve(strict=True) if base
+                else (PROJECT / "bazel-out").resolve(strict=True).parent)
+        # As in the worker recovery control, reuse the proved handler probe
+        # target with the test's own main in a disposable source tree.
+        (work / "checks").mkdir()
+        shutil.copyfile(PROJECT / "checks/activation.rs", work / "checks/handler.rs")
+        path = work / "src/shutdown.rs"
+        path.write_text(replace(path.read_text(), "let listener = if inherited { None } else {",
+                                "let listener = if false { None } else {"))
+        broken_control(build(work, graph))
+
+
 def broken_control(path):
     # A worker can report a clean drain after shutdown(SHUT_RD) destroyed
     # the shared queue. Only that specific kernel state counts as detection.
@@ -309,7 +332,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", choices=("blood", "csharp", "rattle"))
     parser.add_argument("--rattle", type=Path, metavar="PATH", help="include a native buffered and streaming adapter")
-    parser.add_argument("--broken-rattle", type=Path, metavar="PATH", help="require detection of shared listener shutdown")
+    control = parser.add_mutually_exclusive_group()
+    control.add_argument("--build-control", action="store_true", help="build and detect a native shared-shutdown regression")
+    parser.add_argument("--rattle-base", type=Path, help="existing native execution root for --build-control")
+    parser.add_argument("--rattle-graph", type=Path, help="matching aquery JSON for --build-control")
+    control.add_argument("--broken-rattle", type=Path, metavar="PATH", help="require detection of shared listener shutdown")
     parser.add_argument("--pairs", type=int, default=10, help="extra same-build A-B-A restart pairs per library")
     args = parser.parse_args()
     if args.pairs < 0:
@@ -318,8 +345,8 @@ if __name__ == "__main__":
         parser.error("--only rattle requires --rattle PATH")
     if args.rattle and args.only not in (None, "rattle"):
         parser.error("--rattle cannot be used when selecting only another library")
-    if args.broken_rattle and not args.rattle:
-        parser.error("--broken-rattle requires the unaltered --rattle PATH")
+    if (args.broken_rattle or args.build_control) and not args.rattle:
+        parser.error("a control requires the unaltered --rattle PATH")
     with tempfile.TemporaryDirectory() as tmp:
         apps = {name: Probe(build(Path(tmp) / name, name)) for name in ("blood", "csharp")
                 if not args.only or args.only == name}
@@ -344,3 +371,5 @@ if __name__ == "__main__":
                       "0 refused, 0 retries", flush=True)
         if args.broken_rattle:
             broken_control(args.broken_rattle.resolve(strict=True))
+    if args.build_control:
+        build_control(args.rattle_base, args.rattle_graph)

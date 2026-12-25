@@ -57,6 +57,8 @@ def audit(graph,project):
         require(args[1:4]==[name,'--crate-name','wire'],'Wrong crate or step')
         require(not {'--axiom','--unproved','--trial'}.intersection(args),'Unexpected proof option')
     sources={p.relative_to(project).as_posix() for p in (project/'src').rglob('*') if p.suffix in ('.rs','.rt') and p!=project/'src/lib.rs'}
+    sources.remove('src/shutdown/linux.rs')
+    require('src/shutdown/linux.rs' not in inputs(theorem),'Compatibility listener included')
     args=theorem['arguments']
     require(('--feature','wire/contracts') in zip(args,args[1:]),'Missing native feature')
     for crate,compat in [('clock',None),('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs'),('upgrade','src/upgrade_table.rs')]:
@@ -101,9 +103,11 @@ def audit(graph,project):
         require(not {'--axiom', '--unproved', '--trial'}.intersection(step['arguments']),
                 'Unexpected proof option for declaration')
     library = stage('//:http11', 'Theorem')
+    require("proofs/Lib.antt" in inputs(library), "Missing native listener proof")
     require({'src/lib.rs', 'src/phase.rs', 'src/connection.rs', 'src/shutdown.rs', 'src/server_handoff.rs'} <= inputs(library), 'Missing shared library reader')
     require('src/message.rs' in inputs(library) and 'src/upgrade_table.rs' not in inputs(library),
             'Expected the native Upgrade reader')
+    require('src/shutdown/linux.rs' not in inputs(library),'Compatibility listener included in library')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
                          ('activation', 'checks/activation.rs'),
