@@ -1,6 +1,6 @@
 //! Latest-message long polling, event streams and an opaque Upgrade channel.
 use http11::{Request, Response, Server, ServerHandoff, ServerOptions};
-use std::io;
+use std::io::{self, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -15,6 +15,7 @@ struct Latest {
 struct Feed {
     latest: Mutex<Latest>,
     changed: Condvar,
+    event_count: Option<u64>,
 }
 
 fn empty(status: usize) -> Response { Response::new(status, Vec::new()) }
@@ -38,13 +39,26 @@ impl Feed {
         if latest.version > after { Response::new(200, latest.bytes.clone()) } else { empty(204) }
     }
 
-    fn events(self: &Arc<Self>, period: Duration) -> Response {
+    fn events(self: &Arc<Self>, period: Duration, padded: bool) -> Response {
         let feed = self.clone();
         let mut response = Response::stream(200, None, move |writer| {
+            // An SSE comment fills a stalled reader's window without changing
+            // the event data. Reuse one frame, including the comment, per stream.
+            let prefix = if padded { 1 + 32_768 + 1 } else { 0 };
+            let mut frame = Vec::with_capacity(prefix + 28); // data, 20 digits and two LFs
+            if padded {
+                frame.resize(prefix, b'x');
+                frame[0] = b':';
+                frame[prefix - 1] = b'\n';
+            }
             // The library gives the entire stream one write deadline.
             // A stalled socket must never hold the publisher's lock.
             for n in 0u64.. {
-                writer.write(format!("data: {n}\n\n").as_bytes())?;
+                frame.truncate(prefix);
+                write!(frame, "data: {n}\n\n")?;
+                writer.write(&frame)?;
+                // Return immediately so the library can send the last chunk.
+                if feed.event_count == Some(n + 1) { break; }
                 let (latest, _) = feed.changed.wait_timeout_while(
                     feed.latest.lock().unwrap(), period, |m| !m.stopping,
                 ).unwrap();
@@ -58,7 +72,8 @@ impl Feed {
 
     fn handle(self: &Arc<Self>, req: Request, event: Duration, poll: Duration) -> Response {
         match (req.method.as_str(), req.path()) {
-            ("GET", "/events") => self.events(event),
+            ("GET", "/events") => self.events(event, false),
+            ("GET", "/events/padded") => self.events(event, true),
             ("GET", "/poll") => self.poll(&req.target, poll),
             ("POST", "/message") => self.post(req.body),
             ("GET", "/upgrade") if req.upgrade_protocol.is_some() => Response::accept_upgrade(echo),
@@ -81,21 +96,26 @@ fn echo(channel: &mut dyn ServerHandoff) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
-    let mut args = std::env::args().skip(1);
-    let mut number = || args.next().and_then(|s| s.parse::<u64>().ok())
-        .filter(|&n| n > 0).ok_or(io::ErrorKind::InvalidInput);
-    let port = u16::try_from(number()?).map_err(|_| io::ErrorKind::InvalidInput)?;
-    let workers = usize::try_from(number()?).map_err(|_| io::ErrorKind::InvalidInput)?;
-    let event = Duration::from_millis(number()?);
-    let poll = Duration::from_millis(number()?);
-    let grace = Duration::from_millis(number()?);
-    let options = ServerOptions {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if !(5..=7).contains(&args.len()) { return Err(io::ErrorKind::InvalidInput.into()); }
+    let number = |index: usize, max: u64| args[index].parse::<u64>().ok()
+        .filter(|&n| n > 0 && n <= max).ok_or(io::ErrorKind::InvalidInput);
+    let port = number(0, u16::MAX as u64)? as u16;
+    let workers = number(1, usize::MAX as u64)? as usize;
+    let event = Duration::from_millis(number(2, u64::MAX)?);
+    let poll = Duration::from_millis(number(3, u64::MAX)?);
+    let grace = Duration::from_millis(number(4, u64::MAX)?);
+    let mut options = ServerOptions {
         workers, max_body_bytes: 8192, upgrade_protocol: Some("echo".to_owned()),
         ..ServerOptions::default()
     };
+    if args.len() >= 6 {
+        options.write_timeout = Duration::from_millis(number(5, 86_400_000)?);
+    }
+    let event_count = if args.len() == 7 { Some(number(6, 1_000_000)?) } else { None };
     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?.graceful(grace)?;
     let stop = server.shutdown_handle();
-    let feed = Arc::new(Feed::default());
+    let feed = Arc::new(Feed { event_count, ..Feed::default() });
     std::thread::scope(|scope| -> io::Result<()> {
         let listener = scope.spawn(|| server.serve(|req| feed.handle(req, event, poll)));
         println!("ready");

@@ -40,3 +40,36 @@ The second command gives each application 33 seconds to keep emitting events 100
 | Native Rattle | 289 | 30052.13 | 505.49 | 4.17 |
 
 Each listener remained useful and later drained. Each earlier stream was incomplete under [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8). The reader had been keeping up. Sending another event did not renew the total write budget. [#127](https://github.com/davidfowl/http11/issues/127) tracks the service policy for longer responses. Keep this failed run visible when comparing any change.
+
+## Longer subscriptions
+
+Use the [response lifetime policy](../../spec/LIVE-RESPONSES.md) and the same three executables as the failing control. The new Linux driver runs three fresh processes per host.
+
+```sh
+python -m bench.live.lifetime --quick csharp blood rattle
+python -m bench.live.lifetime csharp blood rattle
+```
+
+1. **Expiry.** Give a stalled reader the only slot, a 3,000 ms budget and a 5 ms event period. It requests a small receive buffer and stops after one padded event. Wait for at least two comments' worth of queued server bytes. A waiting POST must complete with 204 between 2,999 and 4,000 ms from the first request. Check the abandoned response was interrupted and the listener then drains.
+2. **Finite.** With two slots, a 45,000 ms budget and a 100 ms period, hold a padded reader open as before. A second reader must receive 316 events spanning more than 30 seconds, then the last chunk before the budget. Check 204 on the same socket and a fresh one. The stalled peer stays open. Its queue must exceed a comment at both samples. Stop must report `TimedOut` within 950–2,000 ms for 1,000 ms grace. Reject a successful ending on the stalled socket.
+3. **Cooperative.** Omit the count. After receiving 316 events over more than 30 seconds, request stop. Require `Drained`, any additional consecutive events, the last chunk and EOF. The quick version substitutes 5 ms periods and 8,000 ms budgets for steps 2 and 3 and skips the duration assertion.
+
+The [body observer](stream.py) checks numbered SSE data across HTTP chunk boundaries. It expects the framing this endpoint emits, with no extensions or trailers. [Tests](test_stream.py) split two events at every byte and distinguish incomplete output from invalid framing. The generic HTTP decoder previously accepted a wrong chunk delimiter. Even a decoder that returns all expected content can miss a wire error.
+
+### One Linux replay
+
+The [example hosts](https://github.com/davidfowl/http11/commit/c9eb1cd) used .NET SDK 11.0.101, Blood and native Rattle. Rattle used cached dependencies and fresh entry actions, with native verdict SHA-256 `ddf28dbec237665b67be163c6cecae94f08a20fba47b2b8e64cf6008c8dbab7e`. The default control failed again after 278, 296 and 298 events respectively. The rows below show the [strict replay](https://github.com/davidfowl/http11/commit/de9c7ac) of the first two schedules in sequence and a [separate cooperative replay](https://github.com/davidfowl/http11/commit/2942204) with the three hosts running concurrently. Times are client observations in milliseconds.
+
+| Host | Waiting POST | Finite first to last event | Terminal from request | Blocked stop | Open first to event 315 | Cooperative stop |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| .NET 11 | 3,171 | 31,840 | 31,858 | 1,024 | 32,902 | 330 |
+| Blood | 3,124 | 32,320 | 32,321 | 1,048 | 32,005 | 119 |
+| Native Rattle | 3,166 | 31,755 | 31,755 | 1,022 | 32,266 | 118 |
+
+| Finite trial | Active process CPU, ms | Midpoint / end RSS, KiB | Stalled server queue at both samples, bytes |
+| --- | ---: | ---: | ---: |
+| .NET 11 | 1,306 | 39,004 / 40,584 | 2,811,904 |
+| Blood | 436 | 1,848 / 1,848 | 2,811,904 |
+| Native Rattle | 152 | 1,072 / 1,076 | 2,811,904 |
+
+The producers write sequentially and reuse a frame per subscription. Slots, event size and lifetime are bounded. RSS includes runtime costs. TCP buffers are separate. CPU covers both connections from readiness through the fresh POST, excluding stop. These shared-machine samples cannot establish a process memory ceiling, rank implementations, timestamp server admission or tell which exact write was waiting in the kernel.

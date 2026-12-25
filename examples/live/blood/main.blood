@@ -10,6 +10,7 @@ priv struct Feed {
     latest: std.sync.Mutex<Latest> = std.sync.Mutex.new(Latest {}),
     stopping: std.sync.WaitFlag = std.sync.WaitFlag.new(),
     event_ns: u64,
+    event_count: Option<u64>,
     poll_ns: u64,
 }
 
@@ -48,7 +49,7 @@ impl wire.Handler for Feed {
     fn handle(app: Feed, req: wire.Request, mut res: wire.Response) {
         let path = req.path.view_of()
         if std.bytes.eq(req.method.view_of(), b"GET") {
-            if std.bytes.eq(path, b"/events") {
+            if std.bytes.eq(path, b"/events") || std.bytes.eq(path, b"/events/padded") {
                 let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
                 field.name.push_str("Content-Type")
                 field.value.push_str("text/event-stream")
@@ -65,15 +66,25 @@ impl wire.Handler for Feed {
         } else { res.status = 404 }
     }
 
-    fn produce(app: Feed, _req: wire.Request, write: [u8] -> bool) -> bool {
+    fn produce(app: Feed, req: wire.Request, write: [u8] -> bool) -> bool {
         let event = std.bytes.Bytes.new()
+        // SSE ignores comment lines. Reuse the same 32 KiB of padding while
+        // a large event stream fills the receive window of a paused reader.
+        if std.bytes.eq(req.path.view_of(), b"/events/padded") {
+            event.push_str(":")
+            event.resize(1 + 32768, 120) // ASCII x
+            event.push_str("\n")
+        }
+        let prefix = event.len()
         let i: u64 = 0
         loop {
-            event.clear()
+            event.truncate(prefix)
             event.push_str("data: $i\n\n")
             if !write(event.view_of()) { return false }
-            if app.stopping.wait_cancel(.Some(app.event_ns)) { return true }
             i += 1
+            // Return in time for the writer to send the last chunk.
+            if app.event_count is .Some(count) { if i == count { return true } }
+            if app.stopping.wait_cancel(.Some(app.event_ns)) { return true }
         }
     }
 
@@ -117,14 +128,19 @@ impl wire.Handler for Feed {
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() != 5 { return 2 }
+        if args.len() < 5 || args.len() > 7 { return 2 }
         let .Some(port) = wire.port_number(args[0]) else { return 2 }
         let .Some(workers) = wire.port_number(args[1]) else { return 2 }
         let n = args.map { a => std.num.parse_u64(a) ?? 0 }
-        for i in 2..5 { if n[i] == 0 || n[i] > 86400000 { return 2 } }
+        for i in 2..n.len() {
+            let limit: u64 = if i == 6 { 1000000 } else { 86400000 }
+            if n[i] == 0 || n[i] > limit { return 2 }
+        }
         let options = wire.ServerOptions { port, workers, max_body_bytes: 8192,
             allow_duplex: true, upgrade_protocol: .Some("echo") }
-        let app = Feed { event_ns: n[2] * 1000000, poll_ns: n[3] * 1000000 }
+        if n.len() >= 6 { options.write_timeout_ms = n[5] }
+        let event_count: Option<u64> = if n.len() == 7 { .Some(n[6]) } else { .None }
+        let app = Feed { event_ns: n[2] * 1000000, event_count, poll_ns: n[3] * 1000000 }
         defer {
             let state = std.sync.Mutex.into_inner(move app.latest)
             std.sync.Shared.release(move state.changed)

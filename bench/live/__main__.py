@@ -10,6 +10,7 @@ import subprocess
 import time
 
 from bench.library import memory, process_clock
+from bench.live.stream import Events
 from comparison.boundary.run import read_head, receive
 from tests.library.consumers import request
 
@@ -44,17 +45,7 @@ def launch(command, timeout):
 def events(stack, connect):
     peer = stack.enter_context(connect())
     peer.sendall(request(b"GET", b"/events"))
-    stream = stack.enter_context(HTTPResponse(peer))
-    stream.begin()
-    assert stream.status == 200 and stream.chunked
-    assert stream.headers.get_content_type() == "text/event-stream"
-    return stream
-
-
-def check_event(stream, number):
-    expected = b"data: %d\n\n" % number
-    data = stream.read(len(expected))
-    assert data == expected, (number, data)
+    return Events(stack.enter_context(peer.makefile("rb")))
 
 
 def check_poll(connect, poll_ms):
@@ -137,7 +128,7 @@ def exercise(name, args, fill):
         streams = []
         for _ in range(count):
             stream = events(stack, connect)
-            check_event(stream, 0)
+            stream.event()
             streams.append(stream)
         result["open"] = sample(server.pid)
 
@@ -147,7 +138,7 @@ def exercise(name, args, fill):
             with connect() as slow, slow.makefile("rb") as echo:
                 result["stall"] = stall(slow, echo)
                 with ExitStack() as drop:
-                    check_event(events(drop, connect), 0)
+                    events(drop, connect).event()
                 result["poll_ms"] = check_poll(connect, args.poll_ms)
                 if name != "rattle":
                     check_duplex(connect)
@@ -159,10 +150,10 @@ def exercise(name, args, fill):
         # Leave one reader a full interval behind, then require it to catch up.
         for n in range(1, args.events):
             for stream in streams[:-1]:
-                check_event(stream, n)
+                stream.event()
             if n > 1:
-                check_event(streams[-1], n - 1)
-        check_event(streams[-1], args.events - 1)
+                streams[-1].event()
+        streams[-1].event()
         result["active_seconds"] = round(time.monotonic() - start, 3)
         result["cpu_ms"] = round((cpu() - start_cpu) / 1e6, 2)
         result["before_stop"] = sample(server.pid)
@@ -173,19 +164,7 @@ def exercise(name, args, fill):
         result["stop_ms"] = round((time.monotonic() - stop) * 1000, 2)
         result["outcome"] = server.stdout.read().decode().strip()
         assert result["outcome"] == "stopped Drained", result
-        counts = []
-        for stream in streams:
-            n = args.events
-            # HTTPResponse requires the zero chunk even after the last event.
-            while True:
-                expected = b"data: %d\n\n" % n
-                data = stream.read(len(expected))
-                if not data:
-                    break
-                assert data == expected, (n, data)
-                n += 1
-            counts.append(n)
-        result["event_counts"] = counts
+        result["event_counts"] = [stream.drain() for stream in streams]
         return result
 
 
