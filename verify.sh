@@ -363,3 +363,4 @@ python -u -m tests.server.metadata_checks
 (cd comparison/blood-frame && blood test && blood check && blood lint && blood build -o frame)
 python -m tests.regression
 bash evidence/check-trailer-pairs.sh --live
+lean lean/ResponseFieldScan.lean
