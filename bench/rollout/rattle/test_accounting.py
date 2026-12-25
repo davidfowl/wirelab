@@ -179,6 +179,57 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((first["connect_errors"], first["refused_connections"]), (2, 1))
         self.assertEqual((second["connect_errors"], second["refused_connections"]), (0, 0))
 
+    async def test_gap_connect_finishes_after_last_marker(self):
+        # Hold a second dial across the last marker until the ordinary
+        # clients are joining. Taking the CSV snapshot before gather
+        # used to omit that connection even though its reply was counted.
+        marker, dialing, finishing = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        fake = Replay(("Drained 2", "Drained 2", "Drained 4"), "ono", "o")
+        late = Replay([], [], "o")
+
+        class Traffic(run.Traffic):
+            async def client(self, seed):
+                if seed == 1:
+                    await marker.wait()
+                    self.late = asyncio.current_task()
+                await super().client(seed)
+
+        traffic = fake.traffic = late.traffic = Traffic(0)
+        traffic.late = None
+
+        async def ready():
+            if len(fake.started) == 3:
+                marker.set()
+                await dialing.wait()
+            return await Replay.read(fake)
+
+        async def connect(host, port):
+            if asyncio.current_task() is traffic.late:
+                self.assertTrue(traffic.replacing)
+                dialing.set()
+                await finishing.wait()
+                self.assertFalse(traffic.running)
+                return late, late
+            return fake, fake
+
+        def gather(*clients):
+            finishing.set()
+            return asyncio.gather(*clients)
+
+        fake.read = ready
+        clock = SimpleNamespace(monotonic=count().__next__)
+        loop = SimpleNamespace(open_connection=connect, create_subprocess_exec=fake.start,
+                               sleep=lambda _: asyncio.sleep(0), create_task=asyncio.create_task,
+                               gather=gather, wait_for=asyncio.wait_for)
+        commands = {"o": ["previous"], "n": ["current"]}
+        with patch.multiple(run, CLIENTS=2, LARGE=16, Traffic=lambda port: traffic, time=clock, asyncio=loop):
+            listener = SimpleNamespace(fileno=lambda: 7)
+            schedule = run.exercise("Rattle", commands, 2, lambda _: None, 0, listener)
+            rows, missed = await asyncio.wait_for(schedule, timeout=3)
+        self.assertEqual(missed, [])
+        self.assertGreater(traffic.gap_connections, 0)
+        self.assertEqual(rows[-1]["gap_connections"], traffic.gap_connections)
+
     def test_final_recount_includes_the_already_stopped_build(self):
         traffic = run.Traffic(0)
         traffic.replies.update(o=3, n=2)
