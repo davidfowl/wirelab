@@ -11,10 +11,21 @@ from tests.library.idle_slots import Client, EXAMPLES, GET, IDLE_MS
 from tests.server.admission.busy_probe import build
 
 
+def wait_for_probe(log):
+    # server() opens and closes a readiness connection. On a one-slot build
+    # an early test client could trigger a retirement of that probe itself.
+    deadline = time.monotonic() + 10
+    while " release 0 0" not in log.read_text():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("readiness connection still owns the slot")
+        time.sleep(.001)
+
+
 def run(app, log):
     port = EXAMPLES["csharp"][1]
     env = dict(os.environ, HTTP11_BUSY_CASE="ready")
     with log.open("x") as output, server(["dotnet", app, str(port), "1"], port, env=env, stderr=output):
+        wait_for_probe(log)
         with closing(Client(port)) as old:
             peer = old.peer.getsockname()[1]
             old.get()
@@ -30,6 +41,8 @@ def run(app, log):
                 # behalf of the worker to make room for the waiting client.
                 assert old.reader.read(1) == b""
                 waiter.reply()
+                # A local read can win the race with the post-write marker.
+                until(log, waiter_port, "replied")
 
     rows = list(events(log))
     first = [e for e in rows if e.port == peer]
