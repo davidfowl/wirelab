@@ -4,6 +4,17 @@ Start with [prove.sh](prove.sh). Run `bash verification/prove.sh` at the reposit
 
 The [inspector](inspect) reads .NET method bodies. The Python extractors check instruction patterns and export selected inputs to [Lean](../lean). [Blood IR templates](ir) describe supported LLVM fragments. [grant_contract.py](grant_contract.py) translates selected Rattle clauses.
 
+## Does the C# chunk parser consume the right bytes?
+
+Start with [the split between the hexadecimal size and the extension](../spec/EXTENSIONS.md#where-does-the-size-stop).
+`prove.sh` extracts the Release instructions, compares the library and
+executable, checks the Lean proof and recompiles with a decimal parser.
+Run `python evidence/check-chunk-caller.py` afterwards for the compiled
+end-column and lookup controls. Run just `dotnet run --project verification/chunk -c Release`
+to check the runtime assumption about overflow and consumed lengths.
+
+## Additional checks
+
 Run `python evidence/check-connect.py` after building the Release inspector and C# library checks. It [compares the two destination operands](../spec/CONNECT.md), rebuilds a changed Host call, and shows which wire checks distinguish it. The extractor assumes the pinned compiler layout.
 
 For [CONNECT and Upgrade](../spec/HANDOFF.md#what-did-841-handoff-tests-miss), run `python evidence/check-blood-handoff.py` and `python evidence/check-handoff-gate.py`. The [Blood extractor](blood_handoff.py) checks the helper's instruction template and the immediate caller in three transport specializations. Lean checks the extracted constants and the native Rattle postconditions against [one classified-input rule](../lean/HandoffDecision.lean). The [portable adapter](../conformance/HandoffAdapter.lean) lets another implementation supply its own rule.

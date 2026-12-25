@@ -2481,3 +2481,19 @@ A length mismatch told us that a 16 MiB response was incomplete. It left out two
 The [observer](../conformance/shutdown.py) now records those times and the client ID. We checked it by deliberately holding all readers past grace. Reader 2 resumed at 1,110.4 ms and received only 4,014,080 bytes. A [separate trace of socket shutdown calls](../spec/SHUTDOWN.md#did-the-server-cancel-a-readable-writer-early) showed the server had already started interrupting connections. On a changed C# build that serialized the writers, reader 2 got just one byte.
 
 We kept the same body size and deadline. Twenty untraced and twenty traced repetitions of the original native Rattle schedule passed. We can now distinguish a late start from a short response observed before expiry. We cannot recover those timestamps for the [original failure](https://github.com/davidfowl/http11/issues/97).
+
+## 226 · Would Kestrel's and h11's CVEs have reached us?
+
+We [listed seven records](../evidence/cves/kestrel.md): six for Kestrel and one for h11. Five apply to our servers in full or in part, and each maps to a test we already have. The `Host` checks, the byte-by-byte chunk extension test, the chunk delimiter test and the close tests cover them. No issue was opened. We read the fixes at the pinned commits and ran none of the upstream tests.
+
+The Kestrel side is weak evidence. Its source names no CVE, so every Kestrel id and cause is from memory. We could not reach the Microsoft advisories. The causes of CVE-2025-55315 and CVE-2026-88092 are still unconfirmed, and the second is unknown to us. One thing we did not expect: the pinned Kestrel now refuses every chunk extension unless a switch is set. We accept valid ones.
+
+## 227 · A faster parser stopped the proof run
+
+The C# server stopped converting a chunk line into a string. The new method read a byte span, but our inspector still required a string parameter. That stopped the run before it checked the compiled request loop. Updating the signature alone would have missed a change in who finds the end of the hexadecimal number.
+
+Consider `000aF;v=x`. A runtime parser can return the right size, 175, but still break HTTP if it says it consumed six bytes instead of five. The [new proof](../lean/ChunkPrefix.lean) permits any split into a nonempty hexadecimal numeral and a legal extension. It shows why a parser taking the longest hex prefix finds that split. The [compiled caller](../lean/ChunkCaller.lean) must start the extension loop at the returned index.
+
+We changed the parser format to decimal and recompiled. The extension proof still passed. The format and whole-line checks failed. Two other controls changed the end column and the table stride separately. The [runtime probe](../verification/chunk/Parser.cs) also checked 530,699 spans on .NET 11.0.1. Lean assumes the runtime prefix contract and the reviewed meaning of the caller's instructions.
+
+The full proof script passed in a clean checkout at abd1e91, including the downstream request-loop controls. We separately checked the positive caller with warnings treated as errors and reran the [expanded controls](../evidence/check-chunk-caller.py). [Reproduction and scope](../spec/EXTENSIONS.md#where-does-the-size-stop)
