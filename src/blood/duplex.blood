@@ -29,14 +29,17 @@ priv fn send_duplex(peer: std.os.Fd, mut output: Output, data: [u8], flush: () -
 priv fn run_duplex<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
     mut rx: std.bytes.Bytes, mut cursor: InputCursor, tx: std.bytes.Bytes,
     tail: std.bytes.Bytes, mut exchange: Exchange,
-    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], u64, () -> bool)
+    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool) -> bool
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let until = exchange.until
     transmit(peer, tx, until)?
     finish_write(until, flush)?
-    let output = Output { remaining: .None, chunked: true, until }
+    // RFC 9112 §6.1, #129. As in produce_response, the staged tail
+    // selects framing. An HTTP/1.0 reply has no last chunk and sends
+    // raw content. Paired writes need the same framing and deadline.
+    let output = Output { remaining: .None, chunked: tail.len() != 0, until }
     let failed = false
     let broken = false
     let produced = Handler.produce_duplex(app, req) {
@@ -55,7 +58,7 @@ priv fn run_duplex<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
         let result = if outgoing.len == 0 {
             try read_part(peer, mut rx, mut cursor, mut data, input, until)
         } else {
-            pair(mut rx, mut cursor, mut data, input, outgoing, until, flush)
+            pair(mut rx, mut cursor, mut data, input, outgoing, mut output, flush)
         }
         match (move result) {
             .Err(e) => { broken = transport_error(e, until); .Failed },
@@ -83,14 +86,16 @@ priv fn run_duplex<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
 // continues uploading. Only the listener supplies a task service. The
 // writer borrows one slice until join. The caller retains the sole cursor.
 priv fn parallel_chunk(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCursor,
-    mut data: std.bytes.Bytes, action: BodyRead, outgoing: [u8], until: u64) -> BodyStep
+    mut data: std.bytes.Bytes, action: BodyRead, outgoing: [u8], output: Output) -> BodyStep
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let until = output.until
+    let chunked = output.chunked
     scope {
         let stop = std.tasks.scope_token()
         scope {
             let writer = fork {
-                let output = Output { remaining: .None, chunked: true, until }
-                let ok = send_duplex(peer, mut output, outgoing, { => true }) ?? false
+                let writer_output = Output { remaining: .None, chunked, until }
+                let ok = send_duplex(peer, mut writer_output, outgoing, { => true }) ?? false
                 if !ok { stop.cancel() }
                 ok
             }

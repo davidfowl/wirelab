@@ -1,5 +1,6 @@
 """Replay waiting clients against the native Blood duplex server over loopback."""
 import argparse
+from contextlib import contextmanager
 from pathlib import Path
 import select
 import socket
@@ -16,6 +17,28 @@ FIRST = b"1\r\na\r\n"
 SECOND = b"1\r\nb\r\n"
 TRAILER = b"0\r\nX-End: yes\r\n\r\n"
 REUSABLE = ("ok", "held", "pair")
+
+
+def closing_exchange(address, version):
+    # RFC 9112 §6.1, #129. Both replies close. Only the HTTP/1.1 client
+    # can decode chunks. Wait for a before sending b to exercise the flush.
+    legacy = version == b"1.0"
+    close = b"" if legacy else b"Connection: close\r\n"
+    with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+        peer.sendall(b"POST /duplex HTTP/" + version + b"\r\nHost: example.org\r\n"
+                     b"Content-Length: 2\r\n" + close + b"\r\na")
+        equal(line(reader), b"HTTP/1.1 200 OK", "status")
+        check_date(reader)
+        equal(line(reader), b"Connection: close", "closing reply")
+        if not legacy:
+            equal(line(reader), b"Transfer-Encoding: chunked", "framing")
+        equal(line(reader), b"", "end of head")
+        first = b"a" if legacy else FIRST
+        equal(read_exact(reader, len(first)), first, "first write before remaining input")
+        peer.sendall(b"b")
+        last = b"b" if legacy else SECOND + b"0\r\n\r\n"
+        equal(read_exact(reader, len(last)), last, "second write and terminator")
+        equal(reader.read(1), b"", "closing EOF")
 
 
 def exchange(peer, reader, mode, chunked, expect, offer, premature, queued):
@@ -73,14 +96,28 @@ def exchange(peer, reader, mode, chunked, expect, offer, premature, queued):
     equal(reader.read(1), b"", "EOF")
 
 
-def check(host, framing, mode, expect=True, offer=True, *, premature=False, queued=False):
-    command = [host, mode, framing, "grant" if expect else "plain"]
-    print(f"{framing} {mode} expect={expect} trailers={offer} queued={queued}", flush=True)
+@contextmanager
+def listener(command):
     with child(command, 0, stdout=subprocess.PIPE, bufsize=0) as proc:
         if not select.select([proc.stdout], [], [], TIMEOUT)[0]:
             raise TimeoutError("waiting for Blood listener")
-        port = int(proc.stdout.readline(16))
-        with socket.create_connection((HOST, port), TIMEOUT) as peer, peer.makefile("rb", buffering=0) as reader:
+        yield proc, (HOST, int(proc.stdout.readline(16)))
+
+
+def check_closing(host, mode, version):
+    print(f"closing HTTP/{version.decode()} {mode}", flush=True)
+    with listener([host, mode, "fixed", "plain"]) as (proc, address):
+        closing_exchange(address, version)
+        equal(proc.wait(timeout=TIMEOUT), 0, "host exit")
+        # Flush the head, a, b and the final boundary. One exchange completed.
+        equal(list(map(int, proc.stdout.read().split())), [4, 1, 0, 0, 0, 0], "flushes and outcomes")
+
+
+def check(host, framing, mode, expect=True, offer=True, *, premature=False, queued=False):
+    command = [host, mode, framing, "grant" if expect else "plain"]
+    print(f"{framing} {mode} expect={expect} trailers={offer} queued={queued}", flush=True)
+    with listener(command) as (proc, address):
+        with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb", buffering=0) as reader:
             exchange(peer, reader, mode, framing == "chunked", expect, offer, premature, queued)
         equal(proc.wait(timeout=TIMEOUT), 0, "host exit")
         # The hosted flush can fail after the bytes have reached TCP.
@@ -99,6 +136,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", type=Path)
     host = parser.parse_args().host.resolve()
+    for version in (b"1.0", b"1.1"):
+        for mode in ("ok", "pair"):
+            check_closing(host, mode, version)
     for framing in ("fixed", "chunked"):
         check(host, framing, "ok", expect=False, offer=False)
         check(host, framing, "early", queued=True)

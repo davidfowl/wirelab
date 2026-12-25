@@ -263,7 +263,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
     peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
     slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>,
     index: u64, mut idle: Option<std.sys.Poller>,
-    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], u64, () -> bool)
+    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let exchange = Exchange {}
@@ -285,7 +285,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
     slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>,
     index: u64, mut idle: Option<std.sys.Poller>,
-    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], u64, () -> bool)
+    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
