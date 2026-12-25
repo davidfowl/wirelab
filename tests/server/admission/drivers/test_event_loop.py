@@ -20,27 +20,27 @@ class EventLoop(TestCase):
             peer.settimeout(5)
             for number, data in enumerate(expected):
                 self.assertEqual(reader.read(len(data)), data)
-                if number == 1 and bad_reply is not None:
+                if bad_reply is not None and number == min(1, len(expected) - 1):
                     peer.sendall(bad_reply)
                     peer.shutdown(socket.SHUT_WR)
                     break
                 peer.sendall(OK)
             self.assertEqual(reader.read(1), b"")  # No extra prefix or retry.
 
-    def exercise(self, split, bad_reply=None):
+    def exercise(self, split, bad_reply=None, bad_waiter=None):
         trace = dict(split=split)
         data = SPLIT if split else WHOLE
         with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(4) as pool:
             listener.settimeout(5)
             run = pool.submit(event_loop.busy, listener.getsockname()[1], 2, trace=trace, split=split)
             workers, ports = [], []
-            for requests, fault in ((data, bad_reply), (data, None), ([GET], None)):
+            for requests, fault in ((data, bad_reply), (data, None), ([GET], bad_waiter)):
                 peer, (_, port) = listener.accept()
                 ports.append(port)
                 workers.append(pool.submit(self.serve, peer, requests, fault))
             for worker in workers:
                 worker.result()
-            if bad_reply is None:
+            if bad_reply is None and bad_waiter is None:
                 run.result()
             else:
                 with self.assertRaises(AssertionError):
@@ -56,7 +56,11 @@ class EventLoop(TestCase):
         self.assertLessEqual(second["replies"][0] + 200_000_000, trace["waiter"]["start"])
         with patch.object(busy_progress, "SLOTS", 2):
             counts, failures = busy_progress.summarize(trace)
-        self.assertIsNotNone(counts["waiter_ms"])
+        if bad_waiter is None:
+            self.assertIsNotNone(counts["waiter_ms"])
+        else:
+            self.assertIsNone(counts["waiter_ms"])
+            self.assertIn("AssertionError", counts["waiter_error"])
         if bad_reply is None:
             self.assertEqual(counts["replies"], 2 * len(WHOLE))
             self.assertEqual(failures, [])
@@ -78,3 +82,6 @@ class EventLoop(TestCase):
 
     def test_eof(self):
         self.exercise(True, b"")
+
+    def test_wrong_waiter_body(self):
+        self.exercise(False, bad_waiter=OK[:-1] + b"?")
