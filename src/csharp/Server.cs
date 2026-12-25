@@ -148,31 +148,48 @@ sealed partial class Wire
 
     static bool Token(char c) => char.IsAsciiLetterOrDigit(c) || TokenPunctuation.Contains(c);
 
+    // RFC 9110 §§5.1, 5.6.2. An exact ASCII match establishes a valid
+    // token. Reuse only fixed literals, never intern peer-supplied names.
+    static string FieldName(ReadOnlySpan<byte> name) => name.Length switch
+    {
+        2 when Ascii.EqualsIgnoreCase(name, "te"u8) => "te",
+        4 when Ascii.EqualsIgnoreCase(name, "host"u8) => "host",
+        6 when Ascii.EqualsIgnoreCase(name, "accept"u8) => "accept",
+        6 when Ascii.EqualsIgnoreCase(name, "expect"u8) => "expect",
+        7 when Ascii.EqualsIgnoreCase(name, "upgrade"u8) => "upgrade",
+        10 when Ascii.EqualsIgnoreCase(name, "connection"u8) => "connection",
+        10 when Ascii.EqualsIgnoreCase(name, "user-agent"u8) => "user-agent",
+        14 when Ascii.EqualsIgnoreCase(name, "content-length"u8) => "content-length",
+        15 when Ascii.EqualsIgnoreCase(name, "accept-encoding"u8) => "accept-encoding",
+        15 when Ascii.EqualsIgnoreCase(name, "accept-language"u8) => "accept-language",
+        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => "transfer-encoding",
+        _ => NormalizeName(name)
+    };
+
+    static string NormalizeName(ReadOnlySpan<byte> name)
+    {
+        if (name.ContainsAnyExcept(TokenBytes)) throw new InvalidDataException();
+        return string.Create(name.Length, name, static (destination, source) =>
+        {
+            if (Ascii.ToLower(source, destination, out _) != OperationStatus.Done)
+                throw new InvalidDataException();
+        });
+    }
+
     static (string, string) Field(ReadOnlySpan<byte> s)
     {
         int k = s.IndexOf((byte)':');
         if (k < 1) throw new InvalidDataException();
-        // RFC 9110 §§5.1, 5.6.2. An exact ASCII Host match already
-        // establishes four token bytes. Validate every other name before
-        // folding it directly into its final string.
-        var name = s[..k];
-        string key;
-        if (Ascii.EqualsIgnoreCase(name, "host"))
-        {
-            key = "host";
-        }
-        else
-        {
-            if (name.ContainsAnyExcept(TokenBytes)) throw new InvalidDataException();
-            key = string.Create(k, name, static (destination, source) =>
-            {
-                if (Ascii.ToLower(source, destination, out _) != OperationStatus.Done)
-                    throw new InvalidDataException();
-            });
-        }
+        string key = FieldName(s[..k]);
         // RFC 9110 §5.5. Preserve obs-text one octet per char. Neither
         // the name nor the value can reference the rented read window.
         return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim(" \t"u8)));
+    }
+
+    static void RequireCodingElements(ReadOnlySpan<char> value)
+    {
+        foreach (var range in value.Split(','))
+            if (value[range].Trim(" \t").IsEmpty) throw new InvalidDataException();
     }
 
     public sealed class Rejection(int status) : Exception
@@ -552,8 +569,7 @@ sealed partial class Wire
                             // empty element is refused. `chunked,` and an extra empty line are
                             // known disguises for smuggling, and Go, nginx and h11 refuse them
                             // too. Found by the differential fuzzer (#88).
-                            foreach (var element in value.Split(','))
-                                if (element.AsSpan().Trim(" \t").IsEmpty) throw new InvalidDataException();
+                            RequireCodingElements(value);
                             chain.Push(value);
                             break;
                     }
