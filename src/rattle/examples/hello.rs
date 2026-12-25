@@ -16,7 +16,13 @@ fn handle(request: Request) -> Response {
 }
 
 fn main() -> std::io::Result<()> {
-    let port = std::env::args().nth(1).unwrap_or_else(|| "8080".to_string());
-    let server = Server::bind(&format!("127.0.0.1:{port}"), ServerOptions::default())?;
+    let mut args = std::env::args().skip(1);
+    let port = args.next().unwrap_or_else(|| "8080".to_string());
+    let mut options = ServerOptions::default();
+    if let Some(limit) = args.next() {
+        options.max_connections_per_address = limit.parse()
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected an address limit"))?;
+    }
+    let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
     server.serve(handle)
 }
