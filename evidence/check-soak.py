@@ -1,6 +1,6 @@
 """Run the mixed traffic briefly on libraries that leak. Each must be caught.
 
-Two busy periods warm each build up and two more are compared, six seconds
+Two busy periods warm each build up and three more are compared, six seconds
 each. Name a server to check only that one. The long run is
 `python -m bench.soak.run`."""
 from pathlib import Path
@@ -23,7 +23,7 @@ CHANGES = {
                                          "budget bytes free"),
         "keep every socket open": ("src/csharp/Server.cs", [(SOCKET, "var socket = accepted; lock (Leaked) Leaked.Add(accepted);"), (FIELD, LEAKED)],
                                    "sockets, first quiet count was"),
-        "keep 8 KiB per connection": ("src/csharp/Server.cs", [(SOCKET, SOCKET + " lock (Leaked) Leaked.Add(GC.AllocateArray<byte>(8192, true));"), (FIELD, LEAKED)],
+        "keep 4 KiB per connection": ("src/csharp/Server.cs", [(SOCKET, SOCKET + " lock (Leaked) Leaked.Add(GC.AllocateArray<byte>(4096, true));"), (FIELD, LEAKED)],
                                        "quiet RSS grew"),
     },
     "Blood": {
@@ -43,7 +43,7 @@ def short(copy, name):
     if build.returncode:
         raise RuntimeError(build.stdout + build.stderr)
     run.SERVERS[name] = [part.replace(str(ROOT), str(copy)) for part in ORIGINAL[name]]
-    _, missed = run.soak(name, 4, 6, lambda row: None, warm=2)
+    _, missed = run.soak(name, 5, 6, lambda row: None, warm=2)
     return missed
 
 
