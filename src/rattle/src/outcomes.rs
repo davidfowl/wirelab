@@ -26,7 +26,8 @@ pub enum ExchangeOutcome {
 }
 
 impl ExchangeOutcome {
-    pub const ALL: [Self; 10] = [
+    const COUNT: usize = 10;
+    pub const ALL: [Self; Self::COUNT] = [
         Self::Completed, Self::Rejected, Self::Overloaded, Self::ApplicationFailed,
         Self::TransportFailed, Self::Cancelled, Self::HeaderTimeout, Self::BodyTimeout,
         Self::ResponseTimeout, Self::HandoffTimeout,
@@ -43,7 +44,7 @@ pub trait ExchangeObserver: Send + Sync {
 /// atomic. Read after workers join for a consistent set of final totals.
 #[derive(Default)]
 pub struct ServerMetrics {
-    counts: [AtomicU64; ExchangeOutcome::ALL.len()],
+    counts: [AtomicU64; ExchangeOutcome::COUNT],
 }
 
 impl ServerMetrics {

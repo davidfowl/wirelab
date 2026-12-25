@@ -104,7 +104,7 @@ def audit(graph,project):
                 'Unexpected proof option for declaration')
     library = stage('//:http11', 'Theorem')
     require("proofs/Lib.antt" in inputs(library), "Missing native listener proof")
-    require({'src/lib.rs', 'src/phase.rs', 'src/connection.rs', 'src/shutdown.rs', 'src/server_handoff.rs'} <= inputs(library), 'Missing shared library reader')
+    require({'src/lib.rs', 'src/outcomes.rs', 'src/phase.rs', 'src/connection.rs', 'src/shutdown.rs', 'src/server_handoff.rs'} <= inputs(library), 'Missing shared library reader')
     require('src/message.rs' in inputs(library) and 'src/upgrade_table.rs' not in inputs(library),
             'Expected the native Upgrade reader')
     require('src/shutdown/linux.rs' not in inputs(library),'Compatibility listener included in library')
@@ -117,7 +117,7 @@ def audit(graph,project):
         published = stage('//:' + name, 'Publish')
         require(source in inputs(example), 'Missing application ' + name)
         if name == 'handler_checks':
-            require({'checks/shutdown.rs', 'checks/eof.rs', 'checks/window.rs', 'checks/handoff.rs', 'checks/server_handoff.rs'} <= inputs(example), 'Missing library adapters')
+            require({'checks/shutdown.rs', 'checks/outcomes.rs', 'checks/eof.rs', 'checks/window.rs', 'checks/handoff.rs', 'checks/server_handoff.rs'} <= inputs(example), 'Missing library adapters')
         for step in (library, example, linked):
             require(not {'--axiom','--unproved','--trial'}.intersection(step['arguments']), 'Unexpected option ' + name)
         for producer, suffix, consumer in [

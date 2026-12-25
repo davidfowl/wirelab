@@ -134,6 +134,7 @@ if [[ ${1:-native} == native ]]; then
   tests/library/blood/checks --response-writes
   python -u evidence/check-late-read.py
   python -u -m tests.library.outcomes
+  python -u evidence/check-rattle-outcomes.py --build-control
   src/rattle/bazel-bin/handler_checks --server-write-budget
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
