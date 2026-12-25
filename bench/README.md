@@ -8,7 +8,7 @@
 | Blood | [blood bench](blood/scans#native-blood-benchmark) | Validations per second, time and memory counters for five path inputs |
 | Native Rattle | [Hyperfine](rattle/fields/hyperfine) and [per-width timings](rattle/fields) | Process CPU and elapsed time for a batch, then cost by response value width |
 
-These experiments answer different questions. Use the [matched server comparison](paired) for a shared workload. Keep short and long inputs separate because a change can help one and slow down the other.
+These experiments answer different questions. Use the [seven-server comparison](servers) to measure all three on a shared workload. Keep short and long inputs separate because a change can help one and slow down the other.
 
 ## Application and socket measurements
 

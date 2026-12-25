@@ -62,3 +62,23 @@ We used the short job above with SDK 11.0.101, runtime 11.0.1 and `DOTNET_PROCES
 | wide | 4.779 | 5.966 | 8920 | 8920 |
 
 The times are medians of three measured iterations per workload. Several error intervals are wider than their means. Use these results to check the harness. The long name, outgoing value and target also improved in the [earlier alternating trials](../csharp/scans). Managed bytes per operation match that probe to the nearest byte for every row. Only absolute URIs changed allocation, saving 32 bytes per request.
+
+## Did the two slower cases repeat?
+
+The [scalar library](results/0c7c978-repeat.json) ran first this time, followed by the [span library](results/97b7a97-repeat.json). Use the same project selection as above and run this command once per library, giving each a separate artifact directory.
+
+```sh
+out=$(mktemp -d)
+dotnet run -c Release -- --filter '*wide*' '*split*' \
+  --iterationCount 10 --warmupCount 5 --launchCount 1 --exporters json \
+  --artifacts "$out"
+```
+
+Each cell shows the median elapsed µs per request and the full range of ten measured iterations from one process.
+
+| Workload | Scalar | Span |
+| --- | ---: | ---: |
+| split | 3.378 (2.868–3.862) | 5.231 (3.792–6.464) |
+| wide | 7.845 (5.066–10.321) | 7.091 (4.518–8.136) |
+
+The wide result reversed. One-byte reads were slower again. Allocation stayed at 672 B for split and 8,920 B for wide on both builds. The [earlier alternating CPU measurements](../csharp/scans#does-a-slowdown-repeat) did not find a consistent split penalty. These jobs measure elapsed time on a shared host with default tiering. Ten iterations in one process do not replace independent launches. Treat the split result as a possible regression until repeated on a quiet machine with alternating launches.
