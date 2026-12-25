@@ -93,11 +93,10 @@ def capture(root):
                 (folder / "clients.json").write_text(json.dumps(trace, indent=2) + "\n")
 
 
-def replay(root):
-    from tests.server.admission.cancel_window.validate import check
+def check_ready(rows):
+    from tests.server.admission.cancel_window.validate import waiter_reply
     # The original ready.run verifies both HTTP responses live. Recheck
     # the server-side ordering independently from the retained log.
-    rows = list(timeline.events(root / "ready.log"))
     skipped = min((e for e in rows if e.name == "readable"), key=lambda e: e.ns)
     own = [e for e in rows if e.port == skipped.port]
     timeline.connection(own, 1)
@@ -109,6 +108,14 @@ def replay(root):
         raise ValueError("expected one queued byte and retirement on a fresh wait")
     timeline.ordered(first, timeline.one(own, "parked").ns, skipped.ns, byte.ns, second,
                      mark.ns, claim.ns, timeline.one(own, "release").ns)
+    release = timeline.one(own, "release")
+    waiter = timeline.one([e for e in rows if e.ns >= release.ns and e.port != skipped.port], "accept")
+    waiter_reply([e for e in rows if e.port == waiter.port])
+
+
+def replay(root):
+    from tests.server.admission.cancel_window.validate import check
+    check_ready(list(timeline.events(root / "ready.log")))
     for mode in ("window", "late"):
         folder = root / mode
         trace = json.loads((folder / "clients.json").read_text())

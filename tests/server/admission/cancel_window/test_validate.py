@@ -109,3 +109,21 @@ class CancellationWindow(TestCase):
                      [e for e in self.rows if e != self.event("release")]):
             with self.assertRaises(ValueError):
                 check(self.trace, rows)
+
+    def test_waiter_cannot_close_or_read_eof_before_dispatch(self):
+        waiting = [e for e in self.rows if e.port == self.waiter["port"]]
+        read = next(e for e in waiting if e.name == "read")
+        for name in ("close", "release", "read"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                check(self.trace, self.rows + [replace(read, name=name, ns=read.ns - 1, value=0)])
+        with self.assertRaises(ValueError):
+            check(self.trace, self.changed(read, value=len(idle_slots.GET) + 1))
+        check(self.trace, self.changed(read, value=1))
+
+    def test_ready_requires_waiter(self):
+        from tests.server.admission.cancel_window.run import check_ready
+        rows = list(timeline.events(Path(__file__).with_name("fixtures") / "ready.log"))
+        check_ready(rows)
+        waiter = max((e for e in rows if e.name == "accept"), key=lambda e: e.ns)
+        with self.assertRaises(ValueError):
+            check_ready([e for e in rows if e.port != waiter.port])

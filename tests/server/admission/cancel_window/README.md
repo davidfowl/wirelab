@@ -50,3 +50,14 @@ python -m "$pkg.proof" ../scratch/fresh-window
 ```
 
 The replay of the first-byte case checks server events. The fresh run also verifies the actual reply bytes. The late and cancellation cases retain client clocks and enforce the original one-second idle admission limit. The 128-client workload remains a separate open gate under [#4](https://github.com/davidfowl/http11/issues/4).
+
+## Can the server see the GET before sendall returns?
+
+Reviewer `replay151` repeated the experiment at 32f6615 in a separate checkout. In the [retained trace](reviewer/window) the server logged the matching bytes **4.293 ms before** the client recorded send completion. The slot had already been released by that client timestamp. The waiter completed in 203.944 ms. Requiring send completion before the peek would reject a real execution.
+
+The first replay accepted an early waiter release, an extra EOF, an impossible 999-byte first read and a ready control missing all waiter events. The [regressions](test_validate.py) require an initial successful read of at most the request size followed by dispatch and a reply. A short first read is possible. The observer logs only the first read that ends the idle wait.
+
+```sh
+python -m tests.server.admission.cancel_window.run --replay tests/server/admission/cancel_window/reviewer
+python -m tests.server.admission.cancel_window.proof tests/server/admission/cancel_window/reviewer
+```

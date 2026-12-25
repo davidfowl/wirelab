@@ -3,6 +3,21 @@ from tests.library import busy_timeline as timeline, idle_slots
 from tests.server.admission.busy_gap.validate import final_wait
 
 
+def waiter_reply(rows):
+    """The waiter sends one GET. The capture may end before its next idle read."""
+    rows = sorted(rows, key=lambda e: e.ns)
+    admitted = timeline.connection(rows, 1)
+    if [e.name for e in rows[:6]] != ["accept", "idle", "read", "resume", "respond", "replied"]:
+        raise ValueError("incomplete waiter exchange or early retirement")
+    # Only the first read of a GET is logged. A shorter read can succeed.
+    if not 0 < rows[2].value <= len(idle_slots.GET):
+        raise ValueError("impossible waiter read size")
+    if any(e.name in ("respond", "replied") or (e.name == "read" and e.value != 0)
+           for e in rows[6:]):
+        raise ValueError("unexpected second waiter request")
+    return admitted
+
+
 def check(trace, rows, *, expect_match=True):
     mode, client, waiter = trace["mode"], trace["client"], trace["waiter"]
     if mode not in ("window", "late"):
@@ -23,7 +38,7 @@ def check(trace, rows, *, expect_match=True):
     own = [e for e in rows if e.port == client["port"]]
     waiting = [e for e in rows if e.port == waiter["port"]]
     accepted = timeline.connection(own, 1)
-    admitted = timeline.connection(waiting, 1)
+    admitted = waiter_reply(waiting)
     if any(e.name == "accept" and e.port not in ports and accepted.ns <= e.ns <= admitted.ns
            for e in rows):
         raise ValueError("unexpected third connection during handoff")
@@ -35,7 +50,8 @@ def check(trace, rows, *, expect_match=True):
     previous = timeline.exchange(own, client, 0)
     # The first idle read completed. The second was cancelled. Extra
     # transitions at the exact tick of the mark also contradict this history.
-    timeline.one(own, "read")
+    if not 0 < timeline.one(own, "read").value <= len(idle_slots.GET):
+        raise ValueError("impossible initial read size")
     timeline.one(own, "resume")
     first, last = [e for e in own if e.name == "idle"]
     if last != mark:
