@@ -29,13 +29,10 @@ impl Probe {
         self.changed.notify_all();
     }
 
-    fn hold(&self) {
+    fn hold(&self) -> bool {
         println!("entered");
         let release = self.changed.wait_while(self.release.lock().unwrap(), |v| v.is_none()).unwrap();
-        if *release == Some(false) {
-            drop(release);
-            assert!(self.control.wait_cancelled());
-        }
+        *release == Some(true)
     }
 
     fn pull(&self, request: Request, input: &mut RequestBody<'_>) -> Response {
@@ -58,7 +55,7 @@ impl Probe {
             "/503" => Response::new(503, Vec::new()),
             "/invalid" => Response::new(99, Vec::new()),
             "/hold" => {
-                self.hold();
+                if !self.hold() { assert!(self.control.wait_cancelled()); }
                 Response::text(200, "ok")
             }
             "/stream/fail" => Response::stream(200, None, |body| {
@@ -86,6 +83,18 @@ impl Probe {
                 Response::stream(200, None, move |_| delayed(late, fail))
             }
             "/up/ok" => Response::accept_upgrade(|channel| channel.write_all(b"x")),
+            "/up/stop" | "/up/stop-invalid" => {
+                // Return the decision during grace, before forced cancellation.
+                assert!(request.upgrade_protocol.is_some());
+                assert!(!self.hold());
+                assert!(self.control.is_stopping());
+                let mut response = Response::accept_upgrade(|_| {
+                    println!("unexpected handoff");
+                    Ok(())
+                });
+                if request.path() == "/up/stop-invalid" { response.status = 200; }
+                response
+            }
             "/up/fail" => Response::accept_upgrade(|_| Err(io::ErrorKind::Other.into())),
             "/up/read" | "/up/ignore" => {
                 let ignore = request.path() == "/up/ignore";

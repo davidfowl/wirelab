@@ -21,6 +21,11 @@ def mutate(work):
     server.write_text(replace(server.read_text(),
                               "exchange.outcome = ExchangeOutcome::Overloaded;",
                               "exchange.outcome = ExchangeOutcome::Completed;"))
+    # Restore the original misclassification when a valid Upgrade
+    # decision arrives after stop. The response remains 500.
+    server.write_text(replace(server.read_text(),
+                              "if stopping {\n                    exchange.outcome = ExchangeOutcome::Cancelled;",
+                              "if stopping {\n                    exchange.outcome = ExchangeOutcome::ApplicationFailed;"))
     # The refusal never uses Rejected. On a separate connection, preserve
     # the observer event and count that single rejection twice.
     metrics = work / "src/outcomes.rs"
@@ -50,6 +55,9 @@ def broken_control(binary):
     detect("double rejection count",
            "missing Counter({'total Rejected 1': 1}), unexpected Counter({'total Rejected 2': 1})",
            outcomes.group, [binary, "--outcomes"], [first_byte])
+    detect("misreported shutdown during Upgrade",
+           "stop gave stopped Drained with ['ApplicationFailed'], expected Drained with ['Cancelled']",
+           outcomes.stopping_upgrade, [binary, "--outcomes"])
 
 
 def build_control(base, graph_file):
@@ -77,7 +85,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rattle", type=Path, metavar="PATH", help="unaltered published handler_checks")
     control = parser.add_mutually_exclusive_group()
-    control.add_argument("--build-control", action="store_true", help="build and detect both regressions")
+    control.add_argument("--build-control", action="store_true", help="build and detect all three regressions")
     control.add_argument("--broken-rattle", type=Path, metavar="PATH", help="published probe with both regressions")
     parser.add_argument("--rattle-base", type=Path, default=(PROJECT / "bazel-out").resolve().parent,
                         help="existing Bazel execution root with native dependencies")

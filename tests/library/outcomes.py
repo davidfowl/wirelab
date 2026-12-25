@@ -313,6 +313,19 @@ def stopping(command, expire, *, buffered=False):
     return 1
 
 
+def stopping_upgrade(command):
+    # Both responses close with 500. Only the valid decision was prevented
+    # by shutdown. An owner callback would produce an extra control event.
+    for path, outcome in ((b"/up/stop", "Cancelled"), (b"/up/stop-invalid", "ApplicationFailed")):
+        with Server(command) as server, server.connect(UP % path) as peer:
+            server.expect("entered")
+            server.stop("Drained", outcome)
+            read_head(peer, 500)
+            if peer.recv(1):
+                raise AssertionError("unexpected bytes after declined Upgrade")
+    return 2
+
+
 def check_mode(command, *, rattle=False, buffered=False):
     ordinary, deadlines = ORDINARY, DEADLINES
     if rattle:
@@ -333,6 +346,8 @@ def check_mode(command, *, rattle=False, buffered=False):
         deadlines = {name: without_pull(cases) for name, cases in deadlines.items()}
     jobs = [lambda: group(command, ordinary), lambda: stopping(command, False),
             lambda: stopping(command, True, buffered=buffered)]
+    if rattle:
+        jobs.append(lambda: stopping_upgrade(command))
     if not rattle or buffered:
         # Only a buffered upload holds the reservation needed for overload.
         jobs.append(lambda: overload(command))

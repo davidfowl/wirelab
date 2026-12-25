@@ -796,8 +796,8 @@ impl ServerProtocol {
                 exchange.outcome = ExchangeOutcome::Rejected;
                 return self.reject(reader.get_mut(), status);
             }
-            let close = outbound::request_close(close, input.is_complete()) != 0
-                || worker.is_some_and(|slot| slot.stopping());
+            let close = outbound::request_close(close, input.is_complete()) != 0;
+            let stopping = worker.is_some_and(|slot| slot.stopping());
             if response.switch.is_some() {
                 // CONNECT has already passed destination validation. Only a
                 // matching Upgrade offer selects a protocol for other methods.
@@ -805,6 +805,13 @@ impl ServerProtocol {
                 let Some(head) = response.switching_head(close, tunnel, protocol) else {
                     return self.reject(reader.get_mut(), "500 Internal Server Error");
                 };
+                // A valid owner can arrive after shutdown began (#14).
+                // Preserve the existing refusal on the wire, but distinguish
+                // it from a handler that offered an invalid switch.
+                if stopping {
+                    exchange.outcome = ExchangeOutcome::Cancelled;
+                    return self.reject(reader.get_mut(), "500 Internal Server Error");
+                }
                 let result = response.switch?.run(reader, &head, self.options.handoff_timeout);
                 exchange.outcome = result.err().unwrap_or(ExchangeOutcome::Completed);
                 return result.ok();
@@ -813,7 +820,7 @@ impl ServerProtocol {
             if tunnel && (200..300).contains(&response.status) {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             }
-            let close = close || tunnel;
+            let close = close || stopping || tunnel;
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             };
