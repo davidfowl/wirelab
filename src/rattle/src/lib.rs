@@ -379,13 +379,15 @@ impl Response {
         Some(())
     }
 
-    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool) -> Option<Envelope> {
+    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool) -> Option<Envelope> {
         if self.stream.is_some() && !self.body.is_empty() { return None; }
         let length = match &self.stream { Some(s) => s.length, None => Some(self.body.len()) };
         if length.is_none() && matches!(self.status, 204 | 205 | 304) { return None; }
         let plan = outbound::plan(self.status, length.unwrap_or(0), head_only);
         if plan == 0 { return None; }
-        let chunked = outbound::trailers(plan, nominated, willing, !self.trailers.is_empty()) == 1;
+        // An HTTP/1.0 client cannot read chunks or trailers. A stream of
+        // unknown length ends when we close.
+        let chunked = !legacy && outbound::trailers(plan, nominated, willing, !self.trailers.is_empty()) == 1;
         // The length slot becomes Transfer-Encoding. Trailer needs one more.
         let slots = outbound::capacity(close, plan == 3 || (plan == 2 && length.is_some()));
         if self.headers.len() + chunked as usize > slots || self.trailers.len() > message::MAX_FIELDS {
@@ -433,7 +435,7 @@ impl Response {
         if !chunked && plan >= 2 {
             if let Some(size) = length {
                 write!(head, "Content-Length: {size}\r\n").ok()?;
-            } else if plan == 3 {
+            } else if plan == 3 && !legacy {
                 head.extend_from_slice(b"Transfer-Encoding: chunked\r\n");
                 end.extend_from_slice(b"0\r\n\r\n");
             }
@@ -827,7 +829,7 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             }
             let close = close || stopping || tunnel;
-            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing) else {
+            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy) else {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             };
             let output = Output::new(reader.get_mut(), self.options.write_timeout);

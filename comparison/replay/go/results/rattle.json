@@ -7,14 +7,14 @@
  ],
  "port": 19098,
  "cases": "comparison/replay/go/cases.json",
- "commit": "c0ad2caa1201b745ae08157bbb564fc80d71ff04",
- "date": "2026-12-25 12:12 UTC",
+ "commit": "67f84b9df365f37a23b3fe8912a065c8d5380e44",
+ "date": "2026-12-25 13:09 UTC",
  "timeout": 5.0,
  "idle": 1.0,
  "restarts": 0,
  "totals": {
-  "agree": 148,
-  "differ": 43,
+  "agree": 149,
+  "differ": 42,
   "unknown": 11
  },
  "results": [
@@ -3105,27 +3105,27 @@
    "name": "TestServerValidatesHostHeader/HTTP/1.0 ''",
    "kind": "host",
    "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5126",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 400,
-     "verdict": "differ"
+     "ours": 200,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": false,
-     "ours": true,
-     "verdict": "differ"
+     "ours": false,
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 400 Bad Request"
+     "HTTP/1.1 200 OK"
     ],
     "statuses": [
-     400
+     200
     ],
-    "status": 400,
+    "status": 200,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -3134,8 +3134,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 103,
-    "rejected": true
+    "bytes": 148,
+    "rejected": false
    },
    "upstream": {
     "status": 200,
@@ -5150,12 +5150,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 400 Bad Request"
+     "HTTP/1.1 200 OK"
     ],
     "statuses": [
-     400
+     200
     ],
-    "status": 400,
+    "status": 200,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -5164,8 +5164,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 103,
-    "rejected": true
+    "bytes": 148,
+    "rejected": false
    },
    "upstream": {
     "closes": true,
@@ -5351,12 +5351,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 400 Bad Request"
+     "HTTP/1.1 200 OK"
     ],
     "statuses": [
-     400
+     200
     ],
-    "status": 400,
+    "status": 200,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -5365,8 +5365,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 103,
-    "rejected": true
+    "bytes": 148,
+    "rejected": false
    },
    "upstream": {
     "connection": [],
@@ -5389,12 +5389,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 400 Bad Request"
+     "HTTP/1.1 404 "
     ],
     "statuses": [
-     400
+     404
     ],
-    "status": 400,
+    "status": 404,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -5403,8 +5403,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 103,
-    "rejected": true
+    "bytes": 142,
+    "rejected": false
    },
    "upstream": {
     "connection": [],
@@ -5429,12 +5429,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 400 Bad Request"
+     "HTTP/1.1 200 OK"
     ],
     "statuses": [
-     400
+     200
     ],
-    "status": 400,
+    "status": 200,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -5443,8 +5443,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 103,
-    "rejected": true
+    "bytes": 148,
+    "rejected": false
    },
    "upstream": {
     "connection": [
@@ -5513,13 +5513,13 @@
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 400,
-     "verdict": "differ"
+     "ours": 200,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": false,
-     "ours": true,
-     "verdict": "differ"
+     "ours": false,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": false,
@@ -5534,12 +5534,12 @@
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 400 Bad Request"
+     "HTTP/1.1 200 OK"
     ],
     "statuses": [
-     400
+     200
     ],
-    "status": 400,
+    "status": 200,
     "version": "HTTP/1.1",
     "connection": [
      "close"
@@ -5548,8 +5548,8 @@
     "served": 1,
     "closes": true,
     "reset": false,
-    "bytes": 103,
-    "rejected": true
+    "bytes": 148,
+    "rejected": false
    },
    "upstream": {
     "status": 200,

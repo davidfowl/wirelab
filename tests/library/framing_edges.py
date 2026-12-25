@@ -66,6 +66,20 @@ CASES = [
     ("100,000 empty lines before the request", "CVE-2003-0132", b"\r\n" * 100000 + GET, 400, None),
     ("a bare LF before the request", "CVE-2003-0132", b"\n" + GET, 400, None),
     ("an empty line, then a bare LF", "CVE-2003-0132", b"\r\n\n" + GET, 400, None),
+    # RFC 9112 Appendix C. An HTTP/1.0 client gets one reply and a close, no
+    # interim reply, and may omit Host. Go, nginx and Kestrel serve them (#106).
+    ("HTTP/1.0 without Host", "nginx-tests helpers", b"GET / HTTP/1.0\r\n\r\n", 200, b"Hello World!"),
+    ("HTTP/1.0 asking for keep-alive", "Go TestHTTP10ConnectionHeader",
+     b"GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", 200, b"Hello World!"),
+    ("two HTTP/1.0 requests in one write", "RFC 9112 Appendix C", b"GET / HTTP/1.0\r\n\r\n" * 2, 200, b"Hello World!"),
+    ("HTTP/1.0 POST with a length", "RFC 9112 Appendix C", b"POST /echo HTTP/1.0\r\nContent-Length: 5\r\n\r\n" + BODY, 200, BODY),
+    ("HTTP/1.0 with Expect: 100-continue", "RFC 9110 §10.1.1",
+     b"POST /echo HTTP/1.0\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n" + BODY, 200, BODY),
+    ("HTTP/1.0 with Transfer-Encoding", "RFC 9112 §6.1",
+     b"POST /echo HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n01234\r\n0\r\n\r\n", 400, None),
+    ("HTTP/1.0 CONNECT", "RFC 9112 Appendix C", b"CONNECT x:443 HTTP/1.0\r\n\r\n", 400, None),
+    ("HTTP/1.1 without Host", "RFC 9112 §3.2", b"GET / HTTP/1.1\r\n\r\n", 400, None),
+    ("HTTP/1.0 spelled in lower case", "RFC 9112 §2.3", b"GET / http/1.0\r\n\r\n", 400, None),
     # An error reply must not repeat what the client sent
     # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).
     ("control byte in the target", "CVE-2007-6203", b"GET /<" + MARK + b">\x01 HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
@@ -113,6 +127,8 @@ def check_case(name, port, what, data, status, body, replies=1):
         assert MARK not in reply, f"{where}: the error reply repeats request bytes"
         assert b"connection: close" in head.lower(), f"{where}: the error reply does not announce the close"
     else:
+        if b" HTTP/1.0\r\n" in data:
+            assert b"connection: close" in head.lower(), f"{where}: the reply to HTTP/1.0 does not announce the close"
         if replies > 1:
             # Each further reply must be the GET's own 200, not a reply to the stray line.
             rest = content[len(body):]

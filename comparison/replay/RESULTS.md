@@ -6,10 +6,10 @@ We took the raw requests from Go's `net/http` tests and from nginx-tests at the 
 
 | Suite | Cases | Agree | Differ | Not comparable | Same answer from C#, Blood and Rattle |
 |---|---:|---:|---:|---:|---|
-| [Go](go/cases.json) | 202 | 148 | 43 | 11 | 202 of 202 |
-| [nginx-tests](nginx/cases.json) | 383 | 200 | 177 | 6 | 383 of 383 |
+| [Go](go/cases.json) | 202 | 149 | 42 | 11 | 202 of 202 |
+| [nginx-tests](nginx/cases.json) | 383 | 259 | 118 | 6 | 383 of 383 |
 
-Per-case tables are in `go/results/` and `nginx/results/`. These numbers are from the second run on 25 December 2026, after two of the three gaps below were fixed. The first run had 149 and 193 in agreement.
+Per-case tables are in `go/results/` and `nginx/results/`. These numbers are from the third run on 25 December 2026, after the three gaps below were fixed. The first run had 149 and 193 in agreement, the second 148 and 200.
 
 **Our three servers gave the same status and the same close on all 585 requests.**
 
@@ -17,11 +17,12 @@ No difference is a framing hole. Where the two lengths of a request disagree, or
 
 ## Differences that are gaps
 
-The first run found three. Two are fixed and one is open.
+The first run found three. All three are fixed. The third run found one more.
 
 | What | Cases in the first run | Issue |
 |---|---:|---|
-| Every HTTP/1.0 request gets 400. Go, nginx and Kestrel serve them. | 82 nginx, 5 Go | [#106](https://github.com/davidfowl/http11/issues/106) |
+| **Fixed.** Every HTTP/1.0 request got 400. Go, nginx and Kestrel serve them. All three servers now [serve one request and close](../../spec/START-LINES.md#http10-clients). | 82 nginx, 5 Go | [#106](https://github.com/davidfowl/http11/issues/106) |
+| **Open.** A `Host` with empty labels, such as `.` or `..example.com`, is served. nginx refuses it. This was hidden while HTTP/1.0 was refused. | 8 nginx | [#107](https://github.com/davidfowl/http11/issues/107) |
 | **Fixed.** A CRLF after a request body got its own 400, which a client could take for its next reply. Go's test client sends one. All three servers now skip exactly one. | 2 Go | [#105](https://github.com/davidfowl/http11/issues/105) |
 | **Fixed for the fields that decide framing and identity.** A repeated `Content-Length` with equal values was accepted, and so was a repeated `Authorization`. All three servers now refuse both. | 6 nginx, 1 Go | [#104](https://github.com/davidfowl/http11/issues/104) |
 
@@ -33,6 +34,9 @@ The first run found three. Two are fixed and one is open.
 | `Transfer-Encoding` that does not end in `chunked` gets 400. Go and nginx answer 501. | 11 Go, 2 nginx | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) says the server MUST answer 400 and close. |
 | The same `Content-Length` on two lines gets 400. nginx refuses it too. Go accepts it, though Go refuses `5,5` in one field. | 4 Go | The two references disagree. We take the stricter answer in both forms. |
 | A repeated `If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` or `Content-Range` is accepted. nginx refuses each. | 16 nginx | The first two are lists, which may span lines. For the rest an invalid condition is ignored, as the RFC says. See [spec/FRAMING.md](../../spec/FRAMING.md#repeated-fields-we-still-accept). |
+| HTTP/1.0 keep-alive is not offered, and the status line says `HTTP/1.1`. Go keeps the connection and answers `HTTP/1.0`. | 4 Go | One request and a close is the smallest correct service. The RFC allows the higher version in the reply. |
+| An HTTP/1.0 request with `Transfer-Encoding` gets 400. Go accepts it. | 4 Go | [RFC 9112 §6.1](https://www.rfc-editor.org/rfc/rfc9112#section-6.1) says to treat the framing as faulty. |
+| A `#` in a request target gets 400. nginx drops the fragment and serves it. | 8 nginx | A fragment is never sent to a server. |
 | `Transfer-Encoding` together with `Content-Length` gets 400. Go accepts it and drops the length. | 6 Go | The RFC allows either. This is the classic smuggling input. |
 | No `Host` on an HTTP/1.1 request, an unbracketed IPv6 `Host`, or one with a zone gets 400. Go accepts them. | 4 Go | [RFC 9112 §3.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2) requires a valid `Host`. |
 | An empty `Host` value gets 400. Go accepts it. | 1 Go | Stricter than the grammar, which allows an empty host. No client we know of sends one. |

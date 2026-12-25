@@ -2573,3 +2573,11 @@ We wrote a [tool that breaks the C# server](../evidence/MUTATION.md) one small w
 168 survived. It would be easy to report that as 168 missing tests. It is not. That stage never starts a listener, so every fault in the listener survives it. When we retried the first few with the server gate, most died. Eleven lived. Three of those are real: the gate does not notice a connection that is never registered with the idle watcher, nothing notices `NoDelay` turned off, and no test sends a field name of one letter.
 
 We stopped the second stage early because it held the test ports for hours, and the replay of Go's and nginx's tests was worth more. The count that matters, survivors of every test we have, is still unknown.
+
+## 238 · A scope choice that every reference had declined
+
+"HTTP/1.1 only" was written into our version table and proved. It refused every HTTP/1.0 request. The replay made the cost plain: 82 of nginx's own test requests are HTTP/1.0, and so are ApacheBench and plain health checks. All three servers now [serve an HTTP/1.0 client](../spec/START-LINES.md#http10-clients) one reply and close, with no chunks, no interim reply and no reuse. Agreement with nginx's tests went from 200 to 259 of 383.
+
+Four of our own tests had used an HTTP/1.0 request as their example of a refused one. They failed, which is how we found them. Rattle's compatibility tests were also failing on main from two earlier changes today, because we had not run that file. The verification script runs it only in its rustc mode.
+
+Blood taught the same lesson as last time, more sharply. Adding one unused field at the end of the shared request record changed compiled client code that a proof pins. So Blood's HTTP/1.0 handling lives entirely in the server's own loop, and one case is left: a Blood handler that streams without a length still sends chunks. The test names that limit and fails when it goes away. Serving HTTP/1.0 also uncovered a difference it had hidden: nginx refuses a `Host` of `.` and ours accept it.

@@ -45,7 +45,7 @@ static class MetricsChecks
         yield return Run("idle timeout", "", Ok, new() { HeaderTimeout = Short }, hold: true);
         yield return Run("idle reuse", Get, Ok, new() { HeaderTimeout = Short }, hold: true, expect: [completed]);
 
-        yield return Run("pipeline", Get + Get + "GET / HTTP/1.0\r\n\r\n", Ok, expect: [completed, completed, rejected]);
+        yield return Run("pipeline", Get + Get + "GET / HTTP/1.1\r\n\r\n", Ok, expect: [completed, completed, rejected]);
         yield return Run("application 503", Get, (_, _) => ValueTask.FromResult(new HttpResponse(503)), expect: [completed]);
         yield return Run("bad line", "GET  / HTTP/1.1\r\n\r\n", Ok, expect: [rejected]);
         yield return Run("version", "GET / HTTP/2.0\r\n\r\n", Ok, expect: [rejected]);

@@ -21,6 +21,9 @@ pub struct Head {
     pub mode: Mode,
     pub size: usize,
     pub close: bool,
+    /// The request came from an HTTP/1.0 client. It gets no interim reply,
+    /// no chunked reply and no reuse (RFC 9112 Appendix C, #106).
+    pub legacy: bool,
     pub expect: bool,
     pub refused_expectation: bool,
     pub willing: bool,
@@ -175,6 +178,9 @@ pub fn read_head_with_upgrade<R: BufRead>(
     let last = parts.next()?;
     let mut status = 0;
     let mut role = Role::Request;
+    // Go, nginx and Kestrel serve HTTP/1.0, and so do load testers and
+    // health checks. Responses we read keep the version table's rule.
+    let legacy = response_to.is_none() && last == b"HTTP/1.0";
     if let Some(method) = response_to {
         if version_error(first.as_bytes()) != 0 || second.len() != 3
             || !last.iter().all(|&c| c == 9 || (c >= 32 && c != 127)) {
@@ -195,7 +201,8 @@ pub fn read_head_with_upgrade<R: BufRead>(
             Role::Response
         };
     } else {
-        if version_error(last) != 0
+        if (!legacy && version_error(last) != 0)
+            || (legacy && first == "CONNECT")
             || first.is_empty()
             || !first.bytes().all(token)
             || second.is_empty()
@@ -250,13 +257,20 @@ pub fn read_head_with_upgrade<R: BufRead>(
                     canonical = Some(digits);
                 }
             }
-            "te" if response_to.is_none() => preferences.preference(value)?,
+            // RFC 9110 §§7.8, 10.1.1. Ignore TE, Expect and Upgrade from HTTP/1.0.
+            "te" if response_to.is_none() && !legacy => preferences.preference(value)?,
             // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
             // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
             // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
-            "transfer-encoding" => coding.push(value)?,
-            "expect" if response_to.is_none() => expectations.push(value)?,
+            "transfer-encoding" => {
+                // RFC 9112 §6.1. HTTP/1.0 has no transfer codings.
+                if legacy { return None; }
+                coding.push(value)?
+            }
+            "expect" if response_to.is_none() && !legacy => expectations.push(value)?,
             "upgrade" if response_to.is_none() || status == 101 => {
+                // RFC 9110 §7.8. Ignore Upgrade from HTTP/1.0.
+                if legacy { continue; }
                 for item in value.split(|&c| c == b',').map(trim) {
                     if item.is_empty() {
                         // RFC 9110 §§5.3, 5.6.1.2. One allowance across
@@ -293,7 +307,11 @@ pub fn read_head_with_upgrade<R: BufRead>(
     // A closing interim response ends here, even if more bytes are buffered.
     if response_to.is_some() && status < 200 && close { return None; }
     let (target, authority) = if response_to.is_none() {
-        crate::target::resolve(first, second, host?)?
+        match host {
+            Some(host) => crate::target::resolve(first, second, host)?,
+            None if legacy => crate::target::resolve_without_host(first, second)?,
+            None => return None,
+        }
     } else {
         (String::new(), String::new())
     };
@@ -334,7 +352,8 @@ pub fn read_head_with_upgrade<R: BufRead>(
         status,
         mode,
         size: size.unwrap_or(0),
-        close: close || mode == Mode::Eof,
+        close: close || mode == Mode::Eof || legacy,
+        legacy,
         expect: expectations.state == 1,
         refused_expectation: expectations.state == 2,
         too_large: mode == Mode::Fixed && size.unwrap_or(0) > MAX_BODY,

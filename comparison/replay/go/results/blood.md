@@ -1,8 +1,8 @@
 # go cases replayed against blood
 
-Run on 2026-12-25 12:12 UTC at commit `c0ad2caa1201b745ae08157bbb564fc80d71ff04` with `examples/blood/hello 19097`.
+Run on 2026-12-25 13:09 UTC at commit `67f84b9df365f37a23b3fe8912a065c8d5380e44` with `examples/blood/hello 19097`.
 
-202 cases: 148 agree, 43 differ, 11 unknown. A differ is a difference to explain, not yet a bug.
+202 cases: 149 agree, 42 differ, 11 unknown. A differ is a difference to explain, not yet a bug.
 
 | Case | Kind | Upstream expects | Ours | Verdict |
 |---|---|---|---|---|
@@ -73,7 +73,7 @@ Run on 2026-12-25 12:12 UTC at commit `c0ad2caa1201b745ae08157bbb564fc80d71ff04`
 | [TestServerValidatesHostHeader/HTTP/1.1 'Host: {\\r\\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5120) | host | status 400, rejected true | HTTP/1.1 400 , closed | agree |
 | [TestServerValidatesHostHeader/HTTP/1.1 'Host: }\\r\\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5121) | host | status 400, rejected true | HTTP/1.1 400 , closed | agree |
 | [TestServerValidatesHostHeader/HTTP/1.1 'Host: first\\r\\nHost: second\\r\\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5122) | host | status 400, rejected true | HTTP/1.1 400 , closed | agree |
-| [TestServerValidatesHostHeader/HTTP/1.0 ''](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5126) | host | status 200, rejected false | HTTP/1.1 400 , closed | differ (status: 200 vs 400; rejected: false vs true) |
+| [TestServerValidatesHostHeader/HTTP/1.0 ''](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5126) | host | status 200, rejected false | HTTP/1.1 200 OK, closed | agree |
 | [TestServerValidatesHostHeader/HTTP/1.0 'Host: first\\r\\nHost: second\\r\\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5127) | host | status 400, rejected true | HTTP/1.1 400 , closed | agree |
 | [TestServerValidatesHostHeader/HTTP/1.0 'Host: \\xff\\r\\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5128) | host | status 400, rejected true | HTTP/1.1 400 , closed | agree |
 | [TestServerValidatesHostHeader/CONNECT golang.org:443 HTTP/1.1 ''](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5134) | host | status 200, rejected false | HTTP/1.1 400 , closed | differ (rejected: false vs true) |
@@ -120,16 +120,16 @@ Run on 2026-12-25 12:12 UTC at commit `c0ad2caa1201b745ae08157bbb564fc80d71ff04`
 | [TestServerExpect/chunked, Expect '100-continue', readbody=true [adapted: /echo]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2126-L2131) | expect | interim [100] | HTTP/1.1 100 Continue, open | agree |
 | [TestConsumingBodyOnNextConn](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L177-L184) | persistence | served 2 | HTTP/1.1 404 ; HTTP/1.1 404 , open | agree |
 | [TestConsumingBodyOnNextConn [adapted: /echo]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L177-L184) | persistence | status 200, served 2 | HTTP/1.1 200 OK; HTTP/1.1 200 OK, open | agree |
-| [TestServeHTTP10Close](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L1417-L1421) | persistence | closes true, served 1 | HTTP/1.1 400 , closed | agree |
+| [TestServeHTTP10Close](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L1417-L1421) | persistence | closes true, served 1 | HTTP/1.1 200 OK, closed | agree |
 | [TestClientCanClose](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L1424-L1428) | persistence | closes true, served 1 | HTTP/1.1 200 OK, closed | agree |
 | [TestServerGracefulClose](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L3717-L3725) | persistence | status 401, closes true | no reply, open | differ (closes: true vs false) |
 | [TestOptions/OPTIONS *](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4009-L4020) | request-line | status 200, rejected false | HTTP/1.1 404 , open | differ (status: 200 vs 404) |
 | [TestOptions/GET *](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4023-L4033) | request-line | status 400, rejected true | HTTP/1.1 400 , closed | agree |
-| [TestHTTP10ConnectionHeader/'GET / HTTP/1.0\r\n\r\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4362-L4363) | persistence | connection [] | HTTP/1.1 400 , closed | differ (connection: [] vs ["close"]) |
-| [TestHTTP10ConnectionHeader/'OPTIONS * HTTP/1.0\r\n\r\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4366-L4367) | persistence | connection [] | HTTP/1.1 400 , closed | differ (connection: [] vs ["close"]) |
-| [TestHTTP10ConnectionHeader/'GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4370-L4371) | persistence | connection ["keep-alive"] | HTTP/1.1 400 , closed | differ (connection: ["keep-alive"] vs ["close"]) |
+| [TestHTTP10ConnectionHeader/'GET / HTTP/1.0\r\n\r\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4362-L4363) | persistence | connection [] | HTTP/1.1 200 OK, closed | differ (connection: [] vs ["close"]) |
+| [TestHTTP10ConnectionHeader/'OPTIONS * HTTP/1.0\r\n\r\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4366-L4367) | persistence | connection [] | HTTP/1.1 404 , closed | differ (connection: [] vs ["close"]) |
+| [TestHTTP10ConnectionHeader/'GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n'](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4370-L4371) | persistence | connection ["keep-alive"] | HTTP/1.1 200 OK, closed | differ (connection: ["keep-alive"] vs ["close"]) |
 | [TestServerSetKeepAlivesEnabledClosesConns/HTTP/1.1](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5993-L5998) | persistence | status 200, rejected false, closes false, version "HTTP/1.1" | HTTP/1.1 200 OK, open | agree |
-| [TestServerSetKeepAlivesEnabledClosesConns/HTTP/1.0 keep-alive](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6002-L6007) | persistence | status 200, rejected false, closes false, version "HTTP/1.0" | HTTP/1.1 400 , closed | differ (status: 200 vs 400; rejected: false vs true; closes: false vs true; version: "HTTP/1.0" vs "HTTP/1.1") |
+| [TestServerSetKeepAlivesEnabledClosesConns/HTTP/1.0 keep-alive](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6002-L6007) | persistence | status 200, rejected false, closes false, version "HTTP/1.0" | HTTP/1.1 200 OK, closed | differ (closes: false vs true; version: "HTTP/1.0" vs "HTTP/1.1") |
 | [TestTolerateCRLFBeforeRequestLine](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4957-L4959) | request-line | served 2 | HTTP/1.1 404 ; HTTP/1.1 400 , closed | agree |
 | [TestTolerateCRLFBeforeRequestLine [adapted: /echo]](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4957-L4959) | request-line | status 200, served 2 | HTTP/1.1 200 OK; HTTP/1.1 400 , closed | agree |
 | [TestIssue11549_Expect100](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5006-L5023) | expect | closes true, served 2 | HTTP/1.1 100 Continue; HTTP/1.1 404 ; HTTP/1.1 100 Continue; HTTP/1.1 404 ; HTTP/1.1 400 , closed | differ (served: 2 vs 3) |

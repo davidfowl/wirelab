@@ -13,12 +13,14 @@ WHY = b'HTTP/1.1 required\n'
 def check_request(port,v,code,method=b'GET'):
     with create_connection(('127.0.0.1',port),timeout=5) as s,s.makefile('rb') as r:
         wire=method+b' /health '+v+b'\r\nHost: local.test\r\n'
+        # HTTP/1.0 gets one reply and a close. The successor must go unanswered.
+        legacy=v==b'HTTP/1.0'
         s.sendall(wire+(b'\r\n'+NEXT if code==200 else b'Connection: close\r\n\r\n'))
-        for i in range(2 if code==200 else 1):
+        for i in range(2 if code==200 and not legacy else 1):
             start=r.readline()
             assert start.startswith(f'HTTP/1.1 {code} '.encode()),(port,v,start)
             headers=parse_headers(r)
-            if i or code!=200: assert headers['Connection'].lower()=='close'
+            if i or code!=200 or legacy: assert headers['Connection'].lower()=='close'
             n=int(headers['Content-Length'])
             if code==505:
                 assert n==len(WHY) and headers['Content-Type']=='text/plain'
@@ -61,7 +63,7 @@ if __name__=='__main__':
         with server(cmd,port):
             for a in range(10):
                 for b in range(10):
-                    check_request(port,f'HTTP/{a}.{b}'.encode(),505 if a!=1 else 400 if b==0 else 200)
+                    check_request(port,f'HTTP/{a}.{b}'.encode(),505 if a!=1 else 200)
             check_policy(port)
             for v in MALFORMED: check_request(port,v,400)
             check_request(port,b'HTTP/2.0',505,b'HEAD')
