@@ -367,6 +367,94 @@ static class ListenerSchedules
             peers.Any(p => p.Disposals != 1)) throw new InvalidDataException("delayed batch failed to drain");
     }
 
+    // #152. Hold queued GETs across watcher polls. With a prefilled backlog
+    // each slot accepts synchronously in index order at the same clock stamp.
+    static void ReadableSweep(int slots, bool allReadable = false, bool warmFirst = false)
+    {
+        const int probes = 32;
+        var clock = new ManualClock();
+        var context = new ScheduleContext();
+        var random = new Random(152);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var peers = Enumerable.Range(0, slots).Select(_ => listener.Connect()).ToArray();
+        var options = new ServerOptions { MaxConnections = slots, TimeProvider = clock };
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Advance(int ms) => Step(() => clock.Advance(TimeSpan.FromMilliseconds(ms)));
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        if (peers.Any(p => p.ReadAttempts != 1)) throw new InvalidDataException("missing pending reads");
+        var spare = warmFirst || allReadable ? peers[0] : peers[^1];
+        if (warmFirst)
+        {
+            // A lower slot index can have a later stamp. Let it qualify
+            // before queueing the waiter so both batches are stable.
+            Advance(1);
+            Step(() => spare.Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+            Advance(99);
+        }
+        foreach (var peer in peers)
+            if (allReadable || peer != spare) peer.QueueInput("GET /held HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+        var waiting = listener.Connect();
+        waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+        waiting.Stream.End();
+
+        void Sweep(bool expectAdmission)
+        {
+            for (int offset = 0; offset < slots; offset += probes)
+            {
+                int before = peers.Sum(p => p.AvailabilityChecks);
+                Advance(99);
+                if (listener.Queued != 1 || peers.Any(p => p.Retirements != 0))
+                    throw new InvalidDataException("early selection during readable sweep");
+                Advance(1);
+                if (peers.Sum(p => p.AvailabilityChecks) - before > probes)
+                    throw new InvalidDataException("too many socket probes per poll");
+                // In the all-readable case, let the first peer finish its
+                // GET. Its next wait will be 100 ms old at the next poll,
+                // but only the next sweep may count this newer stamp.
+                if (!expectAdmission && offset == 0) Step(spare.DeliverInput);
+            }
+            if (expectAdmission && (listener.Accepts != slots + 1 || waiting.Disposals != 1 ||
+                !waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) || spare.Retirements != 1))
+                throw new InvalidDataException($"readable batch stranded waiter at {slots} slots");
+            if (!expectAdmission && (listener.Queued != 1 || peers.Any(p => p.Retirements != 0)))
+                throw new InvalidDataException("fresh wait entered an unfinished sweep");
+            if (peers.Any(p => p.AvailabilityChecks != 1))
+                throw new InvalidDataException("skipped or repeated a peer during a sweep");
+        }
+
+        Sweep(!allReadable);
+        if (allReadable)
+        {
+            if (!spare.Stream.Written.AsSpan().EndsWith("\r\n\r\n/held"u8))
+                throw new InvalidDataException("delayed GET did not complete");
+            foreach (var peer in peers) peer.AvailabilityChecks = 0;
+            Sweep(true);
+        }
+        Step(() =>
+        {
+            foreach (var peer in peers.Where(p => p != spare))
+            {
+                peer.DeliverInput();
+                peer.Stream.End();
+            }
+        });
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained ||
+            peers.Any(p => p.Disposals != 1 || (p != spare &&
+                (p.Retirements != 0 || !p.Stream.Written.AsSpan().EndsWith("\r\n\r\n/held"u8)))))
+            throw new InvalidDataException("lost a readable peer during sweep");
+    }
+
     static int Main(string[] args)
     {
         var totals = new Coverage();
@@ -381,6 +469,12 @@ static class ListenerSchedules
             DelayedBatch(128, 16, 13); // TLC counterexample when drain forgets its selection.
             DelayedBatch(128, 16, 15);
             DelayedBatch(8, 1, 1);
+            ReadableSweep(32);
+            ReadableSweep(33);
+            ReadableSweep(128);
+            ReadableSweep(34, warmFirst: true);
+            ReadableSweep(33, allReadable: true);
+            ReadableSweep(64, allReadable: true);
             if (count >= 100 && (totals.Retired != count || totals.Drained == 0 || totals.Forced == 0 ||
                 totals.Retried == 0 || totals.Reused == 0 || totals.Borrowed == count))
                 throw new InvalidDataException("incomplete listener coverage");

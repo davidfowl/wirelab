@@ -21,10 +21,14 @@ public sealed class ScriptedSocket : IDisposable
     // #121. Bytes can be queued on the socket while the outstanding read
     // still awaits completion. Deliver exactly those bytes when scheduled.
     byte[] buffered = [];
-    public int Available => buffered.Length;
+    internal int AvailabilityChecks;
+    public int Available
+    {
+        get { AvailabilityChecks++; return buffered.Length; }
+    }
     internal void QueueInput(ReadOnlySpan<byte> bytes)
     {
-        if (Available != 0) throw new InvalidOperationException("Input already queued");
+        if (buffered.Length != 0) throw new InvalidOperationException("Input already queued");
         buffered = bytes.ToArray();
     }
 
