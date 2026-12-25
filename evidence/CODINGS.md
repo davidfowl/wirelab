@@ -54,13 +54,26 @@ Both are model-level mutations. See [the native checks](NATIVE.md) for the later
 
 ## Local regression evidence
 
-Run `./verify.sh compat`. [Eight cases per service](../tests/framing/coding_checks.py)
-compare status codes. Every service accepts mixed case, rejects duplicate
-chunked and returns 501 for a single field containing gzip then chunked.
-Blood returns 400 for the equivalent two-field case and the quoted parameter
-case, where the other adapters return 501. This is a compatibility gap.
-Each error case checks the server signals closure and reaches EOF without a client close request. This samples mandatory
-shutdown. Run `python -m tests.framing.coding_checks` after the build for the [focused results](coding-close.log). [Dialect tests](../src/rattle/compat_tests.rs) exercise response
+The [eight wire cases](../tests/framing/coding_checks.py) distinguish an
+unsupported coding (RFC 9112 §6.1) from a local restriction on field lines.
+All three fixtures should accept mixed case and reject duplicate chunked.
+Each error must signal closure and reach EOF without a client close request.
+
+| Transfer-Encoding input | Kestrel middleware | Blood comparison | Rattle wire |
+| --- | ---: | ---: | ---: |
+| One field containing `gzip, chunked` | 501 | 501 | 501 |
+| Two fields, `gzip` then `chunked` | 501 | 400 | 400 |
+| One field containing `ext;x="a,b", chunked` | 501 | 400 | 501 |
+
+The [Rattle request reader](../src/rattle/src/message.rs) refuses a second
+field before calling `coding.push` again (#88). The Lean grouping theorem
+assumes those tokens reached the scanner. It cannot establish which field
+lines the reader accepts. The comparison fixtures do not exercise the public
+C# or Blood listeners.
+
+After building, run `RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.framing.coding_checks`
+for native Rattle. The [older compatibility run](coding-close.log) predates
+the single-field policy. [Dialect tests](../src/rattle/compat_tests.rs) exercise response
 classification over multiple buffer capacities. [Blood tests](../comparison/blood-http/coding_tests.blood)
 exercise all ten transitions independently of the package parser.
 
