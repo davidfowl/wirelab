@@ -2889,3 +2889,11 @@ Client 97 verified a 200, waited 30.10 ms, sent another GET and saw EOF. The two
 [Lean](../lean/BusyGap.lean) shows that identical client events can accompany a valid or early server decision. We now check the worker's last uninterrupted wait and the actual claim on the socket. A reviewer added a resume after retirement and the first control still passed. The [regression tests](../tests/server/admission/busy_gap/test_report.py) reject that change on both the ordinary and deliberately shortened controls.
 
 Of 32 full workloads, six lost a reply and left 147 later requests unattempted. All three failures with worker events followed a recorded retirement. None explains a failure from a different run. [Busy-client progress](https://github.com/davidfowl/http11/issues/4) remains open.
+
+## 280 · When is a nonempty buffer empty?
+
+The C# server built a UTF-16 list of trailer names, then encoded it into a response. It even built the list when the peer declined trailers. Writing directly to the byte buffer changed the meaning of the first-name check. There are already bytes in the buffer, including `Trailer: `. The name list is empty exactly when the count still equals the saved offset.
+
+[Lean](../lean/DeclarationAppend.lean) checks the offset arithmetic. The [compiled helper check](../spec/DECLARATIONS.md#what-counts-as-empty-in-a-shared-response-buffer) reads the actual separator bytes in the assembly. The caller still has to supply the right offset and select the right names. The [wire tests](../tests/library/response_trailers.py) cover repeated names, first spelling and both sides of the declaration limit, including when nothing will be sent.
+
+In [two BenchmarkDotNet runs](../bench/dotnet/trailers) the 4 KiB case fell from 17,264 to 536 managed bytes per request, equal to the control with the same request headers. Timing for a single name changed direction. The remaining allocation includes constructing the request given to the handler.

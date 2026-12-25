@@ -31,6 +31,10 @@ The [shared transport](../csharp/Exchange.cs) prepares request and expected resp
 | `absolute` | Absolute URI with a query |
 | `long-reply` | 4 KiB outgoing value |
 
+## Response trailers
+
+[TrailerBenchmarks](trailers) measures the declaration and suffix with one, repeated, distinct and long names. It also checks the cost of validating trailers when the client declines them. Use the filter `'*TrailerBenchmarks*'` to run these separately.
+
 ## Compare another revision
 
 Use the same benchmark code on both sides. To compare against the pre-scan library, run the following from the repository root with the environment above. The environment variable selects the other project for both the runner and BenchmarkDotNet's generated build. The other library must expose the same public API.
