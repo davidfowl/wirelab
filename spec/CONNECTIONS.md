@@ -193,6 +193,8 @@ The [timing probe](../tests/server/admission/rattle_timing.py) shares the [press
 
 The same distinction matters when a busy client sees EOF. On the uninstrumented native build at `9ff9324` under concurrent compilation, one run completed 328 exchanges. Another completed 321. Client 4 spent 131.799 ms between sending its previous request and reading the reply, then only 39.791 ms before sending again. It saw EOF on follow-up 34. The split schedule completed all 328 exchanges. Client timestamps alone cannot establish when the server began waiting or why it closed.
 
+An independent replay by `root` at `dac61e8` with the same public binaries also saw EOF, on client 2 at follow-up 7. With native builds paused, the replay still failed at 303 of 328 replies. Client 5 spent 136.954 ms between its previous send and reading the reply, then 32.379 ms before follow-up 16. That run passed the split schedule and both paused-writer schedules. The delayed replies were 147.475 ms apart.
+
 Here is what the **server** saw on three private native runs built from the same revision. Times are milliseconds since each listener opened, rounded to three decimals. Client ports identify this run alone.
 
 | Run | Old → waiting port | Last first-byte read | Idle mark | Waiter accepted | Retired | Owner left | Waiter entered | Idle elapsed |
@@ -205,6 +207,10 @@ All eight expected ports still owned slots at the sampled retirement, and the se
 
 The busy run **failed** at 296 of 328 replies. Client 5 attempted follow-up 9 just 38.925 ms after reading its preceding reply. The listener had observed only nine request starts including the initial GET. Its 125.877 ms wait satisfied the timer. The send itself took 32.510 ms. These separate clocks cannot tell us whether the next byte had already entered the kernel receive queue before retirement. In a separate split run the preceding write included the first byte of the next request. All 328 replies arrived.
 
+We altered the temporary builds in two ways. A 10 ms idle setting retired the observed peer after **10.475 ms** and failed the 100 ms check. A nine-slot listener served a valid ninth reply while both writers were still paused. Its trace showed **nine concurrent owners**. A later busy run with the ordinary settings still failed at 297 of 328 replies, with a 128.604 ms idle interval and 37.447 ms between reading and sending. Detecting both altered builds leaves [busy-client progress](https://github.com/davidfowl/http11/issues/4) open.
+
+A second checkout at `c028e61` replayed the same four native binaries. Reviewer `root` confirmed sequential admission with 165.263 ms between observations, rejected retirement at 14.112 ms and detected the ninth owner. The split schedule passed. Busy client 2 saw EOF on follow-up 8 after a 243.610 ms client pause and 191.716 ms of server idle time. The reviewer's remaining concern is a byte queued before retirement but unread by the worker. Such a case can still pass the timing check.
+
 Build the native `:hello` and `:store` targets. Use fresh output directories. The first live command captures only wire observations. The second uses the checked Rattle build actions on disposable instrumented sources and two altered listeners. Both retain the 40 follow-ups and requested 30 ms pause. A busy-client miss fails the run and preserves the trace.
 
 ```sh
@@ -212,9 +218,12 @@ python -m unittest tests.server.admission.rattle_timing_test
 python -m tests.server.admission.rattle_timing ../scratch/rattle-public --public \
   src/rattle/bazel-bin/hello src/rattle/bazel-bin/store
 python -m tests.server.admission.rattle_timing ../scratch/rattle-timing
+# Repeat the schedules with the same private binaries.
+python -m tests.server.admission.rattle_timing ../scratch/rattle-repeat --replay \
+  ../scratch/rattle-timing/{hello,store,early,extra}
 ```
 
-These samples cover public listeners using their own sockets. The first-byte event records when the worker observed data, which may be later than kernel delivery. Slot entry and exit samples lie inside the actual ownership intervals, so they can miss a short overlap. Logging also changes scheduling. The traces cannot recover the exact ordering of a past uninstrumented failure or establish a bound on tail latency.
+These samples cover public listeners using their own sockets. The first-byte event records when the worker observed data, which may be later than kernel delivery. A successful read crossing a retirement is flagged for review. Slot entry and exit samples lie inside the actual ownership intervals, so they can miss a short overlap. Logging also changes scheduling. The traces cannot recover the exact ordering of a past uninstrumented failure or establish a bound on tail latency.
 
 ### Where did the second go?
 
