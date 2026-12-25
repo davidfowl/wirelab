@@ -15,6 +15,7 @@ from tests.library.consumers import EXAMPLES, HELLO, request, response
 SLOTS = {"csharp": 128, "blood": 8}
 GET = request(b"GET", b"/")
 LIMIT = 1.0
+IDLE_MS = 100
 # Closes chosen for one new client can reach their clients just after its reply.
 SETTLE = .3
 
@@ -85,7 +86,7 @@ def idle(port, slots, silent):
     return took
 
 
-def started(port, slots):
+def started(port, slots, clock_tick_ms):
     """Every slot but one has begun a request. Only the idle one may go."""
     clients = [Client(port) for _ in range(slots)]
     for client in clients:
@@ -94,36 +95,67 @@ def started(port, slots):
     for client in clients[:-1]:
         client.peer.sendall(GET[:half])
     time.sleep(.3)
-    took = admitted(port)
+    # Only this client can make room. Its next idle wait must begin AFTER
+    # this send. Timestamp EOF before reading the new client's response.
+    candidate = clients[-1]
+    sent = time.monotonic()
+    candidate.get()
+    start = time.monotonic()
+    waiter = Client(port)
+    waiter.peer.sendall(GET)
+    assert candidate.peer.recv(1) == b"", "expected EOF on the only idle connection"
+    elapsed_ms = (time.monotonic() - sent) * 1000
+    assert elapsed_ms + clock_tick_ms >= IDLE_MS, f"idle connection retired early within {elapsed_ms:.2f} ms"
+    waiter.reply()
+    took = time.monotonic() - start
+    waiter.close()
     assert took < LIMIT, f"a new client waited {took:.1f} s"
-    time.sleep(SETTLE)
-    assert clients[-1].closed(), "the idle connection stayed"
     for client in clients[:-1]:
         client.get(GET[half:])
         client.close()
-    clients[-1].close()
-    return took
+    candidate.close()
+    return took, elapsed_ms
 
 
 def busy(port, slots):
-    """Each client sends its next request within 30 ms. None may be cut off."""
+    """Request a 30 ms pause. A scheduled sleep does not bound the idle gap."""
     clients = [Client(port) for _ in range(slots)]
+    initial = []
     for client in clients:
+        sent = time.monotonic()
         client.get()
+        initial.append((sent, time.monotonic()))
 
-    def work(client):
-        for _ in range(40):
-            client.get()
-            time.sleep(.03)
-        client.close()
+    def work(index, client):
+        previous, replied = initial[index]
+        longest = 0
+        try:
+            for number in range(1, 41):
+                sent = time.monotonic()
+                pause = (sent - replied) * 1000
+                longest = max(longest, pause)
+                try:
+                    client.get()
+                except (AssertionError, OSError) as error:
+                    now = time.monotonic()
+                    raise AssertionError(
+                        f"busy client {index}, follow-up {number}: {error!r}, "
+                        f"{pause:.2f} ms from reply to send, "
+                        f"{(now - sent) * 1000:.2f} ms since send, "
+                        f"{(now - previous) * 1000:.2f} ms since previous send"
+                    ) from error
+                previous, replied = sent, time.monotonic()
+                time.sleep(.03)
+            return longest
+        finally:
+            client.close()
 
     with ThreadPoolExecutor(slots + 1) as pool:
-        jobs = [pool.submit(work, client) for client in clients]
+        jobs = [pool.submit(work, i, client) for i, client in enumerate(clients)]
         time.sleep(.2)
         waiter = pool.submit(admitted, port)
-        for job in jobs:
-            job.result()
-        return waiter.result()
+        longest = max(job.result() for job in jobs)
+        return waiter.result(), longest
 
 
 def queue(port, slots):
@@ -169,8 +201,11 @@ def check(name):
     with server(command + [str(port)], port) as process:
         print(name, f"{slots} idle after a reply, new client in {idle(port, slots, False) * 1000:.0f} ms", flush=True)
         print(name, f"{slots} never sent a byte, new client in {idle(port, slots, True) * 1000:.0f} ms", flush=True)
-        print(name, f"{slots - 1} partial requests finished, new client in {started(port, slots) * 1000:.0f} ms", flush=True)
-        print(name, f"{slots} busy clients finished, new client in {busy(port, slots) * 1000:.0f} ms", flush=True)
+        # C# timestamps the beginning of a wait in whole TickCount64 milliseconds.
+        took, elapsed = started(port, slots, 1 if name == "csharp" else 0)
+        print(name, f"{slots - 1} partial requests finished, EOF by {elapsed:.2f} ms, new client in {took * 1000:.0f} ms", flush=True)
+        took, longest = busy(port, slots)
+        print(name, f"{slots} busy clients finished, longest pause {longest:.2f} ms, new client in {took * 1000:.0f} ms", flush=True)
         print(name, f"{slots} queued clients behind {slots} idle, slowest {queue(port, slots) * 1000:.0f} ms", flush=True)
         print(name, f"{50 * slots} waits and {20 * slots} connections, {descriptors(process, port, slots)} more descriptors", flush=True)
 
