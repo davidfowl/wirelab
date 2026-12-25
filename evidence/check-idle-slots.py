@@ -17,12 +17,14 @@ WAITED, EARLY = "a new client waited", "closed while nobody waited"
 NEWEST = "the connection idle for the shortest time was closed"
 CHANGES = {
     "csharp": {
+        "retire after 10 ms": (CSHARP, "IntervalMs = 100;", "IntervalMs = 10;", "idle connection retired early"),
         "never close an idle connection": (CSHARP, "CloseLongestIdle();\n            }", "{ }\n            }", WAITED),
         "do not look for a waiting client": (CSHARP, "listener.Poll(0, SelectMode.SelectRead)", "(listener.Poll(0, SelectMode.SelectRead) || true)", EARLY),
         "close the shortest idle first": (CSHARP, "a.Since.CompareTo(b.Since)", "b.Since.CompareTo(a.Since)", NEWEST),
         "treat a partial request as idle": (WIRE, "!active && phase ==", "phase ==", None),
     },
     "blood": {
+        "retire after 10 ms": (BLOOD, "CROWD_INTERVAL_NS: u64 = 100000000", "CROWD_INTERVAL_NS: u64 = 10000000", "idle connection retired early"),
         "never close an idle connection": (BLOOD, "if full && should_give_up", "if full && false && should_give_up", WAITED),
         "do not look for a waiting client": (BLOOD, "longer < share && has_queued_peer(listener)", "longer < share", EARLY),
         "close the shortest idle first": (BLOOD, "if since < mine { longer", "if since > mine { longer", NEWEST),

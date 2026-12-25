@@ -26,6 +26,31 @@ Buffered handlers build the full body in `Response.body`. The [writer](applicati
 
 One `write_timeout_ms` deadline covers short writes, the final chunk and the host flush for a response. A host callback must cooperate with cancellation. If the last write or flush returns at or after the deadline, the server closes without dispatching a buffered successor. Bytes already sent can still reach the peer. Run `tests/library/blood/checks --response-writes` after building the [test application](../../tests/library/blood/response_writes.blood) to exercise short writes across chunk boundaries, interrupted output and both deadline checks with a virtual clock.
 
+## Sending Early Hints
+
+Use [`Response.early_hints`](early_hints.blood) when a page can name a resource before the final representation is ready. A call adds one Link field. Two calls on the same response add two fields to one 103. To send a second section later, call it on the fresh response in `after_hints`.
+
+```blood
+@derive(Copy)
+struct Page {}
+
+impl wire.Handler for Page {
+    fn handle(_app: Page, _req: wire.Request, mut res: wire.Response) {
+        res.early_hints("</style.css>; rel=preload; as=style")
+    }
+
+    fn after_hints(_app: Page, _req: wire.Request, sent: u64, mut res: wire.Response) -> bool {
+        if sent == 1 { res.early_hints("</app.js>; rel=preload; as=script") }
+        else { res.body.push_str("hello") }
+        true
+    }
+}
+```
+
+The callback runs after a complete flush. `sent` starts at one for each request. A prior 100 Continue counts toward `ServerOptions.max_interim` (1 through 16, default 16) but never advances `sent`. The original handler owns any streaming request reader. The callback receives the same request and can select a buffered or streaming final response. Hints cannot be used with CONNECT or a protocol switch.
+
+The worker waits for socket readiness. Callback work is cooperative. One `write_timeout_ms` budget covers the first hint through the last flush. A false return requests a closing 500 if time remains. An uncertain write stops output. Use only with clients and intermediaries that handle 103. [Rules, example exchange and checks](../../spec/EARLY-HINTS.md).
+
 ## Reading a request as it arrives
 
 Choose streaming in `wire.Handler.stream_request` using the validated head, before admission and 100 Continue. Keep `handle` for ordinary buffered requests. In `handle_stream` the body and trailer vectors on `req` are empty. A known length may be zero. Chunked requests supply `.None`.

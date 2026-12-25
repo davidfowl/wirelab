@@ -56,7 +56,13 @@ nginx starts before it is completely full. We wait until no slot is left, so a l
 
 In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection.
 
-The [test](../tests/library/idle_slots.py) also requires that nobody is closed while no client waits, that every connection not chosen still gets its next reply, that clients which had sent half a request can finish it, and that clients pausing 30 ms between requests are never cut off. The [altered builds](../evidence/check-idle-slots.py) break these one at a time.
+### How can we tell whether a connection closed too soon?
+
+The [socket test](../tests/library/idle_slots.py) fills all but one slot with half-written requests. The last client sends another GET, reads the reply and falls silent. A new client queues immediately. We time from just before that GET to observing EOF, then check the queued reply and complete every half-written request.
+
+That interval includes the GET itself and the delay before we see EOF. It gives an **upper bound** on how long the server waited. Seeing EOF after 11 ms rules out a 100 ms wait. Seeing it after 101 ms cannot prove a 100 ms wait. The C# check allows one millisecond for the resolution of its tick counter. The [altered builds](../evidence/check-idle-slots.py) reduce the interval to 10 ms in each server. Both must fail specifically for early retirement.
+
+A separate check runs 40 follow-ups per client with a requested 30 ms pause. It reports the longest observed pause, including startup. On failure it gives the client, request number and time since the last reply and both sends. A scheduler can delay a client long enough for an ordinary idle close. We keep every failure visible. [The replay in #62](https://github.com/davidfowl/http11/issues/62) shows why a missing reply alone cannot tell us which side was late.
 
 What this does not solve:
 
