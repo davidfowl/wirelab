@@ -44,16 +44,62 @@ matrix for [C#](../src/csharp/ExtensionTable.g.cs),
 Column 8 tests whether the scanner can finish. Column 9 is reserved.
 The [CIL proof](../lean/ChunkExtIL.lean) interprets both compiled lookups
 and checks the fold, terminal test and early rejection for all octet lists.
-It assumes the caller starts at state 0, supplies the exact extension
-bytes after the hexadecimal prefix and checks column 8. The [caller check](../lean/ChunkCaller.lean) then matches the entire
-Release method against one CIL template with resolved method tokens.
-It extracts the terminal constant, verifies the initial state, and proves
-that throwing on the first dead state gives the same acceptance as the
-full fold. This is a specialized interpretation of that instruction
-sequence. It trusts the template semantics, reflection, character access
-and the correspondence between the suffix and the remaining string
-after Count succeeds. It leaves hexadecimal scanning, size conversion,
-JIT execution and Blood and Rattle machine code outside the proof.
+The caller must still supply the right suffix, start in state 0 and check
+column 8 when no bytes remain.
+
+## Where does the size stop?
+
+Take the bytes `000aF;v="a;b"` after removing CRLF. The five hexadecimal
+digits give 175. The scanner starts at the semicolon at offset 5. If a size
+reader returned 175 but said it consumed six bytes, the scanner would see
+`v="a;b"` and reject a valid line. Checking the numeric result alone misses
+that error. The same split matters on a last chunk such as `00;v=x`.
+
+[ChunkPrefix.spec](../lean/ChunkPrefix.lean) asks whether **any** split gives
+a nonempty hexadecimal numeral of the right value followed by a legal
+extension. The implementation takes the **longest** hexadecimal prefix.
+Why are those equivalent? A hex digit is a token character. At an extension
+boundary the grammar can end or start with whitespace or a semicolon.
+It cannot start with a token character. The proof uses that fact to show
+that a successful split consumes exactly the digits the scanner skips.
+
+| Line without CRLF | Decision before body accounting |
+|---|---|
+| `;v=x` | Reject the missing first digit. |
+| `1000000` | Accept exactly 16 MiB at the local per-chunk cap. |
+| `1000001` | Reject a representable size above the cap. |
+| `100000000` | Reject an unsigned 32-bit overflow. |
+| `aF;v=` | The size fits. Reject the missing extension value. |
+
+The cap and the 8 KiB line budget are local policy. RFC 9112 §7.1
+requires a hexadecimal size and calls out overflow. The server also
+enforces cumulative payload and overhead limits outside this method.
+
+## What connects this to the compiled parser?
+
+The [inspector](../verification/inspect/Program.cs) resolves the specific
+`ReadOnlySpan<byte>` indexer and unsigned `Utf8Parser.TryParse` overload,
+then [compares](../verification/ext_path.py) the .NET 11 test executable
+and public library. It allows metadata token numbers to differ after
+resolving their identities. It compares the 131-byte method, local types,
+both lookup methods and all 356 cells.
+
+[ChunkCaller.exactChunk](../lean/ChunkCaller.lean) checks a specialized
+interpretation of the observed instruction sequence against the split
+requirement, for every byte list and returned size. The layout includes
+the first-digit guard, format `X`, unsigned cap, byte loads, early throw
+on state 9 and final column. [The prefix theorem](../lean/ChunkPrefix.lean)
+assumes that for an input starting with hex, the runtime returns the exact
+unsigned 32-bit value and maximal consumed length, or reports overflow.
+The theorem also relies on the model of the instruction sequence,
+reflection, span access and the digit predicate. It does not verify the
+BCL, JIT, transport, or the machine code of Blood or Rattle.
+
+The [runtime probe](../verification/chunk/Parser.cs) separately compares the
+.NET primitives with an independent calculation. It checks all 256 initial
+byte classifications, changes the next byte after selected prefixes and
+tests leading zeroes through 8 KiB. Those finite observations can refute
+the assumption. They cannot establish it for every input.
 
 [ExtendedBody](../lean/ExtendedBody.lean) proves that a nonempty valid
 extension cannot start with another hexadecimal digit or contain CR.
@@ -75,6 +121,8 @@ Rust executable. Omit it for the C# and Blood controls alone.
 
 ```sh
 source env.sh
+bash verification/prove.sh
+python evidence/check-chunk-caller.py
 python tools/generate_ext.py
 python -m tests.framing.extension_checks
 python evidence/check-ext.py compat
@@ -96,8 +144,11 @@ AnTT evenSlashes, oddSlashes and escapeSplit check the quoted subgrammar
 as events. A changed escape transition breaks oddSlashes. These
 experiments do not establish native verification of the full reader.
 
-The [caller control](../evidence/check-chunk-caller.py) leaves both lookup
-exports byte-identical and changes only the end column from 8 to 1.
-Lean [detects the change](../evidence/chunk-caller.log) and proves the
-resulting rejection of a valid empty suffix. A table-only check would
-have missed it.
+The [compiled controls](../evidence/check-chunk-caller.py) distinguish
+three mistakes. Changing the end column from 8 to 1 leaves both tables
+untouched but rejects even the empty suffix. Changing the row stride
+from 10 to 9 leaves the caller and cells alone but changes the lookup.
+The [proof script](../verification/prove.sh) also recompiles with decimal
+format `D`. The suffix theorem still passes. The format check and
+whole-line theorem must fail. This is why the prefix belongs in the
+specification even though the extension table never sees a digit of it.

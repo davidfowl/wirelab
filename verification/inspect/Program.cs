@@ -252,6 +252,7 @@ bool separators = args is ["RequestSeparators" or "ParseRequestLine", _];
 bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "ReadRequestAsync" or "SendAsync" or "ProduceAsync" or "ReadFailed" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
 var asm=Assembly.LoadFile(Path.GetFullPath(separators || forward || upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
+Dictionary<MemberInfo, string>? chunkCalls = null;
 MethodInfo method;
 if (separators) {
     method = wire.GetMethod(args[0], BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -327,10 +328,29 @@ if (separators) {
     method=asm.GetType("Http11.ClientConnection",true)!.GetMethod("DisposeAsync")!;
     if (method.GetMethodBody()!.ExceptionHandlingClauses.Count != 0) throw new InvalidDataException();
 } else if (chunk) {
-    method=wire.GetMethod("Chunk",BindingFlags.NonPublic|BindingFlags.Static)!;
-    if (method.ReturnType!=typeof(int) || method.GetMethodBody()!.ExceptionHandlingClauses.Count!=0 ||
-        !method.GetParameters().Select(p=>p.ParameterType).SequenceEqual(new[]{typeof(string)}))
-        throw new InvalidDataException();
+    method = wire.GetMethod("Chunk", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var reader = method.GetMethodBody()!;
+    if (method.IsGenericMethod || method.ReturnType != typeof(int) || !BitConverter.IsLittleEndian ||
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ReadOnlySpan<byte>) }) ||
+        reader.ExceptionHandlingClauses.Count != 0 || reader.LocalVariables.Any(v => v.IsPinned) ||
+        !reader.LocalVariables.Select(v => v.LocalType).SequenceEqual(new[] { typeof(uint), typeof(int), typeof(int) }))
+        throw new InvalidDataException("Unexpected chunk parser metadata");
+    // Resolve the actual members, including the unsigned parser overload.
+    // A matching method name in a different assembly is insufficient.
+    var span = typeof(ReadOnlySpan<byte>);
+    chunkCalls = new()
+    {
+        [span.GetProperty("IsEmpty")!.GetMethod!] = "isEmpty",
+        [span.GetProperty("Item")!.GetMethod!] = "byteAt",
+        [typeof(char).GetMethod("IsAsciiHexDigit", [typeof(char)])!] = "hexDigit",
+        [typeof(InvalidDataException).GetConstructor(Type.EmptyTypes)!] = "invalid",
+        [typeof(System.Buffers.Text.Utf8Parser).GetMethod("TryParse",
+            [span, typeof(uint).MakeByRefType(), typeof(int).MakeByRefType(), typeof(char)])!] = "tryParse",
+        [asm.GetType("Wire+Rejection", true)!.GetConstructor([typeof(int)])!] = "rejection",
+        [asm.GetType("ExtClassTable", true)!.GetMethod("Step")!] = "classifyByte",
+        [asm.GetType("ExtensionTable", true)!.GetMethod("Step")!] = "advance",
+        [span.GetProperty("Length")!.GetMethod!] = "length",
+    };
 } else if (step) {
     method=asm.GetType("Gate",true)!.GetMethod("Step",BindingFlags.Public|BindingFlags.Static)!;
     if (method.ReturnType!=typeof(int) || method.GetMethodBody()!.ExceptionHandlingClauses.Count!=0 ||
@@ -388,10 +408,39 @@ for(int pc=0;pc<bytes.Length;) {
     else if(op.OperandType==OperandType.InlineType) symbol=method.Module.ResolveType(BitConverter.ToInt32(bytes,pc)).FullName;
     else if(op.OperandType is OperandType.InlineMethod or OperandType.InlineField) {
         var member=method.Module.ResolveMember(BitConverter.ToInt32(bytes,pc))!;
-        symbol=member.DeclaringType+"::"+member;
+        if (chunkCalls == null) symbol=member.DeclaringType+"::"+member;
+        else if (!chunkCalls.TryGetValue(member, out symbol))
+            throw new InvalidDataException($"Unexpected chunk call at {start}: {member}");
     }
     rows.Add(new {start,end,name=op.Name,flow=op.FlowControl.ToString(),targets,symbol});
     pc=end;
+}
+if (chunk) {
+    // Selector.execute checks ldsfld and the remaining Step bytes in Lean.
+    // Compare the two builds modulo only the resolved Cells operand.
+    object Table(string name, int arity, int size)
+    {
+        var type = asm.GetType(name, true)!;
+        var lookup = type.GetMethod("Step", BindingFlags.Public | BindingFlags.Static)!;
+        var field = type.GetField("Cells", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var il = lookup.GetMethodBody()!;
+        var code = il.GetILAsByteArray()!;
+        if (lookup.IsGenericMethod || lookup.ReturnType != typeof(int) ||
+            !lookup.GetParameters().Select(p => p.ParameterType).SequenceEqual(Enumerable.Repeat(typeof(int), arity)) ||
+            il.ExceptionHandlingClauses.Count != 0 || il.LocalVariables.Count != 0 ||
+            field.Module != lookup.Module || !field.IsInitOnly || field.FieldType != typeof(int[]) ||
+            field.GetValue(null) is not int[] cells || cells.Length != size ||
+            code.Length < 5 || code[0] != OpCodes.Ldsfld.Value ||
+            lookup.Module.ResolveField(BitConverter.ToInt32(code, 1)) != field)
+            throw new InvalidDataException($"Unexpected {name} lookup");
+        return new { code = Convert.ToHexString(code), cells, il.MaxStackSize, il.InitLocals };
+    }
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        bytes = Convert.ToHexString(bytes), rows, body.MaxStackSize, body.InitLocals,
+        locals = body.LocalVariables.Select(v => v.LocalType.FullName),
+        classes = Table("ExtClassTable", 1, 256), transitions = Table("ExtensionTable", 2, 100)
+    }));
+    return;
 }
 if (upgradeFields && args[0] != "upgrade-fields") {
     if (args[0] == "upgrade-token" && (body.ExceptionHandlingClauses.Count != 0 || body.LocalVariables.Count != 0))
@@ -471,7 +520,7 @@ if (delivery) {
     }));
     return;
 }
-if (separators || ordinary || (dispatch && args[0]!="RequestLine") || step || chunk) {
+if (separators || ordinary || (dispatch && args[0]!="RequestLine") || step) {
     var options=asm.GetType("Wire+Negotiation",true)!;
     int Flag(string name) {
         var field=options.GetField(name,BindingFlags.Public|BindingFlags.Instance)!;

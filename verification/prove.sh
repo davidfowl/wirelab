@@ -8,7 +8,7 @@ mkdir "$tmp/lean" "$tmp/csharp"
 # Keep the generated sources and control logs, discard only disposable Lean objects.
 trap 'find "$tmp/lean" -maxdepth 1 -type f -name "*.olean" -delete' EXIT
 cp global.json "$tmp/"
-cp lean/{GrantBridge,Chunks,ChunkSafety,Writes,Trailers,TrailerPairs,TrailerBody,InterruptedUpload,InterruptedTrailers,SegmentedTrailers,SourceEnd,CloseUpload,CloseIL,NoticeIL,ReaderIL,DispatchIL,OrdinaryIL,Handoff,SwitchBoundary,Upgrade,UpgradeIL,SwitchIL,Port,Literal,EmitLiteral,LiteralIL,CallerIL,ByteRanges,RangeGateIL,DateGate,DateGateIL,TagSyntax,TagSyntaxIL,Conditions,ConditionsIL,Methods,MethodsIL,StartLine,StartLineIL,StrictLine,StrictLineIL,LineBridge,FramingBridge,ChainBridge,ChunkExt,ChunkExtIL,ChunkCaller,RetryIL,RetryPlan,Outstanding,Capability,CapabilityIL,Admission,Invitation,InvitationIL,Codings,CodingIL,Authority,AuthorityIL,Policy,Selector,Expect,GateIL,BudgetGateIL,ReplyGuard,GuardIL,Cycle,Quota}.lean "$tmp/lean/"
+cp lean/{GrantBridge,Chunks,ChunkSafety,Writes,Trailers,TrailerPairs,TrailerBody,InterruptedUpload,InterruptedTrailers,SegmentedTrailers,SourceEnd,CloseUpload,CloseIL,NoticeIL,ReaderIL,DispatchIL,OrdinaryIL,Handoff,SwitchBoundary,Upgrade,UpgradeIL,SwitchIL,Port,Literal,EmitLiteral,LiteralIL,CallerIL,ByteRanges,RangeGateIL,DateGate,DateGateIL,TagSyntax,TagSyntaxIL,Conditions,ConditionsIL,Methods,MethodsIL,StartLine,StartLineIL,StrictLine,StrictLineIL,LineBridge,FramingBridge,ChainBridge,ChunkExt,ChunkPrefix,ChunkExtIL,ChunkCaller,RetryIL,RetryPlan,Outstanding,Capability,CapabilityIL,Admission,Invitation,InvitationIL,Codings,CodingIL,Authority,AuthorityIL,Policy,Selector,Expect,GateIL,BudgetGateIL,ReplyGuard,GuardIL,Cycle,Quota}.lean "$tmp/lean/"
 cp src/csharp/*.cs src/csharp/*.csproj "$tmp/csharp/"
 # Restoring or copying sources can preserve timestamps older than a stale DLL.
 dotnet build src/csharp -c Release -t:Rebuild
@@ -27,7 +27,8 @@ python verification/reader_path.py src/csharp/bin/Release/net11.0/Direct.dll "$t
 python verification/notice_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/NoticeBytes.lean"
 python verification/close_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CloseBytes.lean"
 python verification/budget_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/BudgetGateBytes.lean"
-python verification/ext_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/ChunkBytes.lean"
+python verification/ext_path.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/ChunkBytes.lean" \
+    --library src/csharp/Http11/bin/Release/net11.0/Http11.dll
 python verification/caller.py src/csharp/bin/Release/net11.0/Direct.dll "$tmp/lean/CallerBytes.lean" \
     --library src/csharp/Http11/bin/Release/net11.0/Http11.dll
 cd "$tmp"
@@ -35,7 +36,7 @@ export LEAN_PATH="$PWD/lean"
 python "$project/tools/cil.py" "$project/src/csharp/bin/Release/net11.0/Direct.dll"
 (
     cd lean
-    for mod in Authority AuthorityBytes Policy Selector Upgrade UpgradeBytes SwitchBytes OrdinaryBytes DispatchBytes ReaderBytes NoticeBytes CloseBytes Literal EmitLiteral LiteralBytes TagSyntax TagBytes Conditions ConditionBytes ByteRanges RangeGateBytes DateGate DateGateBytes Methods MethodBytes StartLine VersionBytes StatusBytes StrictLine LineBytes ChunkExt ExtClassBytes ExtensionBytes ChunkBytes RetryBytes Invitation InvitationBytes Codings CodingBytes Capability CapabilityBytes CallerBytes Cycle QuotaBytes Expect GateBytes BudgetGateBytes ReplyGuard GuardBytes; do
+    for mod in Authority AuthorityBytes Policy Selector Upgrade UpgradeBytes SwitchBytes OrdinaryBytes DispatchBytes ReaderBytes NoticeBytes CloseBytes Literal EmitLiteral LiteralBytes TagSyntax TagBytes Conditions ConditionBytes ByteRanges RangeGateBytes DateGate DateGateBytes Methods MethodBytes StartLine VersionBytes StatusBytes StrictLine LineBytes ChunkExt ChunkPrefix ExtClassBytes ExtensionBytes ChunkBytes RetryBytes Invitation InvitationBytes Codings CodingBytes Capability CapabilityBytes CallerBytes Cycle QuotaBytes Expect GateBytes BudgetGateBytes ReplyGuard GuardBytes; do
         lean -o "$mod.olean" "$mod.lean"
     done
     lean -o Observed.olean Observed.lean
@@ -56,7 +57,7 @@ python "$project/tools/cil.py" "$project/src/csharp/bin/Release/net11.0/Direct.d
     lean -o FrameSpec.olean FrameSpec.lean
     lean -o FramingBridge.olean FramingBridge.lean
     lean -o ChunkExtIL.olean ChunkExtIL.lean
-    lean ChunkCaller.lean
+    lean -DwarningAsError=true ChunkCaller.lean
     lean StartLineIL.lean
     lean MethodsIL.lean
     lean -o ConditionsIL.olean ConditionsIL.lean
@@ -107,6 +108,9 @@ python "$project/tools/cil.py" "$PWD/csharp/bin/Release/net11.0/Direct.dll"
     echo "Lean rejected the rebuilt C# method forgetting a longer abandoned window"
 )
 (cd "$project" && python -u -m tests.client.retry_checks --changed "$tmp/csharp/bin/Release/net11.0/Direct.dll")
+# Leave the extension loop and both tables alone. A decimal prefix parser
+# must fail the observed format and whole-line proof, but not the suffix proof.
+sed -i "s/out int i, 'X')/out int i, 'D')/" csharp/Server.cs
 sed -i "s/a\*100/a*10/" csharp/StartLine.cs
 sed -i "s/400, 0, 0,/400, 0, 505,/" csharp/VersionTable.g.cs
 sed -i "s/0, 0, 405, 204, 501/0, 0, 0, 204, 501/" csharp/MethodTable.g.cs
@@ -124,7 +128,21 @@ sed -i 's/2, 1, 2, 1, 2, 2/2, 1, 2, 1, 2, 1/' csharp/InvitationTable.g.cs
 sed -i 's/0, 501,/0, 0,/' csharp/Capability.g.cs
 dotnet build csharp -c Release -t:Rebuild
 python "$project/tools/cil.py" "$PWD/csharp/bin/Release/net11.0/Direct.dll"
+python "$project/verification/ext_path.py" "$PWD/csharp/bin/Release/net11.0/Direct.dll" lean/ChunkBytes.lean
 cd lean
+lean -o ChunkBytes.olean ChunkBytes.lean
+if lean ChunkCaller.lean > chunk-negative.log 2>&1; then
+    echo "Decimal chunk-size parser passed unexpectedly" >&2
+    exit 1
+fi
+grep -q "ChunkCaller.hexFormat.*sorryAx" chunk-negative.log
+grep -q "ChunkCaller.exactChunk.*sorryAx" chunk-negative.log
+grep -q "ChunkCaller.exactCaller.*depends on axioms" chunk-negative.log
+if grep -q "ChunkCaller.exactCaller.*sorryAx" chunk-negative.log; then
+    echo "Changing the number format also broke the extension-only proof" >&2
+    exit 1
+fi
+echo "Lean accepted the unchanged suffix proof and rejected the decimal chunk-size parser"
 lean -o GateBytes.olean GateBytes.lean
 if lean GateIL.lean > negative.log 2>&1; then
     echo "Changed release rule passed unexpectedly" >&2
