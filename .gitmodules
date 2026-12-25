@@ -1,0 +1,36 @@
+[submodule "comparison/sources/aspnetcore"]
+	path = comparison/sources/aspnetcore
+	url = https://github.com/dotnet/aspnetcore.git
+	shallow = true
+[submodule "comparison/sources/nginx"]
+	path = comparison/sources/nginx
+	url = https://github.com/nginx/nginx.git
+	shallow = true
+[submodule "comparison/sources/go"]
+	path = comparison/sources/go
+	url = https://github.com/golang/go.git
+	shallow = true
+[submodule "comparison/sources/llhttp"]
+	path = comparison/sources/llhttp
+	url = https://github.com/nodejs/llhttp.git
+	shallow = true
+[submodule "comparison/sources/httpd"]
+	path = comparison/sources/httpd
+	url = https://github.com/apache/httpd.git
+	shallow = true
+[submodule "comparison/sources/node"]
+	path = comparison/sources/node
+	url = https://github.com/nodejs/node.git
+	shallow = true
+[submodule "comparison/sources/h11"]
+	path = comparison/sources/h11
+	url = https://github.com/python-hyper/h11.git
+	shallow = true
+[submodule "comparison/sources/nginx-tests"]
+	path = comparison/sources/nginx-tests
+	url = https://github.com/nginx/nginx-tests.git
+	shallow = true
+[submodule "comparison/sources/blood"]
+	path = comparison/sources/blood
+	url = https://github.com/anomalyco/blood.git
+	shallow = true
