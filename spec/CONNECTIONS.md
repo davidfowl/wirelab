@@ -461,7 +461,7 @@ A local send can finish before the watcher scans. That still leaves three differ
 | Socket reports a byte, worker has yet to receive it | Skip this peer and try the next oldest eligible candidate. |
 | Read already returned a byte, worker has yet to clear the stamp | Preserve that result even if the watcher claimed the stamp. |
 
-The [watcher](../src/csharp/IdleSlots.cs) asks `Socket.Available` only for selected candidates under pressure. The check consumes no bytes. A zero is a snapshot. Input may arrive immediately afterwards or already be in a completing read. That is why the [earlier cancellation rule](#who-can-end-a-pending-read) still matters. Skipping a peer leaves the retirement budget intact. If the oldest 32 candidates all become unavailable, an idle 33rd peer can wait until a later poll.
+The [watcher](../src/csharp/IdleSlots.cs) asks `Socket.Available` only for selected candidates under pressure. The check consumes no bytes. A zero is a snapshot. Input may arrive immediately afterwards or already be in a completing read. That is why the [earlier cancellation rule](#who-can-end-a-pending-read) still matters. Skipping a peer leaves the retirement budget intact. If all 32 probes fail, the watcher can continue [past the last attempted peer](#can-32-readable-peers-hide-a-silent-one) at the next poll.
 
 In the [scripted listener](SIMULATION.md) a read is already pending. At 99 ms we queue `G` without completing that read. At 100 ms the old listener retired the peer. The changed listener leaves it open. With a second idle slot the waiting client gets that slot at the same poll. With one slot it waits until the reader has received the suffix, served the GET and spent another 100 ticks idle.
 
@@ -476,6 +476,24 @@ python tests/server/simulation/listener.py --controls
 **Cost and limits.** The measured ordinary example ran the same 128 × 40 follow-ups used above. The active schedule completed all 5,248 incumbent replies. The original writes completed 5,221 with one miss and 26 subsequent requests never attempted. The server used 1.606 and 2.691 CPU seconds respectively, allocating 7,434,720 and 6,283,184 managed bytes. The extra clients waited 1,044.56 and 429.59 ms for complete replies. These are single runs of different workloads. The slot bookkeeping check still measured 208 bytes per first wait and zero over 10,000 warmed uncontested waits.
 
 A separate private run lost nine replies with the original writes. Six attempts began after send shutdown and two more after the retirement decision. One order was unresolved. No positive availability check was logged during that run. The controlled case establishes a specific fix. The original busy-client verdict remains a failure.
+
+### Can 32 readable peers hide a silent one?
+
+Yes, in [7331e8a](https://github.com/davidfowl/http11/blob/7331e8a/src/csharp/IdleSlots.cs). Fill the listener with 33 connections. Hold the first 32 readers with a byte already queued on each socket. The last connection sends nothing. Now a new client connects. The first poll correctly skips 32 readable peers. The next poll sorts the same slots and skips exactly the same peers again. The silent peer can remain out of reach as long as those completions are delayed.
+
+The [watcher](../src/csharp/IdleSlots.cs) now remembers where a failed scan stopped. It orders eligible slots by idle stamp and then by slot index. The second key matters when many workers started waiting in the same millisecond.
+
+| Poll with a waiting client | Possible socket checks | Action |
+| --- | --- | --- |
+| 1 | Slots 1–32, all readable | Save the last key and the original age cutoff. Cancel nothing. |
+| 2 | Slot 33, silent | Check the same stamp again and claim the read. Forget the cursor. |
+| Next poll, if retirement is still pending | None | Wait for the read outcome or release under the [existing rule](#why-did-one-waiter-displace-30-peers). |
+
+Every poll still inspects the slot stamps, including earlier slots, before trying any socket. A continuation only considers keys after the saved key and waits that already met the 100-tick floor at the original scan. No socket or cancellation token is saved in the cursor. A successful claim, a pending retirement, exhaustion, an observed empty queue or a new watcher clears it. The cancellation budget uses the number of **remaining** eligible peers. If 32 readable slots precede eight silent ones, the second poll can claim one of those eight. Charging all 40 again would allow five.
+
+[Lean](../lean/IdleSweep.lean) proves that with stable ordered outcomes, a persistent waiter, a full listener, no outstanding retirement and at least one successful candidate, a fresh sweep makes its first selection in at most `ceil(n / 32)` polls for `n` eligible slots. Repeating the first page can miss the 33rd slot for any number of polls. We assume the C# ordering and cursor implement the model's prefix and suffix operations. This is a bound on polls that run. It gives no wall-clock deadline, no guarantee that cancellation wins and no bound under arbitrary churn.
+
+The [scripted listener](../tests/server/simulation/ListenerSchedules.cs) checks tied and distinct stamps, the 32-probe limit, new waits during a scan, the remaining budget, and HTTP replies to delayed readers and the waiting client. The [TCP component check](../tests/server/admission/idle_sweep) tests the real socket observations. The [ordinary workloads](../tests/server/admission/idle_sweep#what-happened-under-load) still lose replies. Nothing in this example establishes that the old scan caused those losses.
 
 ## What if the client stops reading?
 

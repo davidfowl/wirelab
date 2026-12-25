@@ -1,0 +1,264 @@
+{
+  "revision": "4d925b0",
+  "slots": 128,
+  "followups": 40,
+  "requested_pause_ms": 30,
+  "workloads": {
+    "ordinary": {
+      "replies": 5224,
+      "failed": 1,
+      "unattempted": 23,
+      "waiter_ms": 849.644,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 31.661,
+        "99": 239.2,
+        "100": 587.914
+      },
+      "pauses_at_least_100ms": 201,
+      "sleep_overshoot_ms": {
+        "50": 1.66,
+        "99": 206.234,
+        "100": 557.861
+      },
+      "reply_ms": {
+        "50": 3.817,
+        "99": 199.0,
+        "100": 588.337
+      },
+      "clients_sha256": "c734b3e3c2a1ef7510a3236141ee939fe25156d38eeeb56a528fc64e1903389a",
+      "server": {
+        "start_ns": 232622553247077,
+        "end_ns": 232625153950019,
+        "cpu_ns": 2792389000,
+        "allocated_bytes": 6286664,
+        "rss_bytes": 47398912,
+        "peak_rss_bytes": 47398912,
+        "workers_start_ns": 232622550216025,
+        "workers_end_ns": 232625161648638,
+        "process_wait_ns": 2265863719,
+        "threads_lost": 0,
+        "workers": 0,
+        "workers_lost": 0,
+        "worker_wait_ns": null,
+        "max_worker_wait_ns": null,
+        "pool_probes": 94,
+        "pool_max_ns": 92005066,
+        "pool_total_ns": 213709484,
+        "pool_pending_ns": 0
+      },
+      "misses": [
+        {
+          "index": 0,
+          "number": 17,
+          "failed": 232623692514162,
+          "error": "AssertionError(b'')",
+          "pause_ns": 243435630,
+          "previous_send_ns": 232623275136473,
+          "previous_reply_ns": 232623371514691,
+          "next_attempt_ns": 232623614950321,
+          "sent_ns": 232623617742818,
+          "observation": "unknown"
+        }
+      ]
+    },
+    "active": {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1401.716,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.767,
+        "99": 251.382,
+        "100": 340.832
+      },
+      "pauses_at_least_100ms": 128,
+      "sleep_overshoot_ms": {
+        "50": 0.766,
+        "99": 218.258,
+        "100": 310.829
+      },
+      "reply_ms": {
+        "50": 1.82,
+        "99": 227.145,
+        "100": 414.305
+      },
+      "clients_sha256": "980b3b73f054e4880d88b0d528ab540b3fbd4b0e0d4dc6aec48a13988447e83a",
+      "server": {
+        "start_ns": 232625430312568,
+        "end_ns": 232627566133458,
+        "cpu_ns": 2079763000,
+        "allocated_bytes": 7383920,
+        "rss_bytes": 48656384,
+        "peak_rss_bytes": 48656384,
+        "workers_start_ns": 232625419243421,
+        "workers_end_ns": 232627570826517,
+        "process_wait_ns": 1383783478,
+        "threads_lost": 0,
+        "workers": 0,
+        "workers_lost": 0,
+        "worker_wait_ns": null,
+        "max_worker_wait_ns": null,
+        "pool_probes": 79,
+        "pool_max_ns": 16124181,
+        "pool_total_ns": 71934619,
+        "pool_pending_ns": 0
+      },
+      "misses": []
+    },
+    "observed": {
+      "replies": 5198,
+      "failed": 2,
+      "unattempted": 48,
+      "waiter_ms": 665.778,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 33.652,
+        "99": 210.408,
+        "100": 449.485
+      },
+      "pauses_at_least_100ms": 179,
+      "sleep_overshoot_ms": {
+        "50": 3.589,
+        "99": 178.229,
+        "100": 419.483
+      },
+      "reply_ms": {
+        "50": 9.475,
+        "99": 207.326,
+        "100": 451.738
+      },
+      "clients_sha256": "3388ae3bbeccefa9de41a5744116343e95b976afbbea8d8654f7f6890b24ab36",
+      "events_sha256": "3b1f7daa353f12e809ce47e60e8481a4683a1a7abe54b291d5d71c9b5b0bb3d6",
+      "readable_skips": 2,
+      "start_to_accept_ms": 257.399073,
+      "poll_to_accept_ms": 152.085553,
+      "accept_to_reply_ms": 408.378541,
+      "misses": [
+        {
+          "index": 79,
+          "number": 17,
+          "failed": 232628899378918,
+          "error": "AssertionError(b'')",
+          "pause_ns": 39772310,
+          "previous_send_ns": 232628703469067,
+          "previous_reply_ns": 232628819474525,
+          "next_attempt_ns": 232628859246835,
+          "sent_ns": 232628859265934,
+          "observation": "after retirement decision",
+          "before_verify_ns": 105887565,
+          "after_verify_ns": 38108499,
+          "ticks": 117,
+          "decision_before_send": true,
+          "lower_ns": 59227691,
+          "worker": {
+            "mode": "busy",
+            "index": 79,
+            "number": 17,
+            "port": 58022,
+            "slot": 80,
+            "mark": 232628713586960,
+            "stamp": 232628713,
+            "poll": 232628740557479,
+            "scan": 232628830,
+            "candidate": 232628857583024,
+            "decision": "retire",
+            "observed": 232628713,
+            "decision_ns": 232628857584947,
+            "send": 232628703469067,
+            "read": 232628713542343,
+            "resume": 232628713545247,
+            "respond": 232628713555252,
+            "replied": 232628713582673,
+            "received": 232628819474525,
+            "follow": 232628859246835,
+            "close": 232628889702023,
+            "release": 232628893010736,
+            "waiter_accept": 232628892643032,
+            "sent": 232628859265934,
+            "read_cancel": 232628866834153,
+            "shutdown": 232628868884420,
+            "eof": 232628899378918
+          }
+        },
+        {
+          "index": 56,
+          "number": 15,
+          "failed": 232629178232864,
+          "error": "AssertionError(b'')",
+          "pause_ns": 48320265,
+          "previous_send_ns": 232628700819686,
+          "previous_reply_ns": 232628819223817,
+          "next_attempt_ns": 232628867544082,
+          "sent_ns": 232628867575289,
+          "observation": "after retirement decision",
+          "before_verify_ns": 115695015,
+          "after_verify_ns": 35085246,
+          "ticks": 127,
+          "decision_before_send": true,
+          "lower_ns": 50679736,
+          "worker": {
+            "mode": "busy",
+            "index": 56,
+            "number": 15,
+            "port": 57850,
+            "slot": 57,
+            "mark": 232628703528802,
+            "stamp": 232628703,
+            "poll": 232628740557479,
+            "scan": 232628830,
+            "candidate": 232628854309063,
+            "decision": "retire",
+            "observed": 232628703,
+            "decision_ns": 232628854311287,
+            "send": 232628700819686,
+            "read": 232628703450253,
+            "resume": 232628703455471,
+            "respond": 232628703480709,
+            "replied": 232628703522983,
+            "received": 232628819223817,
+            "follow": 232628867544082,
+            "close": 232628889550385,
+            "release": 232628892389150,
+            "waiter_accept": 232628892643032,
+            "sent": 232628867575289,
+            "read_cancel": 232628868196569,
+            "shutdown": 232628868659211,
+            "eof": 232629178232864
+          }
+        }
+      ]
+    },
+    "pipelined": {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1118.339,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.526,
+        "99": 161.435,
+        "100": 286.773
+      },
+      "pauses_at_least_100ms": 77,
+      "sleep_overshoot_ms": {
+        "50": 0.508,
+        "99": 127.065,
+        "100": 256.755
+      },
+      "reply_ms": {
+        "50": 1.749,
+        "99": 171.049,
+        "100": 319.687
+      },
+      "clients_sha256": "72b47f1ae2f8f7cc95db16ff9a197e43b3c3a6e52005e6ffc2129b1741c0190b",
+      "events_sha256": "974bebaeaaaf3bf0cd926da85edac09e8ee57a859a86b69be5347a169367fc8c",
+      "readable_skips": 0,
+      "start_to_accept_ms": 1117.624238,
+      "poll_to_accept_ms": 1088.172815,
+      "accept_to_reply_ms": 0.714931,
+      "misses": []
+    }
+  }
+}
