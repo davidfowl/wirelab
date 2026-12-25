@@ -72,3 +72,22 @@ python tools/netns.py python -m tests.library.busy_progress --keep "$work/busy"
 python -m tests.library.busy_progress --replay "$work/busy"
 python -m tests.server.admission.recheck.measure "$work/busy" > "$work/summary.jsonl"
 ```
+
+## Does the new await allocate on ordinary reads?
+
+We built the Release [allocation probe](../../../../bench/csharp) from 8353e96 and kept its executable fixed. We swapped only Http11.dll, trying 8353e96 then 15febe6 and reversing order for the second pair. On SDK 11.0.101 with tiering disabled, all four launches reported the same managed bytes for 8,192 requests per schedule. Inline reads allocated 4,324,352 bytes. Suspending at the first read, at a field, or at both allocated 4,405,248 bytes in each case. These are in-process reads. They do not exercise the extra socket query or measure throughput.
+
+```sh
+source env.sh
+work=$(mktemp -d)
+for rev in 8353e96 15febe6; do
+    mkdir "$work/$rev"
+    git archive "$rev" global.json src/csharp bench/csharp | tar -xC "$work/$rev"
+    (cd "$work/$rev" && dotnet build bench/csharp -c Release -o output)
+done
+cp -r "$work/8353e96/output" "$work/probe"
+for rev in 8353e96 15febe6 15febe6 8353e96; do
+    cp "$work/$rev/output/Http11.dll" "$work/probe/"
+    DOTNET_TieredCompilation=0 dotnet "$work/probe/AllocationProbe.dll" --suspended-reads
+done
+```
