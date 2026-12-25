@@ -2763,3 +2763,17 @@ The server-only suite passed Blood and native Rattle. [C# shutdown](https://gith
 An isolated copy of the Blood package compiled, but lint lost sight of its callers. Copying the package into a one-member workspace still reported nine unwired exports. Keeping the [listener checks](../tests/library/blood) as a second member cleared every warning without changing the library or suppressing lint.
 
 At bdd0c59, blood122 ran [all five build histories](../evidence/check-blood-order.py) with the same callers in fresh workspaces. All three lint runs passed. All five executables were 564,904 bytes with SHA-256 `7c9f3b70e3bc10064c85f4d10cc8a47c7ca5d1195f4b69a1e1e125ad4cc0c9de`. This records one toolchain and source revision. The earlier observations of different hashes still stand for those earlier builds.
+
+## 263 · A drained listener can have sent an incomplete stream
+
+[Six short runs](../bench/live) served 36 event streams. The mixed workload kept a stalled reader on an upgraded connection. A paired client waited for each duplex echo before sending another piece in C# and Blood. Rattle still needs [#83](https://github.com/davidfowl/http11/issues/83). All three hosts completed event streams with a final chunk during graceful stop. At 1154a12, challenge118 repeated all six runs from a separate checkout using the same executables.
+
+What happens if a client keeps reading? live85_probe checked for an event every 100 ms. All three hosts reached the absolute write deadline. We repeated this [longer schedule](../bench/live#the-failing-case) serially. The readers received 278, 282 and 289 complete events, then EOF without the last chunk. A new poll succeeded and each listener reported a clean drain. Each prior response was incomplete. [#127](https://github.com/davidfowl/http11/issues/127) tracks the distinction between a total lifetime limit and a stalled writer.
+
+The application builds used .NET SDK 11.0.101, Blood and the native Rattle compiler. We replayed the native compiler actions for the new entry point using cached dependencies and matched the published program to its verdict. This exercises those binaries. The event delivery schedule itself has no formal proof.
+
+## 264 · Can two replies identify two simultaneous owners?
+
+In the [Rattle pressure experiment](../spec/CONNECTIONS.md#were-two-rattle-connections-served-at-once), the first reader could already have lost its connection by the time the second reply arrived. The worker trace, keyed by the client port, shows when the slot actually changed hands. At c028e61 a second checkout replaying timing103's four native programs saw the old owner leave at 471.442 ms, then the new owner enter at 474.106 ms. It caught both changes to the program, a 14.112 ms retirement and a ninth simultaneous owner.
+
+The timing work explains a measurement. It does not fix [busy-client progress](https://github.com/davidfowl/http11/issues/4). The isolated public run still missed 25 of 328 replies. In a private replay one idle interval reached 191.716 ms, with the client paused for 243.610 ms after reading a reply. We know when the worker read a byte. We still cannot order every byte queued in the kernel against retirement. The thresholds are unchanged.
