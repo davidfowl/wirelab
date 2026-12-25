@@ -329,6 +329,11 @@ await HttpServer.ListenAsync(options, (request, _) =>
     var response = request.Path switch
     {
         var path when path.StartsWith("/tails/", StringComparison.Ordinal) => Tails(request),
+        // /inject/n/0d puts byte 0x0d into a field name, /inject/v/0d into a value.
+        var path when path.StartsWith("/inject/", StringComparison.Ordinal) && path.Length == 12 =>
+            new HttpResponse(200) { Headers = { path[8] == 'n'
+                ? new("X-In" + (char)Convert.ToInt32(path[10..], 16) + "ject", "x")
+                : new("X-Injected", "a" + (char)Convert.ToInt32(path[10..], 16) + "b") } },
         var path when path.StartsWith("/name/", StringComparison.Ordinal) =>
             new HttpResponse(200) { Headers = { new(path[6..], "x") } },
         var path when path.StartsWith("/pair/", StringComparison.Ordinal) && path.Length == 15 =>

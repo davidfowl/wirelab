@@ -47,6 +47,16 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
             }
             return response;
         }
+        // /inject/n/0d puts byte 0x0d into a field name, /inject/v/0d into a value.
+        path if path.starts_with("/inject/") && path.len() == 12 => {
+            let byte = u8::from_str_radix(&path[10..], 16).unwrap_or(b'?');
+            if path.as_bytes()[8] == b'n' {
+                response.headers.push((format!("X-In{}ject", byte as char), b"x".to_vec()));
+            } else {
+                response.headers.push(("X-Injected".to_owned(), vec![b'a', byte, b'b']));
+            }
+            return response;
+        }
         path if path.starts_with("/name/") => (&path[6..], "x"),
         path if path.starts_with("/pair/") && path.len() == 15 => {
             let n = path[6..10].parse::<usize>().unwrap_or(0).min(8193);

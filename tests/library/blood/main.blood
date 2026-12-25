@@ -7,6 +7,12 @@ priv fn header(mut res: wire.Response, name: str, value: str) {
     res.headers.push(move field)
 }
 
+priv fn hex_digit(c: u8) -> u8 {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    0
+}
+
 priv fn tails(req: wire.Request, mut res: wire.Response) {
     res.status = std.num.parse_u16(req.path.to_str_range(7, req.path.len()) ?? "") ?? 0
     for i in 0..req.headers.len() {
@@ -96,6 +102,22 @@ impl wire.Handler for App {
             res.stream = .Some(wire.Stream { length: .Some(2) })
         } else if path.len >= 7 && std.bytes.eq(path[0..7], b"/tails/") {
             tails(req, mut res)
+        } else if path.len == 12 && std.bytes.eq(path[0..8], b"/inject/") {
+            // /inject/n/0d puts byte 0x0d into a field name, /inject/v/0d into a value.
+            let byte = hex_digit(path[10]) * 16 + hex_digit(path[11])
+            let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+            if path[8] == 110 {
+                field.name.push_str("X-In")
+                field.name.push_byte(byte)
+                field.name.push_str("ject")
+                field.value.push_str("x")
+            } else {
+                field.name.push_str("X-Injected")
+                field.value.push_str("a")
+                field.value.push_byte(byte)
+                field.value.push_str("b")
+            }
+            res.headers.push(move field)
         } else if path.len >= 6 && std.bytes.eq(path[0..6], b"/name/") {
             header(mut res, req.path.to_str_range(6, path.len) ?? "", "x")
         } else if path.len == 15 && std.bytes.eq(path[0..6], b"/pair/") {

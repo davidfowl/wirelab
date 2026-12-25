@@ -2581,3 +2581,9 @@ We stopped the second stage early because it held the test ports for hours, and 
 Four of our own tests had used an HTTP/1.0 request as their example of a refused one. They failed, which is how we found them. Rattle's compatibility tests were also failing on main from two earlier changes today, because we had not run that file. The verification script runs it only in its rustc mode.
 
 Blood taught the same lesson as last time, more sharply. Adding one unused field at the end of the shared request record changed compiled client code that a proof pins. So Blood's HTTP/1.0 handling lives entirely in the server's own loop, and one case is left: a Blood handler that streams without a length still sends chunks. The test names that limit and fails when it goes away. Serving HTTP/1.0 also uncovered a difference it had hidden: nginx refuses a `Host` of `.` and ours accept it.
+
+## 239 · Two responses for one NUL
+
+The last CVE test gap was response splitting. A handler puts CR LF in a field, and the server writes a second field or a second response. We gave each handler fixture a route that puts one chosen byte into a field name or value, and [asked for all 211 forbidden bytes](../tests/library/response_injection.py) in each library. Every one got a single 500 and a close.
+
+So this was a missing test, not a bug. The altered builds show what the test is worth. With the check removed, each library answers a NUL in a field with two responses: its own, then the reply to the request that was waiting behind it. The test's first draft also failed on a correct server, because it looked for the forbidden byte anywhere in the head and found a comma in the `Date` field.

@@ -154,6 +154,8 @@ Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation` to s
 
 Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and empty lines that almost parse](../../spec/FRAMING.md#what-about-values-that-almost-parse) to the public examples. Each came from a CVE in another server. `python evidence/check-framing-edges.py` requires nine altered C# servers to fail it. Run `python -m tests.library.legacy` to check that an [HTTP/1.0 client](../../spec/START-LINES.md#http10-clients) asking for a streamed reply gets no chunks.
 
+Run `python -m tests.library.response_injection` to check that a handler [cannot split a response](../../spec/RESPONSE-FIELDS.md#can-a-handler-split-a-response) with a control byte in a field. `python evidence/check-response-injection.py` removes the check from each library and requires the test to fail.
+
 Run `python -m tests.library.idle_slots` to check that a new client gets in when [idle clients hold every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). `python evidence/check-idle-slots.py` rebuilds C# and Blood with five faults each, and Rattle with four using rustc. Both 10 ms variants must fail the [early retirement check](../../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon).
 
 Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](../../bench/RECOVERY.md), an unread echo and interrupted uploads.

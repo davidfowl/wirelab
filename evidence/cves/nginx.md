@@ -6,6 +6,8 @@ This file lists 39 CVEs: 12 for nginx and 27 for Apache httpd. 28 of them apply 
 
 **Since this screen:** [framing_edges.py](../../tests/library/framing_edges.py) now covers the three gaps on all three public servers, and [four altered C# servers](../check-framing-edges.py) fail it. It found one difference: Rattle answered 400 to a chunk size above 16 MiB where C# and Blood answer 413, and that is fixed. We refuse empty lines before a request line and [say why](../../spec/FRAMING.md#what-about-values-that-almost-parse). That closes [#94](https://github.com/davidfowl/http11/issues/94), [#95](https://github.com/davidfowl/http11/issues/95) and [#96](https://github.com/davidfowl/http11/issues/96). The rows below still read as they did when written.
 
+**Since this screen:** [response_injection.py](../../tests/library/response_injection.py) sends every forbidden byte through a handler's field name and value in all three libraries, and a build of each with the check removed fails it. That closes [#90](https://github.com/davidfowl/http11/issues/90).
+
 It adds nothing to the 24 cases. A row moves there only with a test that fails on an altered build.
 
 ## What I checked and what I did not
