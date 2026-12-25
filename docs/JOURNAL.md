@@ -2615,3 +2615,9 @@ A follow-up GET got no reply. We had no timestamps. A [late client and a prematu
 While tracing the wait we found a separate Rattle bug. The idle check discarded the result of filling the buffer. Bytes stayed buffered, but EOF and errors disappeared. The parser tried a second read and could serve a GET after a terminal error. The listener now ends that exchange and retries only interruptions within the same deadline. The [native check](../evidence/REFILL.md#does-the-listener-use-the-checked-read) connects the successful read decision to the deadline theorem. Scripts test the error paths.
 
 The [production server comparison](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) also changed how we judge a deadline. A faster refusal can hide a lost upload. Compare the same required work and report which replies reached the client.
+
+## 244 · Two callbacks, zero hints
+
+[Blood sent two 103s to an HTTP/1.0 client](https://github.com/davidfowl/http11/issues/110). Suppressing the entire hint loop would also lose the page. Its second callback builds the final response. We separated the number of proposals an application may make from the number of sections a client can receive. The former still needs a limit even when the latter is zero.
+
+The [admission proof](../lean/BloodEarlyHints.lean) now distinguishes refusal, suppression and transmission. Giving the caller the wrong client version leaves the checked branch intact. The [altered native build](../tests/server/hints/clock.py) sends both forbidden hints. The previous library also failed the [new TCP test](../tests/server/hints/run.py) on its first status line. The fixed version passed 21 TCP exchanges and 202 virtual schedules. Comparing the same path in C# exposed a [different problem](https://github.com/davidfowl/http11/issues/113). Suppressing output there also skipped the callback budget.

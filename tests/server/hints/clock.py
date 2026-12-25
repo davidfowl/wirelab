@@ -9,6 +9,9 @@ HINT_A = b"HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n"
 HINTS = HINT_A + HINT_A.replace(b"</a>", b"</b>")
 DATE = b"Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n"
 FIRST = HINTS + b"HTTP/1.1 200 OK\r\n" + DATE + b"Content-Length: 3\r\n\r\nabc"
+LEGACY = b"HTTP/1.1 200 OK\r\n" + DATE + b"Connection: close\r\nContent-Length: 3\r\n\r\nabc"
+LEGACY_END = len(LEGACY) + 2
+LEGACY_ROOM = f"{len(HINTS) + LEGACY_END + 1} - 0 legacy"
 REFUSAL = HINTS + b"HTTP/1.1 500 \r\n" + DATE + b"Connection: close\r\nContent-Length: 0\r\n\r\n"
 REFUSED_AT = len(REFUSAL) + 2
 RESTART = HINT_A.replace(b"</a>", b"</c>")
@@ -23,6 +26,13 @@ def failure(prefix, callbacks, flushes, cause="TransportFailed"):
 
 
 def schedules():
+    # Two suppressed proposals spend two ticks, with no wire bytes or
+    # flushes. At equality the last continuation cannot start output.
+    yield "1 - 0 legacy", failure(b"", 1, 0, "ResponseTimeout")
+    yield "2 - 0 legacy", failure(b"", 2, 0, "ResponseTimeout")
+    yield f"{LEGACY_END} - 0 legacy", failure(LEGACY, 2, 0, "ResponseTimeout")
+    for row in (f"{LEGACY_END + 1} - 0 legacy", LEGACY_ROOM):
+        yield row, f"true {LEGACY.hex()} 1 2 1 Completed"
     yield f"{END + 1} - 0", SUCCESS
     yield f"{END + 1} - 0 restart", f"true {(FIRST + RESTART + NEXT).hex()} 2 3 5 Completed Completed"
     # The failed callback already recorded ApplicationFailed. An expired
@@ -87,6 +97,13 @@ def check(work):
     run(app, [(f"{END} - 0", SUCCESS),
               (f"{REFUSED_AT} - 0 refuse", f"true {REFUSAL.hex()} 1 2 3 ApplicationFailed")])
     print("Resetting the deadline incorrectly served the queued request and flushed the 500 at equality.")
+
+    # The extracted guard trusts the caller to pass the right version.
+    # Force a false legacy flag there, leaving send_hints itself intact.
+    source.write_text(original)
+    change(source, "let legacy = req.invitation == LEGACY_PEER", "let legacy = false")
+    run(app, [(LEGACY_ROOM, f"true {(HINTS + LEGACY).hex()} 1 2 3 Completed")])
+    print("Forcing the wrong version sent both forbidden hints to HTTP/1.0.")
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ The first three statuses all belong to HEAD. A client that retires HEAD on the f
 
 The [public .NET 11 API](../src/csharp/Http11/README.md#sending-early-hints) takes a Link value and a callback. Each callback can return another hint or a final response. The [writer](../src/csharp/Application.cs) validates a whole head before sending it. It checks field syntax and size. The application is responsible for the Link target and its semantics.
 
-The [Blood API](../src/blood/README.md#sending-early-hints) puts the continuation on the application’s Handler implementation. It supplies a fresh response and the number of 103s already flushed for this request. A grant of 100 Continue affects the remaining allowance only. This distinction matters when the first hint selects the next resource by its index.
+The [Blood API](../src/blood/README.md#sending-early-hints) puts the continuation on the application’s Handler implementation. It supplies a fresh response and the one-based index of the hint proposal. On HTTP/1.1 each admitted proposal must flush before the callback runs. A grant of 100 Continue affects the remaining allowance only. This distinction matters when the first hint selects the next resource by its index.
 
 The [pinned Go writer](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1306-L1320) flushes informational heads before returning to the handler. Its [Early Hints test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7251-L7269) keeps a shared header map. We adopted the flush boundary. Our API gives each response its own fields, so the application repeats any desired Link explicitly. This comparison is from source review. We did not run the Go test.
 
@@ -56,13 +56,29 @@ The [loopback observer](../tests/library/early_hints.py) withholds each next ste
 
 ## What did the Blood checks add?
 
-The [native Blood host](../tests/server/hints/blood/main.blood) uses the same observer for GET, HEAD and POST. It also counts completed flushes before entering each continuation. On TCP the peer can see a write before the host flush reports failure. The handler must still stop. The [17 exchanges](../tests/server/hints/run.py) include 100 and 101 fields, lines of 8,192 and 8,193 bytes and sections of 65,536 and 65,537 bytes. A field that exceeds a limit invalidates the whole section before transmission.
+The [native Blood host](../tests/server/hints/blood/main.blood) uses the same observer for GET, HEAD and POST. It also counts completed flushes before entering each continuation. On TCP the peer can see a write before the host flush reports failure. The handler must still stop. The [21 exchanges](../tests/server/hints/run.py) include 100 and 101 fields, lines of 8,192 and 8,193 bytes and sections of 65,536 and 65,537 bytes. A field that exceeds a limit invalidates the whole section before transmission.
 
 The [virtual transport](../tests/server/hints/clock.py) charges a millisecond per accepted byte and one per continuation. Two hints and a successful final response take 184 bytes and two callbacks. The client has every byte at 186 ms. With a budget of exactly 186 ms, the server refuses the last flush and never serves the queued request. At 187 ms it can do both. Giving the final response a new budget incorrectly allows reuse at equality.
 
 The first version of the test never asked for hints on a successor. A server that forgot to reset the counter could have passed. The new case uses both slots, then asks for another hint on the second request. A separate control lets the last continuation decline and checks the closing 500 against the original deadline. The failed callback already counts as an application failure. The expired flush cannot count it twice.
 
-[Lean](../lean/BloodEarlyHints.lean) compares the next admission decision against the entire sequence of grants and hints. The [extractor](../tests/server/hints/ir.py) matches the test host’s pre-optimization Blood IR from the comparison of the two counters to refusal or the call to transmit. Reversing either the equality comparison or the interpretation of encoder success fails the theorem. This assumes the counter equals the number of flushed hints, the caller deducted any 100 and the encoder’s answer is correct. It leaves the initialization and updates, transport, optimized executable and scheduler outside the proof.
+### What if the client cannot receive a 103?
+
+[RFC 9110 §15.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2) forbids sending any 1xx to an HTTP/1.0 client. In the example above, the final five bytes come from the second continuation. Returning early would lose the page. Blood instead counts proposals separately from writes.
+
+| Same GET handler, two proposals | Callbacks | Status codes on the wire | Flushes |
+|---|---|---|---|
+| HTTP/1.1, two slots | 1, 2 | 103, 103, 200 | 3 |
+| HTTP/1.0, two slots | 1, 2 | 200 | 1 |
+| HTTP/1.0, one slot | 1 | 500 | 1 |
+
+Suppressing a hint skips its encoding, write and flush. The continuation limit, shared deadline and closing 500 on exhaustion are local policy. One slot spent on an unsent proposal bounds application work even though the peer receives no hint. [GET, HEAD and POST tests](../tests/server/hints/run.py) also check that a legacy connection closes without serving a queued request.
+
+The pinned [nginx filter](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L632-L650) skips hints before sizing the fields. Its [proxy test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/proxy_early_hints.t#L92-L94) checks forwarding and suppression with an [HTTP/1.1 request](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/proxy_early_hints.t#L131-L139). We read that test. The HTTP/1.0 cases above run against Blood.
+
+[Lean](../lean/BloodEarlyHints.lean) relates the HTTP/1.1 decision to the history of grants and hints. For HTTP/1.0, any finite sequence of proposals produces zero hint writes and one callback per proposal up to the allowance in the model. This assumes timely successful callbacks. The [extractor](../tests/server/hints/ir.py) checks the admission branch in the host's pre-optimization Blood IR. It follows the legacy path to the counter increment and the ordinary path to refusal or transmission. Reversing the version test, the limit check or the encoder result fails the specification.
+
+The proof assumes the caller decoded the version, deducted any 100 and passed the right inputs. It assumes accurate counter updates and a correct encoder. It does not verify transport, optimized code or scheduling. The [clock test](../tests/server/hints/clock.py) changes the caller's version argument independently of the checked branch and looks for both forbidden hints.
 
 ### Run the Blood checks
 
