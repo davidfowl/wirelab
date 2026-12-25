@@ -77,7 +77,7 @@ def build(work, prepare=prepare_probe, revisions=REVISIONS):
         if len(hashes) != 1:
             raise ValueError(f"Unexpected change to {file}")
         print(file, hashes.pop(), flush=True)
-    if len({digest(work / n / "out/Http11.dll") for n in revisions}) != 3:
+    if len({digest(work / n / "out/Http11.dll") for n in revisions}) != len(revisions):
         raise ValueError("Missing library variant")
 
 

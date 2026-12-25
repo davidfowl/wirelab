@@ -1,0 +1,68 @@
+using Http11;
+
+// Reuse the pinned peer, response checks and both body validators.
+sealed partial class RequestProbe
+{
+    int batch = 1;
+
+    static long OptionsBytes()
+    {
+        var keep = new ServerOptions[256];
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < keep.Length; i++) keep[i] = new ServerOptions();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        GC.KeepAlive(keep);
+        return bytes / keep.Length;
+    }
+
+    internal static void Hosted()
+    {
+        // The same executable must load on the revision before BodyBudget existed.
+        var property = typeof(ServerOptions).GetProperty("BodyBudget");
+        _ = OptionsBytes();
+        long optionsBytes = OptionsBytes();
+        Console.WriteLine("bytes,framing,batch,mode,budget,requests,managed_bytes,options_bytes");
+        foreach (int size in new[] { 0, 3, 65536 })
+        foreach (bool chunks in new[] { false, true })
+        foreach (int batch in new[] { 1, 2, 16 })
+        foreach (bool shared in new[] { false, true })
+        {
+            if (size == 0 && chunks || shared && property is null) continue;
+            using var peer = new RequestProbe(size, chunks) { batch = batch };
+            var options = new ServerOptions { MaxRequests = batch };
+            object? budget = null;
+            if (shared)
+            {
+                budget = Activator.CreateInstance(property!.PropertyType, options.MaxBufferedBodyBytes)
+                    ?? throw new InvalidOperationException();
+                property.SetValue(options, budget);
+            }
+            RequestHandler buffered = peer.Buffered;
+            StreamingRequestHandler reader = peer.Read;
+            void Sample(bool pull, int requests)
+            {
+                for (int i = 0; i < requests; i += batch)
+                {
+                    peer.replies = 0;
+                    var task = pull ? HttpServer.ServeConnectionAsync(peer, options, reader) :
+                        HttpServer.ServeConnectionAsync(peer, options, buffered);
+                    if (!task.IsCompleted) throw new InvalidOperationException("Non-inline exchange");
+                    task.GetAwaiter().GetResult();
+                    if (peer.replies != batch || peer.cursor != 0) throw new InvalidDataException();
+                }
+            }
+            foreach (bool pull in new[] { false, true })
+            {
+                Sample(pull, 32);
+                const int requests = 256;
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Sample(pull, requests);
+                long total = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (budget != null && (long)budget.GetType().GetProperty("Available")!.GetValue(budget)!
+                        != options.MaxBufferedBodyBytes)
+                    throw new InvalidDataException("Budget not restored");
+                Console.WriteLine($"{size},{(chunks ? "chunked" : "fixed")},{batch},{(pull ? "reader" : "buffered")},{(shared ? "shared" : "default")},{requests},{total},{optionsBytes}");
+            }
+        }
+    }
+}
