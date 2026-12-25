@@ -2253,3 +2253,11 @@ We had a proof that the server read at most 65,536 bytes. It was correct. Nobody
 We ran clients that quit, handlers that failed and connections that closed at the worst moment, [all behind real proxies](../comparison/proxies#interruptions-and-many-clients). Sixteen clients at once got 15,331 correct replies.
 
 The run found two mistakes. One was in our servers, which hung up on refused uploads. The other was in our previous test, which had thrown away requests it did not expect. Checking the whole log, and not only the lines we were looking for, found the second.
+
+## 198 · The first chunk was right. The next read failed.
+
+We saw four resets in 256 tries after a C# producer threw. The client had already checked the expected chunk in the first failure. Reading one more byte was how it learned the connection had reset.
+
+Why did the same test usually pass? Both requests could arrive in a single read. We [paused the producer](../spec/PRODUCER-CLOSE.md) until the client saw the first output and sent its next request. An independent replay on the fixed-length route saw clean EOF 32 times without that request and a reset 32 times with it.
+
+The previous fix gave the server more room to drain. This exception skipped the drain entirely. The listener now ends HTTP processing and enters its existing bounded drain. Callers that supplied their own stream still get the exception and keep the unread request. In both cases the download is incomplete. We now check that separately from how the connection ends.

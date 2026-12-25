@@ -22,7 +22,7 @@
 
 ### What has passed so far?
 
-The server suite has 374 loopback schedules, 48 request reader schedules and 3,486 protocol handoffs per adapter. All three servers passed the expanded suite once. A repeat caught an intermittent [C# stream reset](https://github.com/davidfowl/http11/issues/53). The [write deadline checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) separately exercise late completion and cancellation. These runs reused native build dependencies. The [six-reader experiment](../bench/occupancy) checked short periods of pressure and recovery. Sustained load, a clean rebuild and independent review remain open.
+After the [C# producer failure fix](../spec/PRODUCER-CLOSE.md) at e9cd9de, all three public server adapters passed 374 loopback schedules, 48 request reader schedules and 3,486 protocol handoffs each. C# and Blood were rebuilt. Native Rattle used the existing development binaries pending [a clean compiler build](https://github.com/davidfowl/http11/issues/13). The [write deadline checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) separately exercise late completion and cancellation. These runs reused native build dependencies. The [six-reader experiment](../bench/occupancy) checked short periods of pressure and recovery. Sustained load, a clean rebuild and independent review remain open.
 
 [Two checks adapted from Http11Probe and HTTP Arena](../comparison/VALIDATION.md) run on the public examples. Independent validation of the release builds remains open. A local adaptation earns no upstream score.
 

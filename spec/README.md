@@ -120,6 +120,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | Can an open port lose a queued GET during restart? | [Which process owns the original connection](ACTIVATION.md) |
 | Can a live listener lose a worker? | [Blood and native Rattle worker recovery](WORKER-RECOVERY.md) |
 | Can one expired upload cancel its neighbors? | [Three readers and one shutdown deadline](READER-DEADLINES.md) |
+| Why did reading one more byte fail? | [Closing after the first chunk](PRODUCER-CLOSE.md) |
 | Did a queued handler run after shutdown? | [A clean EOF can hide a second dispatch](SHUTDOWN.md) |
 | Can the origin tell if a proxy repaired an incorrect Host? | [Absolute-form, OPTIONS and the proxy boundary](TARGETS.md#why-does-a-trailing-slash-matter) |
 | Does a proxy keep the return path open after FIN? | [Two bytes through nginx and Go](UPGRADE-RELAY.md) |

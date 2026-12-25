@@ -140,6 +140,8 @@ python -m tests.library.isolation
 python -m tests.library.isolation --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
+Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close` to [pause a response producer](../../spec/PRODUCER-CLOSE.md) until the client sends another request. It checks who owns the connection after a producer throws, cancels itself or returns short.
+
 Run `python -m tests.library.teardown` to check [closure with late bytes](../../spec/TEARDOWN.md) against the public examples. The test requires exactly one reply and EOF even with a second request larger than the read-ahead buffer.
 
 Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](../../bench/RECOVERY.md), an unread echo and interrupted uploads.
