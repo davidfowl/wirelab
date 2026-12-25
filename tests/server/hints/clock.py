@@ -1,0 +1,82 @@
+"""Replay Blood hint failures and a changed final deadline on a virtual clock."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+HINT_A = b"HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n"
+HINTS = HINT_A + HINT_A.replace(b"</a>", b"</b>")
+DATE = b"Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n"
+FIRST = HINTS + b"HTTP/1.1 200 OK\r\n" + DATE + b"Content-Length: 3\r\n\r\nabc"
+NEXT = b"HTTP/1.1 204 \r\n" + DATE + b"Connection: close\r\n\r\n"
+# One millisecond per accepted byte, plus one for each of the two continuations.
+END = len(FIRST) + 2
+SUCCESS = f"true {(FIRST + NEXT).hex()} 2 2 4 Completed Completed"
+
+
+def failure(prefix, callbacks, flushes, cause="TransportFailed"):
+    return f"false {prefix.hex() or '-'} 1 {callbacks} {flushes} {cause}"
+
+
+def schedules():
+    yield f"{END + 1} - 0", SUCCESS
+    for cut in range(len(FIRST)):
+        flushed = int(cut >= len(HINT_A)) + int(cut >= len(HINTS))
+        yield f"{END + 1} {cut} 0", failure(FIRST[:cut], flushed, flushed)
+    for index, prefix in enumerate((HINT_A, HINTS, FIRST), start=1):
+        yield f"{END + 1} - {index}", failure(prefix, min(index - 1, 2), index)
+    # A write that finishes at equality may have delivered all its bytes.
+    # No new flush, callback or successor is then allowed.
+    for index, prefix in enumerate((HINT_A, HINTS)):
+        yield f"{len(prefix) + index} - 0", failure(prefix, index, index, "ResponseTimeout")
+        yield f"{len(prefix) + index + 1} - 0", failure(prefix, index + 1, index + 1, "ResponseTimeout")
+    yield f"{END - 1} - 0", failure(FIRST[:-1], 2, 2, "ResponseTimeout")
+    yield f"{END} - 0", failure(FIRST, 2, 2, "ResponseTimeout")
+
+
+def run(app, cases):
+    subprocess.run(["blood", "build", "-o", "checks"], cwd=app, timeout=300, check=True)
+    result = subprocess.run([app / "checks", "--hint-clock"], cwd=app, text=True,
+                            input="".join(row + "\n" for row, _ in cases),
+                            stdout=subprocess.PIPE, timeout=60, check=True)
+    for (row, expected), observed in zip(cases, result.stdout.splitlines(), strict=True):
+        if expected != observed:
+            raise ValueError(f"deadline, cut, flush = {row}\nexpected {expected}\nobserved {observed}")
+
+
+def change(path, old, new):
+    source = path.read_text()
+    if source.count(old) != 1:
+        raise ValueError(f"Expected one {old} in {path}")
+    path.write_text(source.replace(old, new))
+
+
+def check(work):
+    # Reuse the test application's virtual Net, Clock and observation types.
+    # Leave its normal build and all library sources untouched.
+    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
+    app = work / "tests/library/blood"
+    for dest in (work / "src/blood", app):
+        dest.mkdir(parents=True)
+        for src in (ROOT / dest.relative_to(work)).glob("*.blood"):
+            if src.is_file():
+                shutil.copy(src, dest)
+    shutil.copy(Path(__file__).with_suffix(".blood"), app)
+    change(app / "main.blood", "let args = std.os.args()", """let args = std.os.args()
+        if args.len() == 1 && args[0] == "--hint-clock" { hint_clock()?; return 0 }""")
+    cases = list(schedules())
+    run(app, cases)
+    print(f"Blood passed {len(cases)} schedules including all {len(FIRST)} byte cuts.", flush=True)
+
+    # Renew only the final response clock. The earlier hint deadlines still
+    # hold. At the original deadline the changed server now serves /next.
+    select = "                let until = hint_until ?? deadline(options.write_timeout_ms)"
+    change(work / "src/blood/application.blood", select, select.replace("hint_until ?? ", ""))
+    run(app, [(f"{END} - 0", SUCCESS)])
+    print("Resetting the final write deadline incorrectly allowed the queued request at equality.")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        check(Path(folder))

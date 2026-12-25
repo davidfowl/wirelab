@@ -1,0 +1,124 @@
+namespace hints
+
+priv struct App {
+    mode: str,
+    gate: std.sync.Semaphore = std.sync.Semaphore.new(0),
+    flushes: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    callbacks: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+}
+
+priv fn padded_link(mut res: wire.Response, size: u64) {
+    let link = std.bytes.Bytes.new()
+    for _ in 0..size { link.push_byte(120) }
+    res.early_hints(link.to_str_ascii() ?? "")
+}
+
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.path.view_of(), b"/next") {
+            assert app.mode == "normal" && app.callbacks.load(std.sync.Ordering.SeqCst) == 2
+            res.status = 204
+            return
+        }
+        assert std.bytes.eq(req.path.view_of(), b"/hints")
+        if app.mode == "plain" { res.status = 103; return }
+        if app.mode == "count" || app.mode == "extra" {
+            let fields: u64 = if app.mode == "count" { 100 } else { 101 }
+            for i in 0..fields { res.early_hints("</$i>") }
+            return
+        }
+        if app.mode == "section" || app.mode == "overflow" {
+            // Seven 8192-byte field lines and a final line to the section limit.
+            for _ in 0..7 { padded_link(mut res, 8186) }
+            padded_link(mut res, if app.mode == "section" { 8142 } else { 8143 })
+            return
+        }
+        if app.mode == "wide" { padded_link(mut res, 8187); return }
+        res.early_hints("</style.css>; rel=preload; as=style")
+        // Validation covers the whole section, even a malformed second Link.
+        if app.mode == "invalid" { res.early_hints("bad\r\n") }
+        if app.mode == "blank" { res.early_hints(" \t ") }
+        if app.mode == "framing" {
+            let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+            field.name.push_str("Content-Length")
+            field.value.push_str("0")
+            res.headers.push(move field)
+        }
+        if app.mode == "body" { res.body.push_str("oops") }
+    }
+
+    fn after_hints(app: App, req: wire.Request, sent: u64, mut res: wire.Response) -> bool {
+        // A direct TCP write can be visible before the host flush. Check
+        // both observations, including a prior 100 outside the hint count.
+        let post = std.bytes.eq(req.method.view_of(), b"POST")
+        if post { assert std.bytes.eq(req.body.view_of(), b"abc") }
+        let grants: u64 = if post { 1 } else { 0 }
+        assert app.flushes.load(std.sync.Ordering.SeqCst) == grants + sent
+        let previous = app.callbacks.fetch_add(1, std.sync.Ordering.SeqCst)
+        assert previous + 1 == sent && sent <= 2
+        assert res.status == 200 && res.headers.len() == 0 && res.body.len() == 0
+        if app.mode == "normal" { app.gate.acquire(1) }
+        if app.mode == "callback" || app.mode == "count" || app.mode == "section" { return false }
+        if sent == 1 { res.early_hints("</app.js>; rel=preload; as=script") }
+        else { res.body.push_str("hello") }
+        true
+    }
+
+    fn ended(app: App, outcome: wire.ExchangeOutcome) {
+        app.metrics.record(outcome)
+    }
+}
+
+// The peer only sends these commands after receiving the corresponding
+// complete 103. Holding back either head therefore stalls the test.
+priv fn release(app: App) needs { std.sys.Stdio } {
+    if app.mode != "normal" { return }
+    for expected in ["next\n", "finish\n"] {
+        let input = std.bytes.Bytes.new()
+        while input.len() < expected.len() {
+            let n = std.sys.Stdio.read_in(mut input) ?? 0
+            assert n != 0
+        }
+        assert (input.to_str_ascii() ?? "") == expected
+        app.gate.release(1)
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 2 { return 2 }
+        if args[0] == "options" {
+            for n in [0u64, 17u64] {
+                if (try wire.ServerProtocol.new(wire.ServerOptions { max_interim: n })) is .Ok(_) { return 1 }
+            }
+            let _ = wire.ServerProtocol.new(wire.ServerOptions { max_interim: 16 })?
+            return 0
+        }
+        let app = App { mode: args[0].clone() }
+        let limit = std.num.parse_u64(args[1]) ?? 0
+        let server = wire.ServerProtocol.new(wire.ServerOptions { max_interim: limit })?
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
+        defer { std.sys.Net.close(move listener) ?? () }
+        let port = std.sys.Net.local_port(listener)?
+        std.sys.Stdio.write_out("$port\n")?
+        let peer = std.sys.Net.accept(listener)?
+        scope {
+            let commands = fork { release(app) }
+            let result = try server.serve_connection(move peer, app) {
+                let _ = app.flushes.fetch_add(1, std.sync.Ordering.SeqCst)
+                app.mode != "flush"
+            }
+            std.tasks.Task.join_ok(move commands)
+            if (result is .Err(_)) != (app.mode == "flush") { return 1 }
+        }
+        let completed = app.metrics.count(.Completed)
+        let failed = app.metrics.count(.ApplicationFailed)
+        let broken = app.metrics.count(.TransportFailed)
+        let calls = app.callbacks.load(std.sync.Ordering.SeqCst)
+        let flushes = app.flushes.load(std.sync.Ordering.SeqCst)
+        std.sys.Stdio.write_out("$calls $flushes $completed $failed $broken\n")?
+        0
+    }
+}

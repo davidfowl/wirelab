@@ -1,0 +1,86 @@
+namespace checks
+
+// clock.py builds this handler with the existing WindowNet and ResponseClock
+// test layers. The host never sees the virtual descriptor.
+@derive(Copy)
+priv struct HintProbe {
+    state: view std.sync.Shared<std.sync.Mutex<Script>>,
+}
+
+impl wire.Handler for HintProbe {
+    fn handle(app: HintProbe, req: wire.Request, mut res: wire.Response) {
+        std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { s.events.calls += 1 })
+        if std.bytes.eq(req.path.view_of(), b"/next") { res.status = 204; return }
+        res.early_hints("</a>; rel=preload")
+    }
+
+    fn after_hints(app: HintProbe, req: wire.Request, sent: u64, mut res: wire.Response) -> bool {
+        assert std.bytes.eq(req.path.view_of(), b"/first")
+        std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| {
+            s.events.owners += 1
+            assert s.events.owners == sent && s.events.flushed == sent
+            assert s.events.committed == s.sent
+            // One additional millisecond of application work per continuation.
+            s.flush_ms += 1
+        })
+        if sent == 1 { res.early_hints("</b>; rel=preload") }
+        else { assert sent == 2; res.body.push_str("abc") }
+        true
+    }
+
+    fn ended(app: HintProbe, outcome: wire.ExchangeOutcome) {
+        std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { s.events.outcomes.push(outcome) })
+    }
+}
+
+priv fn hint_flush(state: std.sync.Shared<std.sync.Mutex<Script>>, fail_flush: u64) -> bool {
+    std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool {
+        s.events.flushed += 1
+        if s.events.flushed == fail_flush { return false }
+        s.events.committed = s.sent
+        true
+    })
+}
+
+priv fn hint_row(row: str) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = row.split(" ")
+    if args.len() != 3 { fail unused() }
+    let ms = std.num.parse_u64(args[0]) ?? 0
+    let cut: Option<u64> = try std.num.parse_u64(args[1])
+    let fail_flush = std.num.parse_u64(args[2]) ?? 0
+    let data = std.bytes.of_str("GET /first HTTP/1.1\r\nHost: a\r\n\r\nGET /next HTTP/1.1\r\nHost: a\r\n\r\n")
+    let state = std.sync.Shared.new_mutex<Script>(Script {
+        input: move data, width: 1024, write_width: 1, write_cut: cut,
+    })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    let server = wire.ServerProtocol.new(wire.ServerOptions { max_requests: 2, write_timeout_ms: ms })?
+    provide { WindowNet(false, state), ResponseClock(state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        let result = try server.serve_connection(move peer, HintProbe { state }) {
+            hint_flush(state, fail_flush)
+        }
+        let ok = result is .Ok(_)
+        let observation = std.sync.Shared.with_mutex<Script, str>(state, |mut s: Script| -> str {
+            if !s.closed || !s.events.shutdown { return "missing shutdown or close" }
+            let ends = ""
+            for i in 0..s.events.outcomes.len() {
+                ends = "$ends ${outcome_name(s.events.outcomes[i])}"
+            }
+            let output = if s.sent == 0 { "-" } else { std.enc.hex_str(s.writes.view_of()) }
+            "$output ${s.events.calls} ${s.events.owners} ${s.events.flushed}$ends"
+        })
+        std.sys.Stdio.write_out("$ok $observation\n")?
+    }
+}
+
+priv fn hint_clock() needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    loop {
+        let line: Option<Option<str>> = try input.next_line()
+        match move line {
+            .Some(.Some(row)) => hint_row(row)?,
+            .Some(.None) => return,
+            .None => fail unused(),
+        }
+    }
+}
