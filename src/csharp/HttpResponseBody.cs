@@ -25,6 +25,14 @@ internal readonly struct ResponseDeadline
         lifetime.CancelAfter(limit);
     }
 
+    // Keep the original start and armed timer when the upload expires first.
+    internal ResponseDeadline(CancellationToken token, long origin, TimeSpan budget)
+    {
+        start = origin;
+        limit = budget;
+        Token = token;
+    }
+
     internal void Check()
     {
         Token.ThrowIfCancellationRequested();
@@ -72,11 +80,15 @@ public sealed class HttpResponseBody
         return SendAsync(default, length, writer);
     }
 
+    /// <summary>Flush through the transport before waiting for more request data.
+    /// As with a write, await completion before starting another output operation.</summary>
+    public ValueTask FlushAsync() => SendAsync(default, 0, null, flush: true);
+
     // RFC 9112 §§6.3 and 8. Only debit a segment that fits completely.
     // The transport result gates the update. See lean/StreamLength.lean.
     static int Debit(int remaining, int length) => length > remaining ? -1 : remaining - length;
 
-    async ValueTask SendAsync(ReadOnlyMemory<byte> bytes, int length, ResponseBodyWriter? writer)
+    async ValueTask SendAsync(ReadOnlyMemory<byte> bytes, int length, ResponseBodyWriter? writer, bool flush = false)
     {
         Stream destination;
         int? next;
@@ -98,7 +110,13 @@ public sealed class HttpResponseBody
             deadline.Check();
             // RFC 9112 §7.1. Only successful producer completion emits a zero
             // chunk. An empty application write must leave the stream open.
-            if (length != 0)
+            if (flush)
+            {
+                sending = true;
+                await destination.FlushAsync(deadline.Token);
+                deadline.Check();
+            }
+            else if (length != 0)
             {
                 if (chunked)
                 {
@@ -144,13 +162,15 @@ public sealed class HttpResponseBody
         }
     }
 
-    internal async ValueTask ProduceAsync(AsyncResponseBodyWriter produce, Wire wire)
+    internal async ValueTask ProduceAsync(HttpResponse response, Wire wire,
+        CancellationTokenSource lifetime, HttpRequestBody? input = null)
     {
         try
         {
             deadline.Check();
             var token = deadline.Token;
-            var operation = produce(this, token);
+            var operation = input == null ? response.Producer!(this, token)
+                : response.DuplexWriter!(input, this, token);
             if (operation.IsCompletedSuccessfully) operation.GetAwaiter().GetResult();
             else
             {
@@ -185,8 +205,19 @@ public sealed class HttpResponseBody
                     drain = pending.Task;
                 }
             }
-            if (drain != null) await drain;
-            buffer.Dispose();
+            try
+            {
+                if (input != null)
+                {
+                    // Retire both directions before releasing their pooled buffers.
+                    await input.EndAsync(wire, lifetime, writing: drain != null);
+                }
+            }
+            finally
+            {
+                if (drain != null) await drain;
+                buffer.Dispose();
+            }
         }
         if (failed || remaining > 0)
             throw broken ? new IOException("Incomplete streaming response") : new ApplicationFailure("Incomplete streaming response");

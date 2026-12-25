@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace Http11;
 
-/// <summary>One handler owns the decoded request until it returns. Await each operation.</summary>
+/// <summary>One callback owns the decoded request until it returns. Await each operation.</summary>
 public sealed class HttpRequestBody
 {
     readonly Lock gate = new();
@@ -23,6 +23,11 @@ public sealed class HttpRequestBody
         ContentLength = wire.RequestLength;
         trailers = wire.RequestTrailers;
     }
+
+    // The handler has retired its lease. Preserve the original length even
+    // when the new owner starts partway through a fixed-size upload.
+    internal HttpRequestBody(Wire wire, HttpRequestBody previous) : this(wire) =>
+        ContentLength = previous.ContentLength;
 
     /// <summary>The declared length, zero for no body, or null for chunked framing.</summary>
     public int? ContentLength { get; }
@@ -92,7 +97,7 @@ public sealed class HttpRequestBody
         }
     }
 
-    internal async ValueTask EndAsync(Wire wire, CancellationTokenSource lifetime)
+    internal async ValueTask EndAsync(Wire wire, CancellationTokenSource lifetime, bool writing = false)
     {
         Task? join = null;
         lock (gate)
@@ -104,13 +109,13 @@ public sealed class HttpRequestBody
                 join = pending.Task;
             }
         }
-        if (join != null)
+        if (join != null || writing)
         {
             // Never return the pooled input to another connection while
             // an abandoned read can still write into it.
             if (!lifetime.IsCancellationRequested) wire.Settle(ExchangeOutcome.ApplicationFailed);
             try { lifetime.Cancel(); }
-            finally { await join; }
+            finally { if (join != null) await join; }
         }
         lifetime.Token.ThrowIfCancellationRequested();
         if (failure != null) throw failure;

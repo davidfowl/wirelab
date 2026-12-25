@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -42,8 +43,9 @@ sealed partial class Wire
             // #53, RFC 9112 §§8 and 9.6. A failed producer leaves an incomplete
             // response. End HTTP here so the listener can send FIN and discard
             // late input. A throw would skip that drain and can reset the peer.
-            if (hosted && connection.phase == ExchangeOutcome.ResponseTimeout &&
-                outcome == ExchangeOutcome.ApplicationFailed) return;
+            if (hosted && outcome == ExchangeOutcome.ApplicationFailed &&
+                connection.phase is ExchangeOutcome.ResponseTimeout or ExchangeOutcome.BodyTimeout or ExchangeOutcome.HandlerTimeout)
+                return;
             if (ex is not EndOfStreamException) throw;
         }
     }
@@ -92,8 +94,23 @@ sealed partial class Wire
                 {
                     await body.EndAsync(this, lifetime);
                     CheckBodyClock();
-                    bodyTimer = null;
                 }
+
+                if (response.DuplexWriter != null)
+                {
+                    // Only the original streaming handler may transfer the cursor.
+                    // Never make an old reader valid again, even during its own request.
+                    if (request.Method is "HEAD" or "CONNECT" || !response.Body.IsEmpty ||
+                        response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
+                        throw new InvalidDataException();
+                    close |= draining.IsCancellationRequested;
+                    bool offered = UseTrailers(BodyPlan.Content, nominated, willing, response.Trailers.Count != 0);
+                    headStart = SerializeEnvelope(response, close, BodyPlan.Content, chunked: true, offered);
+                    allowErrorResponse = false;
+                    await DuplexAsync(response, body, headStart, lifetime);
+                    return !close;
+                }
+                bodyTimer = null;
 
                 // RFC 9112 §9.3, CVE-2022-22720. Application return alone
                 // cannot establish where the next request starts.
@@ -133,6 +150,7 @@ sealed partial class Wire
                 }
                 if (response.Handoff != null) throw new InvalidDataException();
             }
+            if (response.DuplexWriter != null) throw new InvalidDataException();
             if (response.Handoff is { } handoff)
             {
                 PrepareHandoff(request, response, handoff);
@@ -205,13 +223,53 @@ sealed partial class Wire
             // Only normal producer completion can authorize the staged zero chunk
             // or a successor. RFC 9112 §§7.1, 8 and 9.3.
             var body = new HttpResponseBody(transport, deadline, streaming.ContentLength, chunked);
-            await body.ProduceAsync(streaming.Producer!, this);
+            await body.ProduceAsync(streaming, this, lifetime);
         }
         if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);
         if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);
         output.Reset();
         Settle(ExchangeOutcome.Completed);
         return !close;
+    }
+
+    // RFC 9112 §§7.1, 8 and 9.3. After commitment an incomplete upload
+    // leaves an incomplete response. Never append a second status or allow
+    // the next request to consume an unread suffix (CVE-2022-22720).
+    async Task DuplexAsync(HttpResponse response, HttpRequestBody previous, int headStart,
+        CancellationTokenSource lifetime)
+    {
+        // Keep the earlier absolute deadline through both directions and the
+        // last flush. The producer cannot buy a fresh upload budget.
+        ResponseDeadline deadline;
+        if (BodyLimit - Stopwatch.GetElapsedTime(bodyStart) <= options.WriteTimeout)
+            deadline = new ResponseDeadline(token, bodyStart, BodyLimit);
+        else
+        {
+            phase = ExchangeOutcome.ResponseTimeout;
+            deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
+        }
+
+        await deadline.WriteAsync(transport, output.Written[headStart..]);
+        await transport.FlushAsync(token);
+        deadline.Check();
+        var input = new HttpRequestBody(this, previous);
+        var writer = new HttpResponseBody(transport, deadline, null, chunked: true);
+        try
+        {
+            await writer.ProduceAsync(response, this, lifetime, input);
+        }
+        catch (HttpRequestBody.ReadFailure error)
+        {
+            Settle(HandlerFailure(error));
+            throw new ApplicationFailure("Request failed after response commitment", error);
+        }
+        if (!input.IsComplete) throw new ApplicationFailure("Duplex producer left request content unread");
+        bodyTimer = null;
+        await deadline.WriteAsync(transport, output.Written[..headStart]);
+        await transport.FlushAsync(token);
+        deadline.Check();
+        output.Reset();
+        Settle(ExchangeOutcome.Completed);
     }
 
     // RFC 8297 §2 permits repeated 103s. Our opt-in API sends only Link
