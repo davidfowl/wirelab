@@ -49,7 +49,7 @@ def transfer(field):
     # Also decode the deliberate upload = null control. The load of
     # input (ldarg.0, ldfld) becomes a single ldnull, five bytes shorter.
     start = end - 44
-    if any(r["start"] == end - 37 and r["symbol"] == field and r["name"] == "stfld" for r in rows):
+    if any(r["start"] == end - 38 and r["name"] == "ldnull" for r in rows):
         start += 5
         prefix = {2: field}
     else:
