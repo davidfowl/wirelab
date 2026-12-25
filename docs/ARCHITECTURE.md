@@ -63,6 +63,7 @@ flowchart LR
 - **Parsing.** One rented 8 KiB buffer per connection, cleared when returned. Field names and values are copied out, so nothing a handler holds points into that buffer. [Wire.cs](../src/csharp/Wire.cs)
 - **Connection life.** Every wait takes a cancellation token, so a deadline or a stop ends it. One [watcher task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full and closes the longest idle connections for a waiting client.
 - **Handlers** are asynchronous and can stream requests and responses, send Early Hints, and take over the connection after an Upgrade.
+- **Time.** Every deadline reads `ServerOptions.TimeProvider`. With a [manual clock and a scripted connection](../tests/library/csharp/SimulationChecks.cs), a test runs whole connections with no socket and no waiting, thousands of seeded schedules in under a second. .NET timers count whole milliseconds. `Date` fields still use the system clock.
 
 ## Blood
 

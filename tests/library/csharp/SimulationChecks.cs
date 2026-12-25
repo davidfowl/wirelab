@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using Http11;
+
+namespace Simulation;
+
+// Whole connections with no socket and no waiting. The test owns the bytes,
+// where they split and the time. A seed that fails replays the same run.
+static class SimulationChecks
+{
+    static readonly TimeSpan Tick = TimeSpan.FromTicks(1);
+    static readonly byte[] Get = "GET / HTTP/1.1\r\nHost: x\r\n\r\n"u8.ToArray();
+    static readonly byte[] PostHead = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n"u8.ToArray();
+    static readonly byte[] Post = [.. PostHead, .. "0123456789"u8];
+
+    sealed class Run
+    {
+        internal readonly ManualClock Clock = new();
+        internal readonly ScriptedStream Peer = new();
+        internal readonly ServerOptions Options;
+        internal readonly Task Serving;
+        internal int Handled;
+
+        internal Run()
+        {
+            Options = new ServerOptions { TimeProvider = Clock };
+            Serving = HttpServer.ServeConnectionAsync(Peer, Options, (_, _) =>
+            {
+                Interlocked.Increment(ref Handled);
+                return ValueTask.FromResult(new HttpResponse(204));
+            });
+        }
+
+        internal bool Replied => Peer.Written.AsSpan().StartsWith("HTTP/1.1 204"u8);
+
+        // The server may finish a step on another thread. Real time bounds
+        // only how long we look, never what the server sees.
+        internal void Expect(Func<bool> done, string what)
+        {
+            // Shorter than every default deadline, so a server that is still
+            // on the system clock cannot pass by waiting it out.
+            if (!SpinWait.SpinUntil(done, TimeSpan.FromSeconds(3)))
+                throw new InvalidDataException($"{what}, at {Clock.Elapsed}, wrote {Peer.Written.Length} bytes");
+        }
+
+        internal void ExpectOpen(string what)
+        {
+            if (Serving.IsCompleted) throw new InvalidDataException($"{what}: closed early at {Clock.Elapsed}");
+        }
+
+        internal void ExpectClosedUnhandled(string what)
+        {
+            Expect(() => Serving.IsCompleted, what + ": still open");
+            if (Handled != 0 || Replied) throw new InvalidDataException($"{what}: the handler ran");
+        }
+    }
+
+    // RFC 9112 §9.5 leaves the limit to us. One deadline covers the whole
+    // head, wherever the client stops (CVE-2018-12122).
+    static int StalledHeads()
+    {
+        for (int cut = 0; cut < Get.Length; cut++)
+        {
+            var run = new Run();
+            run.Peer.Feed(Get.AsSpan(0, cut));
+            run.Clock.Advance(run.Options.HeaderTimeout - Tick);
+            run.ExpectOpen($"head cut at {cut}");
+            run.Clock.Advance(Tick);
+            run.ExpectClosedUnhandled($"head cut at {cut}");
+        }
+        return Get.Length;
+    }
+
+    // Progress must not renew the deadline.
+    static void Drip()
+    {
+        var run = new Run();
+        int seconds = (int)run.Options.HeaderTimeout.TotalSeconds;
+        if (Get.Length <= seconds) throw new InvalidDataException("request too short to outlast the deadline");
+        for (int i = 0; i < seconds; i++)
+        {
+            run.ExpectOpen($"drip byte {i}");
+            run.Peer.Feed(Get.AsSpan(i, 1));
+            run.Clock.Advance(TimeSpan.FromSeconds(1) - (i == seconds - 1 ? Tick : TimeSpan.Zero));
+        }
+        run.ExpectOpen("drip, one tick before the deadline");
+        run.Clock.Advance(Tick);
+        run.ExpectClosedUnhandled("drip");
+    }
+
+    static int StalledBodies()
+    {
+        for (int cut = PostHead.Length; cut < Post.Length; cut++)
+        {
+            var run = new Run();
+            run.Peer.Feed(Post.AsSpan(0, cut));
+            run.Clock.Advance(run.Options.BodyTimeout - Tick);
+            run.ExpectOpen($"body cut at {cut}");
+            run.Clock.Advance(Tick);
+            run.ExpectClosedUnhandled($"body cut at {cut}");
+        }
+        return Post.Length - PostHead.Length;
+    }
+
+    // Split one request at random places with random pauses. An independent
+    // rule says whether it must be served: the head must be complete before
+    // its deadline and the body before its own, counted from the head.
+    static (int served, int refused) Seeds(int count)
+    {
+        int served = 0, refused = 0;
+        for (int seed = 0; seed < count; seed++)
+        {
+            var random = new Random(seed);
+            byte[] wire = random.Next(2) == 0 ? Get : Post;
+            int headLength = wire == Get ? Get.Length : PostHead.Length;
+            var run = new Run();
+            long head = run.Options.HeaderTimeout.Ticks, body = run.Options.BodyTimeout.Ticks;
+            long now = 0, headDone = -1;
+            bool expected = true;
+            int sent = 0;
+            while (sent < wire.Length && expected)
+            {
+                // Mostly short pauses, sometimes one near or past a deadline.
+                long pause = random.Next(6) switch
+                {
+                    0 => 0,
+                    1 => random.NextInt64(head - 2, head + 3),
+                    2 => random.NextInt64(body - 2, body + 3),
+                    _ => random.NextInt64(TimeSpan.FromSeconds(4).Ticks),
+                };
+                long limit = headDone < 0 ? head : headDone + body;
+                if (now + pause >= limit)
+                {
+                    expected = false;
+                    run.Clock.Advance(TimeSpan.FromTicks(limit - now - 1));
+                    run.ExpectOpen($"seed {seed}, one tick before the deadline");
+                    run.Clock.Advance(Tick);
+                    break;
+                }
+                run.Clock.Advance(TimeSpan.FromTicks(pause));
+                now += pause;
+                int size = random.Next(1, wire.Length - sent + 1);
+                run.Peer.Feed(wire.AsSpan(sent, size));
+                sent += size;
+                if (headDone < 0 && sent >= headLength) headDone = now;
+            }
+            if (expected)
+            {
+                run.Expect(() => run.Replied, $"seed {seed}: no reply");
+                if (run.Handled != 1) throw new InvalidDataException($"seed {seed}: handler ran {run.Handled} times");
+                run.Peer.End();
+                run.Expect(() => run.Serving.IsCompleted, $"seed {seed}: open after the client left");
+                served++;
+            }
+            else
+            {
+                run.ExpectClosedUnhandled($"seed {seed}");
+                refused++;
+            }
+        }
+        return (served, refused);
+    }
+
+    public static void Check(int seeds)
+    {
+        long start = Stopwatch.GetTimestamp();
+        int heads = StalledHeads();
+        Drip();
+        int bodies = StalledBodies();
+        var (served, refused) = Seeds(seeds);
+        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, one byte a second, and {seeds} seeded " +
+            $"schedules ({served} served, {refused} cut off at the tick) in {Stopwatch.GetElapsedTime(start).TotalSeconds:F1} s with no socket");
+    }
+}

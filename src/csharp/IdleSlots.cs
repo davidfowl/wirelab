@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 
 // Lets a listener whose slots are all taken close connections that are waiting
 // for their next request. See spec/CONNECTIONS.md.
-sealed class IdleSlots(Socket listener, int capacity, CancellationToken accepting)
+sealed class IdleSlots(Socket listener, int capacity, CancellationToken accepting, TimeProvider clock)
 {
     // How often a full listener looks for a waiting client, and how long a
     // connection must have been idle before it can be closed for one.
@@ -14,14 +14,17 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     readonly Slot[] slots = new Slot[capacity];
     int taken, watching;
 
-    internal sealed class Slot
+    // Whole milliseconds, like the interval they are compared with.
+    static long Now(TimeProvider clock) => clock.GetTimestamp() / (clock.TimestampFrequency / 1000);
+
+    internal sealed class Slot(TimeProvider clock)
     {
         const long Busy = -1;
         internal Socket? Peer;
         long since = Busy;
 
         internal long Since => Volatile.Read(ref since);
-        internal void Wait() => Volatile.Write(ref since, Environment.TickCount64);
+        internal void Wait() => Volatile.Write(ref since, Now(clock));
         internal void Resume() => Volatile.Write(ref since, Busy);
 
         // Ending input makes the pending read return EOF. Bytes that already
@@ -38,7 +41,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         }
     }
 
-    internal Slot Add(int index) => slots[index] = new();
+    internal Slot Add(int index) => slots[index] = new(clock);
 
     internal void Take(Slot slot, Socket peer)
     {
@@ -66,7 +69,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         {
             while (Volatile.Read(ref taken) == capacity)
             {
-                await Task.Delay(IntervalMs, accepting);
+                await Task.Delay(TimeSpan.FromMilliseconds(IntervalMs), clock, accepting);
                 // A readable listener has a client in its queue. Without one,
                 // idle connections cost nobody anything.
                 if (HasWaiter()) CloseLongestIdle();
@@ -85,7 +88,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     {
         static int Compare((long Since, int Index) a, (long Since, int Index) b) => a.Since.CompareTo(b.Since);
 
-        long latest = Environment.TickCount64 - IntervalMs;
+        long latest = Now(clock) - IntervalMs;
         // Count every eligible peer, but retain only the oldest batch, in
         // order. Entries refer to stable slots and Close rechecks the stamp.
         Span<(long Since, int Index)> oldest = stackalloc (long, int)[MaxBatch];

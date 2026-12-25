@@ -15,6 +15,8 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     internal Wire(Stream transport, CancellationToken token) : this(transport, token, new(), default) { }
 
     const int Limit = Http11.Limits.BodyBytes;
+    // Every deadline on this connection reads time here.
+    readonly TimeProvider clock = settings.TimeProvider;
     // Only the connection owns these buffers. Handler-visible bodies must
     // survive independently, even if an asynchronous handler is cancelled.
     byte[] input = ArrayPool<byte>.Shared.Rent(Http11.Limits.ReadBufferBytes);

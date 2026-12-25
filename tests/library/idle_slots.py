@@ -201,7 +201,7 @@ def check(name):
     with server(command + [str(port)], port) as process:
         print(name, f"{slots} idle after a reply, new client in {idle(port, slots, False) * 1000:.0f} ms", flush=True)
         print(name, f"{slots} never sent a byte, new client in {idle(port, slots, True) * 1000:.0f} ms", flush=True)
-        # C# timestamps the beginning of a wait in whole TickCount64 milliseconds.
+        # C# timestamps the beginning of a wait in whole milliseconds.
         took, elapsed = started(port, slots, 1 if name == "csharp" else 0)
         print(name, f"{slots - 1} partial requests finished, EOF by {elapsed:.2f} ms, new client in {took * 1000:.0f} ms", flush=True)
         took, longest = busy(port, slots)

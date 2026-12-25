@@ -1,0 +1,54 @@
+"""Check that the C# simulation rejects altered servers.
+
+Each altered build must fail with the message its change should cause.
+.NET timers count whole milliseconds, so a change of one tick alters nothing."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVER, APPLICATION = "src/csharp/Server.cs", "src/csharp/Application.cs"
+CHANGES = {
+    "nothing": None,
+    "head deadline one millisecond late": (SERVER, "timeout.CancelAfter(options.HeaderTimeout);",
+        "timeout.CancelAfter(options.HeaderTimeout + TimeSpan.FromMilliseconds(1));", "head cut at 0: still open"),
+    "head deadline one millisecond early": (SERVER, "timeout.CancelAfter(options.HeaderTimeout);",
+        "timeout.CancelAfter(options.HeaderTimeout - TimeSpan.FromMilliseconds(1));", "head cut at 0: closed early"),
+    "body deadline doubled": (SERVER, "timeout.CancelAfter(BodyLimit);", "timeout.CancelAfter(BodyLimit * 2);", "body cut at"),
+    "time the connection by the system clock": (APPLICATION,
+        "using var lifetime = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);",
+        "using var lifetime = new CancellationTokenSource();", "still open"),
+}
+
+
+def run(change):
+    edit = CHANGES[change]
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "http11"
+        for part in ("src/csharp", "tests/library/csharp"):
+            shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("bin", "obj"))
+        for part in ROOT.glob("Directory.*"):
+            shutil.copy(part, copy)
+        if edit:
+            file, old, new, _ = edit
+            text = (copy / file).read_text()
+            assert text.count(old) == 1, f"{change}: the original text moved"
+            (copy / file).write_text(text.replace(old, new))
+        build = subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers"],
+                               cwd=copy / "tests/library/csharp", text=True, capture_output=True, timeout=300)
+        if build.returncode:
+            raise RuntimeError(build.stdout + build.stderr)
+        done = subprocess.run(["dotnet", str(copy / "tests/library/csharp/bin/Release/net11.0/Checks.dll"), "simulation", "500"],
+                              text=True, capture_output=True, timeout=120)
+    if not edit:
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+    assert done.returncode == 1 and edit[3] in done.stderr, f"{change}: {done.returncode} {done.stderr} {done.stdout}"
+    return f"caught {change}: {done.stderr.strip()}"
+
+
+with ThreadPoolExecutor(2) as pool:
+    for line in pool.map(run, CHANGES):
+        print(line, flush=True)
