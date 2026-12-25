@@ -121,7 +121,10 @@ priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acce
         take_slot(listener)
         defer { leave_slot(listener, index) }
         let idle = open_idle_poll(peer, slot) catch { std.sys.IoError { .. } => continue }
-        serve_application(peer, options, app, budget, .Some(slot), .Some(control), .Some(listener), index, mut idle, { => true }) ?? ()
+        serve_application(peer, options, app, budget, .Some(slot), .Some(control), .Some(listener), index, mut idle,
+            { rx, cursor, data, action, outgoing, until, _commit =>
+                try parallel_chunk(peer, mut rx, mut cursor, mut data, action, outgoing, until)
+            }, { => true }) ?? ()
         if move idle is .Some(poll) { close_idle_poll(move poll, slot) }
         // A connection given up for another client has nothing left to deliver.
         let times = listener.since.view_of()
@@ -208,7 +211,7 @@ priv fn Acceptor.new(move fd: std.os.Fd, workers: u16) -> Acceptor {
 // sets it once before passing any descriptors. See spec/ACTIVATION.md.
 priv fn Acceptor.adopt(move fd: std.os.Fd, options: ServerOptions, capacity: u64) -> Acceptor needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
     errdefer { std.sys.Net.close(move fd) ?? () }
-    require_threads(options.workers.to_u64())?
+    require_threads(listener_threads(options))?
     validate_limits(options, capacity)?
     Acceptor.new(move fd, options.workers)
 }
@@ -220,7 +223,7 @@ priv fn prepare_listener(move inherited: Option<std.os.Fd>, options: ServerOptio
     }
     if move inherited is .Some(fd) { return Acceptor.adopt(move fd, options, capacity)? }
 
-    require_threads(options.workers.to_u64())?
+    require_threads(listener_threads(options))?
     let fd = bind_listener(options, capacity)?
     errdefer { std.sys.Net.close(move fd) ?? () }
     std.sys.Net.set_nonblocking(fd, true)?

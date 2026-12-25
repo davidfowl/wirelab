@@ -187,6 +187,12 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.upgrade.blood.stop tests/server/upgrade/blood/upgrade
   python -u -m tests.server.upgrade.blood.proof
   python -u -m tests.server.upgrade.blood.mutation
+  (cd tests/server/duplex/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/duplex)
+  python -u -m tests.server.duplex.blood.run tests/server/duplex/blood/bin/duplex
+  python -u -m tests.server.duplex.blood.proof
+  python -u -m tests.server.duplex.blood.mutation
+  (cd bench/blood/duplex && mkdir -p bin && blood check && blood lint && blood build -o bin/progress)
+  python -u -m bench.blood.duplex.run
   python evidence/check-native-upgrade.py
   python evidence/check-server-handoff.py
   dotnet run --project tests/server/upgrade -c Release
