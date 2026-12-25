@@ -18,7 +18,65 @@ resumes at that byte. This preserves the two hex digit check after `%`
 authority components use the scalar loop from offset zero. The cutoff
 is experimental. We make no claim about the generated instruction set.
 
-## Reproduce on Linux
+## Native Blood benchmark
+
+Start here to measure one validated path in Blood's own runner. From the
+repository root, choose an available CPU pair for compiling and running
+the native driver. Both predicates use the same affinity and settings.
+
+```sh
+source env.sh
+out=$(mktemp -d)
+taskset -c 0,3 python -m bench.blood.scans.native "$out"
+python -m unittest bench.blood.scans.test_native bench.blood.scans.test_schedule
+```
+
+[The launcher](native.py) copies the private `component` function and its
+helpers from the server, applies [the membership change](membership.patch)
+to a second temporary source and generates five [Blood benchmarks](native.blood.in)
+per build from the socket workloads. Setup fills a byte buffer before
+the first `Bencher.step`. Each iteration validates a slice with a
+`black_box` length, checks the result and returns the validated length
+as the run checksum. The split-write workload has identical contiguous
+bytes to the long input and belongs to the socket comparison.
+
+The timing, warmup, calibration, memory accounting and comparison run in
+`blood bench`. The launcher supplies `--samples 15 --min-ms 75 --warmup-ms 15`,
+`--sums` for expected checksums and `--save` for both raw snapshots. It
+passes the baseline snapshot to the candidate's `--compare` and propagates
+any nonzero exit code. It also rejects missing cases, duplicate names,
+incorrect checksums and incomplete sample counts. Use a fresh output
+directory for each run.
+
+### Native results
+
+Blood 0.0.19 on x86-64 Linux, 2026-12-25. The [baseline snapshot](results/native/baseline.jsonl)
+and [membership snapshot](results/native/membership.jsonl) preserve every
+batch. Times are nanoseconds per validation, baseline → membership. The
+p95 describes calibrated batches, separate from the socket p99 below.
+
+| Target | Median | p95 |
+|---|---:|---:|
+| Short | 12.93 → 5.27 | 14.62 → 8.39 |
+| Long | 5,828 → 8,647 | 6,264 → 15,770 |
+| Early escape | 6,156 → 3,154 | 6,967 → 4,395 |
+| Late escape | 6,917 → 3,182 | 8,688 → 5,399 |
+| Dense escapes | 3,073 → 2,026 | 3,740 → 3,214 |
+
+The native comparison returned success even though the long case slowed
+down. Its median disagrees with the [standalone process probe](results/membership/probe.csv).
+A successful comparison therefore cannot establish that every input got
+faster. This run measured baseline first and candidate second on CPUs
+0 and 3. Run order and host contention remain possible confounders.
+
+Both snapshots recorded zero heap allocations, heap bytes and buffer
+copies per timed validation. They reported exactly the same peak RSS for
+every case within a build (883.9 MiB baseline and 877.9 MiB membership).
+Those numbers may include compiler memory. Do not attribute them to
+individual scans. Use the separate warmed-host RSS observations for the
+live process.
+
+## Reproduce the original probe and socket runs
 
 Run from the repository root with the pinned Blood toolchain, Python and
 `taskset`. Choose two available CPUs and keep them consistent across runs.

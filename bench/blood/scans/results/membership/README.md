@@ -141,3 +141,26 @@ The same calculation applies to elapsed time. Equal request counts cancel
 a linear drift across four launches in a synthetic test. The design cannot
 cancel arbitrary scheduling delays. The report keeps each case's p99
 separate. A mean of percentiles would hide the individual tail behavior.
+
+## Balanced result
+
+The [ABBA host run](abba.csv) on 2026-12-25 from 19:47:39.845 to
+19:48:10.797 UTC had zero throttled periods out of 310. Each group
+launched four separate processes in the specified order on the same
+CPUs and validated 24,576 measured requests, plus warmup.
+
+| Comparison | CPU median change | Wall median change | p99 median change |
+|---|---:|---:|---:|
+| Short | −16.4% | −16.1% | −47.0% |
+| Long | −30.0% | −29.6% | −49.5% |
+| Split | −24.6% | −22.4% | −41.7% |
+| Early | −30.2% | −32.6% | −61.7% |
+| Late | −26.8% | −26.7% | −57.2% |
+| Dense | +10.4% | +11.7% | +82.6% |
+
+These are paired changes. CPU and wall were lower in 8/12 host pairs
+each. Pooling the two launches of each build per group reduced CPU in
+4/6 groups and wall in 3/6. Median RSS rose by 4 KiB in every case.
+A faster scanner and encouraging ordinary-path timings do not establish
+a server improvement without regressions. The experiment leaves the
+production predicate unchanged.
