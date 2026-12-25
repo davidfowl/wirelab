@@ -2261,3 +2261,11 @@ We saw four resets in 256 tries after a C# producer threw. The client had alread
 Why did the same test usually pass? Both requests could arrive in a single read. We [paused the producer](../spec/PRODUCER-CLOSE.md) until the client saw the first output and sent its next request. An independent replay on the fixed-length route saw clean EOF 32 times without that request and a reset 32 times with it.
 
 The previous fix gave the server more room to drain. This exception skipped the drain entirely. The listener now ends HTTP processing and enters its existing bounded drain. Callers that supplied their own stream still get the exception and keep the unread request. In both cases the download is incomplete. We now check that separately from how the connection ends.
+
+## 199 · Can an extra cancellation check make a server worse?
+
+We changed C# to check cancellation once more, immediately after copying into the handler's buffer. The [existing checks](../spec/TEARDOWN.md#what-if-a-cancelled-read-returns-bytes) passed. Lean still verified the compiled guard. That guard had not changed.
+
+Then we [cancelled from the destination](../spec/READ-PUBLICATION.md) itself. The handler got the bytes and lost the count. Four of 25 new schedules caught that. The client saw no reply either way. TLC also accepted revoking the grant when we removed just the requirement that an authorized read keep its result.
+
+We considered moving the sampling point past destination access. That would assign a different meaning to a successful check and still leave a race before copying. We kept the existing rule. A later cancellation can stop the reply without taking back permission for the read.
