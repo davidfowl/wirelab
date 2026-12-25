@@ -1,4 +1,5 @@
 """Balanced launches of the existing BenchmarkDotNet driver on Linux."""
+import argparse
 import csv
 import hashlib
 import json
@@ -17,8 +18,8 @@ BUILDS = ("scalar", "span")
 MODES = ("default", "disabled")
 
 
-def schedule():
-    for pair in range(1, 9):
+def schedule(control=False):
+    for pair in range(1, 3 if control else 9):
         for mode in MODES if pair % 4 in (1, 2) else MODES[::-1]:
             for build in BUILDS if pair % 2 else BUILDS[::-1]:
                 yield pair, mode, build
@@ -85,7 +86,7 @@ def launch(output, pair, mode, build):
     return rows
 
 
-def main(output):
+def main(output, control):
     if len(os.sched_getaffinity(0)) != 1:
         raise ValueError("pin the runner to one CPU")
     for name in (DRIVER, "Http11.dll"):
@@ -98,11 +99,15 @@ def main(output):
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["pair", "tiering", "build", "case", "bytes", "cpu_ticks", "hz",
                     "observer_ns", "throttles", *(f"ns{i+1}" for i in range(ACTUAL))])
-        for pair, mode, build in schedule():
+        for pair, mode, build in schedule(control):
             print(time.strftime("%H:%M:%S"), pair, mode, build, flush=True)
             w.writerows(launch(output, pair, mode, build))
             f.flush()
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--control", action="store_true", help="one additional ABBA cycle per mode")
+    args = parser.parse_args()
+    main(args.output, args.control)
