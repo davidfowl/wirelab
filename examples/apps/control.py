@@ -1,5 +1,4 @@
 """Show that the two-editor test catches a PUT that ignores a stale ETag."""
-from ast import literal_eval
 from pathlib import Path
 import shutil
 import subprocess
@@ -39,12 +38,8 @@ def experiment(root):
     with check.host(build(root / "altered", altered=True)) as port:
         try:
             check.board(port)
-        except AssertionError as error:
-            prefix = "lost update: "
-            if not str(error).startswith(prefix):
-                raise
-            updates = literal_eval(str(error).removeprefix(prefix))
-            if [status for status, _, _ in updates] != [204, 204]:
+        except check.LostUpdate as error:
+            if [status for status, _, _ in error.updates] != [204, 204]:
                 raise
             print(f"Altered board accepted both saves. The test caught the {error}")
         else:

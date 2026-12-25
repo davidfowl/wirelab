@@ -40,7 +40,7 @@ fn condition(request: &Request) -> Option<Condition<'_>> {
         }
         if tag != b"*" {
             let opaque = tag.strip_prefix(b"\"")?.strip_suffix(b"\"")?;
-            if opaque.iter().any(|&c| c < 33 || c == b'"' || c == 127) { return None; }
+            if opaque.iter().any(|&c| c < 33 || c == b'"' || c >= 127) { return None; }
         }
         found = if name == "if-match" { Condition::Match(tag) } else { Condition::NoneMatch(tag) };
     }

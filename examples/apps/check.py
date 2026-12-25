@@ -24,7 +24,7 @@ def connection(port):
 
 
 @contextmanager
-def host(command):
+def server(command):
     with socket.create_server(("127.0.0.1", 0)) as probe:
         port = probe.getsockname()[1]
     with subprocess.Popen([*command, str(port)], cwd=ROOT) as child:
@@ -41,7 +41,7 @@ def host(command):
                     time.sleep(.02)
             else:
                 raise RuntimeError(f"listener failed to start: {child.poll()}")
-            yield port
+            yield port, child.pid
             if child.poll() is not None:
                 raise RuntimeError(f"server exited during checks: {child.returncode}")
         finally:
@@ -53,6 +53,12 @@ def host(command):
                     child.kill()
 
 
+@contextmanager
+def host(command):
+    with server(command) as (port, _):
+        yield port
+
+
 def request(peer, method, path, status, body=None, **headers):
     peer.request(method, path, body=body, headers={k.replace('_', '-'): v for k, v in headers.items()})
     with peer.getresponse() as response:
@@ -60,6 +66,12 @@ def request(peer, method, path, status, body=None, **headers):
         if status is not None and response.status != status:
             raise AssertionError((method, path, status, response.status, data[:100]))
         return response.status, response.headers, data
+
+
+class LostUpdate(AssertionError):
+    def __init__(self, updates):
+        self.updates = updates
+        super().__init__(f"lost update: {updates}")
 
 
 def board(port):
@@ -74,6 +86,8 @@ def board(port):
         request(peer, "PUT", path, 412, b"duplicate", If_None_Match="*")
         request(peer, "PUT", path, 400, b"no wildcard replacement", If_Match="*")
         request(peer, "PUT", path, 400, b"two conditions", If_Match=original, If_None_Match="*")
+        for unsupported in (b'W/"1"', b'"1", "2"', b'"\x80"'):
+            request(peer, "GET", path, 400, If_None_Match=unsupported)
         _, head, data = request(peer, "HEAD", path, 200)
         assert data == b"" and head["ETag"] == original and head["Content-Length"] == "5"
         _, cached, data = request(peer, "GET", path, 304, If_None_Match=original)
@@ -90,15 +104,19 @@ def board(port):
 
         with ThreadPoolExecutor(2) as pool:
             updates = sorted(pool.map(save, (b"ship it", b"hold it")))
-        assert [s for s, _, _ in updates] == [204, 412], f"lost update: {updates}"
+        if [s for s, _, _ in updates] != [204, 412]:
+            raise LostUpdate(updates)
         _, winner, tag = updates[0]
         _, current, data = request(peer, "GET", path, 200, If_None_Match=original)
         assert data == winner and tag and tag != original and current["ETag"] == tag
         request(peer, "DELETE", path, 412, If_Match=original)
-        request(peer, "DELETE", path, 204, If_Match=tag)
+        # Fetching the winning version lets the other editor retry.
+        _, retry, _ = request(peer, "PUT", path, 204, b"merged", If_Match=current["ETag"])
+        assert retry["ETag"] and retry["ETag"] != tag
+        request(peer, "DELETE", path, 204, If_Match=retry["ETag"])
         request(peer, "GET", path, 404)
         _, created, _ = request(peer, "PUT", path, 201, b"again", If_None_Match="*")
-        assert created["ETag"] not in (None, original, tag)
+        assert created["ETag"] not in (None, original, tag, retry["ETag"])
         request(peer, "PUT", path, 412, b"stale", If_Match=tag)
         request(peer, "PUT", "/tasks/2", 413, b"x" * 1025, If_None_Match="*")
         request(peer, "PUT", "/tasks/2", 201, b"x" * 1024, If_None_Match="*")
@@ -215,7 +233,13 @@ def paused_observer(port):
                 assert result.status == 200 and result.read() == b"done 524288\n"
             snapshot(port, b"done 524288")
             # The observer resumes late. Updates may have coalesced.
-            assert paused.read().endswith(b"data: done 524288\n\n")
+            last = 0
+            while (line := paused.readline(128)) != b"data: done 524288\n":
+                assert line.startswith(b"data: running ") and line.endswith(b"\n"), line
+                count = int(line.split()[-1])
+                assert last <= count <= 524288 and paused.readline(128) == b"\n"
+                last = count
+            assert paused.readline(128) == b"\n" and paused.read() == b""
         producer.request("POST", "/jobs", headers={"Content-Length": str(size + 1)})
         with producer.getresponse() as refused:
             assert refused.status == 413, refused.status
