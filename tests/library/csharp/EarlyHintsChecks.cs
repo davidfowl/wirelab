@@ -163,6 +163,33 @@ static class EarlyHintsChecks
         Outcome(metrics, ExchangeOutcome.ApplicationFailed);
     }
 
+    static async Task Streaming()
+    {
+        using var peer = new Peer(Post);
+        var metrics = new ServerMetrics();
+        int calls = 0;
+        await HttpServer.ServeConnectionAsync(peer, new ServerOptions { Metrics = metrics },
+            async (request, body, token) =>
+            {
+                calls++;
+                if (request.Target == "/next") return new HttpResponse(204);
+                await body.DrainAsync();
+                var hints = HttpResponse.EarlyHints(Style, _ =>
+                {
+                    Require(peer.Flushes == 1, "Hints still buffered");
+                    return ValueTask.FromResult(HttpResponse.Stream(
+                        (output, _) => output.WriteAsync(1, span => { span[0] = (byte)'a'; return 1; })));
+                });
+                hints.Headers.Add(new("link", Script));
+                return hints;
+            });
+        string prefix = Hint[..^2] + "Link: " + Script + "\r\n\r\n";
+        Require(calls == 2 && peer.Output.StartsWith(prefix + "HTTP/1.1 200 OK\r\nDate: ") &&
+            peer.Output.Contains("\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n\r\nHTTP/1.1 204 ") &&
+            !peer.Output[prefix.Length..].Contains("Link:"), "Wrong streamed response or successor");
+        Outcome(metrics, ExchangeOutcome.Completed, 2);
+    }
+
     static async Task Abandoned()
     {
         using var peer = new Peer(Post);
@@ -182,6 +209,44 @@ static class EarlyHintsChecks
         while (budget.Available != 3) await Task.Delay(1, limit.Token);
         Require(peer.Output == Hint, "Late result escaped");
         Outcome(options.Metrics, ExchangeOutcome.Cancelled);
+    }
+
+    // Only used by evidence/check-early-hints.py in its temporary clock build.
+    internal static async Task CheckClock()
+    {
+        const string clock = "Http11.HintClock";
+        var limit = TimeSpan.FromSeconds(5);
+        foreach (int offset in new[] { -1, 0, 1 })
+        {
+            AppContext.SetData(clock, 0L);
+            using var peer = new Peer(First);
+            var metrics = new ServerMetrics();
+            var options = new ServerOptions { WriteTimeout = limit, Metrics = metrics, MaxRequests = 1 };
+            var hints = HttpResponse.EarlyHints(Style, _ =>
+            {
+                AppContext.SetData(clock, limit.Ticks / 2);
+                return ValueTask.FromResult(HttpResponse.EarlyHints(Style, _ =>
+                {
+                    AppContext.SetData(clock, limit.Ticks - 2);
+                    return ValueTask.FromResult(HttpResponse.Write(1, bytes =>
+                    {
+                        // The final status is staged but no final byte was written.
+                        AppContext.SetData(clock, limit.Ticks + offset);
+                        bytes[0] = (byte)'x';
+                        return 1;
+                    }));
+                }));
+            });
+            bool expired = false;
+            try { await HttpServer.ServeConnectionAsync(peer, options, (_, _) => ValueTask.FromResult(hints)); }
+            catch (OperationCanceledException) { expired = true; }
+            Require(peer.Flushes == 2 && peer.Output.StartsWith(Hint + Hint), "Missing prior hints");
+            Require(expired == (offset >= 0), $"Wrong final deadline at offset {offset}");
+            if (expired) Require(peer.Output == Hint + Hint, "Final bytes after expiry");
+            else Require(peer.Output.EndsWith("\r\n\r\nx"), "Missing timely response");
+            Outcome(metrics, expired ? ExchangeOutcome.ResponseTimeout : ExchangeOutcome.Completed);
+        }
+        Console.WriteLine("One response budget across both hints and the final at offsets -1, 0, 1.");
     }
 
     public static async Task Check()
@@ -215,6 +280,7 @@ static class EarlyHintsChecks
         for (int i = 0; i < 9; i++) large.Headers.Add(new("Link", new string('a', 8100)));
         await Reject(large);
         await Reject(HttpResponse.EarlyHints(Style, _ => throw new Exception("No final response")), Hint);
+        await Streaming();
         await Abandoned();
         Console.WriteLine("Early Hints passed count, invalid metadata, partial write, flush, deadline and ownership checks.");
     }

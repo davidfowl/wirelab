@@ -134,6 +134,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll early-hints
   python -u -m tests.library.early_hints
+  python -u evidence/check-early-hints.py
   python -u evidence/check-body-budget.py
   python -u -m tests.library.body_budget
   python -u evidence/check-blood-body-budget.py

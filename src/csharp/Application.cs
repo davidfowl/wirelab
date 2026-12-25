@@ -57,6 +57,7 @@ sealed partial class Wire
         BodyWrite placement;
         HttpResponse? streaming = null;
         bool allowErrorResponse = true;
+        bool hintBudgetStarted = false;
         ResponseDeadline deadline = default;
         bool chunked;
         ReadOnlyMemory<byte> data;
@@ -105,8 +106,9 @@ sealed partial class Wire
                 if (request.Method == "CONNECT") throw new InvalidDataException();
                 phase = ExchangeOutcome.ResponseTimeout;
                 deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
+                hintBudgetStarted = true;
                 int remaining = options.MaxInterim - (continued ? 1 : 0);
-                while (response.AfterHints is { } next)
+                while (response.AfterHints != null)
                 {
                     if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
                     SerializeHints(response);
@@ -118,7 +120,7 @@ sealed partial class Wire
                     deadline.Check();
                     output.Reset();
                     allowErrorResponse = true;
-                    var operation = next(token);
+                    var operation = response.AfterHints(token);
                     if (operation.IsCompletedSuccessfully) response = operation.Result;
                     else
                     {
@@ -186,17 +188,17 @@ sealed partial class Wire
         {
             token.ThrowIfCancellationRequested();
             // A complete 103 still permits one final error, under the same clock.
-            if (deadline.Token.CanBeCanceled) deadline.Check();
+            if (hintBudgetStarted) deadline.Check();
             else lifetime.CancelAfter(options.WriteTimeout);
             Settle(HandlerFailure(error));
             int status = error is HttpRequestBody.ReadFailure failure ? failure.Status : 500;
             await Write(Start(status, true) + "Content-Length: 0\r\n\r\n");
-            if (deadline.Token.CanBeCanceled) deadline.Check();
+            if (hintBudgetStarted) deadline.Check();
             return false;
         }
 
         phase = ExchangeOutcome.ResponseTimeout;
-        if (!deadline.Token.CanBeCanceled) deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
+        if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout);
         await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
         {
