@@ -111,27 +111,44 @@ def ordered(*times):
         raise ValueError("invalid monotonic trace")
 
 
+def overrun(error):
+    match = re.fullmatch(r"TimeoutError: body deadline extended to (\d+\.\d) ms", error)
+    if not match or float(match[1]) < 1350:
+        raise ValueError(f"unexpected portable failure: {error}")
+    return float(match[1])
+
+
 def check(row, case):
     phase, pair, busy, timer, delay = case
     if (row["phase"], row["pair"], row["busy"], row["timer"], row["delay"]) != case:
         raise ValueError("wrong launch order")
+    if type(row["busy"]) is not bool or type(row["pair"]) is not int or type(row["timer"]) is not int:
+        raise ValueError("invalid trial settings")
     if type(row["observer_wait_ns"]) is not int or row["observer_wait_ns"] < 0:
         raise ValueError("missing scheduling evidence")
     c, h = row["client"], row["host"]
     ordered(c["sent"], c["paused"], c["paused_hi"], c["guard"], c["returned"])
+    if c["guard"] < c["paused"] + 500 * MS or c["guard"] >= c["sent"] + 950 * MS:
+        raise ValueError("missing observation window")
+    if delay == "none" and ("sleep" in c or "awake" in c):
+        raise ValueError("unexpected observer delay")
     if timer == 750 and delay == "none":
         # The peer can close before the handler logs its catch. The portable
         # driver kills the child on the first failure. Do not invent a stamp.
         if row["result"] is not None or not (row["error"] or "").startswith(
                 "ValueError: readable before release or deadline during body deadline"):
             raise ValueError("missing early-readiness failure")
-        if c["returned"] >= c["sent"] + 1000 * MS:
+        stamp = re.search(r"(\d+\.\d) ms since origin\)$", row["error"])
+        if not stamp or not (c["guard"] - c["sent"] - 51000 <= float(stamp[1]) * MS
+                             <= min(1000 * MS, c["returned"] - c["sent"] + 51000)):
             raise ValueError("missing early readiness")
         if not h:
             return None
     ordered(c["sent"], h["body_start"], h["arm"], h["armed"], h["reading"],
             c["paused"], c["paused_hi"], h["stopping"], c["guard"], c["returned"])
-    ordered(h["stopping"], h["caught"], h["failed"])
+    ordered(c["paused_hi"] + 500 * MS, h["stopping"], h["caught"], h["failed"])
+    if h["caught"] < h["arm"] + (timer - 50) * MS:
+        raise ValueError("catch more than 50 ms early")
     if phase == "read":
         ordered(c["paused"], h["progress"], h["caught"])
     if "published" in h:
@@ -140,21 +157,23 @@ def check(row, case):
     if timer == 750:
         if h["caught"] >= c["sent"] + 950 * MS:
             raise ValueError("early cancellation was not witnessed")
-    elif h["caught"] < h["arm"] + 950 * MS:
-        raise ValueError("catch more than 50 ms early")
     error = row["error"]
     if timer == 1000 and delay == "none":
         ordered(c["returned"], c["observed"])
         ordered(h["failed"], c["observed"])
         if error is not None:
-            match = re.fullmatch(r"TimeoutError: body deadline extended to (\d+\.\d) ms", error)
-            if not match or row["result"] is not None or float(match[1]) < 1350:
-                raise ValueError(f"unexpected portable failure: {error}")
-            duration = float(match[1])
+            if row["result"] is not None:
+                raise ValueError("failure with a passing result")
+            duration = overrun(error)
         else:
             result = row["result"]
             duration = result["read_ms"]
-            if result["restart"] is not True or not 0 <= duration <= 1350 or not 0 < result["stop_ms"] <= 6000:
+            stop = result["stop_ms"]
+            if type(stop) not in (float, int) or type(duration) not in (float, int):
+                raise ValueError("invalid portable timing type")
+            if c["observed"] - h["stopping"] > (stop + 0.051) * MS:
+                raise ValueError("stop duration too short")
+            if result["restart"] is not True or not 0 <= duration <= 1350 or not 0 < stop <= 6000:
                 raise ValueError("bad portable timing")
         # The paused and observed stamps are both just before the portable samples.
         if c["observed"] - c["paused_hi"] > (duration + 0.051) * MS:
@@ -163,14 +182,18 @@ def check(row, case):
         if row["result"] is not None or not error:
             raise ValueError("control did not fail")
         if delay == "lower":
-            if not error.startswith("TimeoutError: inconclusive: observer resumed") or "during body deadline" not in error:
-                raise ValueError(error)
+            stamp = re.match(r"TimeoutError: inconclusive: observer resumed (\d+\.\d) ms "
+                             r"after the deadline during body deadline ", error)
+            if not stamp or not (c["awake"] - 51000 <= c["sent"] + (1000 + float(stamp[1])) * MS
+                                 <= c["returned"] + 51000):
+                raise ValueError("lower observation outside sampled interval")
             ordered(c["guard"], c["sleep"], h["caught"], h["published"], c["awake"], c["returned"])
             if c["awake"] < c["sent"] + 1100 * MS:
                 raise ValueError("missing lower pause")
         elif delay == "upper":
-            if not error.startswith("TimeoutError: body deadline extended to "):
-                raise ValueError(error)
+            duration = overrun(error)
+            if c["observed"] - c["paused_hi"] > (duration + 0.051) * MS:
+                raise ValueError("upper control duration too short")
             ordered(c["returned"], c["sleep"], h["published"], c["awake"], c["observed"])
             if h["published"] >= c["paused"] + 1350 * MS or c["awake"] < c["paused_hi"] + 1350 * MS:
                 raise ValueError("upper overrun not localized to observation")
