@@ -2383,3 +2383,33 @@ First we built the server as it was and ran its checks. Then we [removed the lim
 The Blood double close showed up in 7 of 968 trials, and only under load. We wrote the [rule as a model](../tla/IdleSlots.tla) afterwards. With the closing mark left out, TLC found two closes for one client in seconds. It found the same when the slot is freed after the count, an order we had not tried in code. The fixed rule passed all 44,349 states.
 
 We now model a rule like this before running it under load. A rule that several workers apply separately gets a model with its altered versions. The model doesn't replace the socket test, since it has no clock and trusts that the code follows its steps.
+
+## 213 · Who owns the byte after an upload?
+
+In [native Rattle](../spec/HANDOFF.md#when-can-native-rattle-send-101) a handler that reads three bytes can switch after a three-byte fixed body. For chunked input, those same bytes can still be followed by a terminator and trailers. The reader must finish first. We also found that the buffered path turned a configured body quota rejection into 400. Both paths now preserve the reader’s 413.
+
+Rattle accepted a helper that ignored closure after we removed one clause. Lean showed that the weaker rule permits both outcomes for any missing nonempty suffix. Restoring the clause fixed that ambiguity. The proof still takes the reader's completion signal on trust. The TCP test withholds the last LF to check the caller. An independent replay of the first 8,422 read schedules at 5b644ac prompted a positive custom-method case. The final build passed 9,246.
+
+The [seven-server comparison](../bench/servers) changed another assumption. Blood served more GETs per second than nginx in every four-client trial but spent more CPU per request at the median. A throughput target alone would hide that tradeoff.
+
+## 214 · A byte budget can hide a string per chunk
+
+A [Go and Node issue we track](../evidence/METADATA.md) led to a separate budget for chunk framing. The old .NET 11 implementation passed the boundary tests and still allocated a string for every chunk-size line. Holding the application payload at 128 bytes exposed the cost. Dividing it into 128 chunks added 3,040 managed bytes compared with one chunk. [The new reader](../bench/csharp/chunk_lines) borrows each line until the next refill. The difference fell to zero in four pairs. The processor still has to parse every chunk.
+
+We also changed the experiment. The streaming handler reads one byte, then drains the rest. All three servers accepted the exact limit with a trailer and a queued GET. One extra framing byte gave a closing 400. The [original Lean theorem](../lean/Metadata.lean) used an empty trailer section. The new theorem counts field lines separately and includes the final blank line in both budgets. A control that omitted that second charge failed. Connecting these lengths to the actual readers remains open.
+
+## 215 · Did the reply finish twice?
+
+Our [Blood duplex test](../spec/DUPLEX-RESPONSE.md#what-does-blood-guarantee) asks a client to send one record and wait for its echo. The hosted version passed by writing first. It could still stall with two full socket queues. The listener now runs one scoped writer alongside the input cursor. A test waits for the first response byte, then uploads 8 MiB before reading the rest. Review at a4da8c7 also found the listener budget counted only the reader. [Five workers fit ten available carriers](../bench/blood/duplex/). A sixth is refused when duplex is enabled.
+
+We removed the input completion check in a temporary build. Lean predicted that every complete upload would still pass. The changed server sent the terminal chunk too early. With chunked input it then mistook the first chunk's remaining delimiter for a new request line and sent a second status. The TCP control now checks for both effects. The proof still relies on the reader and the failure flags.
+
+A new response field renumbered an unrelated temporary in the [Early Hints check](../tests/server/hints/ir.py). The check now follows both references back to the same result pointer. Moving that pointer eight bytes fails the check.
+
+## 216 · A larger listener changes who gets disconnected
+
+We raised the C# slot ceiling from 1,024 to 16,384 and left the default at 128. At 10,000 slots the old rule could close 1,249 of 9,999 eligible idle connections in one sweep. The [nginx comparison](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) supplied the missing bound. The watcher now keeps at most the oldest 32 candidates. This caps work per sweep. A waiter that stays in the backlog can still trigger another sweep.
+
+We [filled all 10,000 slots](../bench/connection_ceiling/README.md#how-much-do-10000-idle-connections-cost) and reused every socket before queuing another client. With one upload in progress, 32 idle peers closed. With 9,999 uploads in progress, only the lone idle peer closed. Every upload finished. The median post-collection RSS increase was 20.5 KiB per occupied slot. That measures replacing a pending accept with an idle HTTP connection on an already configured listener. The heap alone misses part of the cost and neither number includes kernel buffers.
+
+The smaller timing test requested a 30 ms sleep. In one unmodified run the next send came 201 ms after the reply and saw EOF. That gap exceeds the 100 ms eligibility threshold. It cannot establish early closure. An unchanged repeat passed and caught five altered builds. Observing 100 Continue before withholding the body gives stronger evidence that a request is active than asking a client thread to wake up quickly.

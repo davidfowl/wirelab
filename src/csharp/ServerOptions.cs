@@ -12,6 +12,7 @@ public sealed record ServerOptions
     public IPAddress Address { get; init; } = IPAddress.Loopback;
     public int Port { get; init; } = 8080;
     /// Each slot awaits accept or serves one connection asynchronously.
+    /// Choose 1 through 16,384 within the host's socket and memory limits.
     public int MaxConnections { get; init; } = 128;
     // Preserve the original option for callers that set an explicit bound.
     public int Workers { get => MaxConnections; init => MaxConnections = value; }
@@ -70,7 +71,7 @@ public sealed record ServerOptions
             if (Port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(Port));
             if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
         }
-        if (MaxConnections is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(MaxConnections));
+        if (MaxConnections is < 1 or > 16_384) throw new ArgumentOutOfRangeException(nameof(MaxConnections));
         if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
         if (BodyBudget is { } budget)
         {

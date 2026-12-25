@@ -28,8 +28,8 @@ bb_11:
   %r_10 = trunc i8 %r_10.b8 to i1
   br i1 %r_10, label %bb_12, label %bb_13
 bb_12:
-  store i8 0, ptr %areg_61, align 1
-  %mef_3 = getelementptr inbounds i8, ptr %areg_61, i64 8
+  store i8 0, ptr $REFUSAL, align 1
+  %mef_3 = getelementptr inbounds i8, ptr $REFUSAL, i64 8
   %bz8_4 = zext i1 false to i8
   store i8 %bz8_4, ptr %mef_3, align 1
   ret void

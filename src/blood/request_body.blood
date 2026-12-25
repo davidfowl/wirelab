@@ -93,13 +93,9 @@ priv fn read_part(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCur
 }
 
 priv fn handle_input<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming,
-    app: H, mut res: Response, mut exchange: Exchange) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    app: H, mut res: Response, mut cursor: InputCursor, mut exchange: Exchange) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let length: Option<u64> = if req.chunked { .None } else { .Some(req.length) }
     let until = exchange.until
-    let cursor = InputCursor {
-        left: req.length, chunked: req.chunked, remaining: req.max_body,
-        complete: !req.chunked && req.length == 0,
-    }
     Handler.handle_stream(app, req.request, mut res, length, |mut data: std.bytes.Bytes, action: BodyRead| -> BodyStep {
         match (try read_part(peer, mut rx, mut cursor, mut data, action, until)) {
             .Ok(step) => step,
@@ -107,6 +103,6 @@ priv fn handle_input<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.B
         }
     })
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-    req.close = request_close(req.close, cursor.complete)
+    if !res.duplex_mode { req.close = request_close(req.close, cursor.complete) }
     cursor.error
 }

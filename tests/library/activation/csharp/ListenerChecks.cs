@@ -34,6 +34,28 @@ static class ListenerChecks
         }
         catch (ArgumentOutOfRangeException error) when (error.ParamName == "MaxConnections") { }
 
+        // A pre-cancelled graceful start validates options before allocating
+        // slots. This checks the public range, not the host's socket capacity.
+        if (new ServerOptions() is not { MaxConnections: 128, Workers: 128 })
+            throw new InvalidOperationException("Unexpected connection default");
+        foreach (int count in new[] { 0, 1, 1_025, 16_384, 16_385 })
+        foreach (bool alias in new[] { false, true })
+        {
+            var settings = alias ? options with { Workers = count } : options with { MaxConnections = count };
+            if (settings.MaxConnections != count || settings.Workers != count)
+                throw new InvalidOperationException($"Connection options disagree for {count}");
+            bool invalid = count is 0 or 16_385;
+            try
+            {
+                var result = alias
+                    ? await HttpServer.ListenGracefullyAsync(listener, settings, streaming, cancelled.Token)
+                    : await HttpServer.ListenGracefullyAsync(listener, settings, buffered, cancelled.Token);
+                if (invalid || result != ShutdownResult.Drained)
+                    throw new InvalidOperationException($"Unexpected graceful start for {count} slots");
+            }
+            catch (ArgumentOutOfRangeException error) when (invalid && error.ParamName == "MaxConnections") { }
+        }
+
         foreach (bool nonblocking in new[] { false, true })
         {
             listener.Blocking = !nonblocking;

@@ -49,6 +49,12 @@ if (args is ["--pipeline", var pipelinePort, var pipelineMode])
     return;
 }
 
+if (args is ["chunk-line"])
+{
+    await ChunkLineChecks.Check();
+    return;
+}
+
 if (args is ["request-line"])
 {
     await RequestLineChecks.Check();

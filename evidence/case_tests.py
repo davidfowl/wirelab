@@ -48,7 +48,7 @@ def render(index, base="../"):
         checks = []
         if test:
             checks.append(link(Path(test).stem if test.startswith("tests/") else "model only", test))
-        library = (row["component_proof"] or {}).get("library_regression")
+        library = row.get("library_regression") or (row["component_proof"] or {}).get("library_regression")
         if library:
             checks.append(link("library", library))
         columns = [

@@ -1,0 +1,26 @@
+c8d92264c09411f765db1bcbdaad7e857be25c05
+Linux 6.18.64 x86_64
+400000 100000
+Cpus_allowed_list:	0-4
+Python 3.12.14
+11.0.101
+Microsoft.AspNetCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.AspNetCore.App]
+Microsoft.NETCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.NETCore.App]
+origin: go1.27.5
+v24.22.3
+nginx version: nginx/1.31.12
+a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140  nginx/objs/nginx
+db9190acfcfa30b046a4b76d3dff69e309d9a288ac52fe8833d7b1fa5a8e8cc3  origin
+acbe4b8d9153b841ed0697cbfc4f93e767386620edb745ab9358306c0a6f31aa  node
+08219f0f844cc4619e656c54d9d8e121f755cd2a6b658cb77bbe012395008fc3  comparison/boundary/blood/store
+24af6a42c845b915373f79595295539837227b5135478c098bc3eda52d5300ad  comparison/boundary/origin.mjs
+395af7f71c12a375c9c4137892db4f32b49f846f8ee6cab6fde0b7fe4d9cb37b  comparison/boundary/csharp/bin/Release/net11.0/Store.dll
+18c6db98b33873b58d29f66367a81d73f43fb7f2e27be585cf7037b4d0a288b3  comparison/boundary/csharp/bin/Release/net11.0/Http11.dll
+2f2681649fa7c53011acec838c3490ce7ce79dc8f2ff5c0f36cb137d7d027129  comparison/boundary/kestrel/bin/Release/net11.0/Origin.dll
+4da1089945a92e8ae972a3cf8a0f1b795d6c2f1736650ebb8368ff38d564bb1a  src/rattle/bazel-bin/store
+4da1089945a92e8ae972a3cf8a0f1b795d6c2f1736650ebb8368ff38d564bb1a  src/rattle/bazel-bin/store.verdict
+f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle/rattle
+5f5dd49a5f5719a173c781a916473e0b553b558bb930a323932d0d35dcf075bb  src/rattle/bazel-bin/hello
+5f5dd49a5f5719a173c781a916473e0b553b558bb930a323932d0d35dcf075bb  src/rattle/bazel-bin/hello.verdict
+447e67592c31678255f73bfceb4e2d2457151d4ff6bbf2b7b90f7b83e090c017  src/rattle/bazel-bin/handler_checks
+447e67592c31678255f73bfceb4e2d2457151d4ff6bbf2b7b90f7b83e090c017  src/rattle/bazel-bin/handler_checks.verdict

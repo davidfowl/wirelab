@@ -141,6 +141,19 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted ignoring a CONNECT Host mismatch under the weakened contract', digest(out))
+        # The request is eligible at the head. A streaming handler may
+        # still return without consuming the complete encoded body.
+        gate = 'if closing { 0 }\n    else if tunnel {\n        if connect { 1 }'
+        early = 'if tunnel {\n        if connect { 1 }'
+        clause = '    ensures { closing ≡ true → result ≡ 0 }\n'
+        prefix, sep, rest = source.partition('pub fn server_ready(')
+        if not sep or source.count(gate) != 1 or rest.split('\n{', 1)[0].count(clause) != 1:
+            raise ValueError('missing post-upload closure obligation')
+        weak.write_text(prefix + sep + rest.replace(clause, '', 1).replace(gate, early))
+        out = work / 'ignore_upload_close.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted ignoring close under the weakened handoff contract', digest(out))
         # Erasing the source cursor obligation leaves the other clauses
         # satisfied even though the same failed upload consumes an extra byte.
         probe = 'if chunked && left == 0 { 1 }'
@@ -194,6 +207,7 @@ def run(work,base):
             ('always_close_request', end, '1', ['closing ≡ false → complete ≡ true → result ≡ 0']),
             ('skip_request_end', end, 'if closing { 1 } else { 0 }', ['complete ≡ false → result ≡ 1']),
             ('greedy_source', probe, two, ['left ≡ 0 → chunked ≡ true → result ≡ 1']),
+            ('ignore_upload_close', gate, early, ['closing ≡ true → result ≡ 0']),
             ('ignore_connect_host', match, '1', ['destination ≡ false → result ≡ 0']),
             ('ignore_upgrade_nomination', 'get && nominated && offered', 'get && offered',
              ['tunnel ≡ false → nominated ≡ false → result ≡ 0']),

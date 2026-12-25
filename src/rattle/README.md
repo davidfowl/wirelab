@@ -100,7 +100,16 @@ fn main() -> io::Result<()> {
 }
 ```
 
-CONNECT requires an exact configured target with port and a matching Host. For GET the server sets `request.upgrade_protocol` only when Connection nominates Upgrade and the offer contains the configured layer. The [profile](../../spec/HANDOFF.md#when-may-a-server-publish-the-channel) also requires another request slot, no close decision, no Expect, no transfer coding and no positive content length. The parsed decision survives changes to the application headers.
+CONNECT requires an exact configured target with port and a matching Host. By default only GET qualifies. The server sets `request.upgrade_protocol` only when Connection nominates Upgrade and the offer contains the configured layer. The [default profile](../../spec/HANDOFF.md#when-may-a-server-publish-the-channel) also requires another request slot, no close decision, no Expect, no transfer coding and no positive content length. The parsed decision survives changes to the application headers.
+
+To [switch after an upload](../../spec/HANDOFF.md#when-can-native-rattle-send-101), add both fields to the options above.
+
+```rust
+upgrade_methods: vec!["GET".to_owned(), "POST".to_owned()],
+allow_upgrade_with_body: true,
+```
+
+Methods match exactly. The list replaces the default and cannot include CONNECT. A buffered handler receives the complete upload. In a streaming handler, finish reading or call `input.drain()` and check its result before accepting. The last data byte of a chunked request still leaves its terminator and trailers. Accepting early closes with 500. A framing error takes precedence over acceptance. With a supported Expect and a body the server flushes 100 before the read and 101 before calling the new owner.
 
 The server checks status and optional application headers before writing 200 or 101. A body, trailers, reserved field or ordinary successful CONNECT response produces a 500 and closure. Once the write starts, a failure ends the exchange. The [callback](src/server_handoff.rs) runs only after the head flushes. Its mutable borrow routes reads through the original buffered reader, writes directly to the transport and ends when the callback returns. No HTTP successor is dispatched. The [native lifetime check](../../evidence/check-rattle-borrow.py) compiles this example, then confirms that extending the callback borrow to `'static` fails. The blocking worker checks the shared budget at I/O and completion boundaries. It cannot interrupt arbitrary application code.
 

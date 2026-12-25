@@ -77,6 +77,9 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-rattle-read.py
   python -u evidence/check-refill.py
   python -u evidence/check-native-grant.py --outbound
+  src/rattle/bazel-bin/handler_checks --upload-upgrade
+  python -u -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks
+  python -u -m tests.server.upgrade.rattle.proof
   python -u evidence/check-rattle-borrow.py
   python -u evidence/check-native-grant.py --declaration
   python -u evidence/check-request-weak.py
@@ -167,6 +170,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-download.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll field-names
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll chunk-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
   python evidence/check-request-end.py
   python evidence/check-request-end-native.py
@@ -183,6 +187,12 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.upgrade.blood.stop tests/server/upgrade/blood/upgrade
   python -u -m tests.server.upgrade.blood.proof
   python -u -m tests.server.upgrade.blood.mutation
+  (cd tests/server/duplex/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/duplex)
+  python -u -m tests.server.duplex.blood.run tests/server/duplex/blood/bin/duplex
+  python -u -m tests.server.duplex.blood.proof
+  python -u -m tests.server.duplex.blood.mutation
+  (cd bench/blood/duplex && mkdir -p bin && blood check && blood lint && blood build -o bin/progress)
+  python -u -m bench.blood.duplex.run
   python evidence/check-native-upgrade.py
   python evidence/check-server-handoff.py
   dotnet run --project tests/server/upgrade -c Release
@@ -236,6 +246,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-idle-slots.py
   python -u -m bench.recovery --trials 1
   python -u -m tests.library.boundaries
+  python -u -m tests.library.chunk_metadata
   python -u -m tests.library.deadlines
 fi
 python -u evidence/check-teardown.py

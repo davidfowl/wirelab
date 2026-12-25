@@ -193,7 +193,8 @@ pub fn handoff(tunnel: bool, status: usize, closing: bool, nominated: bool, summ
 
 // RFC 9110 §§7.8, 9.3.6. The server checks membership in a client's
 // offer. Only the client needs an exact single-layer selection.
-// Our server profile requires a persistent, bodyless request without Expect.
+// The get input denotes method admission (GET by default). Expect and
+// payload denote remaining blockers after applying the upload policy.
 #[total]
 pub fn server_handoff(tunnel: bool, get: bool, closing: bool, expect: bool, payload: bool, destination: bool, nominated: bool, offered: bool) -> u8
     ensures { closing ≡ true → result ≡ 0 }
@@ -210,6 +211,25 @@ pub fn server_handoff(tunnel: bool, get: bool, closing: bool, expect: bool, payl
     else if tunnel {
         if destination { 1 } else { 0 }
     } else if get && nominated && offered { 1 }
+    else { 0 }
+}
+
+// RFC 9110 §7.8 and RFC 9112 §§6.3, 7.1. The caller includes an
+// incomplete body, unfinished trailers and shutdown in closing. An
+// approved CONNECT already passed the separate destination gate.
+#[total]
+pub fn server_ready(closing: bool, tunnel: bool, connect: bool, selected: bool) -> u8
+    ensures { closing ≡ true → result ≡ 0 }
+    ensures { tunnel ≡ true → connect ≡ false → result ≡ 0 }
+    ensures { tunnel ≡ false → connect ≡ true → result ≡ 0 }
+    ensures { tunnel ≡ false → selected ≡ false → result ≡ 0 }
+    ensures { closing ≡ false → tunnel ≡ true → connect ≡ true → result ≡ 1 }
+    ensures { closing ≡ false → tunnel ≡ false → connect ≡ false → selected ≡ true → result ≡ 1 }
+{
+    if closing { 0 }
+    else if tunnel {
+        if connect { 1 } else { 0 }
+    } else if !connect && selected { 1 }
     else { 0 }
 }
 

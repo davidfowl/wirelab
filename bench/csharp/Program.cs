@@ -3,6 +3,12 @@ using System.Diagnostics;
 using System.Text;
 using Http11;
 
+if (args is ["--chunk-lines"])
+{
+    ChunkLineProbe.Run();
+    return;
+}
+
 if (args is ["--upload-reads"])
 {
     UploadReadProbe.Run();

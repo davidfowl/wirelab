@@ -88,7 +88,7 @@ flowchart LR
     G --> H
 ```
 
-1. **Eligibility.** [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires Connection to nominate Upgrade. The server can select a protocol from a longer offer. Compare names without ASCII case and versions exactly. [CONNECT](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) uses the destination instead. We restrict CONNECT to one configured authority with matching Host. The common Upgrade profile selects one configured layer on GET. It excludes pending Expect, positive content length and transfer coding. [The .NET and Blood opt-ins](#can-a-post-become-a-protocol-switch) covers other methods and completed uploads. A close decision or an exhausted request budget always rules out a switch.
+1. **Eligibility.** [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires Connection to nominate Upgrade. The server can select a protocol from a longer offer. Compare names without ASCII case and versions exactly. [CONNECT](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) uses the destination instead. We restrict CONNECT to one configured authority with matching Host. The common Upgrade profile selects one configured layer on GET. It excludes pending Expect, positive content length and transfer coding. [Separate opt-ins](#can-a-post-become-a-protocol-switch) cover other methods and completed uploads. A close decision or an exhausted request budget always rules out a switch.
 2. **Consent.** An eligible request can still get a 403. Only an explicit acceptance supplies an owner. We validate the status and extra fields before starting the write. The server emits 200 for a tunnel and 101 for Upgrade. Neither response has HTTP content or framing fields. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) puts the boundary at the end of the head.
 3. **Commitment.** A buffered write can succeed while a flush fails. Our library requires both to finish before the callback runs. A flush is a local transport observation. It says nothing about delivery to the peer. Once writing starts, a failure cannot produce a second status. After transfer the callback reads the buffered prefix before any further socket input. HTTP never resumes.
 
@@ -127,7 +127,7 @@ sequenceDiagram
 
 [Kestrel's reader](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L144-L153) explicitly leaves upgrades with a body to ordinary HTTP. Its [fixed-length tests](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L159-L223) distinguish zero from one byte. Its [chunked test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L228-L263) checks that the normal reader wins. We used those distinctions in the [.NET](../tests/server/upgrade/Methods.cs) and [Blood](../tests/server/upgrade/blood/run.py) tests. This comparison is from source review.
 
-| Situation | .NET 11 and Blood server decision |
+| Situation | Server decision in all three libraries |
 |---|---|
 | Default options with a configured protocol | Only GET with absent or zero length and no transfer coding or Expect can qualify. |
 | [Opt-in methods and uploads](../src/csharp/Http11/README.md#upgrading-after-a-post) | Require exact method, nomination and matching offer. A streaming handler can see the candidate before the upload finishes. |
@@ -137,7 +137,7 @@ sequenceDiagram
 | Handler declines after consuming the request | Ordinary HTTP response. A queued request can still be served if the connection is reusable. |
 | Flush fails | End the exchange. No protocol callback. |
 
-These choices are local policy. [Blood](../src/blood/README.md) and [.NET](../src/csharp/Http11/README.md#upgrading-after-a-post) require separate opt-ins for methods and uploads. A zero Content-Length with Expect receives no grant, so the server withholds the offer. Native Rattle still implements the common server profile. The public clients have separate handshake APIs.
+These choices are local policy. [Native Rattle](../src/rattle/README.md#accepting-a-protocol-switch), [Blood](../src/blood/README.md) and [.NET](../src/csharp/Http11/README.md#upgrading-after-a-post) require separate opt-ins for methods and uploads. A zero Content-Length with Expect receives no grant, so the server withholds the offer. The public clients have separate handshake APIs.
 
 ### What does checking the final switch decision buy us?
 
@@ -187,6 +187,26 @@ python -m tests.server.upgrade.blood.proof
 python -m tests.server.upgrade.blood.mutation
 ```
 
+### When can native Rattle send 101?
+
+The [handler](../src/rattle/checks/server_handoff.rs) reads exactly three bytes, `abc`, and accepts. With `Content-Length: 3` the server sends 101. With chunked framing the same handler gets a closing 500. Draining the remaining framing first lets both requests switch. The [TCP peer](../tests/server/upgrade/rattle/run.py) waits for 100 and holds back the last LF of the trailer section. It then checks that the new owner receives exactly the bytes after that LF.
+
+We found a second difference while testing a two-byte body limit. The chunk reader recorded 413, but the buffered path replaced it with 400. [Both paths](../src/rattle/src/lib.rs) now preserve the reader's verdict. The tests distinguish this limit from truncated framing, which still returns 400.
+
+[Rattle](../src/rattle/outbound/src/lib.rt) checks two contracts. An incomplete request forces retirement. Retirement or shutdown prevents publication. [Lean](../lean/RattleUpgradeAfterBody.lean) composes their translated clauses and proves a unique result for all 64 input combinations against the [same rule](../lean/UpgradeRule.lean) used for C# and Blood. Given an accurate completion flag, the proof applies to arbitrary lists of reads. The compiled caller, flag, shutdown sampling and transport remain separate obligations.
+
+**Remove the closing clause.** Rattle then accepts a helper that ignores the close decision. Lean shows why. For any nonempty missing suffix of an otherwise eligible upload, the weakened clauses permit both acceptance and refusal. Restoring the clause makes the [native control](../evidence/check-native-grant.py) fail verification.
+
+The scripted checks repeat each chosen read width on every refill. They cover every first split of these examples. The 13 TCP exchanges use the hosted protocol over sockets and do not exercise a listener shutdown race.
+
+```sh
+source env.sh
+src/rattle/bazel-bin/handler_checks --upload-upgrade
+python -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks
+python -m tests.server.upgrade.rattle.proof
+python evidence/check-native-grant.py --outbound
+```
+
 ### What can a proxy observe?
 
 A local write can finish before a proxy has anything to forward. The [TLA+ model](../tla/UploadUpgrade.tla) represents writing, flushing, relaying and observing each response as separate steps. A client either sends eagerly or waits for 100. A cooperating proxy forwards one ordered unit at a time. The client waits for 101 before sending its first opaque unit. The protocol callback can start after a local flush, even if the client has yet to see the response.
@@ -218,7 +238,7 @@ This is the missing-grant trace from the [proxy model](#what-can-a-proxy-observe
 
 [Rattle](../src/rattle/src/lib.rs) sends 100 on admission. Our local transport policy checks a flush before reading the body and after completing every final response, including a rejection. Each flush spends the remainder of that response's [write budget](TEARDOWN.md). A failure or late return ends the exchange. The grant has its own budget. A successful flush means the transport released its buffer. It cannot establish receipt at a peer.
 
-The test withholds the next request until the preceding final response is visible. It covers a buffered reply, fixed and chunked producers, trailers, HEAD, a closing reply and a separate rejection. A second handler uses the streaming request API, drains a chunked upload and writes two chunks. It requires one grant flush and one final flush. The clock contract checks arithmetic. Correct placement of these calls remains a test obligation. Rattle still restricts Upgrade to bodyless GET.
+The test withholds the next request until the preceding final response is visible. It covers a buffered reply, fixed and chunked producers, trailers, HEAD, a closing reply and a separate rejection. A second handler uses the streaming request API, drains a chunked upload and writes two chunks. It requires one grant flush and one final flush. The clock contract checks arithmetic. Correct placement of these calls remains a test obligation.
 
 To replay the comparison, build the new test against both versions in separate checkouts with the same [toolchain layout](../scripts/setup-toolchains.sh). For the old library, start at `14821be` and take only `src/rattle/checks/server_handoff.rs` from `cedc962`. For the new library use `cedc962` throughout. Use [21ea88f](https://github.com/davidfowl/http11/commit/21ea88f) for the additional streaming request case.
 

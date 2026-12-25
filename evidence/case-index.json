@@ -1122,7 +1122,8 @@
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/metadata.log",
       "evidence_limits_markdown": "Ingress.account and noReset verify the abstract ledger. Need to prove every wire byte is charged exactly once and bound CPU work.",
-      "lean": "Metadata.exact",
+      "lean": "Metadata.exactWithTrailers",
+      "library_regression": "tests/library/chunk_metadata.py",
       "native_rattle_verified": false,
       "project_policy": "Charge extension and framing bytes separately from payload, on both requests and responses. Splitting a read cannot replenish credit.",
       "record": {
@@ -1341,7 +1342,8 @@
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/metadata.log",
       "evidence_limits_markdown": "Ingress.account checks totals. [Metadata.exact, mutation and three live boundary checks](METADATA.md) cover delimiter accounting. Native Rattle, allocation and time proofs remain open.",
-      "lean": "Metadata.exact",
+      "lean": "Metadata.exactWithTrailers",
+      "library_regression": "tests/library/chunk_metadata.py",
       "native_rattle_verified": false,
       "project_policy": "Limit line length before allocating, impose an aggregate cap and a deadline. Ignoring an extension's meaning cannot waive accounting.",
       "record": {

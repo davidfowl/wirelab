@@ -45,6 +45,10 @@ impl ServerOptions {
         self.tunnel_authority.as_deref().is_none_or(|s|
             s.len() <= message::LINE_WIRE - b"CONNECT  HTTP/1.1\r\n".len()
             && target::resolve("CONNECT", s, s).is_some())
+        && !self.upgrade_methods.is_empty()
+        && self.upgrade_methods.iter().all(|method| !method.is_empty() && method != "CONNECT"
+            && method.len() <= message::LINE_WIRE - b" / HTTP/1.1\r\n".len()
+            && method.bytes().all(message::token))
         && self.upgrade_protocol.as_deref().is_none_or(|s|
             s.len() <= message::LINE_WIRE - b"Upgrade: \r\n".len()
             && message::protocol(s.as_bytes()).is_some())
@@ -64,8 +68,13 @@ impl ServerOptions {
         };
         // CVE-2024-23326, spec/HANDOFF.md. An advertisement alone grants
         // nothing. An offer may contain other layers alongside the match.
-        let allowed = outbound::server_handoff(tunnel, head.method == "GET", closing, head.expect,
-            head.size != 0 || head.mode == policy::Mode::Chunks, destination,
+        // RFC 9110 §§7.8, 9.1. Only a real upload can receive a 100
+        // before 101. The method is case-sensitive. CONNECT stays bodyless.
+        let method_ok = self.upgrade_methods.contains(&head.method);
+        let payload = head.size != 0 || head.mode == policy::Mode::Chunks;
+        let upload = self.allow_upgrade_with_body && !tunnel && payload;
+        let allowed = outbound::server_handoff(tunnel, method_ok, closing, head.expect && !upload,
+            payload && !upload, destination,
             head.nominates(b"upgrade"), matches!(head.protocols, 1 | 3)) == 1;
         if tunnel && !allowed { return Err("400 Bad Request"); }
         Ok(allowed)
@@ -87,8 +96,12 @@ impl Response {
         response
     }
 
-    pub(super) fn switching_head(&self, tunnel: bool, protocol: Option<&str>) -> Option<Vec<u8>> {
-        if self.switch.as_ref()?.tunnel != tunnel || self.status != (if tunnel { 200 } else { 101 })
+    pub(super) fn switching_head(&self, closing: bool, connect: bool, protocol: Option<&str>) -> Option<Vec<u8>> {
+        // RFC 9112 §§6.3, 7.1. Until the final blank line, the chunk
+        // reader still owns the stream. See spec/HANDOFF.md and #67.
+        let tunnel = self.switch.as_ref()?.tunnel;
+        if outbound::server_ready(closing, tunnel, connect, protocol.is_some()) != 1
+            || self.status != (if tunnel { 200 } else { 101 })
             || !self.body.is_empty() || !self.trailers.is_empty() || self.stream.is_some()
             || self.headers.len() > message::MAX_FIELDS - if tunnel { 1 } else { 2 } {
             return None;

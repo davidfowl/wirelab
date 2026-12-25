@@ -72,6 +72,10 @@ mod outbound {
         (allowed && !closing && !expect && !payload) as u8
     }
 
+    pub fn server_ready(closing: bool, tunnel: bool, connect: bool, selected: bool) -> u8 {
+        (!closing && tunnel == connect && (connect || selected)) as u8
+    }
+
     pub fn switch_close(tunnel: bool, status: usize, closing: bool, allow: bool) -> u8 {
         (closing && !(allow && tunnel && (200..300).contains(&status))) as u8
     }
@@ -145,7 +149,8 @@ pub struct Request {
     pub method: String,
     pub target: String,
     pub authority: String,
-    /// Configured protocol if this GET is eligible. The handler chooses whether to accept.
+    /// Provisional match. A streaming handler must consume the entire
+    /// request, including any trailers, before accepting the switch.
     pub upgrade_protocol: Option<String>,
     pub headers: Fields,
     pub body: Vec<u8>,
@@ -461,6 +466,10 @@ pub struct ServerOptions {
     pub tunnel_authority: Option<String>,
     /// One supported protocol name and optional version.
     pub upgrade_protocol: Option<String>,
+    /// Exact case-sensitive method names. CONNECT uses tunnel_authority.
+    pub upgrade_methods: Vec<String>,
+    /// Allow a completed upload on any of the configured Upgrade methods.
+    pub allow_upgrade_with_body: bool,
     /// Single budget for the switching head, flush and borrowed channel.
     pub handoff_timeout: Duration,
     /// Absolute deadline for discarding late input after output shutdown.
@@ -481,6 +490,8 @@ impl Default for ServerOptions {
             write_timeout: Duration::from_secs(30),
             tunnel_authority: None,
             upgrade_protocol: None,
+            upgrade_methods: vec!["GET".to_owned()],
+            allow_upgrade_with_body: false,
             handoff_timeout: Duration::from_secs(5),
             drain_timeout: Duration::from_millis(phase::DRAIN_MILLIS),
         }
@@ -692,7 +703,10 @@ impl ServerProtocol {
             if buffer {
                 if !input.collect_into(&mut body, &mut trailers) {
                     if input.timed_out() { return None; }
-                    return self.reject(reader.get_mut(), "400 Bad Request");
+                    // RFC 9110 §15.5.14. Preserve the chunk reader's 413
+                    // on the buffered path as well as the streaming path.
+                    let status = input.failure().unwrap_or("400 Bad Request");
+                    return self.reject(reader.get_mut(), status);
                 }
                 if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             }
@@ -712,8 +726,10 @@ impl ServerProtocol {
             let close = outbound::request_close(close, input.is_complete()) != 0
                 || worker.is_some_and(|slot| slot.stopping());
             if response.switch.is_some() {
-                if close || !eligible { return self.reject(reader.get_mut(), "500 Internal Server Error"); }
-                let Some(head) = response.switching_head(tunnel, self.options.upgrade_protocol.as_deref()) else {
+                // CONNECT has already passed destination validation. Only a
+                // matching Upgrade offer selects a protocol for other methods.
+                let protocol = if eligible && !tunnel { self.options.upgrade_protocol.as_deref() } else { None };
+                let Some(head) = response.switching_head(close, tunnel, protocol) else {
                     return self.reject(reader.get_mut(), "500 Internal Server Error");
                 };
                 return response.switch?.run(reader, &head, self.options.handoff_timeout).ok();

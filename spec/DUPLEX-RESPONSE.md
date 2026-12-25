@@ -74,7 +74,30 @@ Our **local rule** requires a complete request even to finish a closing duplex r
 | A producer abandons a read or flush | Retire both handles, cancel and join the pending operation before returning pooled memory. |
 | Host cancels or time runs out | Stop output. A borrowed transport must support a concurrent read and write and cooperate with cancellation. |
 
-The reader retains the original shorter body or handler budget, starting before any Continue. Output, including the final flush, has the earlier of that deadline and the write deadline starting at transfer. The earlier timer signals both directions. The read publication check still uses the original read clock. If the write timer callback is late, a read can succeed after the write budget expires. An elapsed write check still blocks subsequent output. [Read publication](READ-PUBLICATION.md) explains why a count already granted to the application stays valid.
+In .NET the reader retains the original shorter body or handler budget, starting before any Continue. Output, including the final flush, has the earlier of that deadline and the write deadline starting at transfer. The earlier timer signals both directions. The read publication check still uses the original read clock. If the write timer callback is late, a read can succeed after the write budget expires. An elapsed write check still blocks subsequent output. [Read publication](READ-PUBLICATION.md) explains why a count already granted to the application stays valid.
+
+## What does Blood guarantee?
+
+The [Blood handler](../src/blood/README.md#replying-during-an-upload) chooses duplex in two steps. The listener first budgets a writer alongside each worker with `allow_duplex`. Then `handle_stream` calls `res.duplex()` for an individual exchange. Only a streaming request can transfer its cursor. A disabled server, a fixed response length, HEAD, CONNECT, switching protocols or mixing Early Hints with duplex cannot enter this producer.
+
+The [producer](../src/blood/duplex.blood) gets a single scoped operation. It can read, drain or write. Supplying outgoing bytes to a read or drain pairs the operations. There are two execution paths.
+
+| Host | Order | What a test can establish |
+|---|---|---|
+| [Listener](../src/blood/shutdown.blood) | Fork one writer, advance the sole input cursor, join before returning. | The client can wait for output before uploading and defer reading the rest until its upload finishes. |
+| [Hosted connection](../src/blood/listener.blood) | Write, call the host's flush hook, then read. | Each acknowledgement crosses the flush boundary. A large paired write can still block input until its deadline. |
+
+In Blood the body clock starts **after** flushing any 100 Continue. The write clock starts when the server prepares the final response. The earlier deadline governs the duplex head, both directions, the terminal chunk and the final flush. The producer must cooperate. Neither clock can interrupt arbitrary handler computation.
+
+If a paired write fails after a successful read, the caller's destination is truncated to its previous length. Bytes already sent cannot be recalled. The input cursor cannot be retried, output stays failed and the connection closes. A final flush failure can leave a complete-looking response on the wire and still prohibit reuse.
+
+### Why test both directions?
+
+The [hosted cases](../tests/server/duplex/blood/run.py) hold back the last byte of a trailer delimiter, observe flush calls and check what happens to a queued GET. They cannot establish that the listener schedules simultaneous work. The [listener cases](../bench/blood/duplex/) require an 8 MiB transfer each way. The peer waits for the first response byte before sending its body, then withholds the rest of its reads until the upload is sent. A drain-first implementation cannot send that byte. A write-first implementation stalls when the socket queues fill.
+
+The [compiled check](../tests/server/duplex/blood/proof.py) decodes the pre-optimization Blood control flow for `duplex_end` and checks the result branch in the producer. [Lean](../lean/BloodDuplex.lean) compares all 16 inputs to the four conditions for finishing, then relates that decision to the shared framing rule for arbitrary event traces. The proof assumes an accurate completion bit and latched failures. It does not verify the socket scheduler, argument provenance, the final write or later compiler stages.
+
+In a [changed build](../tests/server/duplex/blood/mutation.py) we removed just the request completion requirement. Complete uploads still passed. Returning after the first byte emitted a premature terminal chunk and trailers. With chunked input the unread data delimiter then became an empty request line and produced an extra 400. The test checks both effects. The common TLC model below covers delayed forwarding and ownership, but has no model of Blood's carrier limit.
 
 ## Why opt in?
 
@@ -106,6 +129,12 @@ dotnet run --project tests/server/duplex -c Release
 dotnet build verification/inspect -c Release
 python verification/duplex_response.py
 python tests/models/duplex_response.py /path/to/tla2tools.jar
+(cd tests/server/duplex/blood && mkdir -p bin && blood build -o bin/duplex)
+python -m tests.server.duplex.blood.run tests/server/duplex/blood/bin/duplex
+python -m tests.server.duplex.blood.proof
+python -m tests.server.duplex.blood.mutation
+(cd bench/blood/duplex && mkdir -p bin && blood build -o bin/progress)
+python -m bench.blood.duplex.run
 ```
 
-Use the [pinned TLC build](../scripts/setup-toolchains.sh). The [runner](../tests/models/duplex_response.py) checks its digest, the passing model, six faults and the weakened specification. The public server API and transport checks here cover .NET 11. Blood and native Rattle still need this feature. The bounded model does not establish progress for arbitrary proxies or prove an end-to-end implementation.
+Use the [pinned TLC build](../scripts/setup-toolchains.sh). The [runner](../tests/models/duplex_response.py) checks its digest, the passing model, six faults and the weakened specification. The public API checks cover .NET 11 and Blood. Native Rattle still needs duplex server responses. The bounded model does not establish progress for arbitrary proxies or prove an end-to-end implementation.

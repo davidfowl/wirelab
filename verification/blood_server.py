@@ -38,6 +38,8 @@ def graph(definition, name="server_handoff_gate"):
         arity, slots, units, hint = 8, 12, (9, 10), ""
     elif name == "server_handoff_ready":
         arity, slots, units, hint = 4, 7, (4, 5), " inlinehint"
+    elif name == "duplex_end":
+        arity, slots, units, hint = 4, 5, (), " inlinehint"
     else:
         raise ValueError("Unknown server gate")
     args = ", ".join(f"i1 noundef %arg_{i}" for i in range(arity))

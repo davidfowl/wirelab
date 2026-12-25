@@ -21,7 +21,7 @@ links={
     'chain': ('Codings.requestBoundary','mustRefuse','tests/framing/transfer_checks.py','verification/prove.sh','evidence/invite-proof.log'),
     'fold': ('Codings.ordered','codingSplit','tests/framing/section_checks.py','verification/prove.sh','evidence/section-live.log'),
     'line': ('StrictLineIL.completeIff','noBareLF','tests/framing/line_checks.py','evidence/check-line-control.py','evidence/line-live.log'),
-    'account': ('Metadata.exact',None,'tests/server/metadata_checks.py','evidence/check-metadata.sh','evidence/metadata.log'),
+    'account': ('Metadata.exactWithTrailers',None,'tests/server/metadata_checks.py','evidence/check-metadata.sh','evidence/metadata.log'),
     'trailers': ('Sections.noRecovery','needsFinalLF','tests/framing/section_checks.py','evidence/control.py','evidence/section-live.log'),
     'duplicates': ('Codings.duplicateReject','repeatedAnywhere','tests/framing/transfer_checks.py','verification/prove.sh','evidence/invite-proof.log'),
     'payload': ('StrictLineIL.payloadDelimiter','lineSuffix','tests/framing/line_checks.py','evidence/check-line-control.py','evidence/line-live.log'),
@@ -260,6 +260,11 @@ def collect():
             related_property=key,tla=multi_actor(key),lean=lean,standalone_antt=antt,
             regression=live,related_control=control,evidence=log,
             component_proof=component(key),native_rattle_verified=False,end_to_end_prevention_proved=False)
+        if key == 'account':
+            # A public API replay can exist without a native component proof.
+            library = 'tests/library/chunk_metadata.py'
+            require((PROJECT/library).is_file(), library)
+            entries[uid]['library_regression'] = library
     require(entries.keys()==versions.keys()==sources['records'].keys()=={'CVE-'+x for x in groups},'case sets differ')
     return dict(archive_sha256=sources['archive_sha256'],records=entries)
 
