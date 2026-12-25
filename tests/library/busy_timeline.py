@@ -125,12 +125,18 @@ def decision(rows, polls):
     cas, = [e for e in rows if e.name in ("reject", "retire")]
     mark, = [e for e in rows if e.name == "idle" and e.value == candidate.value and e.ns <= candidate.ns]
     scan = candidate.extra
-    poll = max(p for p in polls if p // MS <= scan)
+    poll = max(p for p in polls if p <= candidate.ns)
     ordered(mark.ns, poll, candidate.ns, cas.ns)
-    if not mark.ns // MS == mark.value == cas.value or not mark.value + clients.IDLE_MS <= scan <= candidate.ns // MS:
+    if not mark.ns // MS == mark.value == cas.value or not (
+            max(poll // MS, mark.value + clients.IDLE_MS) <= scan <= candidate.ns // MS):
         raise ValueError("ineligible stamp or clock mismatch")
     if (cas.extra == cas.value) != (cas.name == "retire"):
         raise ValueError("decision disagrees with CompareExchange")
+    # A successful exchange requires the selected mark to be current.
+    # After candidate, the CAS can precede its own log entry on another thread.
+    if cas.name == "retire" and any(
+            e.name in ("resume", "idle") and mark.ns < e.ns < candidate.ns for e in rows):
+        raise ValueError("selected idle interval already ended")
     return mark, poll, candidate, cas
 
 
@@ -158,11 +164,13 @@ def inspect(trace, log):
     groups = defaultdict(list)
     for e in sorted(log, key=lambda e: e.ns):
         groups[e.port].append(e)
-    admitted = connection(groups[waiter["port"]], capacity)
+    waiting = groups[waiter["port"]]
+    admitted = connection(waiting, capacity)
+    ordered(admitted.ns, one(waiting, "respond").ns)
     failure = trace.get("first")
     if mode == "busy":
         ordered(waiter["start"], waiter["connected"], waiter["sent"], waiter["received"])
-        ordered(waiter["start"], admitted.ns, waiter["received"])
+        ordered(waiter["start"], admitted.ns, one(waiting, "respond").ns, waiter["received"])
         for peer in peers:
             entries = groups[peer["port"]]
             connection(entries, capacity)
@@ -199,6 +207,8 @@ def inspect(trace, log):
                   **previous, follow=follow, close=close, release=release, waiter_accept=admitted.ns)
     if mode in CONTROLS:
         ordered(release, admitted.ns)
+    else:
+        ordered(waiter["start"], poll, admitted.ns)
     if mode == "stale":
         assert cas.name == "reject" and not any(e.name == "shutdown" for e in rows)
         newer, = [e for e in rows if e.name == "idle" and previous["replied"] <= e.ns <= cas.ns]
@@ -222,7 +232,10 @@ def inspect(trace, log):
     elif mode == "late":
         ordered(previous["replied"], mark.ns, shutdown, close, follow)
     empty = one([e for e in rows if e.value == 0], "read")
-    ordered(empty.ns, close)
+    ordered(previous["replied"], empty.ns, close)
+    ordered(candidate.ns, empty.ns)
+    if any(e.name == "read" and e.value > 0 and e.ns > previous["read"] for e in rows):
+        raise ValueError("additional request bytes require separate analysis")
     return dict(result, shutdown=shutdown, read_zero=empty.ns, eof=eof)
 
 
