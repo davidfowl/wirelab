@@ -28,3 +28,5 @@ src/blood/wire
 /bench/soak/soak.csv
 /bench/rollout/blood/rollout
 /bench/rollout/rollout.csv
+/comparison/proxies/blood/proxied
+/proxies.csv
