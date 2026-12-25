@@ -2,7 +2,8 @@
 
 The adapter reports each outcome as a line. A single worker makes the order
 exact, so a sentinel request after each case exposes a missing, extra or
-wrong report."""
+wrong report. Run Blood by default or select the Rattle adapter explicitly
+with python -m tests.library.outcomes "Native Rattle"."""
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from collections import Counter
@@ -19,7 +20,10 @@ POST = b"POST %s HTTP/1.1\r\nHost: a\r\n"
 UP = b"GET %s HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n"
 FIXED, CHUNKED = b"Content-Length: 4\r\n", b"Transfer-Encoding: chunked\r\n"
 EXPECT = b"Expect: 100-continue\r\n"
-ADAPTERS = {"Blood": ["tests/library/blood/checks", "--outcomes"]}
+ADAPTERS = {
+    "Blood": ["tests/library/blood/checks", "--outcomes"],
+    "Native Rattle": ["src/rattle/bazel-bin/handler_checks", "--outcomes"],
+}
 
 
 def free_port():
@@ -115,6 +119,7 @@ def read_head(s):
 
 
 # Name, input, what the peer does next, expected reports.
+ZERO_READ = POST % b"/pull/zero" + FIXED + b"\r\nabcd"
 ORDINARY = [
     ("idle EOF", b"", "eof", []),
     ("pipeline", GET % b"/ok" * 2 + b"GET / HTTP/1.0\r\n\r\n", "eof", ["Completed", "Completed", "Rejected"]),
@@ -130,7 +135,7 @@ ORDINARY = [
     ("large pulled chunk", POST % b"/pull" + CHUNKED + b"\r\n5\r\nabcde\r\n0\r\n\r\n", "eof", ["entered", "Rejected"]),
     ("pull", POST % b"/pull" + FIXED + b"\r\nabcd", "eof", ["entered", "Completed"]),
     ("continue", POST % b"/ok" + FIXED + EXPECT + b"\r\nabcd", "eof", ["Completed"]),
-    ("misused read", POST % b"/pull/zero" + FIXED + b"\r\nabcd", "eof", ["entered", "ApplicationFailed"]),
+    ("misused read", ZERO_READ, "eof", ["entered", "ApplicationFailed"]),
     ("invalid response", GET % b"/invalid", "eof", ["ApplicationFailed"]),
     ("tunnel without owner", b"CONNECT a:1 HTTP/1.1\r\nHost: a:1\r\n\r\n", "eof", ["ApplicationFailed"]),
     ("wrong destination", b"CONNECT b:1 HTTP/1.1\r\nHost: b:1\r\n\r\n", "eof", ["Rejected"]),
@@ -261,8 +266,18 @@ def stopping(command, expire):
     return 1
 
 
-def check(command):
-    jobs = [lambda: group(command, ORDINARY), lambda: overload(command),
+def check(command, *, rattle=False):
+    ordinary, buffered = ORDINARY, command
+    if rattle:
+        # Rattle selects the reader once per listener. Only the buffered
+        # listener can hold the reservation needed to exercise overload.
+        buffered = [command[0], "--outcomes-buffered"]
+        # Blood rejects Read(0). Rattle's Read accepts an empty destination
+        # and leaves the upload available for the adapter's subsequent drain.
+        ordinary = [("empty destination", data, action, ["entered", "Completed"])
+                    if data == ZERO_READ else (name, data, action, wanted)
+                    for name, data, action, wanted in ORDINARY]
+    jobs = [lambda: group(command, ordinary), lambda: overload(buffered),
             lambda: stopping(command, False), lambda: stopping(command, True)]
     jobs += [lambda n=name, c=cases: group(command, c, **{n: True}) for name, cases in DEADLINES.items()]
     with ThreadPoolExecutor(len(jobs)) as pool:
@@ -270,5 +285,6 @@ def check(command):
 
 
 if __name__ == "__main__":
-    for language in sys.argv[1:] or ADAPTERS:
-        print(language, check(ADAPTERS[language]), "outcome schedules passed", flush=True)
+    for language in sys.argv[1:] or ("Blood",):
+        count = check(ADAPTERS[language], rattle=language == "Native Rattle")
+        print(language, count, "outcome schedules passed", flush=True)
