@@ -2383,3 +2383,11 @@ First we built the server as it was and ran its checks. Then we [removed the lim
 The Blood double close showed up in 7 of 968 trials, and only under load. We wrote the [rule as a model](../tla/IdleSlots.tla) afterwards. With the closing mark left out, TLC found two closes for one client in seconds. It found the same when the slot is freed after the count, an order we had not tried in code. The fixed rule passed all 44,349 states.
 
 We now model a rule like this before running it under load. A rule that several workers apply separately gets a model with its altered versions. The model doesn't replace the socket test, since it has no clock and trusts that the code follows its steps.
+
+## 213 · Who owns the byte after an upload?
+
+In [native Rattle](../spec/HANDOFF.md#when-can-native-rattle-send-101) a handler that reads three bytes can switch after a three-byte fixed body. For chunked input, those same bytes can still be followed by a terminator and trailers. The reader must finish first. We also found that the buffered path turned a configured body quota rejection into 400. Both paths now preserve the reader’s 413.
+
+Rattle accepted a helper that ignored closure after we removed one clause. Lean showed that the weaker rule permits both outcomes for any missing nonempty suffix. Restoring the clause fixed that ambiguity. The proof still takes the reader's completion signal on trust. The TCP test withholds the last LF to check the caller. An independent replay of the first 8,422 read schedules at 5b644ac prompted a positive custom-method case. The final build passed 9,246.
+
+The [seven-server comparison](../bench/servers) changed another assumption. Blood served more GETs per second than nginx in every four-client trial but spent more CPU per request at the median. A throughput target alone would hide that tradeoff.
