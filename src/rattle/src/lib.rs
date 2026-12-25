@@ -403,11 +403,32 @@ impl Response {
         response
     }
 
+    // RFC 9110 §5.5. Our response profile permits HTAB and printable ASCII.
+    // Keep the scalar scan for short values, tails and the compatibility
+    // build. See bench/rattle/fields for the 4096-byte cutoff.
+    #[inline(always)]
+    fn field_value(value: &[u8]) -> bool {
+        #[cfg(feature = "contracts")]
+        let value = if value.len() >= 4096 {
+            use std::simd::prelude::*;
+            let (blocks, tail) = value.as_chunks::<16>();
+            for block in blocks {
+                let v = u8x16::from_array(*block);
+                let text = v.simd_ge(u8x16::splat(32)) & v.simd_le(u8x16::splat(126));
+                if !(text | v.simd_eq(u8x16::splat(9))).all() { return false; }
+            }
+            tail
+        } else {
+            value
+        };
+        value.iter().all(|&c| c == 9 || (32..=126).contains(&c))
+    }
+
     fn append_field(bytes: &mut Vec<u8>, name: &str, value: &[u8], start: usize) -> Option<()> {
         // RFC 9112 §5. The colon and space count even for an empty value.
         if outbound::field_fits(name.len(), value.len()) == 0
             || !name.bytes().all(message::token)
-            || !value.iter().all(|&c| c == 9 || (32..=126).contains(&c)) {
+            || !Self::field_value(value) {
             return None;
         }
         bytes.extend_from_slice(name.as_bytes());

@@ -34,7 +34,7 @@ CHANGES = {
                "        tx.push_bytes(name)\n")],
     "rattle": [("accept any byte in a field name", "src/rattle/src/lib.rs", "            || !name.bytes().all(message::token)\n", ""),
                ("accept any byte in a field value", "src/rattle/src/lib.rs",
-                "            || !value.iter().all(|&c| c == 9 || (32..=126).contains(&c)) {", "            {")],
+                "            || !Self::field_value(value) {", "            {")],
 }
 
 
