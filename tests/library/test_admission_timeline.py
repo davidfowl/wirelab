@@ -27,6 +27,10 @@ trace 20 replied 7 9000"""))
         self.assertEqual(t["last_empty_poll"], 9)
         self.assertGreater(t["replied"], t["received"])
 
+    def test_two_observations_of_the_same_queued_peer(self):
+        later = Event(15, "queued", -1, 0)
+        self.assertEqual(correlate(self.client, [later, *self.rows]), correlate(self.client, self.rows))
+
     def test_only_release_changes(self):
         held = correlate(self.client, self.rows)
         released = correlate(self.client, [Event(14, "release", 7, 8007)
@@ -43,6 +47,7 @@ trace 20 replied 7 9000"""))
 
     def test_refuse_ambiguous_or_missing_events(self):
         for bad in [self.rows + [Event(16, "accept", 7, 8999)],
+                    self.rows + [Event(18, "queued", -1, 0)],
                     self.rows + [Event(17, "accept", 5, 9000)],
                     [r for r in self.rows if r.name != "queued"],
                     [r for r in self.rows if r.name != "release" or r.slot != 7],

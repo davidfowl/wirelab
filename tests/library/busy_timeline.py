@@ -15,7 +15,7 @@ from tests.interop import server
 from tests.library import idle_slots as clients
 from tests.server.admission.busy_probe import ROOT, build
 
-CONTROLS = ("stale", "race", "late", "split")
+CONTROLS = ("stale", "race", "late", "split", "defer")
 MS = 1_000_000
 
 
@@ -80,6 +80,8 @@ def controlled(port, mode, log, trace):
             if mode != "late":
                 if mode == "stale":
                     until(log, peer, "reject")
+                if mode == "defer":
+                    until(log, peer, "cancelled")
                 exchange()
             else:
                 until(log, peer, "close")
@@ -97,7 +99,7 @@ def controlled(port, mode, log, trace):
 def capture(app, folder, mode):
     port = clients.EXAMPLES["csharp"][1]
     slots = 1 if mode in CONTROLS else clients.SLOTS["csharp"]
-    trace = dict(mode=mode, policy="cancel-read")
+    trace = dict(mode=mode, policy="cancel-read", controls=CONTROLS)
     log = folder / f"{mode}.log"
     with log.open("x") as output:
         try:
@@ -191,7 +193,7 @@ def inspect(trace, log):
         if not failure:
             return dict(mode=mode, completed=capacity * 41, waiter_ns=waiter["received"] - waiter["start"])
 
-    protected = mode == "split" or (mode == "race" and trace.get("policy") == "cancel-read")
+    protected = mode in ("split", "defer") or (mode == "race" and trace.get("policy") == "cancel-read")
     if mode == "stale" or protected:
         assert not failure
         index, number = 0, 2
@@ -233,8 +235,14 @@ def inspect(trace, log):
     if protected:
         cancelled = one(rows, "cancelled").ns
         assert not any(e.name in ("shutdown", "read_cancel") for e in rows)
-        ordered(candidate.ns, previous["send"], previous["read"], cas.ns, cancelled,
-                previous["resume"], previous["replied"], exchange(rows, client, number)["respond"], close)
+        ordered(candidate.ns, previous["send"], previous["read"], cas.ns, previous["resume"])
+        ordered(previous["replied"], exchange(rows, client, number)["replied"], close)
+        if mode == "defer":
+            fresh, = [e for e in rows if e.name == "idle" and previous["replied"] <= e.ns <= cancelled]
+            ordered(previous["replied"], fresh.ns, cancelled, follow)
+            result["fresh"] = fresh.ns
+        else:
+            ordered(cas.ns, cancelled, previous["resume"])
         if mode == "split":
             first, = [e for e in rows if e.ns == previous["read"] and e.name == "read"]
             assert first.value == 1
@@ -299,20 +307,30 @@ def prove(work, results):
     print("Lean checked", ", ".join(line.split()[1] for line in replay[2:]), flush=True)
 
 
-def replay(folder):
+def replay(folder, *, controls_only=False):
     results = []
     # #115 records predate the split control. Keep them replayable.
-    policy = json.loads((folder / "busy.json").read_text()).get("policy")
-    controls = CONTROLS if policy == "cancel-read" else ("stale", "race", "late")
-    for mode in (*controls, "busy"):
+    record = json.loads((folder / "stale.json").read_text())
+    policy = record.get("policy")
+    if policy is None:
+        controls = ("stale", "race", "late")
+    elif policy == "cancel-read":
+        controls = CONTROLS if "controls" in record else ("stale", "race", "late", "split")
+    else:
+        raise ValueError("unknown idle read policy")
+    for mode in (controls if controls_only else (*controls, "busy")):
         trace = json.loads((folder / f"{mode}.json").read_text())
         assert trace["mode"] == mode and trace.get("policy") == policy
+        if "controls" in record:
+            assert tuple(trace["controls"]) == controls
         result = inspect(trace, events(folder / f"{mode}.log"))
         print(json.dumps(result), flush=True)
         results.append(result)
     with tempfile.TemporaryDirectory() as work:
         prove(Path(work), results)
-    if "eof" in results[-1]:
+    if controls_only:
+        print(f"Checked {len(controls)} controls. Busy schedule excluded.")
+    elif "eof" in results[-1]:
         raise SystemExit("Busy schedule failed with EOF. Trace verified, failure retained.")
 
 
@@ -321,14 +339,17 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--keep", type=Path, help="new capture directory")
     action.add_argument("--replay", type=Path, help="check a saved capture without sockets")
+    parser.add_argument("--controls-only", action="store_true", help="check deterministic orderings separately")
     args = parser.parse_args()
     if args.replay:
-        return replay(args.replay)
+        return replay(args.replay, controls_only=args.controls_only)
     args.keep.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as work:
         app = build(Path(work))
         for mode in CONTROLS:
             capture(app, args.keep, mode)
+        if args.controls_only:
+            return replay(args.keep, controls_only=True)
         try:
             capture(app, args.keep, "busy")
         except (AssertionError, OSError):

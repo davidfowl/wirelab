@@ -40,7 +40,7 @@ var options = new ServerOptions"""),
             long previous = Interlocked.CompareExchange(ref since, Retiring, seen);
             trace.Log(previous == seen ? "retire" : "reject", seen, previous);
             if (previous != seen) return;"""),
-        ("using (read) read!.Cancel();", "using (read) read!.Cancel(); trace.Cancelled();"),
+        ("using (read) read!.Cancel();", "trace.BeforeCancel(); using (read) read!.Cancel(); trace.Cancelled();"),
         ("Peer?.Shutdown(SocketShutdown.Receive);", 'Peer?.Shutdown(SocketShutdown.Receive); Trace.Log("shutdown");'),
         (".Close(oldest[i].Since);", ".Close(oldest[i].Since, latest + IntervalMs);"),
         ("if (HasWaiter()) CloseLongestIdle();", """if (HasWaiter())

@@ -64,6 +64,45 @@ slot.Resume();
 slot.Release();
 Console.WriteLine("Selected wait, stale selection and slot reuse passed");
 
+// Let the worker start another read and then serve a different peer while
+// the watcher is still inside Cancel on the original read.
+using var oldPeer = new CancellationTokenSource();
+using var newPeer = new CancellationTokenSource();
+using var cancelling = new ManualResetEventSlim();
+using var finish = new ManualResetEventSlim();
+var guard = TimeSpan.FromSeconds(10);
+var original = slot.Wait(oldPeer.Token);
+long stamp = slot.Since;
+using var callback = original.Register(() =>
+{
+    cancelling.Set();
+    if (!finish.Wait(guard)) throw new TimeoutException("Worker did not advance");
+});
+var watcher = Task.Run(() => slot.Close(stamp));
+try
+{
+    if (!cancelling.Wait(guard)) throw new TimeoutException("Watcher did not cancel");
+    slot.Resume();
+    slot.Wait(oldPeer.Token).ThrowIfCancellationRequested();
+    slot.Resume();
+    slot.Release();
+    current = slot.Wait(newPeer.Token);
+    current.ThrowIfCancellationRequested();
+}
+finally
+{
+    finish.Set();
+    await watcher;
+}
+oldPeer.Token.ThrowIfCancellationRequested();
+current.ThrowIfCancellationRequested();
+newPeer.Cancel();
+if (!current.IsCancellationRequested)
+    throw new InvalidOperationException("Replacement lost its own cancellation");
+slot.Resume();
+slot.Release();
+Console.WriteLine("Slot reuse during cancellation passed");
+
 sealed class Clock : TimeProvider
 {
     long milliseconds;
