@@ -76,6 +76,9 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-rattle-read.py
   python -u evidence/check-refill.py
   python -u evidence/check-native-grant.py --outbound
+  src/rattle/bazel-bin/handler_checks --upload-upgrade
+  python -u -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks
+  python -u -m tests.server.upgrade.rattle.proof
   python -u evidence/check-rattle-borrow.py
   python -u evidence/check-native-grant.py --declaration
   python -u evidence/check-request-weak.py
