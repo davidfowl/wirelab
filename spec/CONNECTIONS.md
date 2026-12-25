@@ -178,6 +178,43 @@ What this does not solve:
 * **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
 
+### Where did the second go?
+
+The C# idle test fills 128 slots with clients that have finished a GET. It then gives a new client **less than one second** from starting its connection to reading the complete, correct response. This is our service target under [RFC 9112 §9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.4). One [run took 1.1 seconds](https://github.com/davidfowl/http11/issues/114). We had only the total time. We cannot recover where that run spent it.
+
+Suppose two clients in separate runs both finish connecting at tick 1, the server accepts at tick 7 and the complete reply arrives at tick 9. At tick 5 was the slot still occupied?
+
+| Event | Slot still held | Slot already free |
+|---|---:|---:|
+| Watcher sees a queued socket | 2 | 2 |
+| Watcher selects the old peer for retirement | 3 | 3 |
+| Old slot released | **6** | **4** |
+| Replacement accepted | 7 | 7 |
+
+[Lean](../lean/AdmissionTimeline.lean) proves that no rule using just the start, connect, accept and receipt timestamps and a budget can distinguish the two cases. The missing observation is **release of the slot that actually accepted the new peer**. In a batch of 16 retired sockets the first slot selected, the first slot released and the eventual owner can all differ.
+
+The [private test build](../tests/server/admission/probe.py) records the watcher poll, successful retirement decision, release, accept and response call on Linux. The [observer](../tests/library/admission_timeline.py) joins the client's source port to the server's accept, checks that the same slot released the retired peer, then orders events by monotonic nanoseconds. A positive poll is when the watcher saw a queued socket. The kernel might have queued it earlier. In the third run below, the server observed it at 16.6 ms but the client returned from connect at 39.5 ms.
+
+| Wait inserted | Queue observed | Retirement | Release | Accept | Server response returned | Client verified reply | Pending at 1 s |
+|---|---:|---:|---:|---:|---:|---:|---|
+| None | 32.6 | 204.3 | 228.8 | 230.4 | 234.5 | 242.1 | None |
+| Before retirement | 0.4 | 1299.8 | 1311.5 | 1311.9 | 1315.2 | 1318.7 | Retirement |
+| After release | 16.6 | 207.8 | 381.0 | 1630.8 | 1637.0 | 1654.0 | Accept |
+| Before client read | 83.3 | 132.9 | 215.8 | 223.2 | 237.3 | 1259.5 | Client receipt |
+
+Times are milliseconds from the start of connect in one Linux run. Each control adds 1,250 ms. Delaying the client alone missed the target despite a completed server write. A client can also receive a reply before the server logs the write continuation. Lean therefore uses the start of response handling as the last required server marker. `agreement` relates the first pending event to elapsed intervals for every ordered trace. A release at the deadline counts as completed. A final receipt at the deadline misses the strict target.
+
+Run from the repository root with .NET 11 and Lean installed. Choose a new output directory.
+
+```sh
+source env.sh
+python -m unittest tests.library.test_admission_timeline
+python -m tests.library.admission_timeline --keep ../scratch/admission
+python -m tests.library.admission_timeline --replay ../scratch/admission/*.json
+```
+
+The test stops on a real miss and retains the first trace. Replay checks the JSON against the sibling server log and instantiates the theorem on the integer timestamps. A successful replay certifies the interval calculation even when the target was missed. The clock source, placement of the probes, single queued client and socket identities are assumptions. Instrumentation changes scheduling. The ordinary [idle test](../tests/library/idle_slots.py) also records client timings on a miss and leaves the server unchanged. Its separate [busy-client EOF](https://github.com/davidfowl/http11/issues/115) needs a different trace.
+
 ## What if the client stops reading?
 
 A server can satisfy the idle-client test and still block every other client during a write. Consider a listener with two free slots. A pipelines a large GET followed by a small one. B needs a short response. A deliberately waits for B before taking more data.

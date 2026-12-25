@@ -2655,3 +2655,11 @@ The [new rule](../spec/CONNECTIONS.md#which-errors-can-a-proof-of-the-bound-miss
 The identity comes from the socket before any HTTP fields arrive. Blood needed a host service to supply it. The example grants the single POSIX call it uses. Behind a proxy the address can belong to the proxy, so the limit is off by default. We still need load measurements across many addresses and overlapping listener generations.
 
 An existing C# idle-slot check with the option disabled took 1.1 seconds against a one-second target. Three fresh runs on each side of the change passed. Subsequent full idle-slot runs on all three listeners also passed. We cannot tell where the first run spent that second. [#114](https://github.com/davidfowl/http11/issues/114) preserves the observation, comparison and missing measurements.
+
+## 250 · The first available slot may belong to somebody else
+
+One [C# admission](../spec/CONNECTIONS.md#where-did-the-second-go) took 1.1 seconds. The client had recorded only the total. In a later trace the watcher selected slot 1 first but the waiting client arrived on slot 4. Following the earliest retirement would have measured the wrong worker.
+
+We now match the port and slot and check the resulting interval in Lean. Moving a 1,250 ms pause from before retirement to after release changed the pending event at the deadline. Delaying the client alone produced a third result. An independent checkout of [fbabbae](https://github.com/davidfowl/http11/commit/fbabbae) reproduced all three. Changing the equality rule for release broke the agreement proof, while the two examples with distinct timestamps still passed.
+
+The reviewer noticed that a genuine miss would exit before the proof ran. We added replay and checked a forced miss through that path. The original delay remains unexplained. A later run passed the idle admission target but saw [EOF on an active client](https://github.com/davidfowl/http11/issues/115) in a separate check.
