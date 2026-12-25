@@ -40,6 +40,10 @@ pub struct Phase<'a, T = TcpStream> {
     reader: &'a mut BufReader<T>,
     budget: Budget,
     pub timed_out: bool,
+    // A first CR or invalid byte counts even if the line decoder never
+    // appends anything. An idle EOF, reset or timer does not start a request.
+    pub(super) saw_byte: bool,
+    pub(super) expired: bool,
     // The framing parser returns Option. Preserve a transport failure
     // separately so a reset cannot become a syntactic rejection.
     pub(super) read_error: Option<io::ErrorKind>,
@@ -50,7 +54,7 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), timed_out: false, read_error: None }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, read_error: None }
     }
 
     /// Wait for the first byte of a request. Only this wait counts as idle,
@@ -107,6 +111,7 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
         // CVE-2018-12122, evidence/CASES.md and lean/PhaseClock.lean.
         let left = self.budget.remaining();
         if left == 0 {
+            self.expired = true;
             self.timed_out = true;
             return Err(io::ErrorKind::TimedOut.into());
         }
@@ -117,9 +122,11 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
             }
         }
         let result = self.reader.fill_buf();
+        if let Ok(data) = &result { self.saw_byte |= !data.is_empty(); }
         // The OS can round socket timeouts up. A successful late refill
         // must not release bytes to the parser, even at exact equality.
         if self.budget.remaining() == 0 {
+            self.expired = true;
             self.timed_out = true;
             return Err(io::ErrorKind::TimedOut.into());
         }

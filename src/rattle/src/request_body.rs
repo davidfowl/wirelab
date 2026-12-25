@@ -25,7 +25,9 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
     pub fn is_complete(&self) -> bool { self.trailers.is_some() }
     pub fn trailers(&self) -> Option<&Fields> { self.trailers.as_ref() }
 
-    pub(super) fn timed_out(&self) -> bool { self.source.timed_out }
+    pub(super) fn read_failure(&self) -> Option<crate::ExchangeOutcome> {
+        self.source.read_failure(crate::ExchangeOutcome::BodyTimeout)
+    }
 
     pub(super) fn failure(&self) -> Option<&'static str> {
         if !self.failed { None }

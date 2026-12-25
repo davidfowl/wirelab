@@ -63,3 +63,34 @@ impl ServerMetrics {
 impl ExchangeObserver for ServerMetrics {
     fn ended(&self, outcome: ExchangeOutcome) { self.record(outcome); }
 }
+
+
+// Keep terminal reporting outside the parser and the handler. All exits,
+// including a failed write and a switch to another protocol, leave this
+// scope exactly once. A later request gets an independent record.
+pub(super) struct Exchange<'a> {
+    pub observer: Option<&'a dyn ExchangeObserver>,
+    pub worker: Option<&'a crate::shutdown::Worker<'a>>,
+    pub outcome: ExchangeOutcome,
+}
+
+impl Drop for Exchange<'_> {
+    fn drop(&mut self) {
+        if let Some(observer) = self.observer {
+            // A forced shutdown interrupts blocked reads and writes. During
+            // ordinary grace a completed handler can still finish normally.
+            let outcome = if self.worker.is_some_and(|slot| slot.cancelled()) {
+                ExchangeOutcome::Cancelled
+            } else { self.outcome };
+            observer.ended(outcome);
+        }
+    }
+}
+
+impl<T> crate::phase::Phase<'_, T> {
+    // A host timeout before our own deadline is a transport failure (#14).
+    pub(super) fn read_failure(&self, timeout: ExchangeOutcome) -> Option<ExchangeOutcome> {
+        if self.expired { Some(timeout) }
+        else { self.read_error.map(|_| ExchangeOutcome::TransportFailed) }
+    }
+}
