@@ -96,6 +96,41 @@ we checked both readers again in the new `hello` verdict
 (`23b1b115e16051d2f1fbf7443fe19e23d219bfc23e4177911e6c98c62631c7f1`).
 The negative control for this replay was the saved stale build above.
 
+## Does the listener use the checked read?
+
+The idle worker peeks before it reads a request line. A previous build
+checked the time after reading and still mishandled EOF. The caller assumed
+its next read would see the same result. A buffer retains successful bytes,
+but it does not remember a transport error. The caller could silently try a
+second read and dispatch another request.
+
+[The listener inspector](../verification/head_refill.py) starts at each
+outcome adapter callback and follows direct calls back to its worker.
+The buffered and streaming sessions in [8d14aa5](https://github.com/davidfowl/http11/tree/8d14aa5/src/rattle)
+both reached the same socket reader. The two request-line calls, including
+the optional read after one empty line, use the same phase. The inspector
+checks the compiled result guard between the idle wait and the line parser.
+A redirected reader, a different phase argument and a reversed result guard
+must each fail this structural check. An earlier native adapter
+(`4f8ad5d930509a34fff15e45c66e6ca5bb9675189017eb961b24f5d303376bb8`)
+failed because its caller ignored the result.
+
+The shared reader yielded eight paths and two distinct traces. Lean
+instantiated `Refill.publish_iff` for each mode. Reversing the post-read
+decision in the decoded instructions admitted a late publication. The
+successful-read theorem concerns the sampled deadline. The call-site
+matching is a separate check that trusts the compiler's observed calling
+convention. Neither proves all control flow, the operating system's timing,
+the peer's identity or how the caller handles every failed read. See the
+[scripted and native tests](../tests/library/README.md#why-did-the-next-get-have-no-reply).
+
+Run `python verification/head_refill.py` after building `:handler_checks`.
+Pass the current executable as the first argument and optionally
+`--previous PATH` for the earlier build. Keep each executable next to its
+matching `.verdict`. Our native run used previously built, unchanged
+dependencies. The new handler SHA-256 was
+`e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`.
+
 ## What still needs trust
 
 - **Translation.** Lean checks the generated model. We trust GNU `nm`, `objdump`, the restricted Python interpreter, the mapping from the matched arithmetic block to Lean and the Rattle contract translator. The code generator and optimizer have no general correctness proof here. A different build needs a fresh extraction.

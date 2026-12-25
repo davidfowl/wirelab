@@ -15,6 +15,7 @@ case "${1:-native}" in
   *) exit 2 ;;
 esac
 python evidence/check-rattle-startup.py
+python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh
@@ -79,6 +80,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-rattle-read.py
   python -u evidence/check-refill.py
+  python -u verification/head_refill.py
   python -u evidence/check-native-grant.py --outbound
   src/rattle/bazel-bin/handler_checks --upload-upgrade
   python -u -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks
@@ -246,6 +248,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.startup
   python -m unittest tests.library.test_rattle_startup
   python -u -m tests.library.rattle_startup
+  python -u -m tests.library.head_timeline
   python -u -m tests.library.consumers
   python -u -m tests.library.separation
   python -u -m tests.library.isolation

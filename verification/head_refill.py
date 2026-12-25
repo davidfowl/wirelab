@@ -56,9 +56,13 @@ def caller(table, bodies, name, callee):
                 for i, (_, op) in enumerate(code) if op == f"call {callee:x}"), name)
 
 
+def sites(table, body, name):
+    return [(i, int(op[5:], 16)) for i, (_, op) in enumerate(body)
+            if re.fullmatch("call [a-f0-9]+", op) and table[int(op[5:], 16)][1] == name]
+
+
 def site(table, body, name):
-    return one(((i, int(op[5:], 16)) for i, (_, op) in enumerate(body)
-                if re.fullmatch("call [a-f0-9]+", op) and table[int(op[5:], 16)][1] == name), name)
+    return one(sites(table, body, name), name)
 
 
 def instructions(body):
@@ -77,17 +81,28 @@ def same_phase(session, first, line):
         return f"{session[i][0]:x}"
 
     require(line == first + 16 and ops[first-4:first] == [
-        "cmp QWORD PTR [rsp+0x28],0x0", "je " + target(first+5),
-        "lea rdi,[rsp+0x2b8]", "mov rsi,QWORD PTR [rsp+0x28]"]
+        "cmp QWORD PTR [rsp+0x30],0x0", "je " + target(first+5),
+        "lea rdi,[rsp+0x1b8]", "mov rsi,QWORD PTR [rsp+0x30]"]
         and ops[first+1:line-3] == [
-            "mov r10,rax", "mov QWORD PTR [rsp+0x78],r10", "mov QWORD PTR [rsp+0x70],rdx",
-            "jmp " + target(first+6), "mov QWORD PTR [rsp+0x78],0x1ff",
-            "movzx r8d,BYTE PTR [rsp+0x78]", "cmp r8d,0xff", "jne " + target(line+30),
-            "mov r8,QWORD PTR [rsp+0x78]", "shr r8,0x8", "test r8b,r8b", "je " + target(line+4)]
+            "mov r10,rax", "mov QWORD PTR [rsp+0x80],r10", "mov QWORD PTR [rsp+0x78],rdx",
+            "jmp " + target(first+6), "mov QWORD PTR [rsp+0x80],0x1ff",
+            "movzx r8d,BYTE PTR [rsp+0x80]", "cmp r8d,0xff", "jne " + target(line+30),
+            "mov r8,QWORD PTR [rsp+0x80]", "shr r8,0x8", "test r8b,r8b", "je " + target(line+4)]
         and ops[line-1] == "mov edx,0x2002" and ops[line+30] == "mov ebx,0x2"
-        and ops[line+4:line+7] == ["movzx r8d,BYTE PTR [rsp+0x78]", "cmp r8d,0xff",
+        and ops[line+4:line+7] == ["movzx r8d,BYTE PTR [rsp+0x80]", "cmp r8d,0xff",
                                    "je " + target(line+21)] and ops[line+29] == "ret",
         "Unexpected session guard")
+
+
+def repeated_line(session, first, second):
+    # RFC 9112 §2.2. One empty request line permits one more read.
+    # The same reader, output buffer and byte limit must be used. Check
+    # the length branch too, so this cannot become an unconditional read.
+    ops = instructions(session)
+    require(second == first + 52 and ops[second-3:second+1] == ops[first-3:first+1]
+            and ops[second-6:second-3] == [
+                "mov r8,QWORD PTR [rsp+0x1b0]", "test r8,r8",
+                f"jne {session[second+3][0]:x}"], "Unexpected repeat after empty line")
 
 
 def socket_target(table, bodies, first, line):
@@ -140,9 +155,17 @@ def head_reader(table, bodies, mode, callback):
         "Missing empty connection reader")
     body = bodies[session]
     first_call, first = site(table, body, FIRST)
-    line_call, line = site(table, body, LINE)
+    calls = sites(table, body, LINE)
+    require(bool(calls), "Missing request line")
+    line_call, line = calls[0]
     require(first_call < line_call < dispatch, "Unrecognized request-head order")
     same_phase(body, first_call, line_call)
+    require(len(calls) == 2 and calls[1][0] < dispatch, "Expected two request-line reads")
+    second = calls[1][0]
+    repeated_line(body, line_call, second)
+    wrong = body.copy()
+    wrong[second-3] = (wrong[second-3][0], "lea rdi,[rsp+0x8]")
+    reject(repeated_line, "Unexpected repeat after empty line", wrong, line_call, second)
     reader = socket_target(table, bodies, first, line)
 
     wrong = body.copy()

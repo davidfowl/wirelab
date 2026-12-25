@@ -19,6 +19,8 @@ import time
 from tests.library import outcomes
 
 GET = outcomes.GET % b"/ok"
+PARTIAL = outcomes.POST % b"/ok" + outcomes.FIXED + b"\r\nab"
+BODY_CASES = ("body deadline", "early host timeout")
 BUDGET = outcomes.SHORT
 EARLY = BUDGET // 10
 DELAY = BUDGET + BUDGET // 2
@@ -26,6 +28,7 @@ INTERRUPT = BUDGET // 6
 INJECT = {
     "late return": f"read:delay_exit={DELAY}ms:when=1",
     "write failure": "sendmsg:error=EPIPE:when=1",
+    "early host timeout": "read:error=EAGAIN:when=2",
     "read failure": "read:error=EIO:when=2",
     "interrupted": f"read:error=EINTR:delay_exit={INTERRUPT}ms:when=2",
 }
@@ -84,7 +87,12 @@ def connection(directory, port):
             yield Event(at, "armed", sec * 1_000_000 + us)
         elif op == "read":
             if n < 0:
-                yield Event(at, info.split()[0])
+                # strace timestamps entry. Place errno at the estimated
+                # syscall exit. A deliberate exit delay is extra time.
+                elapsed = re.search(r"<([\d.]+)>$", info)
+                check(elapsed, f"missing syscall duration {line}")
+                end = at + int(Decimal(elapsed[1]) * 1_000_000)
+                yield Event(end, info.split()[0])
             else:
                 yield Event(at, "read" if n else "EOF", n)
         elif op == "sendmsg":
@@ -118,7 +126,7 @@ def drive(host, case):
             time.sleep(BUDGET / 2000)
         events.append(Event(now(), "sending"))
         try:
-            peer.sendall(GET)
+            peer.sendall(PARTIAL if case in BODY_CASES else GET)
             events.append(Event(now(), "sent"))
         except BrokenPipeError:
             events.append(Event(now(), "broken pipe"))
@@ -128,7 +136,9 @@ def drive(host, case):
             peer.shutdown(socket.SHUT_WR)
         elif case == "late return":
             host.expect("HeaderTimeout")
-        elif case == "write failure":
+        elif case == "body deadline":
+            host.expect("BodyTimeout")
+        elif case in ("early host timeout", "write failure"):
             host.expect("TransportFailed")
         check(peer.recv(1) == b"", f"{case} received unexpected response bytes")
         events.append(Event(now(), "client EOF"))
@@ -146,14 +156,22 @@ def verify(case, server, client):
         "late return": ["read", "HeaderTimeout"],
         "write failure": ["read", "EPIPE", "TransportFailed"],
         "read failure": [*success, "EIO"],
+        "body deadline": ["read", "armed", "EAGAIN", "BodyTimeout"],
+        "early host timeout": ["read", "armed", "EAGAIN", "TransportFailed"],
         "interrupted": [*success, "EINTR", "armed", *success, "EOF"],
     }
     check(names == ["accepted", "armed", *expected[case], "FIN"], f"{case} got {names}")
-    check(all(e.value == len(GET) for e in server if e.name == "read"), "expected a whole fixture GET")
+    request = PARTIAL if case in BODY_CASES else GET
+    check(all(e.value == len(request) for e in server if e.name == "read"), "expected one fixture write per read")
     start, armed, end = server[0], server[1], server[-1]
     send = next(e for e in client if e.name == "sending")
     limit = BUDGET * 1000
     check(all(a.us <= b.us for a, b in zip(server, server[1:])), "clock order changed")
+    if case in BODY_CASES:
+        armed = server[3]
+        report = server[5]
+        check((report.us - armed.us >= armed.value) == (case == "body deadline"),
+              f"unexpected time of {report.name} relative to body deadline")
     check(0 < armed.value <= limit, f"unexpected read timeout {armed.value}")
     if case == "early close":
         check(armed.value <= EARLY * 1000 and end.us - start.us < limit,
@@ -183,7 +201,9 @@ def run(binary, mode, case):
             command.extend(["-e", "inject=" + INJECT[case]])
         command.extend([binary, mode])
         idle_port = None
-        with outcomes.Server(command, header_ms=EARLY if case == "early close" else BUDGET) as host:
+        options = ({"body": True} if case in BODY_CASES else
+                   {"header_ms": EARLY if case == "early close" else BUDGET})
+        with outcomes.Server(command, **options) as host:
             if case == "prompt":
                 with host.connect() as idle:
                     idle_port = idle.getsockname()[1]
@@ -199,7 +219,10 @@ def run(binary, mode, case):
         origin = server[0].us
         timeline = sorted(server + client, key=lambda e: e.us)
         print(mode, case, " ".join(f"{e.name}@{(e.us-origin)/1000:.2f}" for e in timeline), flush=True)
-        return dict(mode=mode, case=case, port=port, events=[asdict(e) for e in timeline])
+        row = dict(mode=mode, case=case, port=port, events=[asdict(e) for e in timeline])
+        if idle_port is not None:
+            row.update(idle_port=idle_port, idle=[asdict(e) for e in idle])
+        return row
 
 
 def main():
@@ -213,7 +236,7 @@ def main():
     sha = hashlib.sha256(data).hexdigest()
     print("Native handler SHA-256", sha, flush=True)
     rows = [run(path, mode, case) for mode in ("--outcomes", "--outcomes-buffered")
-            for case in ("prompt", "early close", "late client", *INJECT)]
+            for case in ("prompt", "early close", "late client", "body deadline", *INJECT)]
     if args.json:
         args.json.write_text(json.dumps(dict(sha256=sha, runs=rows), indent=2) + "\n")
 

@@ -2607,3 +2607,11 @@ Fault injection also paid for itself in a small way. A hexadecimal branch in a C
 Sending the CVE cases to the public servers showed that the three did not agree on a status. A header or trailer section past 100 lines or 64 KiB got 431 from Blood, 400 from Rattle, and from C# 431 for a head and 400 for trailers. All three refused and closed, so nothing unsafe followed. The fixture test accepted either code, which is why it never showed.
 
 All three now send 431 for those four cases and 400 for one line past 8 KiB. The [fixture test](../tests/framing/section_checks.py) requires 431, and that stricter check at once found a fourth place, Rattle's protocol fixture, that the first fix had missed. The [public tests](../tests/library/framing_edges.py) pin each limit from both sides: 100 lines and 65,536 bytes are served, one more is refused.
+
+## 243 · When does an idle read end?
+
+A follow-up GET got no reply. We had no timestamps. A [late client and a premature close](../tests/library/README.md#why-did-the-next-get-have-no-reply) can both see EOF, but their traces order send and shutdown differently. A third case reads a timely GET and returns to the server after the deadline. The original observation cannot tell us which happened.
+
+While tracing the wait we found a separate Rattle bug. The idle check discarded the result of filling the buffer. Bytes stayed buffered, but EOF and errors disappeared. The parser tried a second read and could serve a GET after a terminal error. The listener now ends that exchange and retries only interruptions within the same deadline. The [native check](../evidence/REFILL.md#does-the-listener-use-the-checked-read) connects the successful read decision to the deadline theorem. Scripts test the error paths.
+
+The [production server comparison](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) also changed how we judge a deadline. A faster refusal can hide a lost upload. Compare the same required work and report which replies reached the client.
