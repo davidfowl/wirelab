@@ -309,9 +309,9 @@ def waiting(peers, seconds, expected):
         return ready[0]
 
 
-def recover(case, address, large, small, first, drains):
-    """Two occupied writers give up one slot at a time. No FIFO assumption."""
-    quiet_time = case["quietMs"] / 1000
+@contextmanager
+def pressure_queue(case, address, large, small, drains):
+    """Hold every slot and queue two replacements. Also used by the #103 timing probe."""
     with ExitStack() as owners:
         def connect():
             peer = owners.enter_context(socket.create_connection(address, TIMEOUT))
@@ -328,21 +328,28 @@ def recover(case, address, large, small, first, drains):
         stalled = []
         for drain in drains:
             stack = owners.enter_context(ExitStack())
-            stack.enter_context(paused(address, large, small, case["pairs"], drain=drain))
-            stalled.append(stack)
+            writer = stack.enter_context(paused(address, large, small, case["pairs"], drain=drain))
+            stalled.append((stack, writer))
         queued = {}
         for _ in stalled:
             peer, reader = connect()
             peer.sendall(fetch(b"/small"))
             queued[peer] = reader
+        yield live, stalled, queued
 
+
+def recover(case, address, large, small, first, drains):
+    """Two occupied writers give up one slot at a time. No FIFO assumption."""
+    quiet_time = case["quietMs"] / 1000
+    with pressure_queue(case, address, large, small, drains) as (live, stalled, queued):
         for index in (first, 1 - first):
             finish(live[0], small)
             hold(live[0])
             waiting(queued, quiet_time, 0)
             # On resume, close() completes and checks the entire pipeline.
             # Otherwise it closes the connection with unread response bytes.
-            stalled[index].close()
+            release, _ = stalled[index]
+            release.close()
             peer = waiting(queued, TIMEOUT, 1)
             reader = queued.pop(peer)
             fixed(reader, small)

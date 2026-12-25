@@ -2747,3 +2747,59 @@ The same pass settled the empty-label question from the nginx replay. A host nam
 Every server test binds a fixed port, so two agents on one machine could not both run the gates. One session held the ports while the others waited or edited without testing. A [small launcher](../tools/netns.py) now gives a command its own network namespace with only a loopback interface. Each agent's servers then listen on the same port numbers without seeing each other, and eight helpers ran gates at once.
 
 The limit that remains is the processor. Tests that measure time can fail on a loaded machine, so a failed timing test gets one rerun by itself before anyone calls it a bug.
+
+## 261 · Does a reply on connection 129 mean there are too many clients?
+
+Only if the first 128 were still using their slots. [#118](https://github.com/davidfowl/http11/issues/118) reported an extra reply or an unexpected EOF. We reproduced EOF on Blood. The test held only idle peers. Just when it expected silence, the [idle policy](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) allowed retirement. The 16,384 ceiling for C# had caused confusion too. Its default remains 128.
+
+The [new check](../tests/library#independent-connections) separates free slots, idle replacement and uploads waiting for one byte. Each 100 Continue proves an uploader reached HTTP processing. All three listeners served the waiting request after one uploader finished and preserved every other upload. A [temporary C# build](../tests/library/isolation_control.py) with 129 slots sent a complete extra reply. At 054d1ef, challenge118 reproduced that result in a separate checkout and passed three default-capacity trials. They pointed out that evicting an uploader would give the same extra reply. We now require every upload to finish and reuse its socket before crediting the control. The strengthened control passed.
+
+A quarter-second quiet period can miss delayed service. This checks an observable schedule. It cannot reconstruct the instant a worker claimed a slot or qualify busy-client progress under load.
+
+The server-only suite passed Blood and native Rattle. [C# shutdown](https://github.com/davidfowl/http11/issues/128) took 2,221.9 ms with a 2,000 ms allowance on the first run. All 24 shutdown schedules passed on the isolated C# repeat. The first miss remains open.
+
+## 262 · Which files belong in a reproducible build?
+
+An isolated copy of the Blood package compiled, but lint lost sight of its callers. Copying the package into a one-member workspace still reported nine unwired exports. Keeping the [listener checks](../tests/library/blood) as a second member cleared every warning without changing the library or suppressing lint.
+
+At bdd0c59, blood122 ran [all five build histories](../evidence/check-blood-order.py) with the same callers in fresh workspaces. All three lint runs passed. All five executables were 564,904 bytes with SHA-256 `7c9f3b70e3bc10064c85f4d10cc8a47c7ca5d1195f4b69a1e1e125ad4cc0c9de`. This records one toolchain and source revision. The earlier observations of different hashes still stand for those earlier builds.
+
+## 263 · A drained listener can have sent an incomplete stream
+
+[Six short runs](../bench/live) served 36 event streams. The mixed workload kept a stalled reader on an upgraded connection. A paired client waited for each duplex echo before sending another piece in C# and Blood. Rattle still needs [#83](https://github.com/davidfowl/http11/issues/83). All three hosts completed event streams with a final chunk during graceful stop. At 1154a12, challenge118 repeated all six runs from a separate checkout using the same executables.
+
+What happens if a client keeps reading? live85_probe checked for an event every 100 ms. All three hosts reached the absolute write deadline. We repeated this [longer schedule](../bench/live#the-failing-case) serially. The readers received 278, 282 and 289 complete events, then EOF without the last chunk. A new poll succeeded and each listener reported a clean drain. Each prior response was incomplete. [#127](https://github.com/davidfowl/http11/issues/127) tracks the distinction between a total lifetime limit and a stalled writer.
+
+The application builds used .NET SDK 11.0.101, Blood and the native Rattle compiler. We replayed the native compiler actions for the new entry point using cached dependencies and matched the published program to its verdict. This exercises those binaries. The event delivery schedule itself has no formal proof.
+
+## 264 · Can two replies identify two simultaneous owners?
+
+In the [Rattle pressure experiment](../spec/CONNECTIONS.md#were-two-rattle-connections-served-at-once), the first reader could already have lost its connection by the time the second reply arrived. The worker trace, keyed by the client port, shows when the slot actually changed hands. At c028e61 a second checkout replaying timing103's four native programs saw the old owner leave at 471.442 ms, then the new owner enter at 474.106 ms. It caught both changes to the program, a 14.112 ms retirement and a ninth simultaneous owner.
+
+The timing work explains a measurement. It does not fix [busy-client progress](https://github.com/davidfowl/http11/issues/4). The isolated public run still missed 25 of 328 replies. In a private replay one idle interval reached 191.716 ms, with the client paused for 243.610 ms after reading a reply. We know when the worker read a byte. We still cannot order every byte queued in the kernel against retirement. The thresholds are unchanged.
+
+## 265 · Was the listener late, or did we hear about it late?
+
+The [C# stop observer](../tests/server/shutdown) measures the host and the client on the same Linux clock. stop128 inserted a delay only after the listener had returned. We independently replayed that change at b81cd3b. The listener had returned by 1,140 ms but the observer got its report after 2,353 ms. The existing 2,000 ms check caught the deliberate delay.
+
+In seven pairs with and without a competing task on one CPU, one unaltered schedule missed at 2,230.5 ms. The adapter observed the interrupted write at 1,278.573 ms. The listener resumed after awaiting its slots at 2,184.836 ms. stop128 reviewed these observations. They bracket a 906.263 ms interval that can include work and scheduling. A slow report alone cannot explain this run.
+
+The next four pairs all passed. Their slowest stop ran without the competitor. [#128](https://github.com/davidfowl/http11/issues/128) stays open. Neither result attributes the original 2,221.9 ms miss or establishes a scheduling bound.
+
+## 266 · The documented command passed. The simpler command failed.
+
+We exercised both workloads with `--fill`. A final smoke test ran only the default one. Its argument check rejected `False` as an integer smaller than one, so the driver exited before launching any listener. The [option checks](../bench/live/test_options.py) now exercise both modes and reject invalid numeric settings. We reran both commands on all three hosts. All nine process runs passed, with 48 subscriptions receiving complete event streams on requested stop. The separate 33-second experiment still fails.
+
+## 267 · Every event arrived. Did the message finish?
+
+The [33-second experiment](../bench/live#the-failing-case) still fails at the default 30-second deadline. Resetting the clock on each event would hide the failure while allowing a regular producer to hold the slot indefinitely. Instead we gave the [examples](../examples/live) an explicit lifetime and a finite event option. Neither changes the library default.
+
+live127_review showed that the original reader at c9eb1cd could accept the wrong chunk delimiter. The [replacement](../bench/live/stream.py) checks the bytes across chunk boundaries. The reviewer repeated the short trials at de9c7ac and identified another case, a lone CR at the start of a size. We added that regression too.
+
+With 45 seconds, every host completed 316 events over more than 30 seconds, reused the connection while a second reader stalled and served a fresh client. An open subscription also ended cleanly on cooperative stop. The stalled response ended without a last chunk on cancellation. [Lean and the two-reader model by live127_tlc](../spec/LIVE-RESPONSES.md) separate the arithmetic, interleavings and remaining assumptions. The model caught both fabricated completion and premature reuse. We still need real-time evidence for other loads.
+
+## 268 · Keep the failure even if the trace fails
+
+writer97 ran [paired native shutdowns](../spec/SHUTDOWN.md) with and without a competing task. live127_tlc reviewed b648b18 and found the diagnostic could lose a failed writer observation if its trace was absent. The interval calculation could also select a later restart after a wall clock adjustment. The [four observer tests](../tests/server/shutdown/rattle_pairs_test.py) now exercise those cases.
+
+After 48 passing trials on the topic, we independently repeated one plain and one traced pair at c5ba6fb. The two reading clients completed both 16 MiB responses on each trial, with the slowest EOF at 147.4 ms. Both traced interruptions were within a millisecond of one second. The original 8,847,360-byte response has no corresponding trace. [#97](https://github.com/davidfowl/http11/issues/97) remains open.
