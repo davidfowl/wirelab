@@ -112,7 +112,7 @@ flowchart LR
 | Idle clients on a full listener | nginx [closes the longest idle](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1427), an eighth at a time. | Same idea in all three, and only once the listener is completely full. | Same. |
 | Deadlines | Each has a head timeout. Three Node.js CVEs came from a timeout that progress could renew. | One deadline per phase that progress cannot renew, with the arithmetic proved. | Same as the fixed versions. |
 | Clients that stall mid-request | Apache has a minimum data rate. | They hold a slot until the deadline. | **Behind**, [#77](https://github.com/davidfowl/http11/issues/77). |
-| HTTPS, HTTP/2, compression, access logs | Built in. | None. | **Behind.** Out of scope so far. |
+| HTTPS, HTTP/2, compression, access logs | Built in. | None. | **Behind.** HTTPS is out of scope by the owner's decision, with a proxy in front. The rest is out of scope so far. |
 | Years of real traffic | Decades. | None. | **Behind**, and no test replaces it. |
 
 We read the cited code at the pinned commits. We did not run those projects' tests for these rows. The statements about nginx's event loop and Kestrel's asynchronous design come from their documentation, not from code we read here.

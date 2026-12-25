@@ -20,6 +20,10 @@
 
 **Implementation comes before load testing.** We want the most secure and fastest server we can build from what the last 30 years have taught. So we first close the gaps we know about, using the reference servers and published CVEs. Tests under production traffic come after that, and nothing ships without them.
 
+**There are two outputs.** One is the servers. The other is the infrastructure around them: the [conformance kit](../conformance), the proofs and the models. That infrastructure should be better than what exists for HTTP/1.1 today and usable on any server, including the ones we study.
+
+**HTTPS is out of scope for now.** A proxy in front terminates TLS. The owner decided this on 25 December.
+
 **The deployment targets are still unset.** Before the [sustained run](https://github.com/davidfowl/http11/issues/9), record hardware, traffic mix, concurrency, duration, limits and pass thresholds. Until then, the numbers below describe experiments. Track open work in [#1](https://github.com/davidfowl/http11/issues/1). Closing an individual issue supplies evidence for a row. It cannot qualify a build by itself.
 
 ### What has passed so far?
