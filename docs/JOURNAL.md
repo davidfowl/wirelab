@@ -2921,3 +2921,9 @@ We reran TLC on [IdleBatch](../tla/IdleBatch.tla) and [IdleSlots](../tla/IdleSlo
 A nonblocking read can establish that the client already saw EOF. In the [ordinary server control](../tests/server/admission/before_send) it did, just before the next GET and only 30.196 ms after the client verified a 200. A read that would block says less. The runtime can suspend the client before it records the return, and the server can close during that gap.
 
 Our first 16 launches passed. Reviewer `measure` reproduced the control in a second checkout at 69d8072 and saw three EOFs in 16 more launches under shared load. One client ran without a probe. Both other reads would have blocked, one inside a 37.796 ms observation window. We kept [both](../tests/server/admission/before_send/results/reviewer150.jsonl) [failures](../tests/server/admission/before_send/results/reviewer150b.jsonl) of the workload and the 76 follow-ups they prevented. The reviewer also showed that replay accepted an error number on a pending read and confirmed that 33a184a rejects it. No timing limit changed. The worker decisions remain unknown and #4 stays open.
+
+## 284 · Can a complete GET arrive after cancellation?
+
+The worker cancelled its idle read. Before receive shutdown a [private probe](../tests/server/admission/cancel_window) saw all 37 bytes of the next GET. The client saw EOF and the waiter received its reply. With one byte waiting before selection the worker instead served both requests. The probe makes the ordering reproducible. It cannot attribute the ordinary losses in #150.
+
+TLC found this order in a one-slot model. Lean bounds arrival using the exact peek and shows why the remaining clocks alone cannot settle the order. In a second checkout reviewer `replay151` saw the complete GET 4.293 ms before the client recorded send completion. Replay now rejects premature slot release, an impossible read and missing waiter evidence. No server rule or timeout changed.
