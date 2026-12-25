@@ -2898,7 +2898,15 @@ The C# server built a UTF-16 list of trailer names, then encoded it into a respo
 
 In [two BenchmarkDotNet runs](../bench/dotnet/trailers) the 4 KiB case fell from 17,264 to 536 managed bytes per request, equal to the control with the same request headers. Timing for a single name changed direction. The remaining allocation includes constructing the request given to the handler.
 
-## 281 · Was EOF visible before the send?
+## 281 · What still allocates when the writer stops building strings?
+
+An offered trailer with a prepared handler response cost 536 managed bytes per request even when no trailers came back. Removing Connection and TE from the request brought that down to 384. The two field names accounted for 80 of the 152 bytes. We can reuse fixed names after exact ASCII comparisons. Values must retain their spelling and even opaque bytes. Unknown tokens still get their own lowercase string.
+
+[Lean](../lean/FieldValue.lean) now covers any list of known spellings. The [control](../evidence/check-buffered-line.py) checks the precise example that distinguishes an exact match from a prefix. A separate chunk-line test still expected a request with extensions to succeed. Both the original and new builds refused it. [The updated test](../tests/library/csharp/ChunkLineChecks.cs) keeps the full-width positive case and exercises the [different extension policies](../spec/FRAMING.md) in each direction.
+
+The [paired measurements](../bench/dotnet/field-names) changed our reading of the first two jobs. The chunked slowdown disappeared. Host-only GETs still took more CPU and elapsed time in five of eight default-tiering pairs. We saved 200 B on four common headers and nothing on the Host-only control. The remaining CPU question stays with [#5](https://github.com/davidfowl/http11/issues/5).
+
+## 282 · Was EOF visible before the send?
 
 A nonblocking read can establish that the client already saw EOF. In the [ordinary server control](../tests/server/admission/before_send) it did, just before the next GET and only 30.196 ms after the client verified a 200. A read that would block says less. The runtime can suspend the client before it records the return, and the server can close during that gap.
 

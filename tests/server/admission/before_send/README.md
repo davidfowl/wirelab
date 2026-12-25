@@ -44,3 +44,7 @@ Reviewer `measure` built the example in a second checkout at 69d8072. The contro
 All 16 waiters received replies. All three failed sends returned from sendall before the client observed EOF. Client 0 in the first shared plain run that failed paused 70.401 ms. There was no peek. Client 9 on separate CPUs paused 107.882 ms. Its nonblocking read would have blocked. The end of the observation window preceded the attempt by 521 ns. In the repeat, client 11 paused 88.993 ms including a 37.796 ms observation window. That read also would have blocked.
 
 The syscall occurs somewhere inside the observation window. A long window can include time after the kernel returned and before Python resumed. Neither the end timestamp nor a successful local write tells us whether the server had retired the socket. The summaries retain the last observation and both send timestamps on each miss. Both replays exit 1. The reviewer also got a green replay by adding a reset error number to a pending observation. The [regression](test_run.py) rejects this contradiction.
+
+## Repeat after the field-name change
+
+The [7331e8a repeat](results/7331e8a.jsonl) completed all 41,984 incumbent replies and eight waiter replies (974.241–1,094.197 ms). All 20,480 reads would have blocked. The independent idle-slot suite also passed, including a maximum measured client pause of 263.08 ms in its busy case. A compiler bootstrap shared this host. This repeat cannot attribute a performance change to the field reader or supersede the three earlier misses.

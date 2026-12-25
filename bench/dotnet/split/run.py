@@ -16,6 +16,8 @@ WARMUP, ACTUAL, INVOCATIONS = 4, 6, 512
 REQUESTS = INVOCATIONS * 64
 BUILDS = ("scalar", "span")
 MODES = ("default", "disabled")
+SPLIT_CASES = ("links", "split")
+FIELD_CASES = ("chunked", "host")
 
 
 def schedule(control=False):
@@ -41,7 +43,7 @@ def throttled():
     return int(fields["nr_throttled"])
 
 
-def launch(output, pair, mode, build):
+def launch(output, pair, mode, build, cases=SPLIT_CASES):
     directory = output / f"{pair}-{mode}-{build}"
     directory.mkdir()
     env = dict(os.environ, DOTNET_PROCESSOR_COUNT="2")
@@ -50,7 +52,7 @@ def launch(output, pair, mode, build):
     if mode == "disabled":
         env["DOTNET_TieredCompilation"] = "0"
     args = ["dotnet", str(Path(build) / DRIVER), "--inProcess",
-            "--filter", "*links*", "*split*", "--invocationCount", str(INVOCATIONS),
+            "--filter", *(f"*{case}*" for case in cases), "--invocationCount", str(INVOCATIONS),
             "--warmupCount", str(WARMUP), "--iterationCount", str(ACTUAL),
             "--outliers", "DontRemove", "--exporters", "json", "--artifacts", str(directory)]
     intervals = {}
@@ -81,12 +83,12 @@ def launch(output, pair, mode, build):
             raise ValueError(f"incomplete sample in {directory}")
         rows.append([pair, mode, build, name, b["Memory"]["BytesAllocatedPerOperation"],
                      ticks, os.sysconf("SC_CLK_TCK"), observed, stalls, *elapsed])
-    if sorted(r[3] for r in rows) != ["links", "split"]:
-        raise ValueError(f"missing or duplicate workloads in {directory}")
+    if tuple(r[3] for r in rows) != cases:
+        raise ValueError(f"missing, reordered or duplicate workloads in {directory}")
     return rows
 
 
-def main(output, control):
+def main(output, control, cases=SPLIT_CASES):
     if len(os.sched_getaffinity(0)) != 1:
         raise ValueError("pin the runner to one CPU")
     for name in (DRIVER, "Http11.dll"):
@@ -101,7 +103,7 @@ def main(output, control):
                     "observer_ns", "throttles", *(f"ns{i+1}" for i in range(ACTUAL))])
         for pair, mode, build in schedule(control):
             print(time.strftime("%H:%M:%S"), pair, mode, build, flush=True)
-            w.writerows(launch(output, pair, mode, build))
+            w.writerows(launch(output, pair, mode, build, cases))
             f.flush()
 
 
@@ -109,5 +111,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--control", action="store_true", help="one additional ABBA cycle per mode")
+    parser.add_argument("--fields", action="store_true", help="repeat the chunked and Host-only field benchmarks")
     args = parser.parse_args()
-    main(args.output, args.control)
+    main(args.output, args.control, FIELD_CASES if args.fields else SPLIT_CASES)

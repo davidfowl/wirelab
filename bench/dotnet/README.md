@@ -31,6 +31,10 @@ The [shared transport](../csharp/Exchange.cs) prepares request and expected resp
 | `absolute` | Absolute URI with a query |
 | `long-reply` | 4 KiB outgoing value |
 
+## Request field names
+
+[FieldNameBenchmarks](field-names) compares common names with extension names of equal length. It includes a Host-only control and a chunked upload. Run it separately with `--filter '*FieldNameBenchmarks*'`.
+
 ## Response trailers
 
 [TrailerBenchmarks](trailers) measures the declaration and suffix with one, repeated, distinct and long names. It also checks the cost of validating trailers when the client declines them. Use the filter `'*TrailerBenchmarks*'` to run these separately.

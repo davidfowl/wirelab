@@ -6,11 +6,10 @@ from pathlib import Path
 from statistics import median
 import sys
 
-from .run import ACTUAL, BUILDS, MODES, REQUESTS, schedule
+from .run import ACTUAL, BUILDS, FIELD_CASES, MODES, REQUESTS, SPLIT_CASES, schedule
 
 
-def samples(rows, control=False):
-    cases = ("links", "split")
+def samples(rows, control=False, cases=SPLIT_CASES):
     expected = [(pair, mode, build, case)
                 for pair, mode, build in schedule(control) for case in cases]
     observed = [(int(r["pair"]), r["tiering"], r["build"], r["case"]) for r in rows]
@@ -57,12 +56,13 @@ def compare(data, mode, case):
     return losses, losses >= 7 and all(p is not None and p > 5 for p in changes)
 
 
-def main(path, control):
+def main(path, control, fields=False):
     if path is None:
         path = Path(__file__).with_name("control.csv" if control else "runs.csv")
     with path.open(newline="") as source:
         rows = list(csv.DictReader(source))
-    data = samples(rows, control)
+    cases = FIELD_CASES if fields else SPLIT_CASES
+    data = samples(rows, control, cases)
     print("Bytes/op:", sorted({int(r["bytes"]) for r in rows}))
     print("Throttled periods:", sum(int(r["throttles"]) for r in rows))
     ratios = [int(r["observer_ns"]) / sum(float(r[f"ns{i+1}"]) for i in range(ACTUAL))
@@ -70,18 +70,21 @@ def main(path, control):
     print(f"Observer/BDN range: {min(ratios):.3f}–{max(ratios):.3f}")
     alert = False
     for mode in MODES:
-        for case in ("links", "split", "difference"):
+        for case in cases if fields else (*cases, "difference"):
             losses, repeated = compare(data, mode, case)
-            if case == "split":
-                print(f"{mode} split slower on both metrics: {losses}/{2 if control else 8}", file=sys.stderr)
+            if fields or case == "split":
+                print(f"{mode} {case} slower on both metrics: {losses}/{2 if control else 8}", file=sys.stderr)
                 alert |= repeated
     if alert:
-        raise SystemExit("Investigate repeated split slowdown before adopting the change")
+        raise SystemExit("Investigate repeated slowdown before adopting the change")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, nargs="?")
     parser.add_argument("--control", action="store_true", help="separate two-pair comparison")
+    parser.add_argument("--fields", action="store_true", help="check chunked and Host-only timings")
     args = parser.parse_args()
-    main(args.path, args.control)
+    if args.fields and not args.path:
+        parser.error("--fields requires the field measurement CSV")
+    main(args.path, args.control, args.fields)
