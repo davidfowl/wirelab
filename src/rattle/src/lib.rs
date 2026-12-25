@@ -43,6 +43,7 @@ mod line_table;
 use std::io::{self, BufReader, IoSlice, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
@@ -416,6 +417,30 @@ fn trailer_name(name: &str) -> bool {
 
 const MAX_WORKERS: usize = 1024;
 
+/// A decoded request-body limit shared by listeners and hosted transports.
+/// Clone the handle before passing it to each ServerOptions. Cloning keeps
+/// the same balance, including reservations held by an earlier listener.
+#[derive(Clone)]
+pub struct RequestBodyBudget {
+    shared: Arc<BodyBalance>,
+}
+
+struct BodyBalance {
+    capacity: usize,
+    available: AtomicUsize,
+}
+
+impl RequestBodyBudget {
+    pub fn new(capacity: usize) -> Self {
+        Self { shared: Arc::new(BodyBalance { capacity, available: AtomicUsize::new(capacity) }) }
+    }
+
+    pub fn capacity(&self) -> usize { self.shared.capacity }
+
+    /// A snapshot for diagnostics. Only the atomic reservation grants space.
+    pub fn available(&self) -> usize { self.shared.available.load(Ordering::Relaxed) }
+}
+
 pub struct ServerOptions {
     /// Maximum simultaneous connections. Each blocking worker owns one socket.
     pub workers: usize,
@@ -423,8 +448,10 @@ pub struct ServerOptions {
     pub accept_retry_delay: Duration,
     pub max_requests: usize,
     pub max_body_bytes: usize,
-    /// Listener-wide limit on reserved decoded request bytes.
+    /// Private limit per listener or ServerProtocol when body_budget is None.
     pub max_buffered_body_bytes: usize,
+    /// A shared limit replaces the private limit for buffered requests.
+    pub body_budget: Option<RequestBodyBudget>,
     /// Absolute budget for the start line and all header fields.
     pub header_timeout: Duration,
     /// Includes chunk framing and trailers. Starts after any 100 Continue.
@@ -449,6 +476,7 @@ impl Default for ServerOptions {
             max_requests: MAX_REQUESTS,
             max_body_bytes: message::MAX_BODY,
             max_buffered_body_bytes: 128 * 1024 * 1024,
+            body_budget: None,
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
@@ -470,11 +498,15 @@ impl ServerOptions {
             self.handoff_timeout,
             self.drain_timeout,
         ];
+        // Validate capacity, not the balance another server happens to
+        // leave free while this one starts.
+        let capacity = self.body_budget.as_ref()
+            .map_or(self.max_buffered_body_bytes, RequestBodyBudget::capacity);
         if !(1..=MAX_WORKERS).contains(&self.workers)
             || !(1..=MAX_REQUESTS).contains(&self.max_requests)
             || !self.valid_handoff()
             || self.max_body_bytes > message::MAX_BODY
-            || self.max_buffered_body_bytes < self.max_body_bytes
+            || capacity < self.max_body_bytes
             || durations.iter().any(|d| d.is_zero() || d.as_nanos() > u64::MAX as u128)
         {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid server options"));
@@ -500,7 +532,7 @@ impl Drop for Reservation<'_> {
 /// Shared connection policy and buffered request budget for a listener
 /// or an application supplying its own duplex transports.
 pub struct ServerProtocol {
-    available: AtomicUsize,
+    private_available: AtomicUsize,
     options: ServerOptions,
 }
 
@@ -561,8 +593,8 @@ impl Server {
 impl ServerProtocol {
     pub fn new(options: ServerOptions) -> io::Result<Self> {
         options.validate()?;
-        let available = AtomicUsize::new(options.max_buffered_body_bytes);
-        Ok(Self { options, available })
+        let private_available = AtomicUsize::new(options.max_buffered_body_bytes);
+        Ok(Self { options, private_available })
     }
 
     /// Consume one transport. The transport's Drop owns final teardown.
@@ -577,11 +609,17 @@ impl ServerProtocol {
     }
 
     fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
+        // Borrow the exact counter that Drop must refund. The private path
+        // needs no heap allocation and a shared handle is cloned only at setup.
+        let available = match &self.options.body_budget {
+            Some(budget) => &budget.shared.available,
+            None => &self.private_available,
+        };
         if bytes != 0 {
-            self.available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+            available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
                 |free| free.checked_sub(bytes)).ok()?;
         }
-        Some(Reservation { available: &self.available, bytes })
+        Some(Reservation { available, bytes })
     }
 
     fn reject(&self, socket: &mut dyn ServerTransport, status: &str) -> Option<()> {

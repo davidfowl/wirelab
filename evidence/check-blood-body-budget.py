@@ -1,4 +1,4 @@
-"""Break the shared Blood request body budget in six ways.
+"""Test six changes to the shared Blood request body budget and one to its probe.
 
 The schedules must pass on the unmodified library and reject every altered
 build with the message its change should cause."""
@@ -33,6 +33,9 @@ CHANGES = {
         "more bytes free than the budget holds"),
     "charge a streaming body": (SERVER, "let charge = if pull { 0 } else if", "let charge = if",
         "a streaming body left 1 bytes free"),
+    "report a constant zero peak": ("tests/library/blood/body_budget.blood",
+        "let most = app.most.load(std.sync.Ordering.SeqCst)", "let most: u64 = 0",
+        "load: handler peak 0 after one upload, expected 3"),
 }
 
 
@@ -54,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
     if error := schedules(copy):
         raise RuntimeError(error)
-    print("8 shared body budget checks passed")
+    print("9 shared body budget checks passed")
     for name, (file, old, new, message) in CHANGES.items():
         source = (copy / file).read_text()
         if source.count(old) != 1:

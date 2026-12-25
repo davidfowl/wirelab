@@ -2133,7 +2133,23 @@ Nothing had leaked. The runtime tells the allocator to keep freed blocks up to 3
 
 So the library now makes a large body too big to keep. Past 256 KiB it [reserves 34 MiB of address space](../spec/CONNECTIONS.md#does-returning-the-charge-return-the-memory), and only pages with data in them use memory. The same uploads end near 10 MiB. A 1 MiB upload costs about twice the CPU. [The check](../evidence/check-retained-body.py) removes the reservation and must see the memory stay.
 
-## 182 · Why did four clients never get an answer?
+## 182 · Can a busy handler report a peak of zero?
+
+We made the [Blood probe](../tests/library/blood/body_budget.blood) report zero bytes held by handlers. All eight [original checks](https://github.com/davidfowl/http11/blob/f6de157/tests/library/body_budget.py) passed. The load test rejected peaks above seven bytes, so zero always looked safe.
+
+The server reserves capacity before sending 100 Continue. A client can disappear before the handler sees a single byte. The [driver](../tests/library/body_budget.py) now starts with a fresh group, checks a zero peak, completes one three-byte upload and requires a peak of three. After 400 competing uploads the peak must be between three and seven. The [constant-zero control](../evidence/check-blood-body-budget.py) now fails after the first upload.
+
+A counter that stops increasing at three could still pass. To test that case we would need to hold two handlers open together and observe their combined bytes. [Issue #41](https://github.com/davidfowl/http11/issues/41) checks the probe. Process memory remains a separate measurement.
+
+## 183 · Can a shared budget be larger than a private one?
+
+Our first cross-listener check put two bytes on one server and asked another for three against a limit of four. A 503 showed that the servers could see each other’s reservations. It left a question open. Could the first listener still be imposing a second, private ceiling of four?
+
+We [gave the group seven bytes](../tests/library/body_budget.py). Two uploads on **one listener** each received 100 Continue for three bytes, with both bodies still pending. A hosted transport saw one byte left and refused an upload of two. A streaming handler consumed three bytes while that one byte remained free. Aborting both stalled uploads returned the balance to seven.
+
+In [Rattle](../src/rattle/README.md#sharing-a-buffered-request-budget), cloning the budget shares its counter. The reservation borrows the counter it must refund at the end of the exchange. The [altered library](../evidence/check-rattle-body-budget.py) still exposes the shared balance but reserves from each server’s private counter. The other listener sends 100 instead of 503. The contract checks alone allow this change. The live schedule supplies the missing observation.
+
+## 184 · Why did four clients never get an answer?
 
 We asked Blood for 258 workers and 254 clients were served. The other four connected and waited. Nothing failed, because the runtime simply has no thread to give the last workers.
 
