@@ -1,0 +1,64 @@
+namespace apps
+
+priv struct App {
+    board: std.sync.Mutex<Board>,
+    job: std.sync.Mutex<Job>,
+}
+
+priv fn header(mut res: wire.Response, name: str, value: str) {
+    let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    field.name.push_str(name)
+    field.value.push_str(value)
+    res.headers.push(move field)
+}
+
+priv fn method_not_allowed(mut res: wire.Response, methods: str) {
+    res.status = 405
+    header(mut res, "Allow", methods)
+}
+
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        let path = req.path.view_of()
+        if std.bytes.eq(path, b"/jobs") || std.bytes.eq(path, b"/jobs/events") {
+            jobs(app.job, req, mut res)
+        } else { res.status = 404 }
+    }
+
+    fn stream_request(_app: App, req: wire.Request) -> bool {
+        let path = req.path.view_of()
+        task_path(path) || (std.bytes.eq(req.method.view_of(), b"POST") && std.bytes.eq(path, b"/jobs"))
+    }
+
+    fn handle_stream(app: App, req: wire.Request, mut res: wire.Response, length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        if std.bytes.eq(req.path.view_of(), b"/jobs") {
+            upload(app.job, mut res, read)
+        } else {
+            tasks(app.board, req, mut res, length, read)
+        }
+    }
+
+    fn produce(app: App, _req: wire.Request, write: [u8] -> bool) -> bool {
+        events(app.job, write)
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let options = wire.ServerOptions { workers: 8, max_body_bytes: 1048576 }
+        let args = std.os.args()
+        if args.len() > 0 {
+            let .Some(port) = wire.port_number(args[0]) else { return 2 }
+            options.port = port
+        }
+        let app = App { board: std.sync.Mutex.new(Board {}), job: std.sync.Mutex.new(Job {}) }
+        defer {
+            let _ = std.sync.Mutex.into_inner(move app.board)
+            let job = std.sync.Mutex.into_inner(move app.job)
+            std.sync.Shared.release(move job.changed)
+        }
+        wire.listen(options, app)?
+        0
+    }
+}
