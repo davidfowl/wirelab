@@ -2803,3 +2803,11 @@ With 45 seconds, every host completed 316 events over more than 30 seconds, reus
 writer97 ran [paired native shutdowns](../spec/SHUTDOWN.md) with and without a competing task. live127_tlc reviewed b648b18 and found the diagnostic could lose a failed writer observation if its trace was absent. The interval calculation could also select a later restart after a wall clock adjustment. The [four observer tests](../tests/server/shutdown/rattle_pairs_test.py) now exercise those cases.
 
 After 48 passing trials on the topic, we independently repeated one plain and one traced pair at c5ba6fb. The two reading clients completed both 16 MiB responses on each trial, with the slowest EOF at 147.4 ms. Both traced interruptions were within a millisecond of one second. The original 8,847,360-byte response has no corresponding trace. [#97](https://github.com/davidfowl/http11/issues/97) remains open.
+
+## 269 · Can a correct response head hide chunk sizes in the content?
+
+A waiting client sends `a` and waits for its echo before sending `b`. At 44ac3dc, Blood removed the transfer coding from the response head for an HTTP/1.0 request. All three duplex writers still sent `1\r\na\r\n`. The client saw `1` as its first content byte. RFC 9112 §6.1 applies to the bytes of every write.
+
+The [duplex writer](../src/blood/duplex.blood) now takes its framing from the staged response tail, as ordinary streams already did. The [hosted checks](../tests/server/duplex/blood/run.py) and [listener check](../bench/blood/duplex/run.py) require exactly `ab` followed by EOF for that request. The HTTP/1.1 control also closes, but still needs two data chunks and the last chunk. Checking only for a close would miss the difference.
+
+At da72bff, root independently replayed both checks with the same binaries. The [Lean proof](../lean/BloodDuplex.lean) checks when a reply may finish. The wire tests distinguish the writer choices. [#129](https://github.com/davidfowl/http11/issues/129#issuecomment-8074246959) records the native runs, timing misses and pending cross-library comparison.
