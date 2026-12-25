@@ -2231,3 +2231,11 @@ We removed a clock check on a streaming path. The [earlier comparison](../bench/
 We [ran the buffered workload alone](../bench/csharp/request_cost/startup) and then interleaved it with 256-byte streaming reads. In isolation the candidate used 4.32 µs more CPU per request early and 2.32 µs less late. In each window only one of eight groups slowed down by more than both repeat gaps. We had set the threshold at six.
 
 Even in trials 21–32 the runtime reported over 3,000 method compilations per revision across the isolated buffered intervals. A fixed warmup count tells us how much work we did. It cannot tell us when compilation stopped. The slowdown did not repeat consistently and its cause remains unknown.
+
+## 195 · Which upload timed out?
+
+We deliberately made one request's body timer cancel the other uploads on the same server. Both deadline tests passed. Each had just one active reader, so the extra cancellation had no visible effect.
+
+We [staggered three uploads](../spec/READER-DEADLINES.md). The oldest ran out of time while the others could still finish. All four new schedules caught the altered C# build. Then we removed the independence rule from the TLA+ checks. The same mistake passed the remaining checks in 170 distinct states.
+
+Review turned up another clock we had to account for. If starting the third upload takes too long, the second could reach its own deadline during the interval we attribute to shutdown. The observer now rejects that run as inconclusive. Even a correct outcome tells us little when two clocks could explain it.

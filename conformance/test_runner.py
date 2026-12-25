@@ -312,6 +312,12 @@ class ObserverTests(unittest.TestCase):
                         self.assertFalse(failure["passed"])
                         runner.assert_not_called()
 
+    def test_reader_windows_must_be_distinct(self):
+        self.assertAlmostEqual(shutdown.check_reader_windows(1.2, .01, (2.4, 2.42, 3.6)), 3.0)
+        for bounds in ((2.4, 2.7, 3.6), (2.4, 2.42, 3.2), (1.2, 2.4, 3.6)):
+            with self.assertRaisesRegex(TimeoutError, "inconclusive"):
+                shutdown.check_reader_windows(1.2, .01, bounds)
+
     def test_survivors_cannot_disappear_silently(self):
         for position in (0, 1):
             left, right = socket.socketpair()

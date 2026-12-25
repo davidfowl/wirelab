@@ -190,8 +190,8 @@ def read_result(proc, sock, phase, failed):
         observe(proc, f"complete {count}")
 
 
-# Both younger readers have a full body budget when stop begins. The first
-# has already spent half of its own. All three share a single grace period.
+# The first reader spends half its budget before the next two start.
+# Each reader must still respect its own clock during the shared grace.
 STAGGERED = {
     "olderFixed": ("read", "trailers", "read"),
     "olderTrailers": ("trailers", "read", "trailers"),
@@ -200,21 +200,36 @@ READ_BUDGET_MS, READ_AGE_MS, READ_GRACE_MS = 2400, 1200, 1800
 EARLY_SLACK, LATE_SLACK = .05, .30  # observer tolerances in seconds
 
 
-def reader_barrier(proc, connect, active, kinds):
-    for kind in kinds:
+def reader_barrier(proc, connect, kinds):
+    def begin(kind):
         sock, reader = connect()
         sent = time.monotonic()
         pause(proc, sock, reader, kind)
-        active.append((sock, reader, kind))
-        if len(active) == 1:
-            # Bound the start of the body clock between send and the first
-            # successful read. The progress byte must not reset that clock.
-            observed = time.monotonic()
-            earliest = sent + READ_BUDGET_MS / 1000
-            latest = observed + READ_BUDGET_MS / 1000
-            check_grace([sock], proc.stdout, READ_AGE_MS / 1000, "aging oldest reader", sent, earliest)
-            sock.sendall(READS[kind][1])
-    return earliest, latest
+        return (sock, reader, kind), sent
+
+    old, middle, last = kinds
+    first, sent = begin(old)
+    # Bound the start of the body clock between send and the first
+    # successful read. The progress byte must not reset that clock.
+    earliest = sent + READ_BUDGET_MS / 1000
+    latest = time.monotonic() + READ_BUDGET_MS / 1000
+    check_grace([first[0]], proc.stdout, READ_AGE_MS / 1000, "aging oldest reader", sent, earliest)
+    first[0].sendall(READS[old][1])
+    second, younger_sent = begin(middle)
+    third, _ = begin(last)
+    # Reader 2 started before reader 3. A delay opening the last slot
+    # must not turn the test into another race against a body timeout.
+    bounds = earliest, latest, younger_sent + READ_BUDGET_MS / 1000
+    return (first, second, third), bounds
+
+
+def check_reader_windows(start, draining, bounds):
+    earliest, latest, younger = bounds
+    grace = start + READ_GRACE_MS / 1000
+    if (start >= earliest - EARLY_SLACK or latest + LATE_SLACK >= grace - EARLY_SLACK
+            or grace + draining + LATE_SLACK >= younger):
+        raise TimeoutError("inconclusive: reader setup consumed the deadline separation")
+    return grace
 
 
 def check_survivors(proc, peers, cutoff):
@@ -235,11 +250,8 @@ def check_survivors(proc, peers, cutoff):
 
 def staggered_result(proc, active, expire, start, draining, bounds):
     first, second, third = active
-    earliest, latest = bounds
-    grace = start + READ_GRACE_MS / 1000
-    if (latest + LATE_SLACK >= grace or start >= earliest - EARLY_SLACK
-            or draining >= LATE_SLACK):
-        raise TimeoutError("inconclusive: reader setup consumed the deadline separation")
+    grace = check_reader_windows(start, draining, bounds)
+    earliest, latest, _ = bounds
 
     def complete(peer):
         sock, reader, phase = peer
@@ -318,7 +330,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         active = []
         numbered = phase in ("writers", "mixed")
         if staggered:
-            bounds = reader_barrier(proc, connect, active, STAGGERED[phase])
+            active, bounds = reader_barrier(proc, connect, STAGGERED[phase])
         elif not numbered and phase not in ("empty", "full"):
             # A completed round trip distinguishes an idle slot from a TCP
             # connection waiting in the kernel backlog.

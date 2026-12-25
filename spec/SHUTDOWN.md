@@ -65,7 +65,7 @@ The public result describes **connection slots**. A normal drain can include an 
 |---|---|
 | [Lean](../lean/Shutdown.lean) | Over any finite post-stop history, an exchange remains live exactly when it started live, has no retirement and elapsed time is less than the original grace. A step that grants a new ID or renews time violates the adapter laws. |
 | [TLA+](../tla/Shutdown.tla) | One active exchange, one idle slot, one queued successor, two ticks and a new generation. Weak fairness applies to work as a whole. TLC visits 45 states and checks progress and deadlock. Late dispatch, a fabricated terminator, immediate abort, renewed grace, early restart and missing close each fail a separate property. Remove `NoSuccessor` and the late dispatch passes in 45 states. |
-| [Loopback](../conformance/shutdown.py) | Twenty schedules per public listener. Include completion and both timeout orders for application reads and trailer drains. Stop an empty listener, release or expire one of four active phases alongside two waiting slots, release or expire three paused producers together, then test three concurrent writes under three different reading schedules. Check response boundaries, the application counter, connection refusal and same-process restart on the same address. |
+| [Loopback](../conformance/shutdown.py) | 24 schedules per public listener, including [three readers with different time left](READER-DEADLINES.md). Include completion and both timeout orders for application reads and trailer drains. Stop an empty listener, release or expire one of four active phases alongside two waiting slots, release or expire three paused producers together, then test three concurrent writes under three different reading schedules. Check response boundaries, the application counter, connection refusal and same-process restart on the same address. |
 
 The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
 
@@ -106,7 +106,7 @@ The [independent check](../evidence/check-shutdown-action.py) translates the act
 
 ## What did the host retain?
 
-On Linux we sampled the adapter process before connecting, once three clients were paused and after the stopped report, before rebinding. All nineteen occupied schedules per adapter gave the same counts. Cells show socket descriptors followed by distinct sockets in parentheses.
+On Linux we sampled the adapter process before connecting, once three clients were paused and after the stopped report, before rebinding. The 19 occupied schedules per adapter in the original run gave the same counts. That run predates the four staggered reader schedules. Cells show socket descriptors followed by distinct sockets in parentheses.
 
 | Public listener | Ready | Paused | Stopped |
 |---|---:|---:|---:|
