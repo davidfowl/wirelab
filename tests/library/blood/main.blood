@@ -149,6 +149,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         if args.len() == 1 && args[0] == "--response-writes" { response_writes()?; return 0 }
+        if args.len() == 8 && args[0] == "--body-budget" {
+            let ports: Vec<u16> = []
+            for i in 2..8 {
+                let .Some(port) = wire.port_number(args[i]) else { return 2 }
+                ports.push(port)
+            }
+            return budget_probe(std.num.parse_u64(args[1]) ?? 0, ports.view_of())
+        }
         if args.len() == 1 && args[0] == "--late-reads" { late_reads()?; return 0 }
         if args.len() == 1 && args[0] == "--pipeline-write" { pipeline_writes()?; return 0 }
         if args.len() == 6 && args[0] == "--forward" {

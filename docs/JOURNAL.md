@@ -2109,7 +2109,15 @@ We [published the nine comparison trees](../comparison/sources) as optional Git 
 
 A deliberately changed Git link failed the offline pin check. Fetching all nine references left the same 923 project input hashes in the fresh and uninitialized trees. The [sparse helper](../evidence/clone-sources.sh) fetches a missing pin at depth one. Asking a partial clone whether an object exists had triggered a large automatic download before we even requested a checkout.
 
-## 179 · How many requests shared that connection?
+## 179 · Who owns the budget in Blood?
+
+C# takes a shared budget as an option. We wrote Blood the same way, with the options borrowing the budget. The pinned compiler refused to move options that hold a borrow, and every existing caller would have had to change.
+
+So we turned it around. The [budget starts the servers](../src/blood/README.md), with `budget.listen(options, app)` and two relatives for graceful stops and custom hosts. The old entry points make a budget of their own and call the new ones. The compiler still checks that a budget outlives its servers.
+
+[One driver](../tests/library/body_budget.py) runs the C# schedules over plain HTTP against six servers in one process. A Rattle probe can reuse it. Six altered builds each fail with the message we predicted.
+
+## 180 · How many requests shared that connection?
 
 The 20 extra bytes per request in [entry 176](#176--which-of-the-two-checks-matters-when-the-bytes-are-already-here) became 40 with one request and 2.5 with sixteen. [Four builds and one probe](../bench/csharp/request_cost/hosted) isolated 32 bytes for a private buffered budget and eight for a new field on an object we threw away. The hosted wire constructed default options before taking the caller’s settings. Skipping the unused object saved 152 managed bytes per connection.
 

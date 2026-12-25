@@ -125,6 +125,17 @@ The [handoff callback](server_handoff.blood) runs once after the switching head 
 
 For a custom host, create one `wire.ServerProtocol.new(move options)?` to share the upload budget. Call `server.serve_connection(move peer, app, { => true })?` for direct TCP writes. The protocol owns shutdown and close. A buffered Net provider must supply a real flush callback that returns false on failure. The [scripted provider](../../tests/library/blood/server_handoff.blood) records exactly when the owner receives control.
 
+Each listener and each protocol limits the request bytes it holds. To limit the whole process, create one budget and start the servers through it.
+
+```blood
+let budget = wire.RequestBodyBudget.new(134217728)
+budget.listen(options, app)?
+```
+
+`budget.listen_gracefully(...)` and `budget.protocol(move options)?` take the same arguments as `wire.listen_gracefully` and `wire.ServerProtocol.new`. The capacity replaces `max_buffered_body_bytes` and must be at least `max_body_bytes`. The compiler checks that the budget outlives its servers. [One busy server can use all of it](../../spec/CONNECTIONS.md#what-if-one-process-runs-several-listeners). `budget.available()` reports the free bytes.
+
+The pinned compiler refuses a function that serves connections and also forks itself to add workers. Fork a separate function for each worker, as the [test hosts](../../tests/library/blood/body_budget.blood) do.
+
 ## Stopping the listener
 
 Create one `wire.Shutdown.new()` per generation. With `std.tasks.PoolTasks` installed, run the listener in a scoped task. The host can then wait for a signal and request a drain.

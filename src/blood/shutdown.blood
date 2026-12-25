@@ -134,10 +134,16 @@ priv fn Acceptor.release(move listener: Acceptor) needs { std.sys.Net } {
 /// One absolute grace interval covers all outstanding transactions. Application
 /// waits must cooperate with task cancellation. See spec/SHUTDOWN.md.
 pub fn listen_gracefully<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
+    budget.listen_gracefully(options, app, control, grace_ms)?
+}
+
+/// Like wire.listen_gracefully, but charge request bodies to this budget.
+pub fn RequestBodyBudget.listen_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     if !control.once.try_acquire(1) { fail std.sys.io_of(std.os.EINVAL, "") }
     errdefer { control.failed.notify_all(); control.bound.notify_all(); control.draining.notify_all() }
     if grace_ms == 0 || grace_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
-    let fd = bind_listener(options)?
+    let fd = bind_listener(options, budget.capacity)?
     std.sys.Net.set_nonblocking(fd, true) catch {
         std.sys.IoError { kind, path } => {
             std.sys.Net.close(move fd) ?? ()
@@ -150,11 +156,10 @@ pub fn listen_gracefully<H: ?Discard + Handler + std.Shareable>(options: ServerO
     }
     let listener = Acceptor { socket: std.sync.Mutex.new<Option<std.os.Fd>>(.Some(move fd)), slots: move slots }
     defer { listener.release() }
-    let budget = std.sync.Semaphore.new(options.max_buffered_body_bytes)
     scope {
         let token = std.tasks.scope_token()
         let serving = fork {
-            controlled_workers(listener, options, app, control, budget, 0, options.workers.to_u64())
+            controlled_workers(listener, options, app, control, budget.free, 0, options.workers.to_u64())
             control.done.notify_all()
         }
         control.bound.notify_all()
