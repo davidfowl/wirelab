@@ -2927,3 +2927,9 @@ Our first 16 launches passed. Reviewer `measure` reproduced the control in a sec
 The worker cancelled its idle read. Before receive shutdown a [private probe](../tests/server/admission/cancel_window) saw all 37 bytes of the next GET. The client saw EOF and the waiter received its reply. With one byte waiting before selection the worker instead served both requests. The probe makes the ordering reproducible. It cannot attribute the ordinary losses in #150.
 
 TLC found this order in a one-slot model. Lean bounds arrival using the exact peek and shows why the remaining clocks alone cannot settle the order. In a second checkout reviewer `replay151` saw the complete GET 4.293 ms before the client recorded send completion. Replay now rejects premature slot release, an impossible read and missing waiter evidence. No server rule or timeout changed.
+
+## 285 · Does the Host-only slowdown repeat on a socket?
+
+The [loopback comparison](../bench/dotnet/host-loopback) kept the Store application identical while changing the library DLL. With default tiering, CPU and elapsed time both rose in three of eight pairs. Reviewer `replay151` rebuilt the same application hashes in a separate checkout and saw four joint losses. The repeat crossed both 5% magnitude limits but missed the seven-pair threshold. Neither capture establishes parity. The host was also building the Rattle compiler.
+
+We retained both captures, including all 262,144 measured requests. The reporter checks binary hashes, launch order, counter consistency and timing bounds. Comparing the two medians of p99 latency gave a different direction from the median of paired changes. Keep the pairing visible and repeat on a quiet host under #5.
