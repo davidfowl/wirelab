@@ -2,6 +2,8 @@
 
 **Yes, even when the worker followed the idle policy.** A GET sent after the worker observed cancellation can reach the socket before the worker calls receive shutdown. That worker has already left the HTTP read path. The original client sees EOF and the waiter receives its reply. This is a controlled example for [#151](https://github.com/davidfowl/http11/issues/151). It cannot identify what happened in the ordinary [#150 runs](https://github.com/davidfowl/http11/issues/150).
 
+Since [#157](../recheck), the C# worker checks the receive queue once after idle cancellation. This experiment still holds the worker **after its final empty sample**, just before receive shutdown. In fresh traces `read_cancel` marks that branch. The original captures predate the extra check. Run [the complementary schedule](../recheck) to send a GET before the worker samples the queue.
+
 ## Three orders on the same code
 
 The [driver](run.py) compiles a private copy of the C# example with one slot. Each case starts a new process. One client verifies a reply and a second client queues. The local [idle policy](../../../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) still requires 100 whole ticks and a waiting peer. RFC 9112 §9.5 permits idle closure.
