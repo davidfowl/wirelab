@@ -66,6 +66,11 @@ theorem early :
 theorem coarse :
     100 / 1000 = 0 ∧ millis 9 100 = 90 ∧ millis 10 100 = 100 := by decide
 
+-- At 1001 Hz a poll can fall between ticks. Whole milliseconds
+-- represented by the sample can lag the timer's nominal firing time.
+theorem between :
+    millis 100 1001 = 99 ∧ millis 200 1001 = 199 := by decide
+
 -- At nanosecond resolution the strict lower bound is attained to one tick.
 theorem tight :
     millis 999999 1000000000 + 100 = millis 100000000 1000000000 ∧
@@ -78,5 +83,6 @@ theorem tight :
 #print axioms elapsed
 #print axioms early
 #print axioms coarse
+#print axioms between
 #print axioms tight
 end IdleClock

@@ -38,15 +38,20 @@ python -m tests.server.admission.busy_gap.control --keep "$(mktemp -d)/capture"
 ```
 
 [The listener replay](schedule.py) substitutes a scripted socket and a
-manual timer. Two builds run the [same 14 schedules](Schedule.cs.in). Only
+manual timer. Two builds run the [same 15 schedules](Schedule.cs.in). Only
 the first restores IdleSlots.cs from 9f07f5f and expects the original failures.
 
 | Input with a single slot | Previous behavior | Corrected behavior |
 | --- | --- | --- |
 | 100 Hz | Division by zero before reading | Read and serve, retire at the eligible poll |
+| 1,001 Hz, mark at zero | Retired at the first poll | Stamp 99 at first poll, 199 at second |
 | 1,500 Hz, reply at 2 or 30 ms | Retired after 98 or 70 ms | Retain at 100 ms, retire at 200 ms |
 | 1,000 Hz, origin −500 | Waiter still queued at 200 ms | Waiter served at 100 ms |
 | No queued peer at the first eligible poll | Retain | Retain |
+
+A third build clamps a negative scan cutoff to zero. All 14 original
+schedules accepted it. The 1,001 Hz schedule rejects it at the first poll
+because it incorrectly admits a reader stamped zero for retirement.
 
 Other controls include 10 MHz and 1 GHz, a large positive origin and
 eligibility at exactly 100 ms. Every corrected run checks the original
