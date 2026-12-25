@@ -2164,3 +2164,17 @@ We were testing whether a load test could catch a leak, so we made the C# librar
 A slot handled broken sockets and deadlines. Any other error ended the slot itself. The rest kept serving, and nothing reported the loss until shutdown. The unaltered library did the same. With a small heap and eight slots, two bursts of eight uploads took the whole server down.
 
 Now an error costs [only its own connection](../src/csharp/Http11/README.md#what-if-the-server-itself-fails-on-a-connection), and the host can ask to hear about it. [The check](../evidence/check-slot-loss.py) runs more connections out of memory than there are slots, then requires every slot to answer.
+
+## 186 · Can a balanced counter give the bytes back too soon?
+
+Give a handler three bytes out of four. Cancel the exchange while the handler is still reading them. The counter allows a refund of three and the arithmetic still balances. A second upload can now take bytes that the first handler still needs.
+
+[Lean](../lean/BodyBudget.lean) checks two different questions. Does the counter conserve bytes? When may an exchange issue its one refund? The [second proof](../spec/CONNECTIONS.md#what-if-the-handler-outlives-its-deadline) rejects both an early refund and a lost one. The first survives both changes. The second assumes serial dispatch and observation of the original task's completion. The [18 C# checks](../tests/library/csharp/BodyBudgetChecks.cs) exercise those assumptions, including a producer that outlives a cancelled wait and a final write that outlives the producer.
+
+One pending task per connection was enough. Dropping the handler wrapper saved 120 managed bytes and replacing the heap charge saved another 32 per nonempty buffered request in the [inline comparison](../bench/csharp/request_cost/hosted/README.md#what-does-the-handler-wrapper-cost). A clean rerun reproduced all 720 rows. This is separate from the earlier 152 bytes saved per connection. We have no allocation result here for suspended tasks.
+
+## 187 · What if the next handler never runs?
+
+At [66fa798](https://github.com/davidfowl/http11/commit/66fa798) we removed the C# check after a response write. A cancelled HEAD reached the next handler. By [791fba7](https://github.com/davidfowl/http11/commit/791fba7) a separate cancellation check before dispatch hid the difference. Both builds passed all 32 tests.
+
+We kept the preloaded successor and [checked the exchange outcome too](../evidence/check-response-deadline.py). The altered server reported the cancelled HEAD as completed. The correct one reported cancellation. A test about the first response had been relying on what happened to the second request.
