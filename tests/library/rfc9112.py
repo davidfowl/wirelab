@@ -179,6 +179,9 @@ CASES = [
     ("9112 §7.1", "a chunk size with 0x in front", post(b"Transfer-Encoding: chunked\r\n", b"0x5\r\n01234\r\n0\r\n\r\n"), BAD),
     ("9112 §7.1", "an empty chunk size line", post(b"Transfer-Encoding: chunked\r\n", b"\r\n01234\r\n0\r\n\r\n"), BAD),
 
+    # RFC 9112 §7.2. gzip and the other compression codings have no parameters.
+    ("9112 §7.2", "a parameter on gzip before chunked", post(b"Transfer-Encoding: gzip;q=1, chunked\r\n", CHUNKS), [(501, None)]),
+
     # RFC 9110 §5.3. Nothing is applied before the whole head has arrived.
     ("9110 §5.3", "no reply before the empty line", [b"GET / HTTP/1.1\r\nHost: x\r\n", QUIET, b"\r\n" + NEXT], SERVED),
     ("9110 §5.3", "no reply before the last LF", [b"GET / HTTP/1.1\r\nHost: x\r\n\r", QUIET, b"\n" + NEXT], SERVED),
@@ -203,6 +206,9 @@ CASES = [
     ("9110 §7.6.1", "close on a second Connection line", get(b"Connection: x\r\nConnection: close\r\n"), ALONE),
     ("9110 §7.6.1", "close with a tab and no space", get(b"Connection:\tx,close\r\n"), ALONE),
     ("9110 §5.6.1", "close between empty list elements", get(b"Connection: , close ,\r\n"), ALONE),
+    # A reasonable number of empty elements is ignored. Ours is 16 for a field name.
+    ("9110 §5.6.1", "close after 16 empty list elements", get(b"Connection: " + b"," * 16 + b"close\r\n"), ALONE),
+    ("9110 §5.6.1", "close after 17 empty list elements", get(b"Connection: " + b"," * 17 + b"close\r\n"), BAD),
     ("9110 §7.6.1", "an option that only starts with close", get(b"Connection: closed\r\n"), SERVED),
     ("9110 §7.6.1", "an option that only ends with close", get(b"Connection: xclose\r\n"), SERVED),
     ("9112 §9.6", "close on a request that gets a 404", get(b"Connection: close\r\n", target=b"/missing"), [(404, MISSING)]),
@@ -309,6 +315,12 @@ def rule_field_lines(reply):
         assert not re.search(rb"[\x00-\x08\x0a-\x1f\x7f]", value), f"control byte in field line {item!r}"
 
 
+def rule_no_repeats(reply):
+    """RFC 9110 §5.3. No field name twice. None of these replies has a list to spread over lines."""
+    names = [item.partition(b":")[0].lower() for item in reply.lines]
+    assert len(set(names)) == len(names), f"repeated field in {names!r}"
+
+
 def rule_one_framing(reply):
     """RFC 9112 §6.2 and §6.3. Never a length beside a transfer coding, and no repeated length."""
     lengths, codings = reply.values(b"content-length"), reply.values(b"transfer-encoding")
@@ -349,7 +361,7 @@ def rule_close(finals, steps):
 
 
 RULES = {rule.__name__[5:].replace("_", " "): rule for rule in
-         (rule_status_line, rule_field_lines, rule_one_framing, rule_interim, rule_date, rule_length)}
+         (rule_status_line, rule_field_lines, rule_no_repeats, rule_one_framing, rule_interim, rule_date, rule_length)}
 # Checked once on each whole exchange.
 ENDINGS = {"close announced": rule_close}
 
@@ -358,9 +370,10 @@ NOW = formatdate(usegmt=True).encode("ascii")
 OK_HEAD = b"HTTP/1.1 200 OK\r\nDate: " + NOW + b"\r\nContent-Length: 0\r\n\r\n"
 BROKEN = {
     "status line": [OK_HEAD.replace(b"HTTP/1.1 200 OK", b"HTTP/1.1 200"), OK_HEAD.replace(b"HTTP/1.1", b"HTTP/1.0"),
-                    OK_HEAD.replace(b"200 OK", b"200  OK").replace(b"200  OK", b"20 OK")],
+                    OK_HEAD.replace(b"200 OK", b"20 OK")],
     "field lines": [OK_HEAD.replace(b"Content-Length:", b"Content-Length :"), OK_HEAD.replace(b"Content-Length: 0", b"X-A: a\rb\r\nContent-Length: 0"),
                     OK_HEAD.replace(b"Content-Length: 0", b"X-A: a\r\n b\r\nContent-Length: 0")],
+    "no repeats": [OK_HEAD.replace(b"Content-Length: 0", b"X-A: 1\r\nx-a: 2\r\nContent-Length: 0")],
     "one framing": [OK_HEAD.replace(b"Content-Length: 0", b"Content-Length: 0\r\nTransfer-Encoding: chunked"),
                     OK_HEAD.replace(b"Content-Length: 0", b"Content-Length: 0\r\nContent-Length: 0")],
     "interim": [b"HTTP/1.1 100 Continue\r\nContent-Length: 0\r\n\r\n" + OK_HEAD, OK_HEAD.replace(b"200 OK", b"204 No Content")],
