@@ -319,7 +319,9 @@ def check_call_sites(binary, table):
             "objdump", "-d", "-Mintel", "--no-show-raw-insn", "--start-address=" + hex(pc),
             "--stop-address=" + hex(pc + size), binary], text=True)
         calls = [int(a, 16) for a in re.findall(r"\bcall\s+([0-9a-f]+)\s+<", listing)]
-        targets.extend(a for a in calls if a in readers)
+        found = [a for a in calls if a in readers]
+        require(len(found) == 1, "Expected one reader call per RequestBody::step")
+        targets.extend(found)
     require(len(targets) == 2 and set(targets) == readers, "Expected both RequestBody call sites")
 
 
@@ -364,7 +366,7 @@ def controls(binary):
 
     wrong_limit = helper.copy()
     compare = wrong_limit.index(("jb", 28))
-    wrong_limit[compare] = ("jbe", 28)
+    wrong_limit[compare] = ("ja", 28)
     reject(lambda: clock(wrong_limit), "deadline arithmetic")
 
     # Deliberately pass a different address on the second call.
