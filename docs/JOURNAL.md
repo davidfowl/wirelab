@@ -2513,3 +2513,9 @@ We gave the C# simulation [more actors](../tests/library/csharp/ScheduleChecks.c
 Then we removed the handler's time limit, and all 5,000 schedules still passed. The body limit and the handler limit were both 30 seconds. The timer set for the body was still running and cut the handler off at the same moment. We gave the four limits four different values and required each cut to land exactly on its own limit. That build now fails at seed 5: a handler cancelled after 15 seconds, not 40. Removing the write limit fails the same way.
 
 A server that never hangs is a weaker claim than a server whose every deadline is its own. The first can be true by accident.
+
+## 230 · Which server passed each CVE test?
+
+The CVE table named one test per record but not which server it ran on. A [new script](../evidence/cve_matrix.py) runs every test once per server, one at a time, and writes [one table](../evidence/CVE-MATRIX.md) with a column for C#, Blood and Rattle. All 52 runs passed at ff7ffa4. Of 72 cells, 15 passed with a public library test as well, 33 passed on the fixture only, none failed and 24 do not apply. Those 24 are client or proxy records, one record that exists only as a model, and two with no rule yet. The Rattle programs were not rebuilt. They came from another checkout whose Rattle source was the same.
+
+So 11 of the 24 records have no test against the public servers. They cover ranges, drains, Transfer-Encoding lists, folded lines, trailers and line endings. [#102](https://github.com/davidfowl/http11/issues/102) lists them. We did not run the conformance suite, so some of that input may already reach the public servers under another name. `verify.sh` now fails when the table and the test map disagree. It does not rerun the tests.
