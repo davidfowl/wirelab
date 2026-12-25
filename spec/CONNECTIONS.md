@@ -156,7 +156,7 @@ These reservations apply to buffered handlers. The [streaming handlers](REQUEST-
 
 A limit per listener is not a limit for the process. Two listeners with the 128 MiB default can reserve 256 MiB, and a host that serves each connection separately gets a new limit every time. A server may therefore accept a budget created by its host. The rule above is unchanged. `held` is now the sum over every server given that budget, so a charge on one listener can cause a 503 on another.
 
-Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C# and Blood implement this. [Rattle](https://github.com/davidfowl/http11/issues/30) still counts per `Server`.
+Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C#, Blood and [native Rattle](../src/rattle/README.md#sharing-a-buffered-request-budget) support host-supplied budgets. The [shared driver](../tests/library/body_budget.py) checks the same capacity across listeners and hosted transports in Blood and Rattle.
 
 ### Does returning the charge return the memory?
 
