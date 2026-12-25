@@ -1,20 +1,28 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 
 sealed partial class Wire {
     public static string SelectAuthority(string? target, string host) => target ?? host;
-    static bool Component(ReadOnlySpan<char> text, bool path) {
-        for (int i=0;i<text.Length;i++) {
-            char c=text[i];
-            if (c=='%') {
-                if (text.Length-i<3 || !char.IsAsciiHexDigit(text[i+1]) || !char.IsAsciiHexDigit(text[i+2])) return false;
-                i+=2;
-            } else if (!char.IsAsciiLetterOrDigit(c) && !"-._~!$&'()*+;=".Contains(c)
-                       && !(path && ",:@/?".Contains(c))) return false;
+    // RFC 3986 §§2.1, 3.2.2, 3.3 and 3.4. Skip ordinary runs in a
+    // component. Percent escapes still consume exactly two hex digits.
+    const string HostAlphabet = AlphaNumeric + "-._~!$&'()*+;=";
+    static readonly SearchValues<char> HostChars = SearchValues.Create(HostAlphabet);
+    static readonly SearchValues<char> PathChars = SearchValues.Create(HostAlphabet + ",:@/?");
+
+    static bool Component(ReadOnlySpan<char> text, bool path)
+    {
+        var allowed = path ? PathChars : HostChars;
+        while (true)
+        {
+            int i = text.IndexOfAnyExcept(allowed);
+            if (i < 0) return true;
+            if (text[i] != '%' || text.Length - i < 3 ||
+                !char.IsAsciiHexDigit(text[i + 1]) || !char.IsAsciiHexDigit(text[i + 2])) return false;
+            text = text[(i + 3)..];
         }
-        return true;
     }
 
     static bool Literal(ReadOnlySpan<char> text) {
@@ -72,8 +80,8 @@ sealed partial class Wire {
             int start=raw.StartsWith("http://",StringComparison.OrdinalIgnoreCase)?7:
                       raw.StartsWith("https://",StringComparison.OrdinalIgnoreCase)?8:0;
             if (start==0) throw new InvalidDataException();
-            int end=raw.IndexOfAny(['/','?'],start);
-            if (end<0) end=raw.Length;
+            int separator = raw.AsSpan(start).IndexOfAny('/', '?');
+            int end = separator < 0 ? raw.Length : start + separator;
             authority=raw[start..end];
             if (!Host(authority)) throw new InvalidDataException();
             raw=raw[end..];

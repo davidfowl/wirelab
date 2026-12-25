@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -344,14 +345,23 @@ sealed partial class Wire
         "upgrade", "date", "keep-alive", "te", "proxy-connection"
     };
 
+    // Outgoing text is HTAB or visible ASCII including space. Incoming
+    // values have different octet rules and deliberately bypass this set.
+    static readonly SearchValues<char> FieldText = CreateFieldText();
+
+    static SearchValues<char> CreateFieldText()
+    {
+        Span<char> allowed = stackalloc char['~' - ' ' + 2];
+        allowed[0] = '\t';
+        for (char c = ' '; c <= '~'; c++) allowed[1 + c - ' '] = c;
+        return SearchValues.Create(allowed);
+    }
+
     static void ValidateField(string name, string value)
     {
-        if (name is null || value is null || !FieldFits(name.Length, value.Length))
+        if (name is null || value is null || !FieldFits(name.Length, value.Length) ||
+            name.AsSpan().ContainsAnyExcept(TokenChars) || value.AsSpan().ContainsAnyExcept(FieldText))
             throw new InvalidDataException();
-        foreach (char c in name)
-            if (!Token(c)) throw new InvalidDataException();
-        foreach (char c in value)
-            if (c != '\t' && (c < ' ' || c > '~')) throw new InvalidDataException();
     }
 
     // RFC 9110 §§5.3, 6.6.2. The byte-level declaration proof depends

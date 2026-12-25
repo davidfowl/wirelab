@@ -26,16 +26,18 @@ static class BufferedLine
     static void Check(Type wire, byte[] line, int cut, int cap, bool accepted)
     {
         using var stream = new Cut([..line, 13, 10, 90, 13, 10], cut);
-        using var reader = (IDisposable)Activator.CreateInstance(wire, stream, CancellationToken.None)!;
-        var read = wire.GetMethod("ReadLine", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .CreateDelegate<Func<int, ValueTask<string>>>(reader);
-        string value;
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var constructor = wire.GetConstructor(instance, null, [typeof(Stream), typeof(CancellationToken)], null)!;
+        using var reader = (IDisposable)constructor.Invoke([stream, CancellationToken.None]);
+        var read = wire.GetMethod("ReadLineBytes", instance)!
+            .CreateDelegate<Func<int, ValueTask<ReadOnlyMemory<byte>>>>(reader);
+        ReadOnlyMemory<byte> value;
         try { value = read(cap).GetAwaiter().GetResult(); }
         catch (InvalidDataException) when (!accepted) { return; }
-        if (!accepted || value.Length != line.Length || read(1).GetAwaiter().GetResult() != "Z")
+        // A subsequent read may reuse the buffer that holds this line.
+        if (!accepted || !value.Span.SequenceEqual(line) ||
+            !read(1).GetAwaiter().GetResult().Span.SequenceEqual("Z"u8))
             throw new InvalidDataException($"Wrong boundary at cut {cut} with cap {cap}");
-        for (int i = 0; i < line.Length; i++)
-            if (value[i] != line[i]) throw new InvalidDataException("Octet changed during decoding");
     }
 
     public static void Inspect(string path)

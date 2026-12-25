@@ -61,14 +61,31 @@ if (args is ["--bodies"])
 // complete inline, so thread-local allocation counters span the whole run.
 const int batch = 64;
 var options = new ServerOptions { MaxRequests = batch };
-int rounds = args.Length == 0 ? 128 : int.Parse(args.Single());
+bool scans = args is ["--scans", _];
+int rounds = scans ? int.Parse(args[1]) : args.Length == 0 ? 128 : int.Parse(args.Single());
 ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rounds);
 using var process = Process.GetCurrentProcess();
 Console.WriteLine("workload,requests,read_bytes,write_bytes,receive_alloc,handler_alloc,send_alloc,other_alloc,total_alloc,cpu_ticks,wall_ticks,writes");
-foreach (var (name, fields, width, fragment) in new[] {
-    ("links", 0, 0, 8192), ("wide", 1, 4096, 8192), ("many", 50, 8, 8192), ("split", 0, 0, 1) })
+const string path = "/control/links";
+const string label = "  red:blue  ";
+var workloads = new List<(string Name, int Fields, int Width, int Fragment, string Target, string Key, string Label)>
 {
-    using var stream = new Exchange(fields, width, fragment, batch);
+    ("links", 0, 0, 8192, path, "X-Pad", label),
+    ("wide", 1, 4096, 8192, path, "X-Pad", label),
+    ("many", 50, 8, 8192, path, "X-Pad", label),
+    ("split", 0, 0, 1, path, "X-Pad", label)
+};
+if (scans)
+{
+    workloads.Add(("long-name", 1, 8, 8192, path, new string('X', 4096), label));
+    workloads.Add(("long-target", 0, 0, 8192, "/" + new string('a', 4095), "X-Pad", label));
+    workloads.Add(("escaped", 0, 0, 8192, "/" + string.Concat(Enumerable.Repeat("item%20", 128)), "X-Pad", label));
+    workloads.Add(("absolute", 0, 0, 8192, "http://example.org/control/links?q=yes", "X-Pad", label));
+    workloads.Add(("long-reply", 0, 0, 8192, path, "X-Pad", new string('v', 4096)));
+}
+foreach (var (name, fields, width, fragment, target, key, reply) in workloads)
+{
+    using var stream = new Exchange(fields, width, fragment, batch, target, key, reply);
     RequestHandler handler = stream.Handle;
     void Run(int connections)
     {
@@ -96,11 +113,14 @@ foreach (var (name, fields, width, fragment) in new[] {
     Console.WriteLine($"{name},{batch * rounds},{stream.ReadBytes},{stream.WrittenBytes},{stream.Receive},{stream.Handler},{stream.Send},{other},{total},{cpu.Ticks},{elapsed.Ticks},{stream.Writes}");
 }
 
-sealed class Exchange(int fields, int width, int fragment, int batch) : ProbeStream
+sealed class Exchange(int fields, int width, int fragment, int batch, string target, string key, string label) : ProbeStream
 {
     readonly string value = new('a', width);
-    readonly byte[] request = Encoding.ASCII.GetBytes("GET /control/links HTTP/1.1\r\nHost: example.org\r\n" +
-        string.Concat(Enumerable.Repeat($"X-Pad: {new string('a', width)}\r\n", fields)) + "\r\n");
+    readonly string normalized = key.ToLowerInvariant();
+    readonly string expectedPath = target.StartsWith('/') ? target : "/control/links";
+    readonly byte[] request = Encoding.ASCII.GetBytes($"GET {target} HTTP/1.1\r\nHost: example.org\r\n" +
+        string.Concat(Enumerable.Repeat($"{key}: {new string('a', width)}\r\n", fields)) + "\r\n");
+    readonly byte[] fieldsOnWire = Encoding.ASCII.GetBytes($"\r\nX-Label: {label}\r\nLink: </a>; rel=first; title=\"a,b\"\r\nLink: </b>; rel=last; title=\"c:d\"\r\nContent-Length: 3\r\n\r\n");
     int completed, offset;
     bool body;
     long mark;
@@ -130,13 +150,13 @@ sealed class Exchange(int fields, int width, int fragment, int batch) : ProbeStr
     {
         long entered = Allocated;
         Receive += entered - mark;
-        if (offset != request.Length || message.Method != "GET" || message.Target != "/control/links" ||
+        if (offset != request.Length || message.Method != "GET" || message.Target != target || message.Path != expectedPath ||
             message.Authority != "example.org" || message.Headers.Count != fields + 1 ||
             !message.Body.IsEmpty || message.Trailers.Count != 0) throw new InvalidDataException("Request");
         for (int i = 1; i <= fields; i++)
-            if (message.Headers[i] != new HttpField("x-pad", value)) throw new InvalidDataException("Padding");
+            if (message.Headers[i] != new HttpField(normalized, value)) throw new InvalidDataException("Padding");
         var response = new HttpResponse(200, "abc"u8.ToArray());
-        response.Headers.Add(new("X-Label", "  red:blue  "));
+        response.Headers.Add(new("X-Label", label));
         response.Headers.Add(new("Link", "</a>; rel=first; title=\"a,b\""));
         response.Headers.Add(new("Link", "</b>; rel=last; title=\"c:d\""));
         mark = Allocated;
@@ -153,7 +173,7 @@ sealed class Exchange(int fields, int width, int fragment, int batch) : ProbeStr
         if (!body)
         {
             bytes = ResponseFields(bytes, completed + 1 == batch);
-            var fieldsOnWire = "\r\nX-Label:   red:blue  \r\nLink: </a>; rel=first; title=\"a,b\"\r\nLink: </b>; rel=last; title=\"c:d\"\r\nContent-Length: 3\r\n\r\n"u8;
+
             if (!bytes.StartsWith(fieldsOnWire))
                 throw new InvalidDataException("Response fields");
             bytes = bytes[fieldsOnWire.Length..];

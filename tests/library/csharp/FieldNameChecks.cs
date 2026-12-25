@@ -5,7 +5,7 @@ using Http11;
 // Case folding must never reach the value or merge repeated fields.
 sealed class FieldNameChecks(byte[] bytes, int width) : TestConnection(bytes, width)
 {
-    static async Task CheckOne(string host, string name, int width, bool valid)
+    internal static async Task CheckOne(string host, string name, int width, bool valid)
     {
         string fields = $"{host}: example.org\r\n{name}: \tAz\u00ff \r\n{name}: B\r\n";
         var input = Encoding.Latin1.GetBytes($"GET / HTTP/1.1\r\n{fields}Connection: close\r\n\r\n");
