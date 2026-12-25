@@ -60,6 +60,12 @@ if (args is ["--stop-window", "before" or "after"])
     return;
 }
 
+if (args is ["body-budget"])
+{
+    await BodyBudgetChecks.Check();
+    return;
+}
+
 if (args is ["metrics"])
 {
     await MetricsChecks.Check();

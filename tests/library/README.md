@@ -396,6 +396,12 @@ python -m tests.library.pipeline_pressure --repeat 10 > pressure.jsonl
 
 Each round exercises stopped, slow and resumed TCP readers in all three clients, plus C# cancellation from the caller. The [observer](../../conformance#exercise-a-blocked-tcp-write) checks unsent bytes, the old request prefix and the next request on the wire. Compare `heads_visible` when a fresh request arrives with `heads_received` at EOF in a stopped trial. [Why the two counts can differ](../../spec/DELAYED-DELIVERY.md).
 
+## One request body budget for several C# servers
+
+Run `python evidence/check-body-budget.py`. The [checks](csharp/BodyBudgetChecks.cs) give one four-byte budget to two listeners, two hosted connections and one of each. A two-byte upload on the first server must make a chunked upload on the second fail with 503. A bodyless request and another two-byte upload must still pass. The charge must return after a reply, an abort and a listener that gives up on a stuck upload. Then 400 uploads compete for seven bytes across four listeners, while the handlers count the bytes they hold themselves.
+
+Four altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
+
 ## Late body reads in Blood
 
 A body read can start in time and succeed after the deadline, or after the host cancels the task. Run `python evidence/check-late-read.py` to check that its result is discarded.

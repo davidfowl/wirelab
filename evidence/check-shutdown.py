@@ -28,7 +28,12 @@ with tempfile.TemporaryDirectory() as tmp:
                     Settle(ExchangeOutcome.Cancelled);
                     return;
                 }"""
-    for guard in ("!draining.IsCancellationRequested && ", admission):
+    # Stopping also cancels the wait for a pending head. The sample taken
+    # before dispatch sees that, and refuses the successor on its own.
+    sample = """                token.ThrowIfCancellationRequested();
+                CheckBodyClock();
+"""
+    for guard in ("!draining.IsCancellationRequested && ", admission, sample):
         if text.count(guard) != 1:
             raise ValueError(f"expected one gate matching {guard!r}")
         text = text.replace(guard, "")

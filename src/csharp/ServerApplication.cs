@@ -31,26 +31,20 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
 {
     public override string? TunnelAuthority => options.TunnelAuthority;
     public override string? UpgradeProtocol => options.UpgradeProtocol;
-    private long _available = options.MaxBufferedBodyBytes;
+    private readonly RequestBodyBudget _budget = options.BodyBudget ?? new(options.MaxBufferedBodyBytes);
 
-    internal readonly struct Reservation(BufferedApplication owner, int bytes) : IDisposable
+    internal readonly struct Reservation(RequestBodyBudget budget, int bytes) : IDisposable
     {
         public void Dispose()
         {
-            if (bytes != 0) Interlocked.Add(ref owner._available, bytes);
+            if (bytes != 0) budget.Return(bytes);
         }
     }
 
     internal Reservation Reserve(Wire wire, int bytes)
     {
         if (bytes == 0) return default;
-        long free = Volatile.Read(ref _available);
-        while (free >= bytes)
-        {
-            long observed = Interlocked.CompareExchange(ref _available, free - bytes, free);
-            if (observed == free) return new Reservation(this, bytes);
-            free = observed;
-        }
+        if (_budget.TryReserve(bytes)) return new Reservation(_budget, bytes);
         wire.Settle(ExchangeOutcome.Overloaded);
         throw new Wire.Rejection(503);
     }
