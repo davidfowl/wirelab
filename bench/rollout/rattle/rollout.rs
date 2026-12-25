@@ -1,6 +1,8 @@
-//! Bind-only rollout probe. Both revisions use the same handler and stop on stdin EOF.
-use http11::{Request, Response, Server, ServerOptions};
+//! Rollout probe: port, generation, optional supervisor-owned listener descriptor.
+use http11::{GracefulServer, Request, Response, Server, ServerOptions};
 use std::io;
+use std::net::TcpListener;
+use std::os::fd::FromRawFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -29,11 +31,22 @@ fn main() -> io::Result<()> {
         Some("n") => b'n',
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    // Do not silently bind when the supervisor supplies a listening descriptor.
+    let inherited = args.next();
     if port == 0 || args.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
 
     let options = ServerOptions { workers: 64, ..ServerOptions::default() };
-    let server = Server::bind(&format!("127.0.0.1:{port}"), options)?.graceful(Duration::from_secs(5))?;
+    let grace = Duration::from_secs(5);
+    let server = if let Some(raw) = inherited {
+        let fd = raw.parse::<i32>().ok().filter(|&n| n >= 3).ok_or(io::ErrorKind::InvalidInput)?;
+        // SAFETY: run.py passes a dedicated, open, nonblocking TCP listener
+        // via pass_fds. Only this child handle is ours. The supervisor keeps
+        // its own descriptor and the shared accept queue across generations.
+        let listener = unsafe { TcpListener::from_raw_fd(fd) };
+        if listener.local_addr()?.port() != port { return Err(io::ErrorKind::InvalidInput.into()); }
+        GracefulServer::from_listener(listener, options, grace)?
+    } else {
+        Server::bind(&format!("127.0.0.1:{port}"), options)?.graceful(grace)?
+    };
     let control = server.shutdown_handle();
     let stopping = std::thread::spawn(move || {
         let eof = io::copy(&mut io::stdin(), &mut io::sink());
