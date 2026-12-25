@@ -1,0 +1,64 @@
+bb_0:
+  %gep_f_0 = getelementptr inbounds i8, ptr %arg_1, i64 535
+  %r_10.b8 = load i8, ptr %gep_f_0, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_10 = trunc i8 %r_10.b8 to i1
+  %r_0 = load i8, ptr %slot_3, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  store i8 %r_0, ptr %slot_KIND, align 1
+  %r_1 = load i8, ptr %slot_KIND, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_110 = select i1 true, i8 %r_1, i8 %r_1
+  switch i8 %r_110, label %bb_5 [
+    i8 0, label %bb_4
+  ]
+bb_1:
+  br label %bb_14
+bb_2:
+  %bz8_1 = zext i1 false to i8
+  store i8 %bz8_1, ptr %slot_TUNNEL, align 1
+  br label %bb_6
+bb_3:
+  %bz8_2 = zext i1 true to i8
+  store i8 %bz8_2, ptr %slot_TUNNEL, align 1
+  br label %bb_6
+bb_4:
+  br label %bb_3
+bb_5:
+  br label %bb_2
+bb_6:
+  %r_4.b8 = load i8, ptr %slot_TUNNEL, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_4 = trunc i8 %r_4.b8 to i1
+  %gep_f_3 = getelementptr inbounds i8, ptr %arg_1, i64 544
+  %r_11.b8 = load i8, ptr %gep_f_3, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_11 = trunc i8 %r_11.b8 to i1
+  %gep_f_5 = getelementptr inbounds i8, ptr %arg_1, i64 208
+  store ptr %gep_f_5, ptr %lptr_OFFER, align 8
+  %areg_6 = load ptr, ptr %lptr_OFFER, align 8
+  %nwp_6 = getelementptr inbounds i8, ptr %areg_6, i64 16
+  %rrt_6 = load i64, ptr %nwp_6, align 8
+  %ncd_7 = icmp eq i64 %rrt_6, 13835058055282163712
+  %nce_7 = select i1 %ncd_7, i8 0, i8 1
+  %r_111 = select i1 true, i8 %nce_7, i8 %nce_7
+  switch i8 %r_111, label %bb_10 [
+    i8 1, label %bb_9
+  ]
+bb_7:
+  %bz8_8 = zext i1 false to i8
+  store i8 %bz8_8, ptr %slot_SELECTED, align 1
+  br label %bb_11
+bb_8:
+  %bz8_9 = zext i1 true to i8
+  store i8 %bz8_9, ptr %slot_SELECTED, align 1
+  br label %bb_11
+bb_9:
+  br label %bb_8
+bb_10:
+  br label %bb_7
+bb_11:
+  %r_9.b8 = load i8, ptr %slot_SELECTED, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_9 = trunc i8 %r_9.b8 to i1
+  %r_12 = call fastcc i1 @blood$wire_wire.server_handoff_ready$HASH(i1 %r_10, i1 %r_4, i1 %r_11, i1 %r_9)
+  %r_13 = xor i1 %r_12, true
+  br i1 %r_13, label %bb_12, label %bb_13
+bb_12:
+  ret i1 false
+bb_13:
+  br label %bb_1

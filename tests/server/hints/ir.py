@@ -49,12 +49,12 @@ theorem invalid : ¬Exact {wrong_fields} := by rw [characterize]; decide
 """
 
 
-def read_export(ir):
+def read_export(ir, entry="hints.main"):
     # The guard can be present even if the entry module was lost. Check
     # inventory independently of the proof. Trust the compiler's manifest.
     lines = (ir / "MANIFEST.txt").read_text().splitlines()
-    if lines[:2] != ["schema: b2.seed.ir.v1", "entry: hints.main"]:
-        raise ValueError("Expected a Blood v1 hints.main export")
+    if lines[:2] != ["schema: b2.seed.ir.v1", f"entry: {entry}"]:
+        raise ValueError(f"Expected a Blood v1 {entry} export")
     expected = {}
     for row in lines[2:]:
         if row.startswith(("target: ", "cc: ", "cc-path: ", "cflags: ")):

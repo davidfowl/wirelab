@@ -5,10 +5,18 @@ priv struct App {
     mode: str,
     grants: u64,
     chunked: bool,
+    budget: wire.RequestBodyBudget,
     first: std.sync.Semaphore = std.sync.Semaphore.new(0),
     owners: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
     flushes: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
     metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+}
+
+// Every nonempty upload fills the configured capacity or exceeds it.
+// Streaming reserves nothing. A buffered reservation spans the owner too.
+priv fn check_charge(app: App) {
+    let free = if app.stream || app.mode == "zero" { app.budget.capacity() } else { 0 }
+    assert app.budget.available() == free
 }
 
 priv fn policy_denied(mode: str) -> bool {
@@ -38,6 +46,7 @@ priv fn check_trailers(chunked: bool, fields: Vec<wire.Field>) {
 }
 
 priv fn check_offer(app: App, req: wire.Request) {
+    check_charge(app)
     assert app.flushes.load(std.sync.Ordering.SeqCst) == app.grants
     if app.mode == "zero" || policy_denied(app.mode) {
         assert req.upgrade_protocol is .None
@@ -60,6 +69,7 @@ impl wire.Handler for App {
     fn handle(app: App, req: wire.Request, mut res: wire.Response) {
         if std.bytes.eq(req.path.view_of(), b"/next") {
             assert app.mode == "decline" || policy_denied(app.mode)
+            assert app.budget.available() == app.budget.capacity()
             res.status = 204
             return
         }
@@ -107,6 +117,7 @@ impl wire.Handler for App {
 
     fn handoff(app: App, _req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>, write: [u8] -> bool) -> bool {
         assert app.flushes.load(std.sync.Ordering.SeqCst) == app.grants + 1
+        check_charge(app)
         let _ = app.owners.fetch_add(1, std.sync.Ordering.SeqCst)
         let received = std.bytes.Bytes.new()
         loop {
@@ -114,7 +125,9 @@ impl wire.Handler for App {
             if count > 3 { return false }
             if count == 0 { break }
         }
-        write(received.view_of())
+        let sent = write(received.view_of())
+        check_charge(app)
+        sent
     }
 
     fn ended(app: App, outcome: wire.ExchangeOutcome) {
@@ -126,19 +139,22 @@ pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "options" { check_methods()?; return 0 }
+        if args.len() == 1 && args[0] == "stop" { return stop_probe()? }
         if args.len() != 4 { return 2 }
+        let limit: u64 = if args[1] == "quota" { 2 } else { 3 }
         let app = App {
             stream: args[0] == "stream", mode: args[1].clone(),
             grants: if args[2] == "grant" { 1 } else { 0 }, chunked: args[3] == "chunked",
+            budget: wire.RequestBodyBudget.new(limit),
         }
         let options = wire.ServerOptions {
-            max_body_bytes: if app.mode == "quota" { 2 } else { 3 },
+            max_body_bytes: limit,
             upgrade_protocol: .Some("chat/Ab"), upgrade_methods: ["GET", "POST"], allow_upgrade_with_body: true,
         }
-        if app.mode == "default" { options = wire.ServerOptions { upgrade_protocol: .Some("chat/Ab") } }
+        if app.mode == "default" { options = wire.ServerOptions { max_body_bytes: limit, upgrade_protocol: .Some("chat/Ab") } }
         if app.mode == "method-only" { options.allow_upgrade_with_body = false }
         if app.mode == "body-only" { options.upgrade_methods = ["GET"] }
-        let server = wire.ServerProtocol.new(move options)?
+        let server = app.budget.protocol(move options)?
         let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
         defer { std.sys.Net.close(move listener) ?? () }
         let port = std.sys.Net.local_port(listener)?
@@ -153,9 +169,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             }
             let result = try server.serve_connection(move peer, app) {
                 let index = app.flushes.fetch_add(1, std.sync.Ordering.SeqCst)
+                if index < app.grants || app.mode == "fail-switch" { check_charge(app) }
                 !(app.mode == "fail-grant" && index == 0 || app.mode == "fail-switch" && index == app.grants)
             }
             std.tasks.Task.join_ok(move signal)
+            if app.budget.available() != app.budget.capacity() { return 1 }
             if (result is .Err(_)) != (app.mode == "fail-grant" || app.mode == "fail-switch") { return 1 }
         }
         let owners = app.owners.load(std.sync.Ordering.SeqCst)

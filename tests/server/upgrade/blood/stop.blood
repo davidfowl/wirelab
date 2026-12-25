@@ -1,0 +1,52 @@
+namespace upgrade
+
+priv struct StopApp {
+    control: wire.Shutdown = wire.Shutdown.new(),
+    owner: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+}
+
+impl wire.Handler for StopApp {
+    fn handle(app: StopApp, req: wire.Request, mut res: wire.Response) {
+        let .Some(protocol) = req.upgrade_protocol else { assert false; return }
+        assert protocol == "chat/Ab"
+        assert std.bytes.eq(req.body.view_of(), b"abc")
+        check_trailers(true, req.trailers)
+        // Order shutdown between selection and acceptance on this worker.
+        // Even a complete upload cannot transfer a closing connection.
+        assert !app.control.is_stopping()
+        app.control.stop()
+        res.accept_upgrade()
+    }
+
+    fn handoff(app: StopApp, _req: wire.Request, _read: (mut std.bytes.Bytes, u64) -> Option<u64>, _write: [u8] -> bool) -> bool {
+        app.owner.notify_all()
+        false
+    }
+
+    fn ended(app: StopApp, outcome: wire.ExchangeOutcome) {
+        app.metrics.record(outcome)
+    }
+}
+
+priv fn stop_listener() -> std.os.Fd needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
+    let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
+    errdefer { std.sys.Net.close(move fd) ?? () }
+    std.sys.Net.set_nonblocking(fd, true)?
+    let port = std.sys.Net.local_port(fd)?
+    std.sys.Stdio.write_out("$port\n")?
+    move fd
+}
+
+priv fn stop_probe() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let app = StopApp {}
+    let options = wire.ServerOptions {
+        workers: 1, max_body_bytes: 3, upgrade_protocol: .Some("chat/Ab"),
+        upgrade_methods: ["POST"], allow_upgrade_with_body: true,
+    }
+    let listener = stop_listener()?
+    let result = wire.listen_on_gracefully(move listener, options, app, app.control, 5000)?
+    if !(result is .Drained) || app.owner.is_set() || app.metrics.count(.ApplicationFailed) != 1 { return 1 }
+    std.sys.Stdio.write_out("drained\n")?
+    0
+}
