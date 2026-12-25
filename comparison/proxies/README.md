@@ -60,7 +60,7 @@ Clients leave, handlers fail, and idle connections close at a bad moment. When a
 
 **What did it find?** Refused uploads used to lose their 413, because our servers [stopped reading too early](../../spec/TEARDOWN.md#why-is-there-no-byte-limit). That is fixed in C# and Blood.
 
-**Could it fail?** We changed both servers to accept a cut upload as complete. It was caught behind HAProxy, Apache and Go, but not behind nginx. We also made a failed reply end as if it had succeeded. That was caught behind all four.
+**Could it fail?** We changed both servers to accept a cut upload as complete. HAProxy, Apache and Go exposed it in both runs. nginx exposed it in one run of two, so do not rely on nginx alone for this. We also made a failed reply end as if it had succeeded. That was caught behind all four.
 
 We changed one limit after the first run. It said that no hidden request may run. It now says that no request may run unless the proxy sent it, because Go splits some of them as described above.
 
