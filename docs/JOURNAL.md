@@ -2042,3 +2042,11 @@ The streaming request check in [entry 166](#166--did-the-handler-see-the-last-by
 Changing how many requests shared a connection clarified [entry 167](#167--which-happens-first-expiry-or-the-callback). The clock change added 16 managed bytes per request with a fresh connection and one byte per request with 16 requests. Both handlers showed the same 16-byte cost per connection.
 
 A separate [buffered case](https://github.com/davidfowl/http11/issues/24) went up in four of four groups with connection reuse and ordinary tiering. Only two increases exceeded the difference between identical launches. We need longer measurements to distinguish startup costs from steady-state CPU.
+
+## 171 · Can we tell when warmup is over?
+
+The [buffered comparison in entry 170](#170--what-if-we-measure-the-same-build-twice) led us to [record compilation and collection counters](../bench/csharp/request_cost/steady/README.md) around each measured interval. With 16 requests per connection, buffered CPU after the cancellation change rose in seven of eight groups over trials 1–5. Only one increase exceeded the difference between two launches of the same binary. In trials 36–40, CPU rose in three of eight groups and the median change was −0.127 µs/request.
+
+All 32 processes in the extended experiment showed no JIT activity during trials 26–30. Every one recorded activity again in trials 31–35. Even the last five quiet trials only tell us about those intervals. We kept every window and recorded our final comparison window before starting the extended experiment.
+
+A separate comparison with tiering off found [a possible cost in streaming reads](https://github.com/davidfowl/http11/issues/26) after the elapsed-time change. The next experiment should vary how often the application asks for data while holding the total upload size constant.
