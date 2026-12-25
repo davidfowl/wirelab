@@ -705,6 +705,10 @@ impl Server {
         socket.set_nodelay(true).ok()?;
         let mut reader = BufReader::new(socket);
         // Both normal completion and early error replies own the same teardown.
+        let idle: Option<phase::Idle<'_, TcpStream>> = match idle {
+            Some(slot) => Some((slot, &shutdown::wait_peer)),
+            None => None,
+        };
         let outcome = self.protocol.session(&mut reader, buffer, &mut handler, worker, idle);
         phase::finish_output(reader.get_mut(), self.protocol.options.drain_timeout);
         outcome
@@ -760,7 +764,7 @@ impl ServerProtocol {
 
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
                handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>) -> Response,
-               worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
+               worker: Option<&shutdown::Worker<'_>>, idle: Option<phase::Idle<'_, T>>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
         for index in 0..self.options.max_requests {

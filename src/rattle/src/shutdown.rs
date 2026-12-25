@@ -94,14 +94,34 @@ use std::os::linux;
 #[cfg(not(feature = "contracts"))]
 mod linux;
 
-fn wait_listener(listener: &TcpListener) -> bool {
-    let [a, b, c, d] = listener.as_raw_fd().to_le_bytes();
+fn poll_read(fd: i32, millis: u32) -> isize {
+    let [a, b, c, d] = fd.to_le_bytes();
     let mut entry = [a, b, c, d, POLLIN, 0, 0, 0];
     #[cfg(feature = "contracts")]
-    let result = linux::poll(&mut entry, 1, STOP_POLL_MS);
+    let result = linux::poll(&mut entry, 1, millis);
     #[cfg(not(feature = "contracts"))]
-    let result = linux::wait(&mut entry, STOP_POLL_MS);
-    result >= 0
+    let result = linux::wait(&mut entry, millis);
+    result
+}
+
+fn wait_listener(listener: &TcpListener) -> bool {
+    poll_read(listener.as_raw_fd(), STOP_POLL_MS) >= 0
+}
+
+// RFC 9112 §9.5 leaves the idle limit local. Linux SO_RCVTIMEO can
+// wake a long blocking read noticeably late (#131). Poll for the first
+// byte, then let Phase check the same deadline around the actual read.
+pub(super) fn wait_peer(socket: &TcpStream, left: Duration) -> io::Result<bool> {
+    // poll uses signed milliseconds. Round up and split very long waits
+    // so the high bit can never turn a finite timeout into an infinite one.
+    let millis = left.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as u32;
+    let result = poll_read(socket.as_raw_fd(), millis);
+    if result >= 0 { return Ok(result > 0); }
+    #[cfg(feature = "contracts")]
+    let error = io::Error::from_raw_os_error(-(result as i32));
+    #[cfg(not(feature = "contracts"))]
+    let error = io::Error::last_os_error();
+    Err(error)
 }
 
 impl GracefulServer {

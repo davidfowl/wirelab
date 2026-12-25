@@ -29,10 +29,10 @@ def run(file=None, original=None, replacement=None, failures=()):
                                 capture_output=True, text=True, timeout=20)
         statuses = dict(re.findall(r"test first_byte_tests::(\w+) \.\.\. (ok|FAILED)", result.stdout))
         failed = {name for name, status in statuses.items() if status == "FAILED"}
-        if (len(CASES) != 6 or set(statuses) != CASES or failed != set(failures)
+        if (len(CASES) != 8 or set(statuses) != CASES or failed != set(failures)
                 or result.returncode != (101 if failures else 0)):
             raise AssertionError(result.stdout + result.stderr)
-        print("Detected " + ", ".join(sorted(failed)) if failed else "12 fresh and reused read schedules passed")
+        print("Detected " + ", ".join(sorted(failed)) if failed else "12 fresh and reused read schedules and 2 readiness checks passed")
 
 
 if __name__ == "__main__":
@@ -45,3 +45,7 @@ if __name__ == "__main__":
     run("phase.rs", "Err(e) if e.kind() == io::ErrorKind::Interrupted => {",
         "Err(_) if false => {", ("interrupted_read_retries", "repeated_interrupts_retry",
                                 "interrupted_read_preserves_syntax_rejection"))
+    run("phase.rs", "Ok(false) => continue,", "Ok(false) => break Ok(false),",
+        ("readiness_retries_preserve_budget",))
+    run("phase.rs", "self.read_error = Some(error.kind());\n                    break Err(error);",
+        "break Err(error);", ("readiness_error_preserves_unread_bytes",))

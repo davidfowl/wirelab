@@ -68,7 +68,7 @@ fn check(steps: &[Step], end: End) {
         let result = server.session(&mut reader, true, &mut |req, _| {
             calls.push(format!("{} {}", req.method, req.path()));
             Response::text(200, "ok")
-        }, None, Some(&door.slot(0)));
+        }, None, Some((&door.slot(0), &|_, _| Ok(true))));
         door.clear(0);
         door.leave();
 
@@ -113,4 +113,45 @@ fn repeated_interrupts_retry() { check(&[INTERRUPT, INTERRUPT, NEXT], End::Serve
 fn interrupted_read_preserves_syntax_rejection() {
     // RFC 9112 §3.2 requires 400 for a missing Host even after a retry.
     check(&[INTERRUPT, Ok(b"GET /bad HTTP/1.1\r\n\r\n")], End::Rejected);
+}
+
+// #131. Poll readiness is only a hint. A short poll or signal must never
+// grant the next read a fresh budget. Buffered bytes bypass polling entirely.
+#[test]
+fn readiness_retries_preserve_budget() {
+    use std::cell::Cell;
+    let door = Door::new(1);
+    let slot = door.slot(0);
+    let mut reader = BufReader::new(Peer::default());
+    reader.get_mut().reads.push_back(NEXT);
+    let mut head = super::phase::Phase::new(&mut reader, Duration::from_secs(1));
+    let attempts = Cell::new(0);
+    let previous = Cell::new(Duration::from_secs(1));
+    let ready = |_: &Peer, left: Duration| {
+        assert!(!left.is_zero() && left <= previous.replace(left));
+        attempts.set(attempts.get() + 1);
+        match attempts.get() {
+            1 => Ok(false),
+            2 => Err(ErrorKind::Interrupted.into()),
+            3 => Ok(true),
+            _ => panic!("readiness retried after data"),
+        }
+    };
+    assert!(head.first_byte((&slot, &ready)).unwrap());
+    assert!(head.first_byte((&slot, &ready)).unwrap());
+    assert_eq!(attempts.get(), 3);
+    assert_eq!(head.read_error, None);
+}
+
+#[test]
+fn readiness_error_preserves_unread_bytes() {
+    let door = Door::new(1);
+    let mut reader = BufReader::new(Peer::default());
+    reader.get_mut().reads.push_back(NEXT);
+    let mut head = super::phase::Phase::new(&mut reader, Duration::from_secs(1));
+    let error = head.first_byte((&door.slot(0), &|_, _| Err(ErrorKind::Other.into()))).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Other);
+    assert_eq!(head.read_error, Some(ErrorKind::Other));
+    assert!(!head.saw_byte);
+    assert_eq!(reader.get_ref().reads.len(), 1);
 }

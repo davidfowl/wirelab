@@ -36,6 +36,10 @@ impl TimedRead for TcpStream {
     }
 }
 
+// Only the TCP listener owns idle slots. Hosted transports supply their
+// own wait policy. Neither path waits on the socket for buffered bytes.
+pub(super) type Idle<'a, T> = (&'a Slot<'a>, &'a dyn Fn(&T, Duration) -> io::Result<bool>);
+
 pub struct Phase<'a, T = TcpStream> {
     reader: &'a mut BufReader<T>,
     budget: Budget,
@@ -60,10 +64,24 @@ impl<'a, T: TimedRead> Phase<'a, T> {
     /// Only the wait for a request's first byte counts as idle. BufReader
     /// retains bytes, but neither EOF nor an error. Pass both back to the
     /// session instead of reading the transport again (#100, RFC 9112 §9.6).
-    pub(super) fn first_byte(&mut self, slot: &Slot<'_>) -> io::Result<bool> {
+    pub(super) fn first_byte(&mut self, (slot, ready): Idle<'_, T>) -> io::Result<bool> {
         if !self.reader.buffer().is_empty() { return Ok(true); }
         slot.wait();
         let first = loop {
+            let Ok(left) = self.budget.wait() else {
+                self.expired = true;
+                self.timed_out = true;
+                break Err(io::ErrorKind::TimedOut.into());
+            };
+            match ready(self.reader.get_ref(), left) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    self.read_error = Some(error.kind());
+                    break Err(error);
+                }
+            }
             match self.fill_buf() {
                 Ok(data) => break Ok(!data.is_empty()),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {
