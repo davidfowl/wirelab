@@ -255,7 +255,7 @@ The body clock starts before any 100 Continue. The buffered handler has a separa
 
 ### Does Blood follow the same rule?
 
-Yes. [One function](../src/blood/request_body.blood) samples cancellation and the clock after a successful body read, before the server publishes bytes or trailers or dispatches a buffered request. A tie is late and counts as a body timeout. Blood handlers have no deadline of their own, so only the body budget applies. [36 schedules and six altered builds](../tests/library/README.md#late-body-reads-in-blood) test this. No proof connects it to the compiled code. Rattle has not been checked.
+Yes. [One function](../src/blood/request_body.blood) samples cancellation and the clock after a successful body read, before the server publishes bytes or trailers or dispatches a buffered request. A tie is late and counts as a body timeout. Blood handlers have no deadline of their own, so only the body budget applies. [36 schedules and six altered builds](../tests/library/README.md#late-body-reads-in-blood) test this. No proof connects it to the compiled code. Rattle's [phase reader](../src/rattle/src/phase.rs) already samples its clock again after each refill. We read that code but have not run these schedules against it.
 
 ### What did the reference implementations contribute?
 
