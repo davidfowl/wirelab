@@ -78,6 +78,12 @@ if (args is ["body-budget"])
     return;
 }
 
+if (args is ["producer-close"])
+{
+    await ProducerCloseChecks.Check();
+    return;
+}
+
 if (args is ["metrics"])
 {
     await MetricsChecks.Check();
