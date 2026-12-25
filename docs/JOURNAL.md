@@ -2017,11 +2017,11 @@ The [cost probe](../bench/csharp/README.md#cost-of-the-elapsed-time-check) measu
 
 ## 168 · Was the read still in time?
 
-[The C# finding](#166--did-the-handler-see-the-last-byte) made us ask the same of Blood. Its server checks the clock and cancellation before it reads a body, but it trusted any read that then succeeded. We moved a virtual clock past the deadline inside the read that returns the last bytes. A streaming handler received them, and a buffered handler ran on a request whose time was up. Draining already refused.
+[The C# finding](#166--did-the-handler-see-the-last-byte) made us ask the same of Blood. Its server checks the clock and cancellation before it reads a body, but it trusted any read that then succeeded. We moved a virtual clock to the deadline inside the read that returns the last bytes. A streaming handler received them, and a buffered handler ran on a request whose time was up. Draining already refused.
 
 The server now [checks both again](../src/blood/request_body.blood) after a successful read. Blood compares the clock itself, so this covers an elapsed deadline as well as a cancelled task. Bytes published by an earlier read stay published.
 
-[36 schedules](../tests/library/README.md#late-body-reads-in-blood) end that read in time, late or cancelled. Five altered builds each fail them. Our cancelled schedules hung at first. The scripted socket waited for a cancellation that Blood hides from cleanup code, and the server reads once more during cleanup. The library was right and the script was wrong.
+[36 schedules](../tests/library/README.md#late-body-reads-in-blood) end that read one tick early, exactly on the deadline or cancelled. Six altered builds each fail them. Our first version jumped a full second past the deadline and would have missed an off-by-one. [The C# table](../spec/TEARDOWN.md#can-the-last-byte-be-too-late-before-the-timer-fires) showed us the gap. Our cancelled schedules hung at first. The scripted socket waited for a cancellation that Blood hides from cleanup code, and the server reads once more during cleanup. The library was right and the script was wrong.
 
 The schedules run on a scripted socket with one connection. They do not show how often a real kernel read finishes in this window.
 

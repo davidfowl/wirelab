@@ -1,11 +1,11 @@
 namespace checks
 
-// Time passes only inside the read that returns the body. That read starts
-// before the deadline and succeeds after it.
+// Time passes only inside the last read of the body. It returns one tick before
+// the deadline or exactly on it, which is already too late.
 priv layer LateClock(state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Clock {
     fn now() -> u64 {
         std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
-            if !s.cancel && s.late_from is .Some(n) && s.fetched > n { 2000000000 } else { 0 }
+            if !s.cancel && s.late_from is .Some(n) && s.fetched > n { s.late_ns } else { 0 }
         })
     }
     fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
@@ -72,8 +72,9 @@ priv fn late_read(path: str, chunked: bool, split: bool, end: ReadEnd) needs { s
     let data = std.bytes.of_str("$head$body")
     let whole = data.len()
     let width = if split { whole - 1 } else { head.len() }
-    let from: Option<u64> = if end == .InTime { .None } else if split { .Some(whole - 1) } else { .Some(head.len()) }
-    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width, late_from: from, cancel: end == .Cancelled })
+    let from: Option<u64> = if split { .Some(whole - 1) } else { .Some(head.len()) }
+    let late_ns: u64 = if end == .Late { 1000000000 } else { 999999999 }
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width, late_from: from, late_ns, cancel: end == .Cancelled })
     defer std.sync.Shared.release_mutex<Script>(state)
     let server = wire.ServerProtocol.new(wire.ServerOptions { max_requests: 1, body_timeout_ms: 1000 })?
     scope {

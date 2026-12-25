@@ -400,9 +400,9 @@ Each round exercises stopped, slow and resumed TCP readers in all three clients,
 
 A body read can start in time and succeed after the deadline, or after the host cancels the task. Run `python evidence/check-late-read.py` to check that its result is discarded.
 
-The [36 schedules](blood/late_reads.blood) cover a buffered handler, a streaming read and a drain, each with fixed and chunked bodies. The body arrives in one read or with its last byte held back. The last read finishes in time, late, or cancelled. Time is virtual and moves only inside that read. Bytes published by an earlier read stay published, a refused read leaves the caller's buffer empty, and a buffered handler never runs. Each schedule also checks the reported outcome.
+The [36 schedules](blood/late_reads.blood) cover a buffered handler, a streaming read and a drain, each with fixed and chunked bodies. The body arrives in one read or with its last byte held back. The last read finishes one tick before the deadline, exactly on it, or cancelled. Time is virtual and moves only inside that read. Bytes published by an earlier read stay published, a refused read leaves the caller's buffer empty, and a buffered handler never runs. Each schedule also checks the reported outcome.
 
-The script then builds the library five more times. Each build drops one of the three checks, or ignores either cancellation or the clock. All five must fail these schedules.
+The script then builds the library six more times. Each build drops one of the three checks, ignores either cancellation or the clock, or accepts a read exactly on the deadline. All six must fail these schedules.
 
 ## How did each exchange end?
 

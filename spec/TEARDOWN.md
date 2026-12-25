@@ -237,7 +237,7 @@ For a successful input operation the server waits until the transport releases t
 
 [ReadCompletion.lean](../lean/ReadCompletion.lean) interprets the two small instruction sequences extracted from the Release library. Its independent rule keeps the prefix of sampled results preceding the first cancellation. For arbitrary finite sequences under one sticky signal, the modeled checks produce exactly that prefix. Removing either check still permits every live read. The cancelled cases distinguish that weaker rule.
 
-[Reproduce the checks](../tests/library/README.md#request-cancellation-at-completion). The inspector identifies the normal await continuation and resolves metadata. Lean assumes those inputs and the documented token behavior. This leaves the surrounding control flow, exceptional returns, buffer ownership, runtime and ordering of real callbacks outside the proof. A deadline whose timer has yet to signal needs [a second check](#can-the-last-byte-be-too-late-before-the-timer-fires). These results cover C# only.
+[Reproduce the checks](../tests/library/README.md#request-cancellation-at-completion). The inspector identifies the normal await continuation and resolves metadata. Lean assumes those inputs and the documented token behavior. This leaves the surrounding control flow, exceptional returns, buffer ownership, runtime and ordering of real callbacks outside the proof. A deadline whose timer has yet to signal needs [a second check](#can-the-last-byte-be-too-late-before-the-timer-fires). This proof covers C# only.
 
 ## Can the last byte be too late before the timer fires?
 
@@ -252,6 +252,10 @@ Suppose the deadline is tick 30 and the token remains live. The input contains t
 | 31 | Read fails | Never dispatched |
 
 The body clock starts before any 100 Continue. The buffered handler has a separate handler budget after input finishes. A streaming handler shares the shorter of the handler and body budgets. A tie is counted as a body timeout. This is a local choice under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). The monotonic check governs publication. It cannot force a transport to return or preempt synchronous code.
+
+### Does Blood follow the same rule?
+
+Yes. [One function](../src/blood/request_body.blood) samples cancellation and the clock after a successful body read, before the server publishes bytes or trailers or dispatches a buffered request. A tie is late and counts as a body timeout. Blood handlers have no deadline of their own, so only the body budget applies. [36 schedules and six altered builds](../tests/library/README.md#late-body-reads-in-blood) test this. No proof connects it to the compiled code. Rattle has not been checked.
 
 ### What did the reference implementations contribute?
 

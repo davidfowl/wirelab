@@ -21,6 +21,7 @@ CHANGES = {
     "publish a late end of body": (BODY,
         "                cursor.error = 400\n                require_time(until)?\n                cursor.error = 0\n", ""),
     "ignore cancellation": (BODY, RULE, RULE.replace("std.tasks.scope_cancelled() || ", "")),
+    "allow the exact deadline": (BODY, RULE, RULE.replace(">= until", "> until")),
     "ignore the clock": (BODY, RULE, RULE.replace(" || std.sys.Clock.now() >= until", "")),
 }
 
