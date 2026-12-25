@@ -73,6 +73,23 @@ Two rebuilds with existing dependencies produced the same binaries from [these s
 | Published hello and original rebuild | `da5644db8dd407644fa2882c7b6dfc6bf8df985653a3643c8f499de18c67f734` |
 | Stale rebuild | `bdf00d2390b17af90fe7c8abc00f25e660867cc9ad3b6d9686d8d1ff922a1f81` |
 
+## What changed with exchange reporting?
+
+Using the same pinned compiler and unchanged native dependencies, we replayed
+the audited actions for [the server with counters](https://github.com/davidfowl/http11/tree/c58b102/src/rattle)
+and changed only the post-read test in the second build. Each published file
+matched its verdict. The [updated inspector](https://github.com/davidfowl/http11/blob/1438ea2/verification/refill.py)
+also replayed the older pair above. Each reader in each build still produced
+eight symbolic paths and two distinct traces. Lean accepted the original and
+found a path permitting late publication in each altered reader. The compiler
+kept the first sample in a different register in the altered socket reader,
+so the inspector recognizes two precise flag updates.
+
+| Server build | SHA-256 |
+|---|---|
+| With exchange reporting | `66471e2a04202f7d1d895f17978776baeb5a67202461d1a9197077e153a760da` |
+| Same sources with stale guard | `fc6da0eea64d816fee5f550d72f3dea25b2583e13e24bff4359019d8c91d1e2a` |
+
 ## What still needs trust
 
 - **Translation.** Lean checks the generated model. We trust GNU `nm`, `objdump`, the restricted Python interpreter, the mapping from the matched arithmetic block to Lean and the Rattle contract translator. The code generator and optimizer have no general correctness proof here. A different build needs a fresh extraction.
