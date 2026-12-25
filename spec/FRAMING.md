@@ -23,7 +23,7 @@ Classifying a boundary does not grant permission to switch protocols or accept a
 
 ## Step 2 · Classify the fields
 
-**Content-Length.** Check decimal syntax before conversion. Leading zeroes do not change the value. Our profile accepts repeated valid equal values and rejects conflicting values. Keep a syntactically valid large number distinct from a malformed one. Only enforce the body allowance when the length actually describes bytes to consume. [Arithmetic, limits and controls](../evidence/LENGTHS.md)
+**Content-Length.** Check decimal syntax before conversion. Leading zeroes do not change the value. The servers refuse any repeat in a request. Our clients accept equal values in a response and reject conflicting ones. Keep a syntactically valid large number distinct from a malformed one. Only enforce the body allowance when the length actually describes bytes to consume. [Arithmetic, limits and controls](../evidence/LENGTHS.md)
 
 **Transfer-Encoding.** Preserve occurrence order across all field lines. A quoted parameter can contain a comma. The tokenizer has to understand that grammar before it can hand a list to the decision function. The separate `TE` field describes preferences, including willingness to receive trailers. It does not frame the current body.
 
@@ -34,7 +34,7 @@ Transfer-Encoding: gzip
 Transfer-Encoding: chunked
 ```
 
-The last coding is chunked, so the receiver can locate the end. The current servers do not decode gzip transfer coding and return 501. Reverse the lines and the receiver cannot use the last coding to delimit a request. It must return 400 and close. Counting two field lines cannot distinguish the cases.
+The last coding is chunked, so the receiver can locate the end. The current servers do not decode gzip transfer coding and return 501. Reverse the lines and the receiver cannot use the last coding to delimit a request. It must return 400 and close. Counting two field lines cannot distinguish the cases. This is what the decision function computes. The servers are stricter and refuse a second line [before they ask it](#what-about-values-that-almost-parse).
 
 | Ordered codings | Can the request be delimited? | Current handling |
 | --- | --- | --- |
@@ -87,6 +87,7 @@ Several published bugs came from a server reading a value more generously than i
 | A second `Transfer-Encoding` line, whatever it holds | 400, close | Go and nginx take one line. Codings spread over lines are a way to show two servers two framings. |
 | A chunk extension in a request, such as `5;a=b`, also when well formed | 400, close | [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) says to ignore an unknown extension. Kestrel skipped them carelessly once (CVE-2025-55315) and now [refuses them all](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362) unless a switch is set. No client we know sends one, and we have no old clients to keep working. Our own clients still read them in a response ([EXTENSIONS.md](EXTENSIONS.md)). |
 | `Transfer-Encoding: chunked,` or `,chunked`, or an extra empty `Transfer-Encoding:` line | 400, close | [RFC 9110 §5.6.1](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1) lets a recipient skip empty list elements, and we did until the [differential fuzzer](../tests/fuzz/differential.py) showed it. A neighbor that does not skip them sees an unknown coding and may fall back to the length. [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L634-L646), [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2057-L2059) and [h11](https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L190-L200) take only the one word. |
+| NUL, a lone CR or any other control byte except a tab, in a field value | 400, close | [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5) requires this or a space for CR, LF and NUL. It lets a recipient keep the others in a safe context. We cannot know the context, so we refuse them. |
 | A chunk size above the body limit, including one too long for 64 bits | 413, close | A size that wraps to a small number hides the rest of the stream (CVE-2013-2028, CVE-2015-3183). Leading zeros are accepted within the 8 KiB line. |
 | A space after a chunk size, or a negative size | 400, close | |
 | One empty line (CRLF) before a request line | Skipped | See below. |
