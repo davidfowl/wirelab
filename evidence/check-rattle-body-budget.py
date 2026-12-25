@@ -18,7 +18,7 @@ def verify(base):
     if binary.read_bytes() != binary.with_suffix(".verdict").read_bytes():
         raise ValueError("Published probe differs from the native verdict")
     check([binary, "--body-budget"], separate_stream=True)
-    print("8 shared body budget checks passed", flush=True)
+    print("9 shared body budget checks passed", flush=True)
 
     plan = run_path(str(ROOT / "evidence/check-rattle-plan.py"))
     graph = plan["query"](PROJECT)

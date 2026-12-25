@@ -158,9 +158,9 @@ def separate(servers):
 
 
 # The application owns storage on this path. The budget stays untouched.
-def streaming(servers):
+def streaming(servers, expected):
     with Peer(servers.streaming_port, HEAD % (b"POST /pull", b"Content-Length: 3\r\n") + b"abc") as peer:
-        if (free := peer.number()) != servers.capacity:
+        if (free := peer.number()) != expected:
             raise AssertionError(f"a streaming body left {free} bytes free")
 
 
@@ -177,6 +177,21 @@ def stopped(servers):
         with Peer(second, THREE) as admitted:
             admitted.expect("stopping, after", GRANT)
     servers.free("both peers gone")
+
+
+# A shared limit replaces the private four-byte default. Keep both requests
+# on one listener so a second, per-listener ceiling cannot pass unnoticed.
+def shared_capacity(servers):
+    listener, host = servers.ports[1:3]
+    with Peer(listener, THREE) as first, Peer(listener, THREE) as second:
+        first.expect("expanded budget, first", GRANT)
+        second.expect("expanded budget, second", GRANT)
+        if (free := servers.report("free", host)) != 1:
+            raise AssertionError(f"expanded budget: {free} bytes free, expected 1")
+        with Peer(host, TWO) as other:
+            other.expect("expanded budget, hosted", REFUSAL)
+        streaming(servers, 1)
+    servers.free("two simultaneous aborts")
 
 
 # Many uploads compete across four servers.
@@ -220,13 +235,14 @@ def check(command, *, separate_stream=False):
                                     ("a listener and a hosted connection", b, c)):
             between(servers, name, first, second)
         separate(servers)
-        streaming(servers)
+        streaming(servers, servers.capacity)
         stopped(servers)
     with Servers(command, 7, separate_stream) as servers:
+        shared_capacity(servers)
         load(servers)
 
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ADAPTERS:
         check(ADAPTERS[name], separate_stream=name == "Native Rattle")
-        print(f"{name}: 8 shared body budget checks passed")
+        print(f"{name}: 9 shared body budget checks passed")

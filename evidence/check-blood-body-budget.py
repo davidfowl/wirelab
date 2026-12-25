@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
     if error := schedules(copy):
         raise RuntimeError(error)
-    print("8 shared body budget checks passed")
+    print("9 shared body budget checks passed")
     for name, (file, old, new, message) in CHANGES.items():
         source = (copy / file).read_text()
         if source.count(old) != 1:

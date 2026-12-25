@@ -404,11 +404,17 @@ Six altered builds must each fail with the message their change should cause. Th
 
 ## One request body budget for several Blood servers
 
-Build the Blood test program, then run `python -m tests.library.body_budget`. The [driver](body_budget.py) starts [six servers in one process](blood/body_budget.blood). Four share four bytes and two keep their own. It follows the C# schedules above, and also checks that a streaming body takes no charge. It does not cover a handler that outlives its deadline, because Blood runs the handler on the connection's own worker.
+Build the Blood test program, then run `python -m tests.library.body_budget Blood`. The [driver](body_budget.py) starts [six servers in one process](blood/body_budget.blood). Four share four bytes and two keep their own. It follows the C# schedules above, and also checks that a streaming body takes no charge. It does not cover a handler that outlives its deadline, because Blood runs the handler on the connection's own worker.
 
-The load test starts fresh servers with a shared seven-byte budget. One three-byte upload must raise the peak of bytes held by handlers from zero to three. After 400 competing uploads, the reported peak must be between three and seven. The server reserves capacity before a handler receives any bytes, so the driver checks reservations separately.
+## Running the same checks on native Rattle
 
-`python evidence/check-blood-body-budget.py` changes the library six ways and separately makes the probe report a constant zero peak. Each build must fail for the predicted reason. The driver speaks only HTTP and one stop command, so a Rattle probe can reuse it.
+Build `:handler_checks` and run `python -m tests.library.body_budget "Native Rattle"`. The [Rattle adapter](../../src/rattle/checks/body_budget.rs) adds a seventh port for streaming, which Rattle chooses when the listener starts. It shares the same budget. Run `python -m tests.library.body_budget` to exercise both libraries.
+
+Both adapters start a second group with a shared seven-byte budget. Two three-byte uploads on one listener must receive 100 Continue, exceeding the configured private limit of four. With one byte free, a hosted two-byte upload must receive 503 while a three-byte streaming upload still completes. Both stalled requests then abort and all seven bytes must return.
+
+One three-byte upload must raise the peak of bytes held by handlers from zero to three. After 400 competing uploads, the reported peak must be between three and seven. The server reserves capacity before a handler receives any bytes, so the driver checks reservations separately.
+
+`python evidence/check-blood-body-budget.py` changes the library six ways and separately makes the probe report a constant zero peak. Each build must fail for the predicted reason. `python evidence/check-rattle-body-budget.py` rebuilds the native library with one private counter per server. The first cross-listener refusal must turn into a grant.
 
 ## Late body reads in Blood
 
