@@ -9,9 +9,13 @@ sealed class ScriptedStream : Stream
     readonly object gate = new();
     readonly Queue<byte[]> pending = new();
     readonly ArrayBufferWriter<byte> output = new(256);
-    TaskCompletionSource<bool>? waiter;
+    TaskCompletionSource<bool>? waiter, writer;
+    bool holding;
     int offset;
     bool ended;
+
+    /// <summary>Called when the server gives up on a write the client was not reading.</summary>
+    public Action? WriteAbandoned;
 
     public byte[] Written { get { lock (output) return output.WrittenSpan.ToArray(); } }
     public int Reads { get; private set; }
@@ -72,11 +76,43 @@ sealed class ScriptedStream : Stream
         }
     }
 
-    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+    // A client that has stopped reading. Writes wait until it resumes or
+    // the server gives up.
+    public void HoldWrites() { lock (gate) holding = true; }
+
+    public void ReleaseWrites()
     {
-        token.ThrowIfCancellationRequested();
+        TaskCompletionSource<bool>? waiting;
+        lock (gate)
+        {
+            holding = false;
+            waiting = writer;
+            writer = null;
+        }
+        waiting?.TrySetResult(true);
+    }
+
+    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+    {
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            TaskCompletionSource<bool> waiting;
+            lock (gate)
+            {
+                if (!holding) break;
+                waiting = writer ??= new TaskCompletionSource<bool>();
+            }
+            using var cancelled = token.UnsafeRegister(static (state, token) =>
+                ((TaskCompletionSource<bool>)state!).TrySetCanceled(token), waiting);
+            try { await waiting.Task; }
+            catch (OperationCanceledException)
+            {
+                WriteAbandoned?.Invoke();
+                throw;
+            }
+        }
         lock (output) output.Write(buffer.Span);
-        return ValueTask.CompletedTask;
     }
 
     public override bool CanRead => true;

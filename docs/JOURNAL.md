@@ -2505,3 +2505,11 @@ The CVE screens left seven rows with no test. We sent [29 requests that almost p
 The seventh was a difference. Rattle answered 400 to a chunk size above 16 MiB and the others answered 413. All three closed the connection, so nothing could be smuggled. Our rule is that the three servers agree, and [Rattle now reports the size as too large](../src/rattle/src/extensions.rs).
 
 The decision is about empty lines. The RFC says a server should ignore at least one before a request line, and nginx skips any number. All three of ours refuse them. We [kept that and wrote down the cost](../spec/FRAMING.md#why-refuse-an-empty-line-before-a-request). Our first altered build for it hung on a different request, so we replaced it with one that skips exactly one line.
+
+## 229 · A timer left over from the last phase
+
+We gave the C# simulation [more actors](../tests/library/csharp/ScheduleChecks.cs): a handler that answers late or fails, a client that stops reading or leaves, and a host that cancels. A seed picks every step. Work the server hands to another thread lands in our own queue, and the seed picks which piece runs next. The checks are rules that hold on every schedule, such as replies in order and one handler at a time.
+
+Then we removed the handler's time limit, and all 5,000 schedules still passed. The body limit and the handler limit were both 30 seconds. The timer set for the body was still running and cut the handler off at the same moment. We gave the four limits four different values and required each cut to land exactly on its own limit. That build now fails at seed 5: a handler cancelled after 15 seconds, not 40. Removing the write limit fails the same way.
+
+A server that never hangs is a weaker claim than a server whose every deadline is its own. The first can be true by accident.
