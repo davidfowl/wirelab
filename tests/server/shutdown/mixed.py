@@ -32,7 +32,7 @@ def sockets(peers):
 def timeline(lines, peers):
     """Normalize strace -f -r output through the first stop, excluding restart."""
     events = []
-    pending = {}
+    pending = set()
     ns = 0
     for line in lines:
         stamp = re.fullmatch(r"\s*(\d+)\s+(\d+)\.(\d{9}) (.+)", line)
@@ -45,20 +45,20 @@ def timeline(lines, peers):
         if call == "<... shutdown resumed>) = 0":
             if tid not in pending:
                 raise ValueError("unmatched shutdown completion")
-            del pending[tid]
+            pending.remove(tid)
             continue
         match = re.fullmatch(
             r"shutdown\(\d+<TCP:\[(\d+)\]>, SHUT_(RD|WR|RDWR)(\) = 0| <unfinished \.\.\.>)", call)
         if not match or tid in pending:
             raise ValueError("failed or unrecognized socket shutdown")
         inode, how, tail = match.groups()
-        if how == "RD" and events:
-            break
         writer = peers.get(inode)
         if (how == "RD") != (writer is None):
             raise ValueError("unmatched shutdown socket")
+        if how == "RD" and events:
+            break
         if tail.startswith(" "):
-            pending[tid] = True
+            pending.add(tid)
         events.append([ns, writer or 0, how])
     if pending or not events or events[0] != [0, 0, "RD"]:
         raise ValueError("incomplete first stop")
@@ -73,6 +73,36 @@ def interruption(events, writer):
                 raise ValueError("writer already shut down output")
             return ns
     raise ValueError("missing writer interruption")
+
+
+def check_events(events, row):
+    if not events or events[0] != [0, 0, "RD"]:
+        raise ValueError("missing listener shutdown")
+    previous = 0
+    actions = {1: [], 2: [], 3: []}
+    for ns, writer, how in events[1:]:
+        if ns < previous or writer not in actions or how not in ("WR", "RDWR"):
+            raise ValueError("invalid peer event")
+        previous = ns
+        actions[writer].append(how)
+    if any("WR" not in calls for calls in actions.values()):
+        raise ValueError("incomplete peer shutdown trace")
+    interruption(events, 1)
+    if row["passed"] and any(actions[i] != ["WR"] for i in (2, 3)):
+        raise ValueError("unexpected interruption on a completed response")
+    if "writer" in row:
+        return interruption(events, row["writer"])
+
+
+def queued_during_grace(counters):
+    """Lower bound in ns, conditional on schedstat accounting. See ReaderProgress.lean."""
+    first = counters["2"][0]
+    last = counters.get("3", counters["2"])[1]
+    queued = last[2] - first[2]
+    # Origin precedes stop. Last timestamp follows its counter sample.
+    # Even time spent in error handling after EOF is covered by this tail.
+    tail = max(0, last[0] - 1_000_000_000)
+    return max(0, queued - tail)
 
 
 def sample():
@@ -126,10 +156,13 @@ def trial(adapter, server_cpu, nice, trace):
         try:
             events = timeline(trace.read_text().splitlines(), ids)
             extra["events"] = events
-            if "writer" in row:
-                extra["interrupt_ns"] = interruption(events, row["writer"])
+            interrupted = check_events(events, row)
+            if interrupted is not None:
+                extra["interrupt_ns"] = interrupted
         except (ValueError, OSError) as error:
             extra["trace_error"] = str(error)
+    if counters:
+        extra["queued_in_grace_min_ns"] = queued_during_grace(counters)
     return dict(portable=row, reader_ns=counters, **extra)
 
 
