@@ -34,6 +34,20 @@ Each lane has a worker, so a slow reply never means waiting for a free one. [The
 
 The posted limit allowed no extra thread, and this run met it. In later runs the .NET thread pool grew by one by itself, so the driver now allows C# four. #40 changed the C# library after this run. Twelve shorter periods on both builds settled at the same 83.5 to 83.7 MiB.
 
+## Again at 5829569
+
+The listeners changed after that run, so we repeated it. They now [close idle connections for waiting clients](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot), and the drain after a reply has [no byte limit](../../spec/TEARDOWN.md#why-is-there-no-byte-limit).
+
+| | C# | Blood |
+| --- | ---: | ---: |
+| Good requests answered | 3,781,436 | 4,353,388 |
+| Wrong or missing replies | 0 | 0 |
+| Slowest small GET | 164 ms | 73 ms |
+| Peak RSS | 161 MiB | 57 MiB |
+| Quiet RSS, highest in the first and second half | 88.6, 89.3 MiB | 25.3, 25.8 MiB |
+
+Both kept every limit above. [Raw samples](results-5829569.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
+
 ```sh
 source env.sh
 dotnet build bench/soak/csharp -c Release
