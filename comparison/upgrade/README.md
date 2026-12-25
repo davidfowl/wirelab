@@ -23,7 +23,8 @@ Build the [public handoff probes](../../tests/library#public-client-handoff). Us
 
 ```sh
 work=$(mktemp -d)
-bash comparison/boundary/build-nginx.sh ../comparisons/nginx "$work/nginx"
+git submodule update --init --depth 1 -- comparison/sources/nginx
+bash comparison/boundary/build-nginx.sh comparison/sources/nginx "$work/nginx"
 go build -trimpath -o "$work/proxy" comparison/upgrade/proxy.go
 python -m comparison.upgrade.run --go-proxy "$work/proxy" \
     --nginx "$work/nginx/objs/nginx" --trials 3 > "$work/results.csv" 2> "$work/versions.log"

@@ -2102,3 +2102,9 @@ The charge now has [two holders](../spec/CONNECTIONS.md#what-if-the-handler-outl
 We also wrote a schedule for a protocol switch and it failed, which looked like a third leak. It was our mistake. A request with a body cannot switch protocols, so the handler had simply stayed in the first case. We removed the schedule and the code we had added for it.
 
 The altered build that returns a charge twice was caught on every run, but by a different step each time. The check now looks for more free bytes than the budget holds instead of naming a step. We have not measured the cost of the extra wrapper around handlers that receive a body.
+
+## 178 · Can another agent find the same test?
+
+We [published the nine comparison trees](../comparison/sources) as optional Git submodules. A fresh checkout caught a broken Kestrel link. The [final-coding test](../spec/FRAMING.md) was under `Core/test`, one directory deeper than the citation. It also exposed three runtime links whose source belongs to the separate Rattle toolchain. The [audit](../evidence/TESTS.md#auditing-the-upstream-citations) now distinguishes those from HTTP comparison code.
+
+A deliberately changed Git link failed the offline pin check. Fetching all nine references left the same 923 project input hashes in the fresh and uninitialized trees. The [sparse helper](../evidence/clone-sources.sh) fetches a missing pin at depth one. Asking a partial clone whether an object exists had triggered a large automatic download before we even requested a checkout.

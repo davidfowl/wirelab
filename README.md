@@ -92,6 +92,8 @@ Connect to any example above. The [client guide](examples/client) covers typed r
 
 [Follow a request through the code](src) · [Run all three servers](docs/guide.md) · [Browse comparison projects](comparison)
 
+[Upstream source submodules](comparison/sources) pin Kestrel, nginx, Go, Node and five related repositories. They are optional for builds. See [how to fetch one server or audit all nine](comparison/README.md#production-server-sources).
+
 ## Run a protocol fixture
 
 Choose a build below and run it from the repository root. In a second terminal, use the matching port to send a request. Stop the server with Ctrl+C.

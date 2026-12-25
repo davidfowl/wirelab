@@ -7,7 +7,7 @@ extensions={'.go','.py','.sh','.cs','.csproj','.lean','.rs','.rt','.antt','.bloo
 skip={'obj','bin','.blood','__pycache__','.git','.lake','bench'}
 def paths(folder):
     for p in folder.iterdir():
-        if p.name in skip or p.is_symlink(): continue
+        if p.name in skip or p.is_symlink() or p == root/'comparison/sources': continue
         if p.is_dir():
             yield from paths(p)
         elif (p.suffix in extensions or p.name in {'global.json','.bazelversion','rattle-logic.txt','antt-project.json'}) and p!=root/'dafny/Http.cs':
