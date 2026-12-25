@@ -69,7 +69,7 @@ sealed partial class Wire
             throw new InvalidDataException("Invalid response framing fields");
         Mode mode = Policy.Select(empty ? Role.NoBody : Role.Response, coding, length == null ? Length.Absent : Length.Valid);
         if (mode == Mode.Reject || (!empty && chain.Unsupported)) throw new InvalidDataException();
-        int n = mode == Mode.Fixed && length!.Length > 0 ? Count(length, 10) : 0;
+        int n = mode == Mode.Fixed && length!.Length > 0 ? Count(length) : 0;
         return (status, mode, n, negotiation.Closing || mode == Mode.Eof);
     }
 

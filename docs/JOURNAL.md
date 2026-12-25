@@ -2593,3 +2593,11 @@ So this was a missing test, not a bug. The altered builds show what the test is 
 Eleven CVE regressions ran only against the protocol fixtures. We sent [107 requests for nine of those records](../tests/library/cve_public.py) to the three hello examples: bare LF and lone CR in the head and in chunks, the two bytes after chunk data, folded lines, trailer limits, coding lists and unused bodies. All three public servers refused what their fixtures refuse, with one empty reply and a close, and served the request behind every body they accepted. [Eleven altered C# servers](../evidence/check-cve-public.py) each fail the test on the rows their change should break. The [matrix](../evidence/CVE-MATRIX.md) went from 33 fixture-only cells to 6.
 
 The six that remain are the two range records. The public servers serve no ranges, so the matrix now gives that reason and the test checks that the examples ignore `Range`. One difference turned up. For a trailer section over a limit Blood answers 431, and C# and Rattle answer 400. The fixture test accepts either status, so it never showed. The new test records the difference by name and fails when it goes away ([#109](https://github.com/davidfowl/http11/issues/109)). We ran the matrix with the native Rattle programs from an earlier build of the same sources. We did not rebuild them.
+
+## 241 · A flag with nowhere to live
+
+Blood still sent chunks to an HTTP/1.0 client when a handler streamed without a length. Its reply path did not know the client's version, and the request record that would carry it cannot grow: one unused field at the end was enough to change compiled client code that a proof pins.
+
+An HTTP/1.0 request never uses the expectation state, because we ignore its `Expect`. So the [server's own loop](../src/blood/server.blood) marks such a request there with a value no `Expect` field can produce, and the [reply path](../src/blood/application.blood) takes the chunk framing back out of the head it has just encoded. It is a narrower fit than a new field, and the comments say why. The proofs pass unchanged, and the [test](../tests/library/legacy.py) no longer lists any library as an exception.
+
+Fault injection also paid for itself in a small way. A hexadecimal branch in a C# number parser survived every change we made to it. Every caller passes base 10. The branch is gone.

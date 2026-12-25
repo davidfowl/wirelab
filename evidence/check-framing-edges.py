@@ -14,8 +14,8 @@ from tests.library.consumers import EXAMPLES
 
 SERVER = "src/csharp/Server.cs"
 CHANGES = {
-    "ignore spaces inside Content-Length": (SERVER, "length = Count(value, 10);",
-        "length = Count(value.Replace(\" \", \"\"), 10);", "space inside Content-Length: status 200"),
+    "ignore spaces inside Content-Length": (SERVER, "length = Count(value);",
+        "length = Count(value.Replace(\" \", \"\"));", "space inside Content-Length: status 200"),
     "let a chunk size wrap at 32 bits": (SERVER,
         "if (!Utf8Parser.TryParse(s, out uint n, out int i, 'X') || n > Limit) throw new Rejection(413);",
         "uint n; if (!Utf8Parser.TryParse(s, out ulong wide, out int i, 'X') || (n = (uint)wide) > Limit) throw new Rejection(413);",

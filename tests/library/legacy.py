@@ -8,9 +8,8 @@ import sys
 from tests.interop import server
 from tests.library.handlers import APPS
 
-# Blood still sends chunks here. Its reply path cannot learn the client's
-# version without changing code that the IR proofs pin. See the issue.
-KNOWN = {"blood"}
+# A library listed here still sends chunks to HTTP/1.0. None does now.
+KNOWN = set()
 
 
 def fetch(port, path, version, extra=b""):

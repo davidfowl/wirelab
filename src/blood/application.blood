@@ -145,6 +145,16 @@ priv fn append_response_fields(mut tx: std.bytes.Bytes, res: Response) -> bool {
     true
 }
 
+// Only a stream of unknown length ends its head this way and has a tail.
+priv fn unframe_for_legacy(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes) {
+    let framing: [u8] = b"Transfer-Encoding: chunked\r\n\r\n"
+    let size = tx.len()
+    if size < framing.len || !std.bytes.eq(tx.view_of()[size-framing.len..size], framing) { return }
+    tx.truncate(size - framing.len)
+    tx.push_str("\r\n")
+    tail.clear()
+}
+
 priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool) -> EncodedResponse needs { std.sys.Clock } {
     let code = res.status
     let size = res.body.len()
@@ -395,6 +405,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             if status == 0 {
                 let tail = std.bytes.Bytes.new()
                 let encoded = encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing)
+                // RFC 9112 §6.1. An HTTP/1.0 client cannot read chunks. A
+                // stream of unknown length ends when we close. Take the
+                // framing back out of the encoded head, so the writer sends
+                // the bytes as they are (#108).
+                if req.invitation == LEGACY_PEER { unframe_for_legacy(mut tx, mut tail) }
                 // The paired read and write must both stop at the first
                 // deadline, even after the faster direction finishes.
                 let write_until = hint_until ?? deadline(options.write_timeout_ms)

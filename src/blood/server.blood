@@ -31,6 +31,9 @@ priv fn bounded_line(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut dst: std.byte
     }
 }
 
+// A value of Incoming.invitation that no Expect field can produce.
+priv const LEGACY_PEER: u64 = 3
+
 // For an HTTP/1.0 request: 1 for a field we refuse, 2 for one we ignore.
 priv fn legacy_field(line: [u8]) -> u64 {
     let i: u64 = 0
@@ -100,6 +103,11 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
             if error != 0 { return error }
             if req.invitation == 2 { return 417 }
             req.expect = req.invitation == 1
+            // Tell the reply path the client speaks HTTP/1.0. The shared
+            // request record cannot grow, because the IR proofs pin code
+            // that builds it. An HTTP/1.0 request ignores Expect, so the
+            // expectation state is free to carry this (#108).
+            if legacy { req.invitation = LEGACY_PEER }
             req.chunked = mode == .Chunks
             return 0
         }

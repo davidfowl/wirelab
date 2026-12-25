@@ -143,16 +143,17 @@ sealed partial class Wire
         public int Status => status;
     }
 
-    static int Count(string s, int radix)
+    // Decimal digits only. Chunk sizes have their own parser. A hexadecimal
+    // branch lived here unused until fault injection found that no test
+    // noticed it changing (evidence/MUTATION.md).
+    static int Count(string s)
     {
         if (s.Length == 0) throw new InvalidDataException();
         int n = 0;
         foreach (char c in s)
         {
-            int d = char.IsAsciiDigit(c) ? c - '0' : c is >= 'a' and <= 'f' ? c - 'a' + 10 :
-                c is >= 'A' and <= 'F' ? c - 'A' + 10 : 16;
-            if (d >= radix) throw new InvalidDataException();
-            if (n <= Limit) n = n * radix + d;
+            if (!char.IsAsciiDigit(c)) throw new InvalidDataException();
+            if (n <= Limit) n = n * 10 + (c - '0');
         }
         if (n > Limit) throw new Rejection(413);
         return n;
@@ -475,7 +476,7 @@ sealed partial class Wire
                         // so do we. One value has one reader (#104).
                         case "content-length":
                             if (length >= 0) throw new InvalidDataException();
-                            length = Count(value, 10);
+                            length = Count(value);
                             break;
                         // Two sets of credentials let two readers pick different ones.
                         case "authorization":

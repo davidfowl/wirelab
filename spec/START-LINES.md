@@ -87,6 +87,6 @@ We first refused every HTTP/1.0 request, as a scope choice. [Replaying nginx's a
 
 The status line still says `HTTP/1.1`, which the RFC allows. The [framing test](../tests/library/framing_edges.py) checks the request rules on all three servers, and [legacy.py](../tests/library/legacy.py) checks a streamed reply.
 
-**One limit in Blood.** A Blood handler that streams a reply of unknown length still sends chunks to an HTTP/1.0 client. Its reply path cannot learn the client's version without changing a record that the compiled-code proofs pin. Buffered replies and streams of known length are right. The test names this limit, and fails when it is fixed so that the note gets removed.
+**How Blood carries the flag.** Blood's reply path has to know the client's version. Its shared request record cannot grow, because a proof pins compiled client code that builds it. An unused last field was enough to fail that proof. So the server's own loop marks an HTTP/1.0 request in the expectation state, which such a request never uses, and the reply path takes the chunk framing back out of the encoded head. [#108](https://github.com/davidfowl/http11/issues/108) has the history.
 
 The three differ in one small way. Blood's handler does not see the `Expect`, `Upgrade` and `TE` fields of an HTTP/1.0 request, because Blood drops them before parsing. C# and Rattle show them to the handler and ignore them themselves.
