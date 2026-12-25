@@ -398,9 +398,9 @@ Each round exercises stopped, slow and resumed TCP readers in all three clients,
 
 ## One request body budget for several C# servers
 
-Run `python evidence/check-body-budget.py`. The [checks](csharp/BodyBudgetChecks.cs) give one four-byte budget to two listeners, two hosted connections and one of each. A two-byte upload on the first server must make a chunked upload on the second fail with 503. A bodyless request and another two-byte upload must still pass. The charge must return after a reply, an abort and a listener that gives up on a stuck upload. Then 400 uploads compete for seven bytes across four listeners, while the handlers count the bytes they hold themselves.
+Run `python evidence/check-body-budget.py`. The [checks](csharp/BodyBudgetChecks.cs) give one four-byte budget to two listeners, two hosted connections and one of each. A two-byte upload on the first server must make a chunked upload on the second fail with 503. A bodyless request and another two-byte upload must still pass. The charge must return after a reply, an abort and a listener that gives up on a stuck upload. Then 400 uploads compete for seven bytes across four listeners, while the handlers count the bytes they hold themselves. Last, a handler and a response producer each ignore their deadline while holding a three-byte body. The peer sees the connection end, the budget must stay charged until the code returns, and a bodyless request must still pass.
 
-Four altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
+Six altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice, forget a running handler, forget a running producer and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
 
 ## Late body reads in Blood
 

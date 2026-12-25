@@ -33,18 +33,33 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
     public override string? UpgradeProtocol => options.UpgradeProtocol;
     private readonly RequestBodyBudget _budget = options.BodyBudget ?? new(options.MaxBufferedBodyBytes);
 
-    internal readonly struct Reservation(RequestBodyBudget budget, int bytes) : IDisposable
+    // One charge can have two holders. The exchange holds it until the last
+    // write. Application code holds it until it returns, even after a
+    // deadline has ended the exchange, because it may still use the body.
+    internal sealed class Charge(RequestBodyBudget budget, int bytes)
+    {
+        private int _holders = 1;
+        public void Hold() => Interlocked.Increment(ref _holders);
+        public void Release()
+        {
+            if (Interlocked.Decrement(ref _holders) == 0) budget.Return(bytes);
+        }
+    }
+
+    internal readonly struct Reservation(Wire wire, Charge charge) : IDisposable
     {
         public void Dispose()
         {
-            if (bytes != 0) budget.Return(bytes);
+            if (charge is null) return;
+            wire.BodyCharge = null;
+            charge.Release();
         }
     }
 
     internal Reservation Reserve(Wire wire, int bytes)
     {
         if (bytes == 0) return default;
-        if (_budget.TryReserve(bytes)) return new Reservation(_budget, bytes);
+        if (_budget.TryReserve(bytes)) return new Reservation(wire, wire.BodyCharge = new Charge(_budget, bytes));
         wire.Settle(ExchangeOutcome.Overloaded);
         throw new Wire.Rejection(503);
     }
@@ -60,7 +75,31 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
         {
             UpgradeProtocol = head.UpgradeProtocol
         };
-        return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, lifetime);
+        var run = wire.BodyCharge is { } charge ? Keep(charge) : handler;
+        return wire.DispatchAsync(run, request, head.Close, head.Te, head.Willing, lifetime);
+    }
+
+    // Requests without a body take the original delegate and pay nothing. A
+    // request with a body cannot switch protocols, so no handoff needs this.
+    private RequestHandler Keep(Charge charge) => async (request, token) =>
+    {
+        charge.Hold();
+        try
+        {
+            var response = await handler(request, token);
+            if (response.Producer is { } produce)
+                return response.Replace((body, stop) => Finish(charge, produce, body, stop));
+            return response;
+        }
+        finally { charge.Release(); }
+    };
+
+    private static async ValueTask Finish(Charge charge, AsyncResponseBodyWriter produce,
+        HttpResponseBody body, CancellationToken stop)
+    {
+        charge.Hold();
+        try { await produce(body, stop); }
+        finally { charge.Release(); }
     }
 }
 
@@ -80,4 +119,10 @@ internal sealed class StreamingApplication(StreamingRequestHandler handler, Serv
         };
         return wire.DispatchAsync(null, request, head.Close, head.Te, head.Willing, lifetime, handler);
     }
+}
+
+sealed partial class Wire
+{
+    // Set while a buffered request holds part of the body budget.
+    internal BufferedApplication.Charge? BodyCharge;
 }

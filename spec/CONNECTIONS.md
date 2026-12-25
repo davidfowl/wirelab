@@ -150,13 +150,29 @@ sequenceDiagram
 
 [Admission.tla](../tla/Admission.tla) explores three competing decisions, including reads that fail and writes that finish. A decision using an old snapshot admits too much. Early return and failure to return a charge break accounting. With only the upper bound and eventual completion, the leaking server passes. See the [portable controls](../conformance#3-connect-an-implementation-to-a-proof) for assumptions and commands. The [socket checks](../tests/library/admission.py) exercise competing heads and paused producers in all three public libraries. Their interleavings are samples.
 
-These reservations apply to buffered handlers. The [streaming handlers](REQUEST-END.md) in all three libraries read into application memory and take no decoded-body reservation. Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A timed-out handler can retain its input. See the [four-upload measurements](../bench/UPLOADS.md).
+These reservations apply to buffered handlers. The [streaming handlers](REQUEST-END.md) in all three libraries read into application memory and take no decoded-body reservation. Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A handler that outlives its deadline [keeps its charge](#what-if-the-handler-outlives-its-deadline). See the [four-upload measurements](../bench/UPLOADS.md).
 
 ### What if one process runs several listeners?
 
 A limit per listener is not a limit for the process. Two listeners with the 128 MiB default can reserve 256 MiB, and a host that serves each connection separately gets a new limit every time. A server may therefore accept a budget created by its host. The rule above is unchanged. `held` is now the sum over every server given that budget, so a charge on one listener can cause a 503 on another.
 
 Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C# implements this. [Blood](https://github.com/davidfowl/http11/issues/29) and [Rattle](https://github.com/davidfowl/http11/issues/30) still count per listener.
+
+### What if the handler outlives its deadline?
+
+A C# deadline ends the exchange. It cannot stop the handler. Suppose a handler ignores its cancellation token and waits forever with a 16 MiB body. The server used to close the connection and return the charge while the handler still held the bytes. Repeated requests could fill memory with the budget reading as free.
+
+A charge now has two holders. The exchange holds it until the last write. The application holds it while a handler or response producer is running. The budget gets the bytes back when both have let go.
+
+| Moment | Connection | Budget |
+|---|---|---|
+| The deadline passes, the handler keeps running | Closed | Still charged |
+| The handler returns or throws | Already closed | Returned |
+| The handler never returns | Closed | Charged for the life of the process |
+
+The last row is deliberate. A leaking handler now causes 503 for new uploads instead of unlimited memory use, and requests without a body still run. Monitor the free bytes and fix the handler. A body that the application stores after its handler returns is outside this rule, because the server cannot see it.
+
+Kestrel avoids the question by [awaiting the application](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L700) without a handler deadline. This is from reading its source. Blood and Rattle call the handler on the connection's own worker, so the exchange cannot end first.
 
 ### Can another request release a paused response?
 

@@ -2092,3 +2092,13 @@ The C# handler reads `a`, spends the rest of its budget and asks for `bc`. We tr
 We kept the check before publication and removed the earlier clock sample only where fixed input is already present. For the 256-byte handler in [entry 174](#174--how-many-times-did-we-check-the-clock-for-nine-reads), elapsed checks fell from 516 to 267. [The matched comparison](../bench/csharp/request_cost/buffered_clock/README.md) saved a median 34.1 ns per additional data read under default tiering and 72.5 ns with tiering off. Allocation was unchanged in that comparison. [#34](https://github.com/davidfowl/http11/issues/34) tracks the different buffered result when we include warmup.
 
 Reviewer `boundary_checks` independently ran the 75 deadline schedules and six altered builds at [aa85b79](https://github.com/davidfowl/http11/commit/aa85b79). We still rely on source review for the claim that the fixed input path cannot wait. After integrating [entry 175](#175--whose-budget-is-it), the deadline checks and .NET server suite passed again. We also recorded [a timing-sensitive budget control](https://github.com/davidfowl/http11/issues/35) and [20 extra allocated bytes per request](https://github.com/davidfowl/http11/issues/36) in a separate two-request lifetime check.
+
+## 177 · Who still holds the upload?
+
+A C# handler can outlive its deadline. The server closes the connection, but the handler's task keeps running and keeps the request body. We gave a handler three bytes of a four-byte budget and never let it return. The budget read four free while the handler still held three. A response producer did the same.
+
+The charge now has [two holders](../spec/CONNECTIONS.md#what-if-the-handler-outlives-its-deadline), the exchange and the running application code. It returns when both are done. A handler that never returns keeps its share for the life of the process, so new uploads get 503 instead of memory running out. We preferred the failure that shows.
+
+We also wrote a schedule for a protocol switch and it failed, which looked like a third leak. It was our mistake. A request with a body cannot switch protocols, so the handler had simply stayed in the first case. We removed the schedule and the code we had added for it.
+
+The altered build that returns a charge twice was caught on every run, but by a different step each time. The check now looks for more free bytes than the budget holds instead of naming a step. We have not measured the cost of the extra wrapper around handlers that receive a body.

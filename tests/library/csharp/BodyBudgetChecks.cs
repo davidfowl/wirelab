@@ -33,7 +33,8 @@ static class BodyBudgetChecks
         await Stopped();
         await Streaming();
         await Load();
-        Console.WriteLine("8 shared body budget checks passed.");
+        foreach (var stage in Enum.GetValues<Stage>()) await Overstay(stage);
+        Console.WriteLine("10 shared body budget checks passed.");
     }
 
     // One peer holds two bytes. The other server must see that charge, and
@@ -169,6 +170,54 @@ static class BodyBudgetChecks
             throw new InvalidDataException($"load: held {most} of 7, served {served}, refused {refused}");
     }
 
+    enum Stage { Handler, Producer }
+
+    // The application keeps the request body and ignores its deadline. The
+    // peer is gone, but the bytes are not, so they must stay charged.
+    static async Task Overstay(Stage stage)
+    {
+        var budget = new RequestBodyBudget(4);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var brief = TimeSpan.FromMilliseconds(150);
+        Listener server = new();
+        server.Start(Options(budget) with
+        {
+            HandlerTimeout = brief, WriteTimeout = brief
+        }, async (request, _) =>
+        {
+            if (request.Path != "/keep") return HttpResponse.Text("ok");
+            if (stage == Stage.Producer) return HttpResponse.Stream(async (_, _) => await Keep());
+            await Keep();
+            return HttpResponse.Text("late");
+
+            async Task Keep()
+            {
+                await release.Task;
+                GC.KeepAlive(request);
+            }
+        });
+        using (var gone = await server.Send(
+            "POST /keep HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc"))
+        {
+            // Read to EOF, or to the reset that follows a failed response.
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            byte[] rest = new byte[1024];
+            try { while (await gone.GetStream().ReadAsync(rest, limit.Token) != 0) { } }
+            catch (IOException) { }
+        }
+        // Give the finished exchange time to return a charge it should keep.
+        await Task.Delay(brief);
+        string name = $"kept by a {stage.ToString().ToLowerInvariant()}";
+        if (budget.Available != 1) throw new InvalidDataException($"{name}: {budget.Available} bytes free, expected 1");
+        using (var other = await server.Send(Two)) await Expect(name, other, Refusal);
+        using (var other = await server.Send("GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"))
+            await Expect(name + ", no body", other, Reply);
+        release.SetResult();
+        await Free(name + ", then released", budget);
+        using (var other = await server.Send(Three)) await Expect(name + ", then released", other, Grant);
+        await server.Stop();
+    }
+
     static void Validation()
     {
         foreach (var options in new[]
@@ -214,8 +263,9 @@ static class BodyBudgetChecks
     static async Task Free(string name, RequestBodyBudget budget)
     {
         var clock = Stopwatch.StartNew();
-        while (budget.Available != budget.Capacity)
+        while (budget.Available is var free && free != budget.Capacity)
         {
+            if (free > budget.Capacity) throw new InvalidDataException($"More bytes free than the budget holds, {name}");
             if (clock.Elapsed > TimeSpan.FromSeconds(5))
                 throw new InvalidDataException($"{name}: {budget.Available} of {budget.Capacity} bytes free");
             await Task.Delay(5);
