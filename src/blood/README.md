@@ -136,6 +136,14 @@ budget.listen(options, app)?
 
 The pinned compiler refuses a function that serves connections and also forks itself to add workers. Fork a separate function for each worker, as the [test hosts](../../tests/library/blood/body_budget.blood) do.
 
+### How many workers can I ask for?
+
+Each worker holds a runtime thread for as long as it serves. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. That is 190 workers on a four-CPU machine with no lower limit.
+
+Asking for more fails with `EINVAL` on `workers` before the port is bound. Without the check, the extra workers never started and their clients connected and waited. One worker is always accepted.
+
+The limit covers the whole process, and each listener checks only its own count. If you run several, keep the total within it. In a container that runs only this server, a process limit of 6 per worker plus 20 is enough.
+
 ## Stopping the listener
 
 Create one `wire.Shutdown.new()` per generation. With `std.tasks.PoolTasks` installed, run the listener in a scoped task. The host can then wait for a signal and request a drain.

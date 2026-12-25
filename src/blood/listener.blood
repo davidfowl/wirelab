@@ -19,6 +19,8 @@ pub fn RequestBodyBudget.available(budget: view RequestBodyBudget) -> u64 { budg
 
 pub struct ServerOptions {
     pub port: u16 = 8080,
+    /// Connections served at once. Listening fails with EINVAL if the
+    /// runtime cannot give each one a thread.
     pub workers: u16 = 8,
     pub backlog: i32 = 128,
     pub max_requests: u64 = MAX_REQUESTS,
@@ -42,6 +44,7 @@ pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app
 
 /// Like wire.listen, but charge request bodies to this budget.
 pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    require_threads(options.workers.to_u64())?
     let listener = bind_listener(options, budget.capacity)?
     defer { std.sys.Net.close(move listener) ?? () }
     workers(listener, options, app, budget.free, options.workers.to_u64())
@@ -50,6 +53,15 @@ pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: v
 priv fn bind_listener(options: ServerOptions, capacity: u64) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
     validate_server(options, capacity)?
     std.sys.Net.listen(std.sys.SocketAddr.localhost(options.port), std.sys.ListenOptions { backlog: options.backlog })?
+}
+
+// Every worker holds a runtime thread for as long as it serves. Beyond the
+// runtime's limit a worker never starts, and its clients connect and wait.
+// Leave a quarter for the host and its other tasks, as Blood's own HTTP
+// server does. One thread was not enough for a host with a reporting task.
+priv fn require_threads(workers: u64) needs { std.tasks.Tasks } fails { std.sys.IoError } {
+    let limit = std.tasks.Tasks.carrier_limit()
+    if workers > 1 && workers > limit - (limit + 3) / 4 { fail std.sys.io_of(std.os.EINVAL, "workers") }
 }
 
 priv fn validate_server(options: ServerOptions, capacity: u64) fails { std.sys.IoError } {

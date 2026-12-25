@@ -143,6 +143,7 @@ pub fn RequestBodyBudget.listen_gracefully<H: ?Discard + Handler + std.Shareable
     if !control.once.try_acquire(1) { fail std.sys.io_of(std.os.EINVAL, "") }
     errdefer { control.failed.notify_all(); control.bound.notify_all(); control.draining.notify_all() }
     if grace_ms == 0 || grace_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
+    require_threads(options.workers.to_u64())?
     let fd = bind_listener(options, budget.capacity)?
     std.sys.Net.set_nonblocking(fd, true) catch {
         std.sys.IoError { kind, path } => {

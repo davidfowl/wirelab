@@ -2148,3 +2148,11 @@ Our first cross-listener check put two bytes on one server and asked another for
 We [gave the group seven bytes](../tests/library/body_budget.py). Two uploads on **one listener** each received 100 Continue for three bytes, with both bodies still pending. A hosted transport saw one byte left and refused an upload of two. A streaming handler consumed three bytes while that one byte remained free. Aborting both stalled uploads returned the balance to seven.
 
 In [Rattle](../src/rattle/README.md#sharing-a-buffered-request-budget), cloning the budget shares its counter. The reservation borrows the counter it must refund at the end of the exchange. The [altered library](../evidence/check-rattle-body-budget.py) still exposes the shared balance but reserves from each server’s private counter. The other listener sends 100 instead of 503. The contract checks alone allow this change. The live schedule supplies the missing observation.
+
+## 184 · Why did four clients never get an answer?
+
+We asked Blood for 258 workers and 254 clients were served. The other four connected and waited. Nothing failed, because the runtime simply has no thread to give the last workers.
+
+The listener now asks the runtime for its limit and [refuses a larger count](../src/blood/README.md#how-many-workers-can-i-ask-for) before it binds the port. We first left one thread for the host. The test then served 11 clients of 13, because the host was running tasks of its own. Leaving a quarter, as Blood's own HTTP server does, worked.
+
+[The check](../evidence/check-blood-threads.py) lowers the real process limit, fills every allowed worker with an open connection, and then asks for a stop.

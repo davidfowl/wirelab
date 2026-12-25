@@ -135,6 +135,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-blood-body-budget.py
   python -u evidence/check-rattle-body-budget.py
   python -u evidence/check-retained-body.py
+  python -u evidence/check-blood-threads.py
   python evidence/check-stop-window.py
   python evidence/check-shutdown.py
   python evidence/check-shutdown-action.py
