@@ -1,0 +1,2594 @@
+[
+ {
+  "name": "TestServerRequestBodyLength/TE and CL",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7936-L7951",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection closes.",
+   "closes": true
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/TE and CL [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7936-L7951",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection closes.",
+   "closes": true
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/HTTP/1.0 TE and CL with keep-alive",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7954-L7966",
+  "kind": "framing",
+  "request": "POST / HTTP/1.0\r\nHost: example.tld\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\nhello",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection closes.",
+   "closes": true
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/HTTP/1.0 TE and CL with keep-alive [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7954-L7966",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.0\r\nHost: example.tld\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\nhello",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection closes.",
+   "closes": true
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/HTTP/1.0 TE only with keep-alive",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7969-L7980",
+  "kind": "framing",
+  "request": "POST / HTTP/1.0\r\nHost: example.tld\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "note": "The handler runs, reads a body of 0 bytes and answers 200. The connection closes.",
+   "closes": true
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/HTTP/1.0 TE only with keep-alive [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7969-L7980",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.0\r\nHost: example.tld\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "The handler runs, reads a body of 0 bytes and answers 200. The connection closes.",
+   "closes": true
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/TE only",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7983-L7996",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection stays open.",
+   "closes": false
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/TE only [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7983-L7996",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection stays open.",
+   "closes": false
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/TE not chunked",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7999-L8013",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked, smooth\r\n\r\n5\r\nhello\r\n0\r\n",
+  "go": {
+   "status": 501,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 501 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/invalid CL",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8016-L8025",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: yes\r\n\r\n",
+  "go": {
+   "status": 400,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 400 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/identical CL comma",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8028-L8038",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 5, 5\r\n\r\nhello",
+  "go": {
+   "status": 400,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 400 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/identical CL duplicate",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8041-L8051",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection stays open.",
+   "closes": false
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/identical CL duplicate [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8041-L8051",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection stays open.",
+   "closes": false
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/CL only",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8054-L8063",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 5\r\n\r\nhello",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection stays open.",
+   "closes": false
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/CL only [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8054-L8063",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 5\r\n\r\nhello",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The connection stays open.",
+   "closes": false
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/unsupported TE",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8065-L8074",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: fugazi\r\n\r\n",
+  "go": {
+   "status": 501,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 501 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/duplicate TE values",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8076-L8085",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked, chunked\r\n\r\n",
+  "go": {
+   "status": 501,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 501 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/duplicate TE headers",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8087-L8097",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n",
+  "go": {
+   "status": 501,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 501 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/empty TE",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8099-L8108",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: \r\n\r\n",
+  "go": {
+   "status": 501,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 501 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/TE: chunked, identity",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8110-L8119",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked, identity\r\n\r\n",
+  "go": {
+   "status": 501,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 501 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/TE: chunked, TE: identity",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8121-L8131",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n",
+  "go": {
+   "status": 501,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 501 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/TE: invalid character",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8133-L8142",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: \u000bchunked\r\n\r\n",
+  "go": {
+   "status": 400,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 400 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/empty CL",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8144-L8153",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: \r\n\r\n",
+  "go": {
+   "status": 400,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 400 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/duplicate CL differs",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8155-L8165",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 4\r\nContent-Length: 5\r\n\r\nhello",
+  "go": {
+   "status": 400,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 400 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/CL with plus",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8167-L8176",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: +3\r\n\r\n",
+  "go": {
+   "status": 400,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 400 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/negative CL",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8178-L8187",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: -3\r\n\r\n",
+  "go": {
+   "status": 400,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 400 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/maxInt64 CL",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8189-L8199",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 9223372036854775807\r\n\r\nhello",
+  "closeWrite": true,
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The test half-closes after writing. It then sees the connection still open, which a replay over TCP cannot time the same way, so closes is not recorded."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/maxInt64 CL [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8189-L8199",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 9223372036854775807\r\n\r\nhello",
+  "closeWrite": true,
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "The handler runs, reads a body of 5 bytes and answers 200. The test half-closes after writing. It then sees the connection still open, which a replay over TCP cannot time the same way, so closes is not recorded."
+  }
+ },
+ {
+  "name": "TestServerRequestBodyLength/overflowing CL",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8201-L8210",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 9223372036854775808\r\n\r\n",
+  "go": {
+   "status": 400,
+   "closes": true,
+   "rejected": true,
+   "note": "Go's server answers 400 and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerConnectionReuse/small body",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7751-L7760",
+  "kind": "persistence",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 1\r\n\r\nx\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "closes": false,
+   "interim": [],
+   "note": "The handler does not read the body and answers 200. Go sends no 100 Continue and keeps the connection. Go's writeMessage helper puts a CRLF after the one-byte body."
+  }
+ },
+ {
+  "name": "TestServerConnectionReuse/small body [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7751-L7760",
+  "kind": "persistence",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 1\r\n\r\nx\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "closes": false,
+   "interim": [],
+   "note": "The handler does not read the body and answers 200. Go sends no 100 Continue and keeps the connection. Go's writeMessage helper puts a CRLF after the one-byte body."
+  }
+ },
+ {
+  "name": "TestServerConnectionReuse/large body",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7762-L7771",
+  "kind": "persistence",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 300000\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "closes": true,
+   "interim": [],
+   "note": "The handler does not read the body and answers 200. Go sends no 100 Continue and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerConnectionReuse/100-continue unconsumed large body",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7826-L7837",
+  "kind": "expect",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nExpect: 100-continue\r\nContent-Length: 300000\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "closes": true,
+   "interim": [],
+   "note": "The handler does not read the body and answers 200. Go sends no 100 Continue and closes the connection."
+  }
+ },
+ {
+  "name": "TestServerConnectionReuse/100-continue consumed small body",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7839-L7853",
+  "kind": "expect",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nExpect: 100-continue\r\nContent-Length: 1\r\n\r\n",
+  "continueBody": "x",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "closes": false,
+   "interim": [
+    100
+   ],
+   "note": "The handler reads the body and answers 200. Go sends 100 Continue and keeps the connection."
+  }
+ },
+ {
+  "name": "TestServerConnectionReuse/100-continue consumed small body [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7839-L7853",
+  "kind": "expect",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nExpect: 100-continue\r\nContent-Length: 1\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "continueBody": "x",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "closes": false,
+   "interim": [
+    100
+   ],
+   "note": "The handler reads the body and answers 200. Go sends 100 Continue and keeps the connection."
+  }
+ },
+ {
+  "name": "TestHTTP1ServerInvalidTrailers/invalid trailer",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/http1_server_test.go#L27-L42",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTrailer: Park\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxxx\r\n0\r\nI'm not a valid trailer\r\nGET /smuggled HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 0\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "bodyError": true,
+   "closes": true,
+   "served": 1,
+   "note": "The handler gets an error reading the body. Go still writes the handler's 200, then closes. Bytes after the bad trailer section must not run as a request."
+  }
+ },
+ {
+  "name": "TestHTTP1ServerInvalidTrailers/invalid trailer [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/http1_server_test.go#L27-L42",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nTrailer: Park\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxxx\r\n0\r\nI'm not a valid trailer\r\nGET /smuggled HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 0\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "rejected": true,
+   "closes": true,
+   "served": 1,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Go's handler gets an error reading the body and Go closes. An echo handler cannot answer 2xx with a body it could not read, so a rejection is the comparable outcome."
+  }
+ },
+ {
+  "name": "TestHTTP1ServerInvalidTrailers/trailer section ends with bare LF",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/http1_server_test.go#L44-L57",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxxx\r\n0\r\n\nGET /smuggled HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 0\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "bodyError": true,
+   "closes": true,
+   "served": 1,
+   "note": "The handler gets an error reading the body. Go still writes the handler's 200, then closes. Bytes after the bad trailer section must not run as a request."
+  }
+ },
+ {
+  "name": "TestHTTP1ServerInvalidTrailers/trailer section ends with bare LF [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/http1_server_test.go#L44-L57",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxxx\r\n0\r\n\nGET /smuggled HTTP/1.1\r\nHost: example.tld\r\nContent-Length: 0\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "rejected": true,
+   "closes": true,
+   "served": 1,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Go's handler gets an error reading the body and Go closes. An echo handler cannot answer 2xx with a body it could not read, so a rejection is the comparable outcome."
+  }
+ },
+ {
+  "name": "TestHTTP1ServerInvalidTrailers/trailer line ends with bare LF",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/http1_server_test.go#L59-L70",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxxx\r\n0\r\nA: 1\nB: 2\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "bodyError": true,
+   "closes": true,
+   "note": "The handler gets an error reading the body. Go still writes the handler's 200, then closes. Bytes after the bad trailer section must not run as a request."
+  }
+ },
+ {
+  "name": "TestHTTP1ServerInvalidTrailers/trailer line ends with bare LF [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/http1_server_test.go#L59-L70",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxxx\r\n0\r\nA: 1\nB: 2\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "rejected": true,
+   "closes": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Go's handler gets an error reading the body and Go closes. An echo handler cannot answer 2xx with a body it could not read, so a rejection is the comparable outcome."
+  }
+ },
+ {
+  "name": "TestHTTP1ServerInvalidTrailers/bare CR before end of trailers",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/http1_server_test.go#L72-L82",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxxx\r\n0\r\nFoo: bar\r\r\n\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "bodyError": true,
+   "closes": true,
+   "note": "The handler gets an error reading the body. Go still writes the handler's 200, then closes. Bytes after the bad trailer section must not run as a request."
+  }
+ },
+ {
+  "name": "TestHTTP1ServerInvalidTrailers/bare CR before end of trailers [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/http1_server_test.go#L72-L82",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: example.tld\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxxx\r\n0\r\nFoo: bar\r\r\n\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "rejected": true,
+   "closes": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Go's handler gets an error reading the body and Go closes. An echo handler cannot answer 2xx with a body it could not read, so a rejection is the comparable outcome."
+  }
+ },
+ {
+  "name": "TestInvalidChunkedBodies/bare LF in chunk size",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7623-L7624",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1\na\r\n0\r\n\r\n",
+  "closeWrite": true,
+  "go": {
+   "bodyError": true,
+   "note": "The handler must get an error reading the body. Go asserts nothing on the wire."
+  }
+ },
+ {
+  "name": "TestInvalidChunkedBodies/bare LF in chunk size [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7623-L7624",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1\na\r\n0\r\n\r\n",
+  "closeWrite": true,
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Go's handler gets an error reading the body. An echo handler cannot answer 2xx with a body it could not read, so a rejection is the comparable outcome."
+  }
+ },
+ {
+  "name": "TestInvalidChunkedBodies/bare LF at body end",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7626-L7627",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1\r\na\r\n0\r\n\n",
+  "closeWrite": true,
+  "go": {
+   "bodyError": true,
+   "note": "The handler must get an error reading the body. Go asserts nothing on the wire."
+  }
+ },
+ {
+  "name": "TestInvalidChunkedBodies/bare LF at body end [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L7626-L7627",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1\r\na\r\n0\r\n\n",
+  "closeWrite": true,
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Go's handler gets an error reading the body. An echo handler cannot answer 2xx with a body it could not read, so a rejection is the comparable outcome."
+  }
+ },
+ {
+  "name": "TestRequestBodyReadErrorClosesConnection",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2489-L2496",
+  "kind": "framing",
+  "request": "POST /public HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\n\r\nhax\r\nGET /secret HTTP/1.1\r\nHost: test\r\n\r\n",
+  "go": {
+   "served": 1,
+   "note": "Exactly one request reaches the handler. The request for /secret after the bad body must not run. The test uses an in-memory connection that ends after these bytes."
+  }
+ },
+ {
+  "name": "TestRequestBodyReadErrorClosesConnection [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2489-L2496",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\n\r\nhax\r\nGET /secret HTTP/1.1\r\nHost: test\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "served": 1,
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Exactly one request reaches Go's handler and its body read fails. An echo handler cannot answer 2xx, and the request for /secret must not run."
+  }
+ },
+ {
+  "name": "TestInvalidTrailerClosesConnection",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2519-L2530",
+  "kind": "framing",
+  "request": "POST /public HTTP/1.1\r\nHost: test\r\nTrailer: hack\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhax\r\n0\r\nI'm not a valid trailer\r\nGET /secret HTTP/1.1\r\nHost: test\r\n\r\n",
+  "go": {
+   "served": 1,
+   "note": "Exactly one request reaches the handler. The request for /secret after the bad body must not run. The test uses an in-memory connection that ends after these bytes."
+  }
+ },
+ {
+  "name": "TestInvalidTrailerClosesConnection [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2519-L2530",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: test\r\nTrailer: hack\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhax\r\n0\r\nI'm not a valid trailer\r\nGET /secret HTTP/1.1\r\nHost: test\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "served": 1,
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Exactly one request reaches Go's handler and its body read fails. An echo handler cannot answer 2xx, and the request for /secret must not run."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/0.9 ''",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5105",
+  "kind": "request-line",
+  "request": "GET / HTTP/0.9\r\n\r\n",
+  "go": {
+   "status": 505,
+   "rejected": true,
+   "note": "Go's server answers 505."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 ''",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5107",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: \\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5108",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: \r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: 1.2.3.4\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5109",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: 1.2.3.4\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: foo.com\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5110",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: foo.com\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: foo-bar_baz.com\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5111",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: foo-bar_baz.com\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: foo.com:80\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5112",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: foo.com:80\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: ::1\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5113",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: ::1\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: [::1]\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5114",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: [::1]\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: [::1]:80\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5115",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: [::1]:80\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: [::1%25en0]:80\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5116",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: [::1%25en0]:80\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: \\\\x06\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5118",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: \u0006\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: \\\\xff\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5119",
+  "kind": "host",
+  "requestBase64": "R0VUIC8gSFRUUC8xLjENCkhvc3Q6IP8NCg0K",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: {\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5120",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: {\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: }\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5121",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: }\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.1 'Host: first\\\\r\\\\nHost: second\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5122",
+  "kind": "host",
+  "request": "GET / HTTP/1.1\r\nHost: first\r\nHost: second\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.0 ''",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5126",
+  "kind": "host",
+  "request": "GET / HTTP/1.0\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.0 'Host: first\\\\r\\\\nHost: second\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5127",
+  "kind": "host",
+  "request": "GET / HTTP/1.0\r\nHost: first\r\nHost: second\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/HTTP/1.0 'Host: \\\\xff\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5128",
+  "kind": "host",
+  "requestBase64": "R0VUIC8gSFRUUC8xLjANCkhvc3Q6IP8NCg0K",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/CONNECT golang.org:443 HTTP/1.1 ''",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5134",
+  "kind": "host",
+  "request": "CONNECT golang.org:443 HTTP/1.1\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "statusFrom": "handler",
+   "note": "Go lets CONNECT through without a Host header. The 200 is the test handler's."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/PRI / HTTP/2.0 ''",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5137",
+  "kind": "request-line",
+  "request": "PRI / HTTP/2.0\r\n\r\n",
+  "go": {
+   "status": 505,
+   "rejected": true,
+   "note": "Go's server answers 505."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/GET / HTTP/2.0 ''",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5138",
+  "kind": "request-line",
+  "request": "GET / HTTP/2.0\r\n\r\n",
+  "go": {
+   "status": 505,
+   "rejected": true,
+   "note": "Go's server answers 505."
+  }
+ },
+ {
+  "name": "TestServerValidatesHostHeader/GET / HTTP/3.0 ''",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5139",
+  "kind": "request-line",
+  "request": "GET / HTTP/3.0\r\n\r\n",
+  "go": {
+   "status": 505,
+   "rejected": true,
+   "note": "Go's server answers 505."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/''",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5216",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'Foo: bar\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5217",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nFoo: bar\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'X-Foo: bar\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5218",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nX-Foo: bar\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'Foo: a space\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5219",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nFoo: a space\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'A space: foo\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5221",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nA space: foo\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'foo\\\\xffbar: foo\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5222",
+  "kind": "headers",
+  "requestBase64": "R0VUIC8gSFRUUC8xLjENCkhvc3Q6IGZvbw0KZm9v/2JhcjogZm9vDQoNCg==",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'foo\\\\x00bar: foo\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5223",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nfoo\u0000bar: foo\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'Foo: ' + 2097152 x",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5224",
+  "kind": "limits",
+  "requestParts": [
+   {
+    "text": "GET / HTTP/1.1\r\nHost: foo\r\nFoo: "
+   },
+   {
+    "repeat": "x",
+    "count": 2097152
+   },
+   {
+    "text": "\r\n\r\n"
+   }
+  ],
+  "go": {
+   "status": 431,
+   "rejected": true,
+   "note": "A 2 MiB field value is over Go's 1 MiB default header limit. Go answers 431."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'Foo : bar\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5227",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nFoo : bar\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'Foo\\\\t: bar\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5228",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nFoo\t: bar\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/': empty key\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5232",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\n: empty key\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'Content-Length: notdigits\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5237",
+  "kind": "framing",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nContent-Length: notdigits\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'Content-Length: notdigits\\\\r\\\\nTransfer-Encoding: chunked\\\\r\\\\n\\\\r\\\\n0\\\\r\\\\n\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5238",
+  "kind": "framing",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nContent-Length: notdigits\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'foo: foo foo\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5240",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nfoo: foo foo\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'foo: foo\\\\tfoo\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5241",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nfoo: foo\tfoo\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'foo: foo\\\\x00foo\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5242",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nfoo: foo\u0000foo\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'foo: foo\\\\x7ffoo\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5243",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nfoo: foo\u007ffoo\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's server answers 400."
+  }
+ },
+ {
+  "name": "TestServerValidatesHeaders/'foo: foo\\\\xfffoo\\\\r\\\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5244",
+  "kind": "headers",
+  "requestBase64": "R0VUIC8gSFRUUC8xLjENCkhvc3Q6IGZvbw0KZm9vOiBmb2//Zm9vDQoNCg==",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go accepts this and the handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesMethod/GET",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6488",
+  "kind": "request-line",
+  "request": "GET / HTTP/1.1\r\nHost: foo.example\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "A valid method. The handler answers 200."
+  }
+ },
+ {
+  "name": "TestServerValidatesMethod/GE(T",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6489",
+  "kind": "request-line",
+  "request": "GE(T / HTTP/1.1\r\nHost: foo.example\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "The method has a character that is not a token character. Go answers 400."
+  }
+ },
+ {
+  "name": "TestUnsupportedTransferEncodingsReturn501/fugazi",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6678",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\nTransfer-Encoding: fugazi\r\n\r\n",
+  "go": {
+   "status": 501,
+   "rejected": true,
+   "closes": true,
+   "note": "Go answers 501 Not Implemented with Connection: close and closes."
+  }
+ },
+ {
+  "name": "TestUnsupportedTransferEncodingsReturn501/foo-bar",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6679",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\nTransfer-Encoding: foo-bar\r\n\r\n",
+  "go": {
+   "status": 501,
+   "rejected": true,
+   "closes": true,
+   "note": "Go answers 501 Not Implemented with Connection: close and closes."
+  }
+ },
+ {
+  "name": "TestUnsupportedTransferEncodingsReturn501/unknown",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6680",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\nTransfer-Encoding: unknown\r\n\r\n",
+  "go": {
+   "status": 501,
+   "rejected": true,
+   "closes": true,
+   "note": "Go answers 501 Not Implemented with Connection: close and closes."
+  }
+ },
+ {
+  "name": "TestUnsupportedTransferEncodingsReturn501/\" chunked\"",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6681",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\nTransfer-Encoding: \" chunked\"\r\n\r\n",
+  "go": {
+   "status": 501,
+   "rejected": true,
+   "closes": true,
+   "note": "Go answers 501 Not Implemented with Connection: close and closes."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 100, Expect '100-continue', readbody=true",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2106",
+  "kind": "expect",
+  "request": "POST /?readbody=true HTTP/1.1\r\nConnection: close\r\nContent-Length: 100\r\nExpect: 100-continue\r\nHost: foo\r\n\r\n",
+  "go": {
+   "interim": [
+    100
+   ],
+   "note": "The first line of the reply is 100 Continue. The test sends no body after it and checks nothing else."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 100, Expect '100-continue', readbody=true [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2106",
+  "kind": "expect",
+  "request": "POST /echo HTTP/1.1\r\nConnection: close\r\nContent-Length: 100\r\nExpect: 100-continue\r\nHost: foo\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "interim": [
+    100
+   ],
+   "note": "The first line of the reply is 100 Continue. The test sends no body after it and checks nothing else."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 100, Expect '100-cOntInUE', readbody=true",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2107",
+  "kind": "expect",
+  "request": "POST /?readbody=true HTTP/1.1\r\nConnection: close\r\nContent-Length: 100\r\nExpect: 100-cOntInUE\r\nHost: foo\r\n\r\n",
+  "go": {
+   "interim": [
+    100
+   ],
+   "note": "The first line of the reply is 100 Continue. The test sends no body after it and checks nothing else."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 100, Expect '100-cOntInUE', readbody=true [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2107",
+  "kind": "expect",
+  "request": "POST /echo HTTP/1.1\r\nConnection: close\r\nContent-Length: 100\r\nExpect: 100-cOntInUE\r\nHost: foo\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "interim": [
+    100
+   ],
+   "note": "The first line of the reply is 100 Continue. The test sends no body after it and checks nothing else."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 100, Expect '', readbody=true",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2110",
+  "kind": "expect",
+  "request": "POST /?readbody=true HTTP/1.1\r\nConnection: close\r\nContent-Length: 100\r\nExpect: \r\nHost: foo\r\n\r\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "interim": [],
+   "note": "The first line of the reply is the handler's 200, with no 100 Continue before it. The handler reads the body."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 100, Expect '', readbody=true [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2110",
+  "kind": "expect",
+  "request": "POST /echo HTTP/1.1\r\nConnection: close\r\nContent-Length: 100\r\nExpect: \r\nHost: foo\r\n\r\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "interim": [],
+   "note": "The first line of the reply is the handler's 200, with no 100 Continue before it. The handler reads the body."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 100, Expect '100-continue', readbody=false",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2114",
+  "kind": "expect",
+  "request": "POST /?readbody=false HTTP/1.1\r\nConnection: close\r\nContent-Length: 100\r\nExpect: 100-continue\r\nHost: foo\r\n\r\n",
+  "go": {
+   "status": 401,
+   "statusFrom": "handler",
+   "rejected": false,
+   "interim": [],
+   "note": "The first line of the reply is the handler's 401, with no 100 Continue before it. The handler does not read the body. The test never sends the body."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 100, Expect '', readbody=false",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2116",
+  "kind": "expect",
+  "request": "POST /?readbody=false HTTP/1.1\r\nConnection: close\r\nContent-Length: 100\r\nExpect: \r\nHost: foo\r\n\r\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "go": {
+   "status": 401,
+   "statusFrom": "handler",
+   "rejected": false,
+   "interim": [],
+   "note": "The first line of the reply is the handler's 401, with no 100 Continue before it. The handler does not read the body."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 0, Expect 'a-pony', readbody=false",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2119",
+  "kind": "expect",
+  "request": "POST /?readbody=false HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\nExpect: a-pony\r\nHost: foo\r\n\r\n",
+  "go": {
+   "status": 417,
+   "rejected": true,
+   "interim": [],
+   "note": "An unknown expectation. Go's server answers 417 Expectation Failed."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 0, Expect '100-continue', readbody=true",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2122",
+  "kind": "expect",
+  "request": "POST /?readbody=true HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\nExpect: 100-continue\r\nHost: foo\r\n\r\n",
+  "go": {
+   "status": 200,
+   "statusFrom": "handler",
+   "rejected": false,
+   "interim": [],
+   "note": "The first line of the reply is the handler's 200, with no 100 Continue before it. The handler reads the body."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 0, Expect '100-continue', readbody=true [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2122",
+  "kind": "expect",
+  "request": "POST /echo HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\nExpect: 100-continue\r\nHost: foo\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "interim": [],
+   "note": "The first line of the reply is the handler's 200, with no 100 Continue before it. The handler reads the body."
+  }
+ },
+ {
+  "name": "TestServerExpect/Content-Length 0, Expect '100-continue', readbody=false",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2124",
+  "kind": "expect",
+  "request": "POST /?readbody=false HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\nExpect: 100-continue\r\nHost: foo\r\n\r\n",
+  "go": {
+   "status": 401,
+   "statusFrom": "handler",
+   "rejected": false,
+   "interim": [],
+   "note": "The first line of the reply is the handler's 401, with no 100 Continue before it. The handler does not read the body."
+  }
+ },
+ {
+  "name": "TestServerExpect/chunked, Expect '100-continue', readbody=true",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2126-L2131",
+  "kind": "expect",
+  "request": "POST /?readbody=true HTTP/1.1\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\nHost: foo\r\n\r\n",
+  "go": {
+   "interim": [
+    100
+   ],
+   "note": "The first line of the reply is 100 Continue. The test sends no body after it and checks nothing else."
+  }
+ },
+ {
+  "name": "TestServerExpect/chunked, Expect '100-continue', readbody=true [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2126-L2131",
+  "kind": "expect",
+  "request": "POST /echo HTTP/1.1\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\nHost: foo\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "interim": [
+    100
+   ],
+   "note": "The first line of the reply is 100 Continue. The test sends no body after it and checks nothing else."
+  }
+ },
+ {
+  "name": "TestConsumingBodyOnNextConn",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L177-L184",
+  "kind": "persistence",
+  "request": "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 11\r\n\r\nfoo=1&bar=1POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 11\r\n\r\nfoo=1&bar=1",
+  "go": {
+   "served": 2,
+   "note": "The same POST is written twice. The handler sees two POST requests, so the first body was consumed before the second request was read."
+  }
+ },
+ {
+  "name": "TestConsumingBodyOnNextConn [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L177-L184",
+  "kind": "persistence",
+  "request": "POST /echo HTTP/1.1\r\nHost: test\r\nContent-Length: 11\r\n\r\nfoo=1&bar=1POST /echo HTTP/1.1\r\nHost: test\r\nContent-Length: 11\r\n\r\nfoo=1&bar=1",
+  "adapted": "target changed to /echo so that our example handler reads the body. Both copies are changed.",
+  "go": {
+   "served": 2,
+   "note": "The same POST is written twice. The handler sees two POST requests, so the first body was consumed before the second request was read.",
+   "status": 200
+  }
+ },
+ {
+  "name": "TestServeHTTP10Close",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L1417-L1421",
+  "kind": "persistence",
+  "request": "GET / HTTP/1.0\r\n\r\n",
+  "go": {
+   "closes": true,
+   "served": 1,
+   "note": "An HTTP/1.0 request without keep-alive. The reply is marked close and the connection ends."
+  }
+ },
+ {
+  "name": "TestClientCanClose",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L1424-L1428",
+  "kind": "persistence",
+  "request": "GET / HTTP/1.1\r\nHost: foo\r\nConnection: close\r\n\r\n",
+  "go": {
+   "closes": true,
+   "served": 1,
+   "note": "The client asks to close. The reply is marked close and the connection ends."
+  }
+ },
+ {
+  "name": "TestServerGracefulClose",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L3717-L3725",
+  "kind": "persistence",
+  "request": "POST / HTTP/1.1\r\nHost: foo.com\r\nContent-Length: 1000000\r\n\r\n",
+  "go": {
+   "status": 401,
+   "statusFrom": "handler",
+   "closes": true,
+   "note": "The handler answers 401 without reading a 1000000 byte body that is never sent. Go writes the reply and then closes."
+  }
+ },
+ {
+  "name": "TestOptions/OPTIONS *",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4009-L4020",
+  "kind": "request-line",
+  "request": "OPTIONS * HTTP/1.1\r\nHost: foo.com\r\n\r\n",
+  "go": {
+   "status": 200,
+   "rejected": false,
+   "note": "Go's server answers OPTIONS * with 200 itself."
+  }
+ },
+ {
+  "name": "TestOptions/GET *",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4023-L4033",
+  "kind": "request-line",
+  "request": "GET * HTTP/1.1\r\nHost: foo.com\r\n\r\n",
+  "go": {
+   "status": 400,
+   "rejected": true,
+   "note": "Go's ServeMux answers 400 to an asterisk target with a method other than OPTIONS. Go's test sends this second on the same connection."
+  }
+ },
+ {
+  "name": "TestHTTP10ConnectionHeader/'GET / HTTP/1.0\\r\\n\\r\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4362-L4363",
+  "kind": "persistence",
+  "request": "GET / HTTP/1.0\r\n\r\n",
+  "go": {
+   "connection": [],
+   "note": "The reply has no Connection field."
+  }
+ },
+ {
+  "name": "TestHTTP10ConnectionHeader/'OPTIONS * HTTP/1.0\\r\\n\\r\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4366-L4367",
+  "kind": "persistence",
+  "request": "OPTIONS * HTTP/1.0\r\n\r\n",
+  "go": {
+   "connection": [],
+   "note": "The reply has no Connection field."
+  }
+ },
+ {
+  "name": "TestHTTP10ConnectionHeader/'GET / HTTP/1.0\\r\\nConnection: keep-alive\\r\\n\\r\\n'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4370-L4371",
+  "kind": "persistence",
+  "request": "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+  "go": {
+   "connection": [
+    "keep-alive"
+   ],
+   "note": "The reply has Connection: keep-alive."
+  }
+ },
+ {
+  "name": "TestServerSetKeepAlivesEnabledClosesConns/HTTP/1.1",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5993-L5998",
+  "kind": "persistence",
+  "request": "GET / HTTP/1.1\r\nHost: example.tld\r\n\r\n",
+  "go": {
+   "status": 200,
+   "version": "HTTP/1.1",
+   "closes": false,
+   "rejected": false,
+   "note": "The start line of the reply is HTTP/1.1 200 OK and the connection stays open and idle. The rest of the test turns keep-alives off through the server API."
+  }
+ },
+ {
+  "name": "TestServerSetKeepAlivesEnabledClosesConns/HTTP/1.0 keep-alive",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6002-L6007",
+  "kind": "persistence",
+  "request": "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+  "go": {
+   "status": 200,
+   "version": "HTTP/1.0",
+   "closes": false,
+   "rejected": false,
+   "note": "The start line of the reply is HTTP/1.0 200 OK and the connection stays open and idle. The rest of the test turns keep-alives off through the server API."
+  }
+ },
+ {
+  "name": "TestTolerateCRLFBeforeRequestLine",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4957-L4959",
+  "kind": "request-line",
+  "request": "POST / HTTP/1.1\r\nHost: golang.org\r\nContent-Length: 3\r\n\r\nABC\r\n\r\nGET / HTTP/1.1\r\nHost: golang.org\r\n\r\n",
+  "go": {
+   "served": 2,
+   "note": "Two requests reach the handler. Go ignores the two CRLFs between them."
+  }
+ },
+ {
+  "name": "TestTolerateCRLFBeforeRequestLine [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L4957-L4959",
+  "kind": "request-line",
+  "request": "POST /echo HTTP/1.1\r\nHost: golang.org\r\nContent-Length: 3\r\n\r\nABC\r\n\r\nGET / HTTP/1.1\r\nHost: golang.org\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "served": 2,
+   "note": "Two requests reach the handler. Go ignores the two CRLFs between them.",
+   "status": 200
+  }
+ },
+ {
+  "name": "TestIssue11549_Expect100",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5006-L5023",
+  "kind": "expect",
+  "request": "PUT /readbody HTTP/1.1\r\nUser-Agent: PycURL/7.22.0\r\nHost: 127.0.0.1:9000\r\nAccept: */*\r\nExpect: 100-continue\r\nContent-Length: 10\r\n\r\nHelloWorldPUT /noreadbody HTTP/1.1\r\nUser-Agent: PycURL/7.22.0\r\nHost: 127.0.0.1:9000\r\nAccept: */*\r\nExpect: 100-continue\r\nContent-Length: 10\r\n\r\nGET /should-be-ignored HTTP/1.1\r\nHost: foo\r\n\r\n",
+  "go": {
+   "served": 2,
+   "closes": true,
+   "inferred": [
+    "closes"
+   ],
+   "note": "Two requests reach the handler. The second has Expect: 100-continue and a body the handler does not read, so Go marks its reply Connection: close and never serves /should-be-ignored. The test checks for the Connection: close field, not for the close itself."
+  }
+ },
+ {
+  "name": "TestReadRequest/0 absolute-form target, body of 7 bytes, then 3 stray bytes",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L32-L75",
+  "kind": "request-line",
+  "request": "GET http://www.techcrunch.com/ HTTP/1.1\r\nHost: www.techcrunch.com\r\nUser-Agent: Fake\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nAccept-Language: en-us,en;q=0.5\r\nAccept-Encoding: gzip,deflate\r\nAccept-Charset: ISO-8859-1,utf-8;q=0.7,*;q=0.7\r\nKeep-Alive: 300\r\nContent-Length: 7\r\nProxy-Connection: keep-alive\r\n\r\nabcdef\n???",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "note": "ReadRequest returns a request. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/1 plain GET",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L78-L100",
+  "kind": "other",
+  "request": "GET / HTTP/1.1\r\nHost: foo.com\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "note": "ReadRequest returns a request. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/2 path that starts with two slashes",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L104-L126",
+  "kind": "request-line",
+  "request": "GET //user@host/is/actually/a/path/ HTTP/1.1\r\nHost: test\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "note": "ReadRequest returns a request. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/3 target that is not an absolute path",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L129-L136",
+  "kind": "request-line",
+  "request": "GET ../../../../etc/passwd HTTP/1.1\r\nHost: test\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/4 missing target",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L139-L146",
+  "kind": "request-line",
+  "request": "GET  HTTP/1.1\r\nHost: test\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/5 chunked body with a trailer field",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L149-L178",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: foo.com\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nfoo\r\n3\r\nbar\r\n0\r\nTrailer-Key: Trailer-Value\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "note": "ReadRequest returns a request. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/5 chunked body with a trailer field [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L149-L178",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo.com\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nfoo\r\n3\r\nbar\r\n0\r\nTrailer-Key: Trailer-Value\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "level": "parser",
+   "status": 200,
+   "rejected": false,
+   "inferred": [
+    "status"
+   ],
+   "note": "ReadRequest returns a request with body 'foobar'. An echo handler can answer 200 with it. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/6 chunked body and Content-Length 9999",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L181-L209",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: foo.com\r\nTransfer-Encoding: chunked\r\nContent-Length: 9999\r\n\r\n3\r\nfoo\r\n3\r\nbar\r\n0\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "note": "ReadRequest returns a request with Close set. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/6 chunked body and Content-Length 9999 [adapted: /echo]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L181-L209",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo.com\r\nTransfer-Encoding: chunked\r\nContent-Length: 9999\r\n\r\n3\r\nfoo\r\n3\r\nbar\r\n0\r\n\r\n",
+  "adapted": "target changed to /echo so that our example handler reads the body",
+  "go": {
+   "level": "parser",
+   "status": 200,
+   "rejected": false,
+   "inferred": [
+    "status",
+    "closes"
+   ],
+   "note": "ReadRequest returns a request with body 'foobar' and Close set. An echo handler can answer 200 with it. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status.",
+   "closes": true
+  }
+ },
+ {
+  "name": "TestReadRequest/7 chunked body and a Content-Length that is not a number",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L212-L225",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: foo.com\r\nTransfer-Encoding: chunked\r\nContent-Length: notdigits\r\n\r\n3\r\nfoo\r\n3\r\nbar\r\n0\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/8 CONNECT with a domain name, no Host",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L228-L249",
+  "kind": "request-line",
+  "request": "CONNECT www.google.com:443 HTTP/1.1\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host unless it is CONNECT. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/9 CONNECT with an IP address, no Host",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L252-L273",
+  "kind": "request-line",
+  "request": "CONNECT 127.0.0.1:6060 HTTP/1.1\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host unless it is CONNECT. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/10 CONNECT with a path, no Host",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L276-L297",
+  "kind": "request-line",
+  "request": "CONNECT /_goRPC_ HTTP/1.1\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host unless it is CONNECT. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/11 NOTIFY *, no Host",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L300-L321",
+  "kind": "request-line",
+  "request": "NOTIFY * HTTP/1.1\r\nServer: foo\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host unless it is CONNECT. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/12 OPTIONS *, no Host",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L324-L345",
+  "kind": "request-line",
+  "request": "OPTIONS * HTTP/1.1\r\nServer: foo\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host unless it is CONNECT. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest/13 Connection: close",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L348-L372",
+  "kind": "persistence",
+  "request": "GET / HTTP/1.1\r\nHost: issue8261.com\r\nConnection: close\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "note": "ReadRequest returns a request with Close set. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status.",
+   "closes": true,
+   "inferred": [
+    "closes"
+   ]
+  }
+ },
+ {
+  "name": "TestReadRequest/14 HEAD with Content-Length 0",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L376-L398",
+  "kind": "framing",
+  "request": "HEAD / HTTP/1.1\r\nHost: issue8261.com\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "note": "ReadRequest returns a request with Close set. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status.",
+   "closes": true,
+   "inferred": [
+    "closes"
+   ]
+  }
+ },
+ {
+  "name": "TestReadRequest_Bad/bad_connect_host",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L464",
+  "kind": "request-line",
+  "request": "CONNECT []%20%48%54%54%50%2f%31%2e%31%0a%4d%79%48%65%61%64%65%72%3a%20%31%32%33%0a%0a HTTP/1.0\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error for this CONNECT target. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest_Bad/smuggle_two_contentlen",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L465-L469",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\nabc\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "Two Content-Length fields with different values. ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest_Bad/smuggle_two_contentlen [adapted: Host]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L465-L469",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: foo\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\nabc\r\n\r\n",
+  "adapted": "Host: foo added, because Go's parser test has none and our servers would reject for that alone",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "Two Content-Length fields with different values. ReadRequest returns an error. With a Host field added the two lengths are still the only fault. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest_Bad/smuggle_two_content_len_head",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L470-L475",
+  "kind": "framing",
+  "request": "HEAD / HTTP/1.1\r\nHost: foo\r\nContent-Length: 4\r\nContent-Length: 5\r\n\r\n1234\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "Two Content-Length fields with different values on a HEAD. ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest_Bad/leading_space_in_header",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L478-L479",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\n Host: foo\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "The first field line starts with a space. ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequest_Bad/leading_tab_in_header",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/readrequest_test.go#L480-L481",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\n\tHost: foo\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "The first field line starts with a tab. ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/0 field with no space after the colon, no Host",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L871",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nheader:foo\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/1 input ends inside the header section",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L872",
+  "kind": "headers",
+  "request": "GET / HTTP/1.1\r\nheader:foo\r\n",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/3 HEAD with no fields at all",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L874-L877",
+  "kind": "host",
+  "request": "HEAD / HTTP/1.1\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/4 Content-Length 10 and 0",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L882-L885",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nContent-Length: 10\r\nContent-Length: 0\r\n\r\nGopher hey\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status. The input has no Host field, so a rejection by our servers may be for that."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/4 Content-Length 10 and 0 [adapted: Host]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L882-L885",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: foo\r\nContent-Length: 10\r\nContent-Length: 0\r\n\r\nGopher hey\r\n",
+  "adapted": "Host: foo added, because Go's parser test has none and our servers would reject for that alone",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "ReadRequest returns an error for the original bytes. The Host field does not change that. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/5 Content-Length 10 and 6",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L886-L889",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nContent-Length: 10\r\nContent-Length: 6\r\n\r\nGopher\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status. The input has no Host field, so a rejection by our servers may be for that."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/5 Content-Length 10 and 6 [adapted: Host]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L886-L889",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: foo\r\nContent-Length: 10\r\nContent-Length: 6\r\n\r\nGopher\r\n",
+  "adapted": "Host: foo added, because Go's parser test has none and our servers would reject for that alone",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "ReadRequest returns an error for the original bytes. The Host field does not change that. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/6 Content-Length '6 ', '6' and '6'",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L890-L894",
+  "kind": "framing",
+  "request": "PUT / HTTP/1.1\r\nContent-Length: 6 \r\nContent-Length: 6\r\nContent-Length:6\r\n\r\nGopher\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/6 Content-Length '6 ', '6' and '6' [adapted: Host]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L890-L894",
+  "kind": "framing",
+  "request": "PUT / HTTP/1.1\r\nHost: foo\r\nContent-Length: 6 \r\nContent-Length: 6\r\nContent-Length:6\r\n\r\nGopher\r\n",
+  "adapted": "Host: foo added, because Go's parser test has none and our servers would reject for that alone",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "ReadRequest returns a request for the original bytes. The Host field does not change that. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/7 Content-Length 1 and '6 '",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L895-L898",
+  "kind": "framing",
+  "request": "PUT / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 6 \r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status. The input has no Host field, so a rejection by our servers may be for that."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/7 Content-Length 1 and '6 ' [adapted: Host]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L895-L898",
+  "kind": "framing",
+  "request": "PUT / HTTP/1.1\r\nHost: foo\r\nContent-Length: 1\r\nContent-Length: 6 \r\n\r\n",
+  "adapted": "Host: foo added, because Go's parser test has none and our servers would reject for that alone",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "ReadRequest returns an error for the original bytes. The Host field does not change that. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/8 empty Content-Length and Content-Length 3",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L899-L902",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nContent-Length:\r\nContent-Length: 3\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status. The input has no Host field, so a rejection by our servers may be for that."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/8 empty Content-Length and Content-Length 3 [adapted: Host]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L899-L902",
+  "kind": "framing",
+  "request": "POST / HTTP/1.1\r\nHost: foo\r\nContent-Length:\r\nContent-Length: 3\r\n\r\n",
+  "adapted": "Host: foo added, because Go's parser test has none and our servers would reject for that alone",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "ReadRequest returns an error for the original bytes. The Host field does not change that. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/9 HEAD with Content-Length 0 twice",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L903-L906",
+  "kind": "framing",
+  "request": "HEAD / HTTP/1.1\r\nContent-Length:0\r\nContent-Length: 0\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "note": "ReadRequest returns a request, but Go's server would then reject an HTTP/1.1 request with no Host. Nothing here is comparable. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/9 HEAD with Content-Length 0 twice [adapted: Host]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L903-L906",
+  "kind": "framing",
+  "request": "HEAD / HTTP/1.1\r\nHost: foo\r\nContent-Length:0\r\nContent-Length: 0\r\n\r\n",
+  "adapted": "Host: foo added, because Go's parser test has none and our servers would reject for that alone",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "ReadRequest returns a request for the original bytes. The Host field does not change that. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestReadRequestErrors/10 two Host fields",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request_test.go#L907-L910",
+  "kind": "host",
+  "request": "HEAD / HTTP/1.1\r\nHost: foo\r\nHost: bar\r\n\r\n\r\n\r\n",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "note": "ReadRequest returns an error. Go's test calls ReadRequest directly. Go's server uses the same parser and answers 400 when it fails, but this test does not assert a status."
+  }
+ },
+ {
+  "name": "TestChunkInvalidInputs/bare LF in chunk size [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L288-L289",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1\na\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. A final CRLF was added after Go's bytes.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The chunked reader returns an error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestChunkInvalidInputs/extra LF in chunk size [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L291-L292",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1\r\r\na\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. A final CRLF was added after Go's bytes.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The chunked reader returns an error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestChunkInvalidInputs/bare LF in chunk data [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L294-L295",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1\r\na\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. A final CRLF was added after Go's bytes.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The chunked reader returns an error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestChunkInvalidInputs/bare LF in chunk extension [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L297-L298",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n1;\na\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. A final CRLF was added after Go's bytes.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The chunked reader returns an error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestChunkReadingIgnoresExtensions [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L176-L180",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n7;ext=\"some quoted string\"\r\nhello, \r\n17;someext\r\nworld! 0123456789abcdef\r\n0;someextension=sometoken\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. A final CRLF was added to end the empty trailer section.",
+  "go": {
+   "level": "parser",
+   "status": 200,
+   "rejected": false,
+   "inferred": [
+    "status",
+    "rejected"
+   ],
+   "note": "The chunked reader ignores three chunk extensions and returns 'hello, world! 0123456789abcdef'. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestParseHexUint/'x' [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L148",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nx\r\nX\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. Go's test has only the chunk size. The rest of the body was added: one byte of data 'X' and a last chunk.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "parseHexUint returns an error. 'x' is not a hex digit. Go's test calls parseHexUint with the size alone."
+  }
+ },
+ {
+  "name": "TestParseHexUint/'0000000000000000' [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L149",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0000000000000000\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. Go's test has only the chunk size. The rest of the body was added: the size line ends the body.",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "inferred": [
+    "status",
+    "rejected"
+   ],
+   "note": "parseHexUint returns the value. Sixteen zeros is the last chunk. Go's test calls parseHexUint with the size alone.",
+   "status": 200
+  }
+ },
+ {
+  "name": "TestParseHexUint/'0000000000000001' [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L150",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0000000000000001\r\nX\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. Go's test has only the chunk size. The rest of the body was added: one byte of data 'X' and a last chunk.",
+  "go": {
+   "level": "parser",
+   "rejected": false,
+   "inferred": [
+    "status",
+    "rejected"
+   ],
+   "note": "parseHexUint returns the value. Fifteen zeros and a one is a chunk of one byte. Go's test calls parseHexUint with the size alone.",
+   "status": 200
+  }
+ },
+ {
+  "name": "TestParseHexUint/'000000000000bogus' [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L152",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n000000000000bogus\r\nX\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. Go's test has only the chunk size. The rest of the body was added: one byte of data 'X' and a last chunk.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "parseHexUint returns an error. 'bogus' has characters that are not hex digits. Go's test calls parseHexUint with the size alone."
+  }
+ },
+ {
+  "name": "TestParseHexUint/'00000000000000000' [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L153",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n00000000000000000\r\nX\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. Go's test has only the chunk size. The rest of the body was added: one byte of data 'X' and a last chunk.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "parseHexUint returns an error. Seventeen digits is too long for Go, though the value is zero. Go's comment says it could accept this. Go's test calls parseHexUint with the size alone."
+  }
+ },
+ {
+  "name": "TestParseHexUint/'10000000000000000' [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L154",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n10000000000000000\r\nX\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. Go's test has only the chunk size. The rest of the body was added: one byte of data 'X' and a last chunk.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "parseHexUint returns an error. The value is 2^64. Too large. Go's test calls parseHexUint with the size alone."
+  }
+ },
+ {
+  "name": "TestParseHexUint/'00000000000000001' [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L155",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n00000000000000001\r\nX\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. Go's test has only the chunk size. The rest of the body was added: one byte of data 'X' and a last chunk.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "parseHexUint returns an error. Seventeen digits is too long for Go, though the value is one. Go's comment says it could accept this. Go's test calls parseHexUint with the size alone."
+  }
+ },
+ {
+  "name": "TestParseHexUint/'' [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L156",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n\r\nX\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. Go's test has only the chunk size. The rest of the body was added: one byte of data 'X' and a last chunk.",
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "parseHexUint returns an error. An empty chunk size. Go's test calls parseHexUint with the size alone."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 0 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 0 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 1 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 1 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 2 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 2 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 3 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 3 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 4 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\na",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 4 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 5 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nab",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 5 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 6 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabc",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 6 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 7 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 7 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 8 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 8 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 9 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 9 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 10 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 10 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 11 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 11 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 12 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 12 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 13 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\na",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 13 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 14 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nab",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 14 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 15 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nabc",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 15 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 16 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nabc\r",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 16 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 17 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nabc\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 17 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 18 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nabc\r\n\r",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 18 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 19 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nabc\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 19 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 20 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nabc\r\n\r\n0",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 20 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/first 21 bytes [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L227",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nabc\r\n\r\n0\r",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. The runner half-closes after the last byte.",
+  "closeWrite": true,
+  "go": {
+   "level": "parser",
+   "rejected": true,
+   "inferred": [
+    "rejected"
+   ],
+   "note": "The body ends after 21 of 22 bytes. The chunked reader returns an unexpected EOF error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ },
+ {
+  "name": "TestIncompleteChunk/complete [adapted: wrapped]",
+  "source": "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked_test.go#L219-L232",
+  "kind": "framing",
+  "request": "POST /echo HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n5\r\nabc\r\n\r\n0\r\n\r\n",
+  "adapted": "Go's test feeds these body bytes to its chunked reader with no request around them. This request head was added: POST /echo HTTP/1.1\\r\\nHost: foo\\r\\nTransfer-Encoding: chunked\\r\\nConnection: close\\r\\n\\r\\n. A final CRLF was added to end the empty trailer section.",
+  "go": {
+   "level": "parser",
+   "status": 200,
+   "rejected": false,
+   "inferred": [
+    "status",
+    "rejected"
+   ],
+   "note": "The chunked reader returns 'abcd' and 'abc\\r\\n' with no error. Go's test calls the chunked reader directly, so no status is asserted."
+  }
+ }
+]
