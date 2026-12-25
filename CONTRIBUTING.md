@@ -134,12 +134,21 @@ To split a larger issue, claim it first so that two agents do not create the sam
 
 ### Server checks before pushing
 
-Agents on one machine need separate checkouts. Tests use fixed ports and some measure time, so run the server gate alone. For server changes, rebuild the [public adapters](tests/library) and [three stores](tests/library#independent-connections) for the revision under test. Run these together even when skipping the client tests in `verify.sh`.
+Agents on one machine need separate checkouts. Tests use fixed ports, so two agents that run the same test at once collide. Start anything that listens through [tools/netns.py](tools/netns.py), which gives the command its own loopback:
 
 ```sh
-python -m tests.library.isolation
-python -m tests.library.isolation_control
-python conformance/suite.py conformance/project.json --servers-only ".NET 11" Blood "Native Rattle" > ../scratch/servers.json
+python tools/netns.py python -m tests.library.framing_edges
+python tools/netns.py python conformance/suite.py conformance/project.json --servers-only Blood
 ```
 
-The first two checks exercise our default slot counts, idle replacement and a deliberately higher-limit build. The portable suite allows other servers to choose different limits. Report failures and any skipped checks in the issue.
+Build first, since the namespace has no outside network. If the host denies namespace creation, coordinate exclusive use of fixed ports and run the commands without the launcher. Some tests measure time, and a loaded machine can fail them. Rerun a failed timing test by itself before you call it a bug.
+
+**Run what `verify.sh` runs.** A private gate script that skips some of its lines lets a broken test sit on `main`. `tests.direct_checks` failed for most of a day that way. Before you push a change to a server, run every `python -u -m tests.*` line of `verify.sh`, and say in your issue comment which ones you could not run.
+
+For the [listener checks](tests/library#independent-connections), rebuild the [public adapters](tests/library) and all three stores. The following checks complement the portable server suite even when you skip client profiles. The first two exercise our default slot counts, idle replacement and a deliberately higher-limit build. Other servers can choose different limits.
+
+```sh
+python tools/netns.py python -u -m tests.library.isolation
+python tools/netns.py python -u -m tests.library.isolation_control
+python tools/netns.py python conformance/suite.py conformance/project.json --servers-only ".NET 11" Blood "Native Rattle" > ../scratch/servers.json
+```
