@@ -1,0 +1,73 @@
+"""Compile scheduling hooks into disposable copies of the C# library and example."""
+import shutil
+import subprocess
+from pathlib import Path
+
+from tests.server.admission.probe import HERE, ROOT, instrument
+
+
+def build(work: Path) -> Path:
+    work = work.resolve()
+    app, lib = work / "examples/csharp", work / "src/csharp"
+    shutil.copy(ROOT / "global.json", work)
+    for folder in (app, lib):
+        shutil.copytree(ROOT / folder.relative_to(work), folder,
+                        ignore=shutil.ignore_patterns("bin", "obj"))
+    shutil.copy(HERE / "BusyTrace.cs", lib / "Http11")
+    instrument(app / "Program.cs", [
+        ("var options = new ServerOptions", """if (!OperatingSystem.IsLinux() || System.Diagnostics.Stopwatch.Frequency != 1_000_000_000)
+    throw new PlatformNotSupportedException("Need Linux monotonic nanoseconds");
+var options = new ServerOptions"""),
+        ("Port = args.Length", """MaxConnections = int.Parse(args[1]),
+    Port = args.Length"""),
+        ("MaxConnectionsPerAddress = args.Length < 2 ? 0 : int.Parse(args[1])", "MaxConnectionsPerAddress = 0"),
+    ])
+    # Wait below exposes the same sample used to compute the stamp.
+    # Fail on drift in the time source, rounding or policy used by Lean.
+    clock = "static long Now(TimeProvider clock) => clock.GetTimestamp() / (clock.TimestampFrequency / 1000);"
+    interval = "const int IntervalMs = 100;"
+    instrument(lib / "IdleSlots.cs", [
+        (clock, clock), (interval, interval),
+        ("internal Socket? Peer;", "internal Socket? Peer;\n        internal BusyTrace Trace = null!;"),
+        ("internal void Wait() => Volatile.Write(ref since, Now(clock));", """internal void Wait()
+        {
+            if (clock != TimeProvider.System) throw new InvalidOperationException("Unexpected clock");
+            long ns = clock.GetTimestamp();
+            long stamp = ns / (clock.TimestampFrequency / 1000);
+            Volatile.Write(ref since, stamp);
+            Trace.Mark(ns, stamp);
+        }"""),
+        ("internal void Close(long seen)", "internal void Close(long seen, long scan)"),
+        ("if (Interlocked.CompareExchange(ref since, Busy, seen) != seen) return;", """var trace = Trace;
+            trace.Candidate(seen, scan);
+            long previous = Interlocked.CompareExchange(ref since, Busy, seen);
+            trace.Log(previous == seen ? "retire" : "reject", seen, previous);
+            if (previous != seen) return;"""),
+        ("peer?.Shutdown(SocketShutdown.Receive);", "peer?.Shutdown(SocketShutdown.Receive); trace.Shutdown();"),
+        (".Close(oldest[i].Since);", ".Close(oldest[i].Since, latest + IntervalMs);"),
+        ("if (HasWaiter()) CloseLongestIdle();", """if (HasWaiter())
+                {
+                    Console.Error.WriteLine($"busy {System.Diagnostics.Stopwatch.GetTimestamp()} -1 0 queued 0 0");
+                    CloseLongestIdle();
+                }"""),
+    ])
+    instrument(lib / "Wire.cs", [
+        ("try { end = await transport.ReadAsync(ReadWindow, token); }", """try
+        {
+            end = await transport.ReadAsync(ReadWindow, token);
+            if (waiting is not null) await waiting.Trace.Read(end);
+        }"""),
+        ("finally { waiting?.Resume(); }", 'finally { waiting?.Resume(); waiting?.Trace.Log("resume"); }'),
+    ])
+    reply = "if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"
+    instrument(lib / "Server.cs", [
+        ("try { await Serve(accepted); }", """slot.Trace = new BusyTrace(index, accepted);
+                slot.Trace.Log("accept");
+                try { await Serve(accepted); }"""),
+        ("idle.Release(slot);", 'idle.Release(slot);\n                        slot.Trace.Log("release");'),
+        ("socket.Shutdown(SocketShutdown.Send);", 'socket.Shutdown(SocketShutdown.Send); slot.Trace.Log("close");'),
+        (reply, 'idleSlot?.Trace.Log("respond");\n                ' + reply + '\n                idleSlot?.Trace.Log("replied");'),
+    ])
+    subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
+                   cwd=app, check=True, timeout=300)
+    return app / "bin/Release/net11.0/Example.dll"

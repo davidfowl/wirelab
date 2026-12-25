@@ -2694,7 +2694,15 @@ At 3a0d406, peer116_review independently reproduced all 19 comparison tests and 
 
 Caddy's reload tests also distinguish the current host's stop from completion of a reply on a previous configuration. That extends the [shutdown lesson](../comparison/kit#what-happened-on-the-active-connection) to overlapping generations. We read the pinned code and tests without running Caddy. The [advisory inventory](../evidence/CADDY.md#advisory-inventory) records 15 assigned CVE IDs across 30 published repository advisories on 25 December 2026. It adds no verified cases to the ledger.
 
-## 254 · What do the three disagree on?
+## 254 · The client and server start their idle clocks at different times
+
+In [#115](https://github.com/davidfowl/http11/issues/115) we followed one TCP connection across the client, the C# worker and the watcher. Two instrumented 128-client runs failed. The [timelines](../spec/CONNECTIONS.md#can-a-client-be-busy-while-its-slot-looks-idle) show why a 30 ms pause at the client can span a much longer wait on the server. In the second run, 270 ms had passed before the client verified the last reply.
+
+The [Lean proof](../lean/BusyTimeline.lean) rules out a new 100-tick wait after the preceding send for the original 56.88 ms observation, assuming that retirement caused EOF. A [controlled interleaving](../tests/server/admission/BusyTrace.cs) showed how an earlier wait could still be selected. The read returned bytes while its idle mark was still visible. [#119](https://github.com/davidfowl/http11/issues/119) tracks the resulting policy gap. These checks leave the shipping server and progress requirements unchanged.
+
+At 77b7a2e, busy115_review independently replayed both saved failures and found two altered histories the checker accepted. One ended the wait before selection. The other put a zero-byte read before the previous response. At e7cad1d the reviewer reproduced nine passing tests, rejection of both changes in both captures and six Lean checks per replay. Both busy failures still exit nonzero. The reviewer used saved records and did not repeat the live schedules.
+
+## 255 · What do the three disagree on?
 
 Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies, with h11 and llhttp as outside opinions. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The outside opinions found the larger thing. All three servers took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. Go, nginx and h11 do not, and that spelling is a known disguise for smuggling.
 

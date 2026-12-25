@@ -139,7 +139,7 @@ Keep-alive lets a client hold a connection it is not using. If such clients fill
 
 [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) lets a server close an idle connection at any time. nginx uses that when it runs short. [`ngx_drain_connections`](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c) closes the connections that have been reusable longest, an eighth of them at once and at most 32. We read that code but did not run nginx's tests for it. In its pinned test suite we found only an HTTP/3 case, [`h3_reusable.t`](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/h3_reusable.t).
 
-All three servers now follow the same idea, with stricter conditions. A connection is closed for another client only when **all** of these hold.
+Our local policy requires **all** five conditions. [The C# read race](#can-a-client-be-busy-while-its-slot-looks-idle) shows a gap in condition 3.
 
 1. Every slot is taken.
 2. Another client is in the accept queue.
@@ -213,7 +213,56 @@ python -m tests.library.admission_timeline --keep ../scratch/admission
 python -m tests.library.admission_timeline --replay ../scratch/admission/*.json
 ```
 
-The test stops on a real miss and retains the first trace. Replay checks the JSON against the sibling server log and instantiates the theorem on the integer timestamps. A successful replay certifies the interval calculation even when the target was missed. The clock source, placement of the probes, single queued client and socket identities are assumptions. Instrumentation changes scheduling. The ordinary [idle test](../tests/library/idle_slots.py) also records client timings on a miss and leaves the server unchanged. Its separate [busy-client EOF](https://github.com/davidfowl/http11/issues/115) needs a different trace.
+The test stops on a real miss and retains the first trace. Replay checks the JSON against the sibling server log and instantiates the theorem on the integer timestamps. A successful replay certifies the interval calculation even when the target was missed. The clock source, placement of the probes, single queued client and socket identities are assumptions. Instrumentation changes scheduling. The ordinary [idle test](../tests/library/idle_slots.py) also records client timings on a miss and leaves the server unchanged. The busy-client schedule needs a different trace.
+
+### Can a client be busy while its slot looks idle?
+
+Yes. A client measures its pause from **verifying the last reply**. C# starts the idle clock when it **waits for the next read**. In run B, 270 ms passed between those two events. Even a 30 ms pause put the next send after the server shut down reads.
+
+The [observer](../tests/library/busy_timeline.py) keeps the earliest worker failure by monotonic timestamp. It joins the client's local TCP port to one accepted socket and follows that socket within its slot. These are the first two instrumented 128-client failures in [#115](https://github.com/davidfowl/http11/issues/115). Times in ms are relative to the idle mark. Negative times precede it.
+
+| Observation | A · slot 33, port 36992 | B · slot 39, port 34558 |
+|---|---:|---:|
+| Client and failed follow-up | 32 / 23 | 38 / 10 |
+| Previous send started | −7.657 | −9.643 |
+| Server read returned bytes | −0.032 | −1.752 |
+| Server response call returned | −0.004 | −0.010 |
+| Idle clock sampled | 0 | 0 |
+| Client verified previous reply | 16.054 | 270.111 |
+| Next send started | **51.390** | **300.155** |
+| Next send returned | unrecorded | 300.241 |
+| Watcher saw full listener and queued peer before scan | 110.267 | 246.650 |
+| Age at scan in whole clock ticks | 110 | 295 |
+| Successful compare-and-exchange logged | 114.894 | 297.593 |
+| Receive shutdown returned | 115.119 | 297.945 |
+| Server read returned zero | 115.883 | 298.025 |
+| Send shutdown returned | 118.295 | 303.742 |
+| Client observed EOF | 118.365 | 303.877 |
+| Slot released | 118.465 | 304.043 |
+| Waiting peer accepted | 118.879 | 304.180 |
+
+In A, starting a send tells us nothing about when the kernel accepted the data. In B, the zero-byte read preceded even the attempt. Both scans met our age threshold. Both clients failed their schedule. Logging changes scheduling. We cannot attribute the original uninstrumented EOF to either history.
+
+**What if the entire exchange takes less than 100 ms?** The original observation was 56.88 ms from starting the preceding send to seeing EOF. [Lean](../lean/BusyTimeline.lean) proves that a difference of 100 whole milliseconds requires at least 99 ms plus one nanosecond. If an eligible retirement caused that EOF, the selected wait began **before** the preceding send. The same client observations also permit a close for another reason in the event model.
+
+Three one-slot schedules in a [private .NET build](../tests/server/admission/busy_probe.py) separate the possibilities.
+
+| Schedule | Where the worker is when the watcher checks the stamp | Result |
+|---|---|---|
+| Stale selection | Already waiting again after serving another GET | Stamp changed. Retirement failed. A third GET succeeded. |
+| Read races retirement | Read returned bytes, worker paused before clearing the mark | Old stamp still matched. Receive shutdown succeeded. The buffered GET got a reply and the next attempt saw EOF. |
+| Late sender | Still waiting for bytes | Watcher retired the peer. Client sent after send shutdown and saw EOF. |
+
+The middle case violates our stronger first-byte policy. [#119](https://github.com/davidfowl/http11/issues/119) tracks the split-request check and fix. RFC 9112 §9.5 sets no 100 ms minimum. Lean checks the arithmetic and the changed-stamp rule. The mapping from log entries to socket operations and the shared Linux monotonic clock remain assumptions.
+
+```sh
+source env.sh
+python -m unittest tests.library.test_busy_timeline
+python -m tests.library.busy_timeline --keep ../scratch/busy
+python -m tests.library.busy_timeline --replay ../scratch/busy
+```
+
+Choose a new directory. Capture runs all three controls followed by the original 128 clients, each attempting 40 follow-ups. Replay uses the saved client JSON and server logs. Both commands exit nonzero on a busy failure even if Lean verifies the timestamps. Missing or ambiguous evidence also fails the check.
 
 ## What if the client stops reading?
 

@@ -137,34 +137,60 @@ def started(port, slots, clock_tick_ms):
     return took, elapsed_ms
 
 
-def busy(port, slots):
+def busy(port, slots, *, trace=None):
     """Request a 30 ms pause. A scheduled sleep does not bound the idle gap."""
     clients = [Client(port) for _ in range(slots)]
+    if trace is not None:
+        from threading import Lock
+
+        failures = Lock()
+        trace["clients"] = [dict(port=c.peer.getsockname()[1], sends=[], sent=[], replies=[]) for c in clients]
+        trace["waiter"] = {}
+        trace.pop("first", None)
     initial = []
-    for client in clients:
-        sent = time.monotonic()
+    for index, client in enumerate(clients):
+        sent = time.monotonic_ns()
         client.get()
-        initial.append((sent, time.monotonic()))
+        replied = time.monotonic_ns()
+        initial.append((sent, replied))
+        if trace is not None:
+            trace["clients"][index]["sends"].append(sent)
+            trace["clients"][index]["replies"].append(replied)
 
     def work(index, client):
         previous, replied = initial[index]
+        row = trace["clients"][index] if trace is not None else None
         longest = 0
         try:
             for number in range(1, 41):
-                sent = time.monotonic()
-                pause = (sent - replied) * 1000
+                sent = time.monotonic_ns()
+                pause = (sent - replied) / 1_000_000
                 longest = max(longest, pause)
+                if row is not None:
+                    row["sends"].append(sent)
                 try:
-                    client.get()
+                    if row is None:
+                        client.get()
+                    else:
+                        client.peer.sendall(GET)
+                        row["sent"].append(time.monotonic_ns())
+                        client.reply()
                 except (AssertionError, OSError) as error:
-                    now = time.monotonic()
+                    now = time.monotonic_ns()
+                    if trace is not None:
+                        # Workers can report failures out of timestamp order.
+                        with failures:
+                            if "first" not in trace or now < trace["first"]["failed"]:
+                                trace["first"] = dict(index=index, number=number, failed=now, error=repr(error))
                     raise AssertionError(
                         f"busy client {index}, follow-up {number}: {error!r}, "
                         f"{pause:.2f} ms from reply to send, "
-                        f"{(now - sent) * 1000:.2f} ms since send, "
-                        f"{(now - previous) * 1000:.2f} ms since previous send"
+                        f"{(now - sent) / 1_000_000:.2f} ms since send, "
+                        f"{(now - previous) / 1_000_000:.2f} ms since previous send"
                     ) from error
-                previous, replied = sent, time.monotonic()
+                previous, replied = sent, time.monotonic_ns()
+                if row is not None:
+                    row["replies"].append(replied)
                 time.sleep(.03)
             return longest
         finally:
@@ -173,7 +199,7 @@ def busy(port, slots):
     with ThreadPoolExecutor(slots + 1) as pool:
         jobs = [pool.submit(work, i, client) for i, client in enumerate(clients)]
         time.sleep(.2)
-        waiter = pool.submit(admitted, port)
+        waiter = pool.submit(admitted, port, trace=trace["waiter"] if trace is not None else None)
         longest = max(job.result() for job in jobs)
         return waiter.result(), longest
 
