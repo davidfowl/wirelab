@@ -32,6 +32,8 @@ python -u tla/check-effects.py
 python -u tla/check-isolation.py
 python -u tla/check-idle-slots.py
 python -u tla/check-idle-batch.py
+python -m unittest tests.server.idle_reuse.test_reuse
+python -m tests.server.idle_reuse.run --replay tests/server/idle_reuse/fixture
 lean lean/IdleBatch.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh

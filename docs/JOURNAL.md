@@ -2843,3 +2843,15 @@ With default .NET 11 tiering, the span build lost on both process CPU and elapse
 [Lean](../lean/IdleBatch.lean) proves a bound for any capacity given the visibility rule. [TLC](../tla/README.md#how-many-idle-peers-can-one-arriving-client-displace) checks progress and publication order at 128 slots. The [recorded loopback run](../tests/server/admission/fixtures/idle-batch.json) confirms the second scan preceded release and the waiting client received its reply after 111.246 ms. Only the model has the universal bound.
 
 **Busy clients remain open under [#4](https://github.com/davidfowl/http11/issues/4).** Under build load, client 4 saw EOF on follow-up 16 after 154.01 ms between observing the previous reply and starting the next send. A quiet rerun passed with the original deadlines. In a separate [busy progress](../tests/library/busy_progress.py) run, ordinary traffic completed 5,248 replies. The instrumented run completed 5,207 with two misses and 39 requests left unattempted. Client 79 sent after send shutdown and client 37 after the retirement decision. Their slots had waited 107 and 132 whole ticks respectively. Both split-request controls completed all 5,248 replies. Instrumentation changes scheduling and cannot explain a different run.
+
+## 274 · Can the same stop report hide two different delays?
+
+A late `stopped` line can mean a worker released its slot late or the adapter took too long to report a completed stop. We delayed each in turn. Both failed the same two-second check. The [worker timeline](../tests/server/shutdown/README.md#did-socket-disposal-consume-the-missing-time) distinguished them on both builds. [Lean](../lean/StopPhases.lean) proves the classifier finds the first marker strictly past the limit on an ordered path. The proof depends on which events we observed. The writer continuation can overlap buffer cleanup, so adding those durations would count some time twice.
+
+All 36 ordinary stops met the original limit, including 16 with deliberate CPU competition. Socket disposal took at most 1.128 ms in this sample. The earlier 2,221.9 and 2,230.5 ms misses had fewer observations. We still cannot say where they spent the extra time or guarantee a worst-case bound.
+
+## 275 · Can the next GET arrive after idle expiry but before EOF?
+
+[One controlled connection](../tests/server/idle_reuse) gave us three different answers to whether a request happened. The client's write completed. The server socket held all 27 bytes of the second GET. The handler ran only once. Holding the worker after idle expiry and before disposal reproduced a reset. A request sent before expiry received a second 200, and a passive reader saw orderly EOF.
+
+The peers start their clocks at different events. A client checking for EOF just before sending cannot establish whether the server is still accepting a request. We can reproduce this ordering now. Earlier resets lack the worker timestamps needed to attribute them to it.
