@@ -15,6 +15,7 @@ COMPLETION = b"X-Complete: yes\r\n"
 FIRST = b"1\r\na\r\n"
 SECOND = b"1\r\nb\r\n"
 TRAILER = b"0\r\nX-End: yes\r\n\r\n"
+REUSABLE = ("ok", "held", "pair")
 
 
 def exchange(peer, reader, mode, chunked, expect, offer, premature, queued):
@@ -27,9 +28,14 @@ def exchange(peer, reader, mode, chunked, expect, offer, premature, queued):
     if expect:
         receive(GRANT, "grant before upload")
     rest = SECOND + TRAILER if chunked else b"b"
-    # Queue even the successor in the early-return case. Having bytes
+    # Queue even the successor in the early-return and mixed cases. Having bytes
     # available is different from the application finishing its read.
-    peer.sendall((FIRST if chunked else b"a") + (rest + NEXT if mode == "early" and queued else b""))
+    peer.sendall((FIRST if chunked else b"a") + (rest + NEXT if queued else b""))
+    if mode == "mixed":
+        peer.shutdown(socket.SHUT_WR)
+        final(reader, 500)
+        equal(reader.read(1), b"", "no hint or successor after rejection")
+        return
     equal(line(reader), b"HTTP/1.1 200 OK", "status")
     check_date(reader)
     equal(line(reader), b"Transfer-Encoding: chunked", "framing")
@@ -49,13 +55,17 @@ def exchange(peer, reader, mode, chunked, expect, offer, premature, queued):
     if mode != "timeout":
         peer.shutdown(socket.SHUT_WR)
 
-    if mode in ("ok", "held", "fail-data", "fail-end"):
+    if mode in REUSABLE or mode in ("fail-data", "fail-end"):
         receive(SECOND, "second reply")
-    if mode in ("ok", "held", "fail-end") or premature:
+    if mode in REUSABLE or mode == "fail-end" or premature:
         receive(b"0\r\n" + (COMPLETION if offer else b"") + b"\r\n", "terminal chunk and trailers")
-    if mode in ("ok", "held"):
+    if mode in REUSABLE:
         final(reader, 204)
-    # No second status or success terminator after a committed failure.
+    if premature and chunked:
+        # The altered server re-enters its request loop with the first
+        # chunk's data CRLF still unread. It rejects that as a start line.
+        final(reader, 400)
+    # The original must never add another status after a committed failure.
     equal(reader.read(1), b"", "EOF")
 
 
@@ -71,12 +81,13 @@ def check(host, framing, mode, expect=True, offer=True, *, premature=False, queu
         equal(proc.wait(timeout=TIMEOUT), 0, "host exit")
         # The hosted flush can fail after the bytes have reached TCP.
         # Even a failed final flush must stop a queued GET from dispatching.
-        flushes = {"fail-head": 1, "fail-data": 3, "fail-end": 4, "ok": 5, "held": 5}.get(mode, 2)
-        expected = [flushes + expect, 2 if mode in ("ok", "held") else 0, int(mode == "truncated"),
-                    int(mode in ("early", "refuse")), int(mode.startswith("fail-")), int(mode == "timeout")]
+        flushes = 5 if mode in REUSABLE else {"mixed": 1, "fail-head": 1, "fail-data": 3, "fail-end": 4}.get(mode, 2)
+        expected = [flushes + expect, 2 if mode in REUSABLE else 0, int(mode == "truncated"),
+                    int(mode in ("early", "refuse", "mixed")), int(mode.startswith("fail-")), int(mode == "timeout")]
         if premature:
             # The altered build in mutation.py retires even though b never arrived.
-            expected = [3 + expect, 1, 0, 0, 0, 0]
+            extra = int(framing == "chunked")
+            expected = [3 + expect + extra, 1, extra, 0, 0, 0]
         equal(list(map(int, proc.stdout.read().split())), expected, "flushes and exchange outcomes")
 
 
@@ -87,6 +98,7 @@ if __name__ == "__main__":
     for framing in ("fixed", "chunked"):
         check(host, framing, "ok", expect=False, offer=False)
         check(host, framing, "early", queued=True)
-        for mode in ("ok", "truncated", "early", "refuse", "fail-head", "fail-data", "fail-end", "timeout"):
+        check(host, framing, "mixed", queued=True)
+        for mode in ("ok", "pair", "truncated", "early", "refuse", "fail-head", "fail-data", "fail-end", "timeout"):
             check(host, framing, mode)
     check(host, "chunked", "held")
