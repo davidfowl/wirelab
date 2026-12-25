@@ -1,1 +1,1 @@
-Workspace { members: ["src/blood", "examples/blood", "examples/client/blood", "tests/library/blood", "comparison/boundary/blood"] }
+Workspace { members: ["src/blood", "examples/blood", "examples/client/blood", "tests/library/blood", "comparison/boundary/blood", "bench/connection_ceiling/blood"] }
