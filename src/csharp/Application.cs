@@ -153,7 +153,7 @@ sealed partial class Wire
             if (response.DuplexWriter != null) throw new InvalidDataException();
             if (response.Handoff is { } handoff)
             {
-                PrepareHandoff(request, response, handoff);
+                PrepareHandoff(request, response, handoff, close);
                 // Past this point even a failed flush may have transferred bytes.
                 // A second HTTP status would corrupt the new protocol.
                 allowErrorResponse = false;

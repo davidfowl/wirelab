@@ -12,7 +12,8 @@ public sealed record HttpRequest(
     string Method, string Target, string Path, string Authority,
     IReadOnlyList<HttpField> Headers, ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers)
 {
-    /// <summary>The configured protocol if this GET can switch. The handler still decides whether to accept.</summary>
+    /// <summary>The selected Upgrade offer, if any. Finish reading or draining the entire
+    /// request before accepting it. The handler can always decline.</summary>
     public string? UpgradeProtocol { get; internal init; }
 
     public string QueryString

@@ -20,13 +20,18 @@ if (args is ["body-budget", var budgetLibrary])
     return;
 }
 
-if (args is ["request-close" or "server-handoff", var serverLibrary]) {
-    bool request = args[0] == "request-close";
+if (args is ["request-close" or "server-handoff" or "handoff-ready", var serverLibrary]) {
+    var (gateName, arity) = args[0] switch
+    {
+        "request-close" => ("CloseAfterRequest", 2),
+        "handoff-ready" => ("HandoffReady", 5),
+        _ => ("HandoffAllowed", 8)
+    };
     var type = Assembly.LoadFile(Path.GetFullPath(serverLibrary)).GetType("Wire", true)!;
-    var gate = type.GetMethod(request ? "CloseAfterRequest" : "HandoffAllowed", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var gate = type.GetMethod(gateName, BindingFlags.Static | BindingFlags.NonPublic)!;
     var code = gate.GetMethodBody()!;
     if (gate.IsGenericMethod || code.ExceptionHandlingClauses.Count != 0 || code.LocalVariables.Count != 0 ||
-        !gate.GetParameters().Select(p => p.ParameterType).SequenceEqual(Enumerable.Repeat(typeof(bool), request ? 2 : 8)) ||
+        !gate.GetParameters().Select(p => p.ParameterType).SequenceEqual(Enumerable.Repeat(typeof(bool), arity)) ||
         gate.ReturnType != typeof(bool))
         throw new InvalidDataException("Unexpected server decision");
     Console.WriteLine(Convert.ToHexString(code.GetILAsByteArray()!));

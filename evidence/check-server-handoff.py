@@ -66,7 +66,7 @@ def check(work):
     source = work / "src/csharp/ServerHandoff.cs"
     original = source.read_text()
     for before, after, name, message in (
-        ("get && nominated && offered", "get && offered", "advertisement width=1", "wrong protocol owner count"),
+        ("methodMatches && nominated && offered", "methodMatches && offered", "advertisement width=1", "wrong protocol owner count"),
         ("await transport.FlushAsync(token);", "", "connect width=1", "owner started before the exact head was flushed"),
     ):
         probe(ROOT, name)

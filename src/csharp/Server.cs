@@ -486,10 +486,19 @@ sealed partial class Wire
                 bool expect = expectations.Pending && (mode == Mode.Chunks || length > 0);
                 // Preserve the parsed eligibility decision independently of mutable
                 // application headers. CONNECT never falls through to an ordinary 2xx.
-                bool allowed = (connect || app.UpgradeProtocol != null) &&
-                    HandoffAllowed(connect, method == "GET", close, expectations.Pending,
-                        length > 0 || coding != Transfer.Absent, host == app.TunnelAuthority,
+                bool allowed = false;
+                if (connect || app.UpgradeProtocol != null)
+                {
+                    // RFC 9110 §7.8 requires 100 before 101 when Expect is present.
+                    // Only the public handlers below consume a body before switching.
+                    // The fixture can hand off immediately, so keep its stricter gate.
+                    bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+                        && app is BufferedApplication or StreamingApplication;
+                    allowed = HandoffAllowed(connect, options.UpgradeMethods.Contains(method), close,
+                        expectations.Pending && !(upload && expect),
+                        !upload && (length > 0 || coding != Transfer.Absent), host == app.TunnelAuthority,
                         negotiation.Nominated, negotiation.Offered);
+                }
                 if (connect && !allowed) throw new InvalidDataException();
                 var head = new RequestHead(method, target, path, SelectAuthority(absolute, host),
                     close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);
@@ -532,7 +541,12 @@ sealed partial class Wire
                 timeout.CancelAfter(BodyLimit);
                 if (expect)
                 {
+                    // RFC 9110 §§7.8 and 10.1.1. A buffered transport can
+                    // complete the write while the peer still awaits permission
+                    // to send the body. Flush before requesting another byte.
                     await Write("HTTP/1.1 100 Continue\r\n\r\n");
+                    token.ThrowIfCancellationRequested();
+                    await transport.FlushAsync(token);
                     token.ThrowIfCancellationRequested();
                     CheckBodyClock();
                 }
