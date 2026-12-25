@@ -1,6 +1,6 @@
 # When may a client release the body?
 
-This is a source review and a local experiment. Initialize the nine comparison
+This is a source review and a local experiment. Initialize the comparison
 submodules with `bash evidence/clone-sources.sh`. The [revision lock](sources.lock)
 pins reviewed source and test revisions. The local [comparison trees](clone-sources.sh)
 are source material. We did not build every server in those trees. The

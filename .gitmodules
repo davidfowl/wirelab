@@ -34,3 +34,7 @@
 	path = comparison/sources/blood
 	url = https://github.com/anomalyco/blood.git
 	shallow = true
+[submodule "comparison/sources/caddy"]
+	path = comparison/sources/caddy
+	url = https://github.com/caddyserver/caddy.git
+	shallow = true

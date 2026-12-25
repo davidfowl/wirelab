@@ -137,43 +137,30 @@ def request_lines(case):
                 yield label, start[:cut], start[cut:] + suffix, expected
 
 
-def server(case, address):
+def server_exchanges(case):
+    """Yield (label, writes, end input, expected replies) for one connection each.
+
+    A comparison can replay these schedules and keep going after a difference.
+    Each expected reply is a pair of the vector and its body, None for the
+    vector's own data.
+    """
     if case["id"] == "server.request-line":
         for label, prefix, suffix, expected in request_lines(case):
-            try:
-                with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
-                    peer.sendall(prefix)
-                    peer.sendall(suffix)
-                    for message in expected:
-                        reply(reader, message)
-                    equal(reader.read(1), b"", "EOF")
-            except Exception as exc:
-                raise ValueError(f"{label}: {exc}") from exc
-            yield label
+            yield label, (prefix, suffix), False, [(message, None) for message in expected]
         return
-    body = wire(case["body"])
+    head, body = wire(case["head"]), wire(case["body"])
     for incomplete in (False, True):
         if incomplete and "eofBeforeEnd" not in case:
             continue
         for cut in range(len(body) + (not incomplete)):
-            label = f"{'EOF' if incomplete else 'split'} at body byte {cut}"
-            try:
-                with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
-                    peer.sendall(wire(case["head"]) + body[:cut])
-                    if incomplete:
-                        peer.shutdown(socket.SHUT_WR)
-                        reply(reader, case["eofBeforeEnd"])
-                    else:
-                        peer.sendall(body[cut:] + wire(case["next"]))
-                        for expected in case["expect"]:
-                            reply(reader, expected)
-                    equal(reader.read(1), b"", "EOF")
-            except Exception as exc:
-                raise ValueError(f"{label}: {exc}") from exc
-            yield label
+            if incomplete:
+                yield f"EOF at body byte {cut}", (head + body[:cut],), True, [(case["eofBeforeEnd"], None)]
+            else:
+                yield (f"split at body byte {cut}", (head + body[:cut], body[cut:] + wire(case["next"])), False,
+                       [(message, None) for message in case["expect"]])
 
 
-def storage(case, address):
+def storage_exchanges(case):
     # Distinguish adjacent 8 KiB blocks, including their first and last bytes.
     for n in case["sizes"]:
         if not 2 <= n <= 16 * 1024 * 1024:
@@ -193,20 +180,35 @@ def storage(case, address):
                 end = data[-1:]
             for incomplete in (False, True):
                 label = f"size={n} chunked={chunked} incomplete={incomplete}"
-                try:
-                    with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
-                        peer.sendall(start)
-                        if incomplete:
-                            peer.shutdown(socket.SHUT_WR)
-                            reply(reader, case["eofBeforeEnd"])
-                        else:
-                            peer.sendall(end + wire(case["next"]))
-                            reply(reader, {"status": 200, "length": n}, data)
-                            reply(reader, case["successor"])
-                        equal(reader.read(1), b"", "EOF")
-                except Exception as exc:
-                    raise ValueError(f"{label}: {exc}") from exc
-                yield label
+                if incomplete:
+                    yield label, (start,), True, [(case["eofBeforeEnd"], None)]
+                else:
+                    yield (label, (start, end + wire(case["next"])), False,
+                           [({"status": 200, "length": n}, data), (case["successor"], None)])
+
+
+def replay_exchanges(exchanges, address):
+    for label, writes, end_input, expected in exchanges:
+        try:
+            with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+                for part in writes:
+                    peer.sendall(part)
+                if end_input:
+                    peer.shutdown(socket.SHUT_WR)
+                for message, data in expected:
+                    reply(reader, message, data)
+                equal(reader.read(1), b"", "EOF")
+        except Exception as exc:
+            raise ValueError(f"{label}: {exc}") from exc
+        yield label
+
+
+def server(case, address):
+    yield from replay_exchanges(server_exchanges(case), address)
+
+
+def storage(case, address):
+    yield from replay_exchanges(storage_exchanges(case), address)
 
 
 def fetch(key, close=False):

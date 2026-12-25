@@ -1,0 +1,2914 @@
+{
+ "server": "Go",
+ "version": "go version go1.27.5 linux/amd64",
+ "rows": [
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 1",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 2",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 3",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 4",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 5",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 6",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 7",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 8",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 9",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 10",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 11",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 12",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 13",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 14",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 15",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 0, split at byte 16",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 1",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 2",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 3",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 4",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 5",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 6",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 7",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 8",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 9",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 10",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 11",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 12",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 13",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 14",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 15",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: valid line 1, split at byte 16",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 0, split at byte 17",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 1, split at byte 17",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 2, split at byte 17",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 3, split at byte 17",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 4, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 5, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 6, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 7, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 8, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 17",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 18",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 19",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 20",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 21",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 9, split at byte 22",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 10, split at byte 17",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 0",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 1",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 2",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 3",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 4",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 5",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 6",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 7",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 8",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 9",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 10",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 11",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 12",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 13",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 14",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 15",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.request-line: invalid line 11, split at byte 16",
+   "verdict": "details",
+   "expected": "400, closed",
+   "observed": "400, closed",
+   "detail": "length expected [b'0'], got []",
+   "difference": "error-page"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 1",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 2",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 3",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 4",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 5",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 6",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 7",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 8",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 9",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 10",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 11",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 12",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 13",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 14",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 15",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 16",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 17",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 18",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 19",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 20",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 21",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 22",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 23",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 24",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: split at body byte 25",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 1",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 2",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 3",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 4",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 5",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 6",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 7",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 8",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 9",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 10",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 11",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 12",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 13",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 14",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 15",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 16",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 17",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 18",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 19",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 20",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 21",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 22",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 23",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.chunk-trailer-reuse: EOF at body byte 24",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: split at body byte 1",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: split at body byte 2",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: split at body byte 3",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: split at body byte 4",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: EOF at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: EOF at body byte 1",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: EOF at body byte 2",
+   "verdict": "same"
+  },
+  {
+   "profile": "server",
+   "schedule": "server.fixed-binary-reuse: EOF at body byte 3",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8191 chunked=False incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8191 chunked=False incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8191 chunked=True incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8191 chunked=True incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8192 chunked=False incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8192 chunked=False incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8192 chunked=True incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8192 chunked=True incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8193 chunked=False incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8193 chunked=False incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8193 chunked=True incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=8193 chunked=True incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131071 chunked=False incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131071 chunked=False incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131071 chunked=True incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131071 chunked=True incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131072 chunked=False incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131072 chunked=False incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131072 chunked=True incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131072 chunked=True incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131073 chunked=False incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131073 chunked=False incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131073 chunked=True incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=131073 chunked=True incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=524307 chunked=False incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=524307 chunked=False incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=524307 chunked=True incomplete=False",
+   "verdict": "same"
+  },
+  {
+   "profile": "storage",
+   "schedule": "storage.echo-boundary: size=524307 chunked=True incomplete=True",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.fixed: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.chunked: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.abort: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.short: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.over: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.empty: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.head: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.head-fixed: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.tail: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.no-offer: split at body byte 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "stream",
+   "schedule": "stream.tail-short: split at body byte 0",
+   "verdict": "decision",
+   "expected": "200 incomplete, closed",
+   "observed": "200, 200, closed",
+   "detail": "EOF expected b'', got b'0'",
+   "difference": "trailer-or-length"
+  },
+  {
+   "profile": "pressure",
+   "schedule": "pressure.progress: resume",
+   "verdict": "same"
+  },
+  {
+   "profile": "pressure",
+   "schedule": "pressure.progress: disconnect",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.empty.finish",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.held.finish",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.held.expire",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.stream.finish",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.stream.expire",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.continue.finish",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.continue.expire",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.read.finish",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.read.expire",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.read.deadline",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "no extra status, bytes or fabricated completion expected b'', got b'H'",
+   "difference": "reply-after-failed-read"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.trailers.finish",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "waiting for reading",
+   "difference": "content-waits-for-trailers"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.trailers.expire",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "host control expected b'draining', got b'failed'",
+   "difference": "content-waits-for-trailers"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.trailers.deadline",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "inconclusive: observer resumed 0.8 ms after the deadline during before progress (peer 1, host, waited 0.0 ms of 500.0 ms, 1000.8 ms since origin)",
+   "difference": "content-waits-for-trailers"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.write.finish",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.write.expire",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.full.finish",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.full.expire",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.writers.finish",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.writers.expire",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.mixed.expire",
+   "verdict": "same"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.olderFixed.finish",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "host control expected b'reading', got b'failed'",
+   "difference": "content-waits-for-trailers"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.olderFixed.expire",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "host control expected b'reading', got b'failed'",
+   "difference": "content-waits-for-trailers"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.olderTrailers.finish",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "inconclusive: observer resumed 1.0 ms after the deadline during aging oldest reader (peer 1, host, waited 0.0 ms of 1200.0 ms, 2401.0 ms since origin)",
+   "difference": "content-waits-for-trailers"
+  },
+  {
+   "profile": "shutdown",
+   "schedule": "shutdown.olderTrailers.expire",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "inconclusive: observer resumed 1.0 ms after the deadline during aging oldest reader (peer 1, host, waited 0.0 ms of 1200.0 ms, 2401.0 ms since origin)",
+   "difference": "content-waits-for-trailers"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: stop fixed",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "timed out",
+   "difference": "close-waits-for-upload"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain fixed",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain fixed close",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: read fixed",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: read fixed close",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: stop fixed expect",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "timed out",
+   "difference": "close-waits-for-upload"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain fixed expect",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain fixed expect close",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: read fixed expect",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: read fixed expect close",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain fixed EOF after 0",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "Incorrect close indication [b'content-length: 0', b'date: fri, 25 dec 2026 16:16:06 gmt']",
+   "difference": "close-not-announced"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain fixed EOF after 1",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "Incorrect close indication [b'content-length: 0', b'date: fri, 25 dec 2026 16:16:06 gmt']",
+   "difference": "close-not-announced"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: stop chunked",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "timed out",
+   "difference": "close-waits-for-upload"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked close",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: read chunked",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: read chunked close",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: stop chunked expect",
+   "verdict": "decision",
+   "expected": "as the profile",
+   "observed": "timed out",
+   "difference": "close-waits-for-upload"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked expect",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked expect close",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: read chunked expect",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: read chunked expect close",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 0",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 1",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 2",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 3",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 4",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 5",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 6",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 7",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 8",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 9",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 10",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 11",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 12",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 13",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 14",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 15",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 16",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 17",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 18",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 19",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 20",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 21",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 22",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 23",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 24",
+   "verdict": "same"
+  },
+  {
+   "profile": "requestBody",
+   "schedule": "requestBody: drain chunked EOF after 25",
+   "verdict": "same"
+  }
+ ]
+}

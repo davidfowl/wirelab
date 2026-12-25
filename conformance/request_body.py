@@ -53,7 +53,10 @@ def expect_event(proc, expected):
 
 
 def response(reader, expected, close=False):
-    status = reader.readline()
+    try:
+        status = reader.readline()
+    except ConnectionResetError as error:
+        raise ValueError(f"Connection reset while reading expected status {expected}") from error
     if not status.startswith(f"HTTP/1.1 {expected} ".encode()) or not status.endswith(b"\r\n"):
         raise ValueError(f"Unexpected status {status!r}, expected {expected}")
     fields = []
@@ -95,8 +98,11 @@ def observe(command, case):
                         if not case.closing:
                             expect_event(proc, "next")
                             response(reader, 204, True)
-                if reader.read(1):
-                    raise ValueError("Unexpected additional response")
+                try:
+                    if reader.read(1):
+                        raise ValueError("Unexpected additional response")
+                except ConnectionResetError as error:
+                    raise ValueError("Connection reset after the expected response while waiting for EOF") from error
             data, _ = proc.communicate(timeout=8)
             if data or proc.returncode:
                 raise ValueError(f"Unexpected application output {data!r} or exit {proc.returncode}")

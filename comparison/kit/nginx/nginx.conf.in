@@ -1,0 +1,26 @@
+# Conformance kit adapter over nginx alone, no script module.
+daemon off;
+master_process off;
+error_log stderr crit;
+events {}
+http {
+    access_log off;
+    client_body_buffer_size 1m;
+    client_body_in_single_buffer on;
+    server {
+        listen 127.0.0.1:@PORT@;
+        root items;
+        location = / { return 200 "Hello World!"; }
+        # nginx has no echo. The mirror module reads the whole body before the
+        # static handler looks for a file and answers 404. The named location
+        # then returns the buffered bytes.
+        location = /echo {
+            mirror /sink;
+            error_page 404 = @echo;
+        }
+        location = /sink { internal; return 204; }
+        # The pressure profile stores and fetches two files.
+        location / { dav_methods PUT; }
+        location @echo { return 200 $request_body; }
+    }
+}

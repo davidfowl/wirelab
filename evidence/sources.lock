@@ -7,3 +7,4 @@ nodejs/node lib,test/parallel 1083142e4894beb5806100513770aabcba93f52b
 python-hyper/h11 h11 db194cfc436a6f803cc5f0640029f5453d025f0e
 nginx/nginx-tests lib a4a6bbd1163ea0dc833ef5d22dcbe635c505833b
 anomalyco/blood pkg/http 2d107f137191b2c89b36998034017627a48fbf34
+caddyserver/caddy modules/caddyhttp,caddytest 5d7ae8cad6598afddddab8fe68dcae058d67b0d6

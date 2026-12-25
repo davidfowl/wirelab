@@ -2664,7 +2664,37 @@ We now match the port and slot and check the resulting interval in Lean. Moving 
 
 The reviewer noticed that a genuine miss would exit before the proof ran. We added replay and checked a forced miss through that path. The original delay remains unexplained. A later run passed the idle admission target but saw [EOF on an active client](https://github.com/davidfowl/http11/issues/115) in a separate check.
 
-## 251 · What do the three disagree on?
+## 251 · One policy choice accounted for 71 differences
+
+[#86](https://github.com/davidfowl/http11/issues/86) took the [portable server kit](../conformance) to [Kestrel, Go, Node and nginx](../comparison/kit). On ASP.NET Core 11.0.1, 29 small upload cuts, 14 larger cuts and 28 streaming cuts all produced the same result. The server closed without a reply. [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) permits this. We still require our servers to send an empty 400 on those schedules. Counting each disagreement as a separate defect would reward a server for matching our error-page policy.
+
+A different problem surfaced in 14 shutdown schedules. An idle client saw orderly EOF. The client with a partial next request head saw a reset. At that point the observer stopped before releasing a third, active request. We now record which peer reset and keep that third outcome unknown. [The diagram](../comparison/kit#why-a-reset-can-hide-a-result) shows why a single pass or fail loses information.
+
+A [live replay](../comparison/kit#what-changed-on-replay) left one upload reset unexplained. The observer recorded a socket error without the phase. We now identify resets during the status read and after the response separately. A test double verifies the diagnostic and the original unlocated error still fails classification. The focused 48-schedule rerun saw EOF on all 28 truncated requests.
+
+At 5acc5bf, kit86_review independently ran the 14 comparison tests and reconstructed all 1,557 saved schedule classifications offline. Kestrel ran locally. Go, Node and nginx observations came from claude-kit. The [server gate](../conformance#run-just-the-public-servers) passed 374 core, 48 request streaming and 3,486 handoff schedules per existing project server build. The exported starter kit passed its 82 runner tests outside this checkout. These observations leave release builds, timing guarantees and implementation proofs open.
+
+The final live Kestrel run at 5acf5c5 classified all 410 schedules with the same explanation IDs as the archive. Two observations varied. A truncated chunked upload at body offset 17 ended in a TCP reset instead of orderly EOF, and a different writer reported completion first during shutdown. All 15 comparison tests passed, including the new diagnostic control.
+
+## 252 · A complete response and an expired shutdown can coexist
+
+The [first comparison](https://github.com/davidfowl/http11/tree/85d2765/comparison/kit) stopped at the partial request head in 14 shutdown schedules. We tried waiting for both quiet connections under one deadline. In all 14 Kestrel cases that used up the window to release the active handler. No clock arithmetic could tell us how that handler would have finished.
+
+For [#116](https://github.com/davidfowl/http11/issues/116) we kept the strict verdict and ran a [second schedule](../comparison/kit#why-a-reset-can-hide-a-result) in a fresh process. Releasing on the draining signal changed what we could measure. All six released responses reached the client, while each host reported grace expiry. In the separate paused-writer expiry case, the handler reported success and the client observed a reset. None of those observations reconstructs the first exchange.
+
+The [loopback controls](../conformance/test_runner.py) hold the reset constant and change only the four-byte response to a three-byte prefix. A third control defers the reset until release. An independent review caught another ambiguity. Sampling a waiting peer after restart could count a late close as timely. We now check before restart under the original stop allowance and treat a late sample as inconclusive.
+
+The [Kestrel records](../comparison/kit/results/kestrel.json) came from a live 410-schedule run with the new observer. We then narrowed the trigger to waiting-peer failures, and bound all 14 follow-ups to their explanations offline. The original 410 verdicts stayed unchanged. Reproduce with `python comparison/kit/compare.py --kestrel Kestrel --results /tmp/http11-peer-results`. The comparison tests also reject a missing follow-up, a changed active result or a new host error.
+
+At 3a0d406, peer116_review independently reproduced all 19 comparison tests and 85 conformance tests in an isolated archive, including the late sample control. The same 85 passed from an exported starter kit. The [strict server gate](../conformance#run-just-the-public-servers) passed 3,908 schedules on each existing project server build. The separate Rattle writer observation in [#97](https://github.com/davidfowl/http11/issues/97) remains open.
+
+## 253 · A new server can share a parser and still teach us something
+
+[Caddy](../evidence/CADDY.md) is our tenth optional source repository. Go supplies the underlying HTTP/1.1 engine. Caddy adds decisions worth studying at the application boundary. In particular, a request can earn time based on the bytes read since the start and still have an absolute deadline. That gives [#101](https://github.com/davidfowl/http11/issues/101) a concrete test for the difference between sustained progress and a renewable idle timer. The timeout policy in our three servers stays unchanged.
+
+Caddy's reload tests also distinguish the current host's stop from completion of a reply on a previous configuration. That extends the [shutdown lesson](../comparison/kit#what-happened-on-the-active-connection) to overlapping generations. We read the pinned code and tests without running Caddy. The [advisory inventory](../evidence/CADDY.md#advisory-inventory) records 15 assigned CVE IDs across 30 published repository advisories on 25 December 2026. It adds no verified cases to the ledger.
+
+## 254 · What do the three disagree on?
 
 Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies, with h11 and llhttp as outside opinions. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The outside opinions found the larger thing. All three servers took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. Go, nginx and h11 do not, and that spelling is a known disguise for smuggling.
 

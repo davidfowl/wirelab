@@ -31,6 +31,25 @@ The runner appends arguments, launches the adapter directly without a shell and 
 python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-server
 ```
 
+### Adapt a server you did not write
+
+[Go, Node, nginx and Kestrel](https://github.com/davidfowl/http11/tree/main/comparison/kit) run the server side of this kit through thin adapters. Start from the one closest to yours. Aim to run the first two profiles in an hour. Streaming, shutdown and application instrumentation are separate steps.
+
+1. **Serve three operations.** `GET /`, `HEAD /` and `POST /echo` from the [server adapter](#server-adapter) table are enough for the `server` and `storage` profiles, 325 schedules. Take the port as the last argument.
+2. **Leave HTTP to the library.** Do not catch its errors to make a reply match. A default error page is worth recording.
+3. **Add routes for what your API can do.** Response writes give you `stream`. Request reads give you [`requestBody`](#stream-a-request-into-a-handler). A stop call gives you [`shutdown`](#graceful-shutdown-adapter), which is the most work. An in-memory PUT and GET gives you `pressure`.
+4. **Compare before you judge.** `run.py` stops at the first mismatch. [compare.py](https://github.com/davidfowl/http11/blob/main/comparison/kit/compare.py) runs everything and separates a different error page from a different decision. Add your commands to its `servers.json`.
+5. **Explain the first difference on each schedule.** Classify it as RFC permission, a stricter local rule or a finding. Reproduce a finding without the kit before you report it.
+
+For a first run, have the adapter take a port, bind to `127.0.0.1` and serve until terminated. Replace `./my-server` with your executable and any fixed arguments. The runner appends a fresh port on each invocation.
+
+```sh
+python conformance/run.py server ./my-server
+python conformance/run.py storage ./my-server
+```
+
+Skip a profile when your server has no such feature, and say why. [Known gaps](https://github.com/davidfowl/http11/tree/main/comparison/kit#what-the-kit-asks-that-these-servers-cannot-give) lists what the kit asks that production servers cannot give.
+
 ### Run just the public servers
 
 After building the [public adapters](../tests/library), select the server candidates by name. The same command accepts names from a different manifest.
@@ -62,6 +81,12 @@ Start with an empty listener. Once the adapter can stop and restart it, exercise
 | `shutdown.writers.finish` | Three 16 MiB writes are pending. | Read 3, 2, 1 in sequence. Each must complete independently. |
 | `shutdown.writers.expire` | Same three pending writes. | Read nothing until all three writes have been interrupted and the host has stopped. |
 | `shutdown.mixed.expire` | Same three pending writes. | Read 2 then 3. Both must finish before expiry while 1 stays blocked. Only 1 is interrupted. |
+
+#### When a waiting connection hides the active reply
+
+The strict schedule waits for orderly EOF on both waiting connections before releasing the active handler. If that check fails, the [comparison runner](https://github.com/davidfowl/http11/tree/main/comparison/kit#why-a-reset-can-hide-a-result) keeps the failure and starts a new process. It sends the same requests and releases the handler or signals `wait` as soon as the host reports `draining` and the observer checks the listener. This second run uses the same grace and body budgets. It cannot change the strict verdict or tell us what the first handler would have done.
+
+The second run records `followUp.peers` for `idle`, `partialHead` and `active`. The first two report EOF, reset, unexpected data, still open or unobserved. They share the original stop observation limit, including its one-second scheduling allowance. Sampling ends before restart. The active check reports `complete`, `interrupted` when the scheduled interruption passed, `failed` with `activeError`, or `unobserved`. A separate `controlError` records a failed host check even if the active exchange completed. A setup failure can prevent all three observations.
 
 For numbered writers, `bodyBytes` and `reader_eof_ms` list the client's observations in connection order (1, 2, 3), even when the clients read in a different order. All times are milliseconds from the observer sending stop. A reader kept blocked until shutdown can report EOF well after the server finished writing or cancelled its write.
 
