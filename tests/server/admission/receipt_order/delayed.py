@@ -1,5 +1,6 @@
 """Positive control only. Delay one follow-up until its socket is readable."""
 import argparse
+from dataclasses import asdict
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,9 @@ import tempfile
 import time
 from unittest.mock import patch
 
-from tests.library import idle_slots, busy_timeline as timeline
+from tests.library import busy_progress as progress, idle_slots, busy_timeline as timeline
+from tests.server.admission.busy_gap.validate import final_wait
+from tests.server.admission.receive_stamps.stamps import bounds
 from tests.server.admission import busy_probe
 from tests.server.admission.busy_gap.run import digest
 from tests.server.admission.metrics import monitor
@@ -50,6 +53,39 @@ def capture(root, client, other):
             os.sched_setaffinity(0, original)
 
 
+def check_events(row, target):
+    """Rebuild the selected retirement from the retained two socket histories."""
+    trace = row["selected"]
+    client, waiter = trace["client"], trace["waiter"]
+    port = client["port"]
+    events = sorted((timeline.Event(**e) for e in trace["events"]), key=lambda e: e.ns)
+    own = [e for e in events if e.port == port]
+    waiting = [e for e in events if e.port == waiter["port"]]
+    w = target["worker"]
+    if port != w["port"] or port == waiter["port"] or timeline.connection(own, progress.SLOTS).slot != w["slot"]:
+        raise ValueError("different selected peer")
+    accepted = timeline.connection(waiting, progress.SLOTS)
+    if (accepted.slot != row["pressure"]["slot"] or accepted.ns != w["waiter_accept"] or
+            waiter["start"] != row["gate"]["waiter"] or
+            any(row[k] != v for k, v in progress.queue_delay(waiter, events).items())):
+        raise ValueError("different waiting peer")
+    polls = [e.ns for e in events if e.port == 0 and e.slot == -1 and e.name == "queued"]
+    mark, poll, candidate, decision = timeline.decision(own, polls)
+    final_wait(own, mark.ns, 2)
+    selected = dict(mark=mark.ns, stamp=mark.value, poll=poll, scan=candidate.extra,
+                    candidate=candidate.ns, decision=decision.name, decision_ns=decision.ns,
+                    observed=decision.extra, follow=client["sends"][2], sent=client["sent"][1],
+                    **timeline.exchange(own, client, 1))
+    for key in ("read_cancel", "shutdown", "close", "release"):
+        selected[key] = timeline.one(own, key).ns
+    if (any(w[k] != v for k, v in selected.items()) or
+            any(target[k] != v for k, v in client["failure"].items()) or
+            client["sleep"][0] != target["sleep"] or
+            trace["packets"][1] != target["previous"]["packet"]):
+        raise ValueError("different selected exchange")
+    bounds(row["before"], row["after"], trace["packets"][1], w["send"], w["received"])
+
+
 def validate(row):
     samples = list(check(row, NAME))
     gate = row["gate"]
@@ -59,6 +95,7 @@ def validate(row):
     if (target["number"] != 2 or target["order"] != "after verification"
             or target["worker"]["port"] != gate["port"]):
         raise ValueError("missing delayed retirement")
+    check_events(row, target)
     worker = target["worker"]
     timeline.ordered(worker["received"], gate["start"], gate["waiter"], worker["poll"],
                      worker["decision_ns"], gate["end"], worker["follow"])
@@ -72,7 +109,12 @@ def replay(root):
     settings = json.loads((root / "builds.json").read_text())
     folder = root / NAME
     row = record(folder, settings, NAME, "observed")
-    row["gate"] = json.loads((folder / "clients.json").read_text()).get("gate")
+    trace = json.loads((folder / "clients.json").read_text())
+    row["gate"] = trace.get("gate")
+    client, waiter = trace["clients"][0], trace["waiter"]
+    ports = {0, client["port"], waiter["port"]}
+    row["selected"] = dict(client=client, waiter=waiter, packets=trace["packets"][str(client["port"])],
+                           events=[asdict(e) for e in timeline.events(folder / "server.log") if e.port in ports])
     print(json.dumps(row), flush=True)
     prove(validate(row))
 

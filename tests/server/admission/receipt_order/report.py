@@ -1,5 +1,6 @@
 """Replay the peer and exchange before interpreting either clock."""
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -8,7 +9,7 @@ import tempfile
 
 from tests.library import busy_progress as progress, busy_timeline as timeline
 from tests.server.admission.busy_gap import validate
-from tests.server.admission.busy_gap.report import trial
+from tests.server.admission.busy_gap.report import split_wait, trial
 from tests.server.admission.receive_stamps import report as receive, summary
 from tests.server.admission.receive_stamps.stamps import bounds
 from .run import schedule
@@ -95,7 +96,13 @@ def check(row, name):
     summary.validate({k: v for k, v in row.items() if k != "inconclusive"}, name)
     if "inconclusive" not in row:
         pressure = row["pressure"]
-        if pressure["slots"] != progress.SLOTS or pressure["poll_ns"] >= pressure["accept_ns"]:
+        poll, accept = pressure["poll_ns"], pressure["accept_ns"]
+        timeline.ordered(row["before"][2], poll, accept, row["after"][0])
+        if (pressure["slots"] != progress.SLOTS or not 0 <= pressure["slot"] < progress.SLOTS or
+                poll >= accept or (accept - poll) / timeline.MS != row["poll_to_accept_ms"] or
+                row["start_to_accept_ms"] < row["poll_to_accept_ms"] or row["accept_to_reply_ms"] < 0 or
+                not math.isclose(row["start_to_accept_ms"] + row["accept_to_reply_ms"],
+                                 row["waiter_ms"], abs_tol=0.000500001)):
             raise ValueError("invalid pressure interval")
     for miss in row["misses"]:
         if "worker" not in miss:
@@ -107,9 +114,14 @@ def check(row, name):
         if (result[0] != miss["order"] or t["mode"] != "busy" or t["eof"] != miss["failed"]
                 or not 0 <= t["slot"] < progress.SLOTS or miss["error"] != "AssertionError(b'')"):
             raise ValueError("wrong loss attribution")
+        if (miss["observation"] != progress.order(t) or
+                any(miss[k] != v for k, v in split_wait(t).items())):
+            raise ValueError("inconsistent worker summary")
         if "pressure" in row:
             pressure = row["pressure"]
             timeline.ordered(pressure["poll_ns"], t["poll"], pressure["accept_ns"])
+            if t["slot"] == pressure["slot"]:
+                timeline.ordered(t["release"], pressure["accept_ns"])
             if t["waiter_accept"] != pressure["accept_ns"]:
                 raise ValueError("wrong waiter")
         yield result
