@@ -230,7 +230,13 @@ response belong to one exchange. A switch includes the borrowed channel callback
 | `Cancelled` | Shutdown prevented admission or the host interrupted the exchange at grace expiry. |
 | `HeaderTimeout`, `BodyTimeout`, `ResponseTimeout`, `HandoffTimeout` | The server exhausted the corresponding phase budget. There is no separate handler timer. |
 
-A rejection keeps its cause even if the error reply cannot be delivered.
+A failed error write preserves the reason for refusal. Forced cancellation
+takes precedence over any outcome still pending when the worker reports.
+During grace a handler can finish an ordinary response. If the worker
+observes stop while deciding a switch, a valid switch counts as `Cancelled`
+and an invalid one counts as `ApplicationFailed`. Both receive a 500 and
+neither invokes the new owner. See the [paired tests](../../tests/library/README.md#how-did-each-exchange-end).
+
 Completion describes local work. It cannot establish that the peer read the
 response. [The observer](src/outcomes.rs) receives only the outcome and runs
 on the worker. Return promptly and do not panic. Counts are independent

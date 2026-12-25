@@ -520,8 +520,8 @@ tests/library/blood/checks --response-writes
 It runs 54 schedules, including resets in every phase, callbacks that ignore a failed read or write and callbacks that finish after their deadline. The 26 response-write schedules check outcomes on a virtual clock, including a timeout the host reports before our deadline. We altered the implementation in 20 ways and the two commands caught them all.
 
 The [Rattle adapter](../../src/rattle/checks/outcomes.rs) runs the same
-[observer](outcomes.py) in two modes. The streaming server has 63 schedules
-and the buffered server has 57. Only the buffered server can exhaust a body
+[observer](outcomes.py) in two modes. The streaming server has 65 schedules
+and the buffered server has 59. Only the buffered server can exhaust a body
 reservation. Only the streaming server has a reader callback. The adapter
 prints every event and, after shutdown, the library's ten totals including
 zeros. The observer compares the event order on a single worker and accepts
@@ -533,14 +533,27 @@ source env.sh
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
 python -m tests.library.outcomes "Native Rattle"
 python evidence/check-rattle-outcomes.py --build-control
+src/rattle/bazel-bin/handler_checks --server-write-budget
 ```
 
-The [control](../../evidence/check-rattle-outcomes.py) introduces two
+The [control](../../evidence/check-rattle-outcomes.py) introduces three
 independent faults in one temporary build. First it labels an overload
 as a normal completion while still returning HTTP 503. Then a separate
 schedule sends one byte and closes its write side. The rejection event
 is correct, but the library counter advances twice. Checking only the
 wire misses both. Checking only the event stream misses the second.
+
+The third fault blames the application for a switch prevented by shutdown.
+We hold an Upgrade handler until the host has requested stop. A valid
+decision counts as `Cancelled`. Returning the same owner with status 200
+instead of 101 counts as `ApplicationFailed`. Both cases require a 500,
+EOF and no call to the owner. We run both cases in each handler mode.
+
+[Five custom transport cases](../../src/rattle/checks/server_handoff.rs)
+check each of the ten counters. The owner swallows an early host timeout,
+a flush error or a zero write. All three count as transport failures. An
+interrupted write that succeeds on retry counts as completion. Failure
+seven bytes into an error reply preserves the rejection.
 
 At a961111 both native handler binaries matched their corresponding
 Rattle verdicts. All 120 schedules passed on the original. The altered

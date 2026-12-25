@@ -1,7 +1,8 @@
 // Transport and callback observations only. The public implementation owns
 // the HTTP parser, eligibility decision and all writes of HTTP bytes.
 use super::window::{Script, Trace};
-use http11::{Response, Server, ServerHandoff, ServerOptions, ServerProtocol, ServerTransport, TimedRead};
+use http11::{ExchangeObserver, ExchangeOutcome, Response, Server, ServerHandoff, ServerMetrics,
+             ServerOptions, ServerProtocol, ServerTransport, TimedRead};
 use std::cell::{Cell, RefCell};
 use std::io::{self, BufRead, IoSlice, Read, Write};
 use std::sync::{Arc, Mutex};
@@ -25,6 +26,9 @@ struct Transport<'a> {
 
 impl Read for Transport<'_> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        if self.mode == "host-timeout" && self.trace.flushes.get() == 1 {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         let n = self.stream.read(dst)?;
         self.events.lock().unwrap().fetched += n;
         Ok(n)
@@ -45,6 +49,13 @@ impl ServerTransport for Transport<'_> {
 
 impl Write for Transport<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.trace.flushes.get() == 1 {
+            if self.mode == "switch-zero" { return Ok(0); }
+            if self.mode == "switch-interrupt" {
+                self.mode = "accept";
+                self.trace.write_fault.set(Some("interrupt"));
+            }
+        }
         if (self.mode == "late-data" && bytes == b"abc")
             || (self.mode == "late-end" && bytes.starts_with(b"0\r\n")) {
             self.trace.write_fault.set(Some("late"));
@@ -174,6 +185,55 @@ fn buffered_writes() -> io::Result<()> {
     Ok(())
 }
 
+// No sleeping or peer timing. Fail the borrowed channel only after the
+// switching head was flushed. A successful owner cannot erase a failure.
+fn transport_outcomes(upgrade: &str) -> io::Result<()> {
+    use ExchangeOutcome::{Completed, Rejected, TransportFailed};
+    let cases = [
+        ("host-timeout", TransportFailed),
+        ("switch-error", TransportFailed),
+        ("switch-zero", TransportFailed),
+        ("switch-interrupt", Completed),
+        ("write-error", Rejected),
+    ];
+    for (mode, expected) in cases {
+        let metrics = Arc::new(ServerMetrics::new());
+        let observer: Arc<dyn ExchangeObserver> = metrics.clone();
+        let server = ServerProtocol::new(ServerOptions { observer: Some(observer), ..options() })?;
+        let request = if mode == "write-error" { "GET / HTTP/1.1\r\n\r\n" } else { upgrade };
+        let mut hex = Vec::new();
+        emit(&mut hex, request.as_bytes())?;
+        let trace = Trace::default();
+        let peer = Transport {
+            stream: trace.peer(4096, std::str::from_utf8(&hex).unwrap(), false)?,
+            trace: &trace, mode, events: Arc::default(),
+        };
+        let mut calls = 0;
+        let result = server.serve_transport(peer, |_| {
+            calls += 1;
+            Response::accept_upgrade(move |channel| {
+                match mode {
+                    "host-timeout" => assert_eq!(channel.read(&mut [0]).unwrap_err().kind(), io::ErrorKind::TimedOut),
+                    "switch-error" => assert!(channel.flush().is_err()),
+                    "switch-zero" => assert_eq!(channel.write_all(b"x").unwrap_err().kind(), io::ErrorKind::WriteZero),
+                    "switch-interrupt" => channel.write_all(b"x")?,
+                    _ => panic!("unexpected owner"),
+                }
+                Ok(())
+            })
+        });
+        assert_eq!(calls, usize::from(expected != Rejected), "{mode}");
+        assert_eq!(result.is_some(), expected == Completed, "{mode}");
+        if expected == Rejected { assert_eq!(&*trace.sent.borrow(), b"HTTP/1."); }
+        if expected == Completed { assert!(trace.sent.borrow().ends_with(b"\r\n\r\nx")); }
+        for outcome in ExchangeOutcome::ALL {
+            assert_eq!(metrics.count(outcome), u64::from(outcome == expected), "{mode} {outcome:?}");
+        }
+    }
+    println!("{} custom transport outcome checks passed", cases.len());
+    Ok(())
+}
+
 // Simulate a transport returning success after its requested wait, as
 // can happen with OS timer rounding. No timing threshold is asserted.
 pub fn write_budget() -> io::Result<()> {
@@ -183,6 +243,7 @@ pub fn write_budget() -> io::Result<()> {
     const POST: &str = "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1\r\nExpect: 100-continue\r\n\r\na";
     const CONNECT: &str = "CONNECT origin.test:443 HTTP/1.1\r\nHost: origin.test:443\r\n\r\n";
     const UPGRADE: &str = "GET / HTTP/1.1\r\nHost: test\r\nConnection: Upgrade\r\nUpgrade: chat/Ab\r\n\r\n";
+    transport_outcomes(UPGRADE)?;
     let limit = Duration::from_millis(50);
     let server = ServerProtocol::new(ServerOptions {
         write_timeout: limit, handoff_timeout: limit, ..options()
