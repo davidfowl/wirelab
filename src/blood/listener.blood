@@ -24,6 +24,8 @@ pub struct ServerOptions {
     pub workers: u16 = 8,
     pub backlog: i32 = 128,
     pub max_requests: u64 = MAX_REQUESTS,
+    /// Maximum informational responses per request, including 100 Continue.
+    pub max_interim: u64 = MAX_INTERIM,
     pub max_body_bytes: u64 = MAX_BODY_BYTES,
     /// Listener-wide limit on reserved decoded request bytes.
     pub max_buffered_body_bytes: u64 = 134217728, // 128 MiB
@@ -70,6 +72,7 @@ priv fn validate_server(options: ServerOptions, capacity: u64) fails { std.sys.I
 priv fn validate_limits(options: ServerOptions, capacity: u64) fails { std.sys.IoError } {
     if !valid_switch_options(options) ||
         options.workers == 0 || options.workers.to_u64() > MAX_WORKERS ||
+        options.max_interim == 0 || options.max_interim > MAX_INTERIM ||
         options.max_requests == 0 || options.max_requests > MAX_REQUESTS ||
         options.max_body_bytes > MAX_BODY_BYTES || capacity < options.max_body_bytes {
         fail std.sys.io_of(std.os.EINVAL, "")

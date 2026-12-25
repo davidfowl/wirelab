@@ -18,6 +18,8 @@ pub struct Request {
 }
 
 pub struct Response {
+    /// Set by early_hints. A plain status 103 cannot be a final reply.
+    pub hints: bool = false,
     pub stream: Option<Stream> = .None,
     pub status: u16 = 200,
     pub handoff: Option<ServerSwitch> = .None,
@@ -204,6 +206,11 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
 pub trait Handler {
     fn handle(app: Self, req: Request, mut res: Response);
 
+    /// Called after a complete 103 flush. sent counts hints for this request,
+    /// excluding 100 Continue. Supply another hint or a final reply. Return
+    /// false to fail the exchange. All callbacks share the write deadline.
+    fn after_hints(_app: Self, _req: Request, _sent: u64, mut _res: Response) -> bool { false }
+
     /// Choose streaming input before reservation and 100 Continue.
     /// Set this only when implementing handle_stream.
     fn stream_request(_app: Self, _req: Request) -> bool { false }
@@ -296,8 +303,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
         defer { if held { budget.release(charge) } }
         if status == 0 && charge != 0 && !held { status = 503 }
         let data = std.bytes.Bytes.new()
+        let continued = req.expect && (req.chunked || req.length > 0)
+        let hint_until: Option<u64> = .None
         if status == 0 {
-            if req.expect && (req.chunked || req.length > 0) {
+            if continued {
                 tx.clear()
                 tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
                 begin_phase(mut exchange, .ResponseTimeout, deadline(options.write_timeout_ms))
@@ -323,6 +332,17 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
                 status = handle_input(peer, mut rx, mut req, app, mut res, mut exchange)?
             } else { Handler.handle(app, req.request, mut res) }
             if std.tasks.scope_cancelled() { return }
+            if status == 0 && res.hints {
+                // RFC 9112 §9.2. A 103 keeps this request outstanding. Its
+                // budget covers every continuation and the final response.
+                let until = deadline(options.write_timeout_ms)
+                hint_until = .Some(until)
+                begin_phase(mut exchange, .ResponseTimeout, until)
+                let allowed = if continued { options.max_interim - 1 } else { options.max_interim }
+                if req.connect || !send_hints(peer, app, req.request, mut res, mut tx, allowed, until, flush)? {
+                    status = 500
+                }
+            }
             if control is .Some(stop) && stop.is_stopping() { req.close = true }
             if status == 0 && res.handoff is .Some(kind) {
                 if prepare_switch(mut tx, req, res, kind) {
@@ -341,7 +361,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
             if status == 0 {
                 let tail = std.bytes.Bytes.new()
                 let encoded = encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing)
-                let until = deadline(options.write_timeout_ms)
+                let until = hint_until ?? deadline(options.write_timeout_ms)
                 begin_phase(mut exchange, .ResponseTimeout, until)
                 match encoded {
                     .Invalid => { status = 500 },
@@ -365,7 +385,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
             settle(app, mut exchange, refusal(exchange, status))
             reply_start(mut tx, status, true)
             tx.push_str("Content-Length: 0\r\n\r\n")
-            let until = deadline(options.write_timeout_ms)
+            let until = hint_until ?? deadline(options.write_timeout_ms)
             transmit(peer, tx, until)?
             finish_write(until, flush)?
         }

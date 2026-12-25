@@ -1,0 +1,59 @@
+namespace wire
+
+/// Send Link fields in a 103, then call Handler.after_hints with a fresh
+/// response. Call this again on the same response to add another Link.
+pub fn Response.early_hints(mut res: Response, link: str) {
+    res.status = 103
+    res.hints = true
+    let field = Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    field.name.push_str("Link")
+    field.value.push_str(link)
+    res.headers.push(move field)
+}
+
+// RFC 8297 §2, RFC 9110 §15.2 and RFC 9112 §6.3. A hint ends at the
+// empty line. Validate the entire section before sending any part of it.
+// The local profile permits only Link. Its semantics belong to the app.
+priv fn encode_hints(mut tx: std.bytes.Bytes, res: Response) -> bool {
+    if res.status != 103 || res.stream is .Some(_) || res.handoff is .Some(_)
+        || res.body.len() != 0 || res.trailers.len() != 0
+        || res.headers.len() == 0 || res.headers.len() > MAX_FIELDS { return false }
+    tx.clear()
+    tx.push_str("HTTP/1.1 103 Early Hints\r\n")
+    for i in 0..res.headers.len() {
+        let field = res.headers[i]
+        let value = field.value.view_of()
+        if !same(field.name.view_of(), "link") || !response_field_fits(b"Link".len, value.len) { return false }
+        let visible = false
+        for b in value {
+            if b != 9 && (b < 32 || b > 126) { return false }
+            if b > 32 { visible = true }
+        }
+        if !visible || tx.len() + b"Link: ".len + value.len + 4 > MAX_SECTION_BYTES { return false }
+        tx.push_str("Link: ")
+        tx.push_bytes(value)
+        tx.push_str("\r\n")
+    }
+    tx.push_str("\r\n")
+    true
+}
+
+// RFC 9112 §9.2. 100 consumes one interim slot but does not advance the
+// callback index. Only a fully flushed hint can start another callback.
+// Transport failure propagates without attempting a second status line.
+priv fn send_hints<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
+    mut res: Response, mut tx: std.bytes.Bytes, allowed: u64, until: u64, flush: () -> bool) -> bool
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let sent: u64 = 0
+    while res.hints {
+        if sent == allowed || !encode_hints(mut tx, res) { return false }
+        transmit(peer, tx, until)?
+        finish_write(until, flush)?
+        sent += 1
+        res = Response {}
+        let ok = Handler.after_hints(app, req, sent, mut res)
+        require_time(until)?
+        if !ok { return false }
+    }
+    res.handoff is .None
+}
