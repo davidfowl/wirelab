@@ -1,4 +1,5 @@
 """Check the Blood host's interim admission branch before optimization."""
+import argparse
 from pathlib import Path
 import re
 import shutil
@@ -48,10 +49,11 @@ theorem invalid : ¬Exact {wrong_fields} := by rw [characterize]; decide
 """
 
 
-def check(work):
-    ir = work / "ir"
-    subprocess.run(["blood", "build", "--emit", "ir", "-o", ir], cwd=HERE / "blood",
-                   timeout=300, check=True)
+def check(work, ir=None):
+    if ir is None:
+        ir = work / "ir"
+        subprocess.run(["blood", "build", "--emit", "ir", "-o", ir], cwd=HERE / "blood",
+                       timeout=300, check=True)
     (work / "Extracted.lean").write_text(extract({p: p.read_text() for p in ir.glob("*.ll")}))
     for module in ("EarlyHints", "BloodEarlyHints"):
         shutil.copy(ROOT / "lean" / (module + ".lean"), work)
@@ -60,5 +62,8 @@ def check(work):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--modules", type=Path, help="check an existing IR export without rebuilding")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        check(Path(directory))
+        check(Path(directory), args.modules)
