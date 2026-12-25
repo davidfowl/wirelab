@@ -79,6 +79,10 @@ CASES = [
      b"POST /echo HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n01234\r\n0\r\n\r\n", 400, None),
     ("HTTP/1.0 CONNECT", "RFC 9112 Appendix C", b"CONNECT x:443 HTTP/1.0\r\n\r\n", 400, None),
     ("HTTP/1.1 without Host", "RFC 9112 §3.2", b"GET / HTTP/1.1\r\n\r\n", 400, None),
+    # Found by fault injection: nothing noticed a server that refused a
+    # field name of one letter.
+    ("a field name of one letter", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nX: 1\r\n\r\n", 200, b"Hello World!"),
+    ("a field with no name", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\n: 1\r\n\r\n", 400, None),
     ("HTTP/1.0 spelled in lower case", "RFC 9112 §2.3", b"GET / http/1.0\r\n\r\n", 400, None),
     # An error reply must not repeat what the client sent
     # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).

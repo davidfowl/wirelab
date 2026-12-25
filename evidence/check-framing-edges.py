@@ -33,6 +33,8 @@ CHANGES = {
         "HTTP/1.0"),
     "send 100 Continue to HTTP/1.0": (SERVER, "                            if (!legacy) expectations.Push(value);\n",
         "                            expectations.Push(value);\n", "HTTP/1.0 with Expect: 100-continue: 2 replies"),
+    "refuse a field name of one letter": (SERVER, "        if (k < 1) throw new InvalidDataException();", "        if (k < 2) throw new InvalidDataException();",
+        "a field name of one letter: status 400"),
     "put a body in an error reply": (SERVER,
         'await Write(Start(ex is Rejection r ? r.Status : 400, true) + "Content-Length: 0\\r\\n\\r\\n");',
         'await Write(Start(ex is Rejection r ? r.Status : 400, true) + "Content-Length: 3\\r\\n\\r\\nbad");',
