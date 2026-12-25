@@ -47,7 +47,16 @@ theorem interior (pre post : Bytes) : scan 4096 (pre ++ 127 :: post) = false := 
   simp [scan, partition, List.all_append, allowed]
   <;> decide
 
+-- A scanner that advances by two blocks after testing just one would
+-- accept this value. Its only invalid byte begins the second block.
+theorem skippedBlock :
+    let xs : Bytes := List.replicate 16 65 ++ 127 :: List.replicate 31 65
+    ((xs.take 16).all lane && blocks (xs.drop 32)) = true ∧ blocks xs = false := by
+  simp only [partition]
+  decide
+
 #print axioms partition
 #print axioms exact
 #print axioms interior
+#print axioms skippedBlock
 end ResponseFieldScan
