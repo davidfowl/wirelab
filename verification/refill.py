@@ -1,0 +1,324 @@
+"""Extract deadline observations from the two x86-64 Phase::fill_buf bodies.
+
+This is a deliberately restricted decoder for the native Rattle hello build.
+Calls have specified ABI summaries. Only successful refills are in scope.
+Both arms of an unknown comparison are explored. Unsupported instructions,
+addresses, callees or result discriminants stop extraction.
+"""
+from dataclasses import dataclass, field
+import re
+import subprocess
+
+PHASE = "http11::phase::impl-BufRead-for-Phase-T::fill_buf"
+BUDGET = "http11::phase::impl-Budget::remaining"
+BUFFER = "std::io::buf_reader::impl-BufRead-for-BufReader-R::fill_buf"
+ELAPSED = "std::time::instant::impl-Instant::elapsed"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def symbols(binary):
+    result = {}
+    listing = subprocess.check_output(["nm", "-S", "--defined-only", binary], text=True)
+    for line in listing.splitlines():
+        fields = line.split(maxsplit=3)
+        if len(fields) == 4 and fields[2] in ("t", "T"):
+            address, size, _, name = fields
+            result[int(address, 16)] = (int(size, 16), name)
+    return result
+
+
+def decode(binary, table, start):
+    size, name = table[start]
+    listing = subprocess.check_output([
+        "objdump", "-d", "-Mintel", "--no-show-raw-insn", "--start-address=" + hex(start),
+        "--stop-address=" + hex(start + size), binary], text=True)
+    code = {}
+    for line in listing.splitlines():
+        match = re.fullmatch(r"\s*([0-9a-f]+):\s+(.+)", line)
+        if not match:
+            continue
+        pc = int(match[1], 16)
+        ins = " ".join(match[2].split("#")[0].split()).removeprefix("rex ")
+        op, _, args = ins.partition(" ")
+        if op == "call" or op.startswith("j"):
+            target = args.split()[0]
+            if target != "rax":
+                dest = int(target, 16)
+                if start <= dest < start + size:
+                    args = dest
+                else:
+                    require(dest in table, f"Unresolved target {target}")
+                    args = table[dest][1]
+        code[pc] = op, args
+    require(code and min(code) == start, f"Missing body for {name}")
+    index = {pc: i for i, pc in enumerate(code)}
+    return [(op, index[arg] if isinstance(arg, int) else arg) for op, arg in code.values()]
+
+
+def clock(code):
+    # The native compiler inlines the translated clock in Budget::remaining.
+    # Match every operand and branch destination, including the saved budget
+    # pointer used for both the Instant and the limit at offset 16.
+    expected = [
+        ("sub", "rsp,0x18"), ("cmp", "rsp,r15"), ("jl", "_overflow"),
+        ("mov", "QWORD PTR [rsp],rdi"), ("mov", "rdi,QWORD PTR [rsp]"), ("call", ELAPSED),
+        ("mov", "r10,rax"), ("mov", "rcx,rdx"), ("mov", "eax,0x3b9aca00"),
+        ("mul", "r10"), ("mov", "r10,rax"), ("mov", "ecx,ecx"),
+        ("add", "rcx,r10"), ("cmp", "rcx,r10"), ("adc", "rdx,0x0"),
+        ("mov", "rsi,rcx"), ("xor", "rsi,rcx"), ("or", "rsi,rdx"),
+        ("test", "rsi,rsi"), ("je", 21), ("mov", "rcx,0xffffffffffffffff"),
+        ("mov", "rax,QWORD PTR [rsp]"), ("mov", "rdx,QWORD PTR [rax+0x10]"),
+        ("cmp", "rcx,rdx"), ("jb", 28), ("xor", "eax,eax"),
+        ("add", "rsp,0x18"), ("ret", ""), ("sub", "rdx,rcx"),
+        ("mov", "rax,rdx"), ("add", "rsp,0x18"), ("ret", ""),
+    ]
+    require(code == expected, "Unrecognized elapsed time conversion or deadline arithmetic")
+
+
+@dataclass(frozen=True)
+class Address:
+    base: str
+    offset: int = 0
+
+
+@dataclass(frozen=True)
+class Sample:
+    number: int
+    # None denotes the full result. True denotes a Boolean equality-to-zero.
+    when_zero: bool | None = None
+
+
+@dataclass
+class State:
+    regs: dict = field(default_factory=lambda: {"rdi": Address("phase"), "rsp": Address("stack")})
+    memory: dict = field(default_factory=dict)
+    flags: object = None
+    trace: tuple = ()
+    samples: int = 0
+    read: bool = False
+
+    def fork(self):
+        return State(self.regs.copy(), self.memory.copy(), self.flags,
+                     self.trace, self.samples, self.read)
+
+
+def address(state, expr):
+    if expr in ("[r8+rcx*1]", "[r9+rdx*1]") or expr.startswith("[rip+"):
+        return None  # payload address or static storage, never the budget
+    m = re.fullmatch(r"\[(\w+)([+-]0x[0-9a-f]+)?\]", expr)
+    require(m, f"Unsupported address {expr}")
+    base = state.regs.get(m[1])
+    if isinstance(base, Address):
+        return Address(base.base, base.offset + int(m[2] or "0", 0))
+    return None
+
+
+def location(state, operand):
+    if "[" in operand:
+        width, _, expr = operand.split()
+        return address(state, expr), {"QWORD": 8, "DWORD": 4, "BYTE": 1}[width]
+    if operand in ("al", "cl"):
+        return "r" + operand[0] + "x", 1
+    if re.fullmatch(r"r[0-9]+[db]", operand):
+        return operand[:-1], 4 if operand[-1] == "d" else 1
+    if operand.startswith("e"):
+        return "r" + operand[1:], 4
+    return operand, 8
+
+
+def value(state, operand):
+    if operand.startswith("0x"):
+        return int(operand, 16)
+    key, width = location(state, operand)
+    if isinstance(key, Address):
+        if key == Address("phase", 8) and width == 8:
+            return Address("reader")
+        v = state.memory.get((key, width))
+    else:
+        v = state.regs.get(key)
+    if width == 8:
+        return v
+    if isinstance(v, int):
+        return v % (1 << (8 * width))
+    if isinstance(v, Sample) and v.when_zero is not None:
+        return v
+    return None
+
+
+def store(state, operand, v):
+    key, width = location(state, operand)
+    require(key is not None, f"Unresolved write {operand}")
+    if isinstance(key, Address):
+        if key.base == "phase":
+            require(width == 1 and key.offset in (0, 40), "Write aliases phase budget")
+        elif key.base == "reader":
+            require(width == 8 and key.offset in (32, 40), "Unexpected buffer write")
+        else:
+            require(key.base == "stack", f"Unsupported store {key}")
+        for old, n in list(state.memory):
+            if old.base == key.base and old.offset < key.offset + width and key.offset < old.offset + n:
+                del state.memory[old, n]
+        state.memory[key, width] = v
+    else:
+        if width == 1:
+            # Only sete writes al. The next instruction must zero-extend it.
+            require(isinstance(v, Sample) and v.when_zero is not None, "Unexpected byte register")
+        state.regs[key] = v
+
+
+# These helpers cannot modify the phase budget or the caller's spills under
+# the ABI assumptions in evidence/REFILL.md. The one indirect call installs
+# the transport timeout in the generic implementation.
+HELPERS = {
+    "_table_0", "core::convert::impl-Into-U-for-T::into",
+    "std::io::buf_reader::impl-BufReader-R-2::buffer",
+    "core::slice::ends::impl-RefSlice-a-T::is_empty",
+    "std::io::buf_reader::impl-BufReader-R-2::get_ref",
+    "core::time::impl-Duration::from_nanos", "std::io::error::impl-Error::kind",
+    "core::result::Result::impl-Drop::drop", "http11::phase::impl-TimedRead-for-TcpStream::read_timeout",
+    "alloc::vec::impl-Drop-for-Vec-T-A::drop", "heap::alloc::impl-Allocator-for-Heap::deallocate",
+}
+
+
+def call(state, target):
+    argument = state.regs.get("rdi")
+    for r in ("rax", "rdi", "rsi", "rdx", "rcx", "r8", "r9", "r10", "r11"):
+        state.regs.pop(r, None)
+    state.flags = None
+    if target == BUDGET:
+        require(argument == Address("phase", 16), "Sample uses a different budget")
+        state.samples += 1
+        state.regs["rax"] = Sample(state.samples)
+        state.trace += (f".observe {state.samples}",)
+    elif target in (BUFFER, "_read"):
+        require(not state.read, "Multiple refills on one path")
+        state.read = True
+        state.trace += (".refill",)
+        if target == BUFFER:
+            require(argument == Address("reader"), "Different buffer")
+            state.regs["rax"] = 0  # Result::Ok
+        else:
+            state.regs["rax"] = "nonnegative"  # successful socket read
+    elif target == "rax":
+        require(not state.read, "Indirect call after refill")
+    else:
+        require(target in HELPERS, f"Unexpected callee {target}")
+
+
+def compare(op, left, right):
+    if op == "test":
+        require(left == right, "Unexpected test operands")
+        if left == "nonnegative":
+            return "nonnegative"
+        right = 0
+    if isinstance(left, Sample) and right == 0:
+        return Sample(left.number, not left.when_zero)
+    if isinstance(left, int) and isinstance(right, int):
+        return left == right
+    return None
+
+
+def step(state, op, args):
+    if op == "call":
+        call(state, args)
+        return
+    if op in ("push", "pop"):
+        require(args == "rbp", f"Unexpected {op}")
+        sp = state.regs["rsp"]
+        state.regs["rsp"] = Address("stack", sp.offset + (-8 if op == "push" else 8))
+        if op == "pop":
+            state.regs.pop("rbp", None)
+        return
+    if op == "sete":
+        require(isinstance(state.flags, Sample), "Unrecognized comparison result")
+        store(state, args, state.flags)
+        return
+    dst, *src = args.split(",")
+    if op in ("mov", "movzx", "movabs"):
+        store(state, dst, value(state, src[0]))
+    elif op == "lea":
+        store(state, dst, address(state, src[0]))
+    elif op in ("test", "cmp"):
+        state.flags = compare(op, value(state, dst), value(state, src[0]))
+    elif op == "mul":
+        store(state, "rax", None)
+        store(state, "rdx", None)
+        state.flags = None
+    elif op in ("sub", "add", "imul", "shr", "shl", "xor", "cmovae"):
+        v = None
+        if dst == "rsp" and op in ("sub", "add"):
+            offset = state.regs["rsp"].offset + (-1 if op == "sub" else 1) * int(src[0], 16)
+            v = Address("stack", offset)
+        elif op == "xor" and dst == src[0]:
+            v = 0
+        store(state, dst, v)
+        state.flags = None
+    else:
+        raise ValueError(f"Unexpected instruction {op} {args}")
+
+
+def paths(code):
+    pending = [(0, State())]
+    while pending:
+        pc, state = pending.pop()
+        while True:
+            op, arg = code[pc]
+            if op == "ret":
+                if state.read:
+                    tag = state.regs.get("rax")
+                    require(tag in (0, 1), f"Unknown return discriminant {tag}")
+                    timed_out = state.memory.get((Address("phase"), 1)) == 1
+                    result = ".publish" if tag == 0 else ".timeout" if timed_out else ".error"
+                    yield state.trace + (result,)
+                break
+            if (op, arg) == ("call", "_panic"):
+                break
+            if (op, arg) == ("jl", "_overflow"):
+                pc += 1  # returning paths only
+                continue
+            if op.startswith("j"):
+                require(isinstance(arg, int) and pc < arg < len(code), "Nonlocal or cyclic branch")
+                if op == "jmp":
+                    pc = arg
+                    continue
+                if op == "jge" and state.flags == "nonnegative":
+                    pc = arg
+                    continue
+                require(op in ("je", "jne", "jbe"), f"Unexpected branch {op}")
+                for taken in (False, True):
+                    other = state.fork()
+                    if op in ("je", "jne"):
+                        eq = (op == "je") == taken
+                        if isinstance(state.flags, bool) and state.flags != eq:
+                            continue
+                        if isinstance(state.flags, Sample):
+                            live = eq != state.flags.when_zero
+                            other.trace += (f".guard {state.flags.number} {str(live).lower()}",)
+                    pending.append((arg if taken else pc + 1, other))
+                break
+            if op == "sete":
+                require(code[pc + 1] == ("movzx", "eax,al"), "Partial register not extended")
+            step(state, op, arg)
+            pc += 1
+
+
+def extract(binary):
+    table = symbols(binary)
+    [budget] = [pc for pc, (_, name) in table.items() if name == BUDGET]
+    clock(decode(binary, table, budget))
+    result = {}
+    for start, (_, name) in table.items():
+        if name != PHASE:
+            continue
+        code = decode(binary, table, start)
+        [reader] = [target for op, target in code if op == "call" and target in (BUFFER, "_read")]
+        require(reader not in result, "Repeated reader")
+        traces = list(paths(code))
+        require(traces, "No modeled successful refills")
+        result[reader] = traces
+    require(result.keys() == {BUFFER, "_read"}, "Missing reader specialization")
+    return result
