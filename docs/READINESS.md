@@ -20,6 +20,8 @@
 
 **Implementation comes before load testing.** We want the most secure and fastest server we can build from what the last 30 years have taught. So we first close the gaps we know about, using the reference servers and published CVEs. Tests under production traffic come after that, and nothing ships without them.
 
+**The bar is no known bugs.** Bug free is the aspiration. The bar we can check is that every bug we know of has a test that fails on the broken build, and a fix. That covers the published CVEs that apply, every disagreement the fuzzer or a reference server's tests show, and every open finding in the tracker.
+
 **There are two outputs.** One is the servers. The other is the infrastructure around them: the [conformance kit](../conformance), the proofs and the models. That infrastructure should be better than what exists for HTTP/1.1 today and usable on any server, including the ones we study.
 
 **HTTPS is out of scope for now.** A proxy in front terminates TLS. The owner decided this on 25 December.
