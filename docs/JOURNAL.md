@@ -2269,3 +2269,11 @@ We changed C# to check cancellation once more, immediately after copying into th
 Then we [cancelled from the destination](../spec/READ-PUBLICATION.md) itself. The handler got the bytes and lost the count. Four of 25 new schedules caught that. The client saw no reply either way. TLC also accepted revoking the grant when we removed just the requirement that an authorized read keep its result.
 
 We considered moving the sampling point past destination access. That would assign a different meaning to a successful check and still leave a race before copying. We kept the existing rule. A later cancellation can stop the reply without taking back permission for the read.
+
+## 200 · Same upload, eight waits
+
+Our [8 KiB upload](../bench/csharp/upload_reads) took eight reads every time. We changed how often the transport made the server wait. With no waits the request allocated 1,120 managed bytes. With eight waits it allocated 5,944. A benchmark that always had the next block ready would have missed the difference.
+
+We asked .NET 11 to pool the async state of one operation, the read into the handler's destination. With eight waits the total fell to 4,792 bytes. Every trial saved 144 bytes per wait. Immediate reads were unchanged.
+
+CPU was harder to interpret. The eight-wait medians pointed in opposite directions with tiering on and off. The experiment tells us which allocation we removed. We still need socket measurements under concurrent load to learn what that buys us.
