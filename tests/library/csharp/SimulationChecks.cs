@@ -70,6 +70,20 @@ static class SimulationChecks
         return Get.Length;
     }
 
+    // A client that got its reply and then says nothing holds the connection
+    // only until the next head deadline (CVE-2019-5739).
+    static void IdleAfterReply()
+    {
+        var run = new Run();
+        run.Peer.Feed(Get);
+        run.Expect(() => run.Replied, "no reply");
+        run.Clock.Advance(run.Options.HeaderTimeout - Tick);
+        run.ExpectOpen("idle after a reply");
+        run.Clock.Advance(Tick);
+        run.Expect(() => run.Serving.IsCompleted, "idle after a reply: still open");
+        if (run.Handled != 1) throw new InvalidDataException("idle after a reply: the handler ran again");
+    }
+
     // Progress must not renew the deadline.
     static void Drip()
     {
@@ -164,10 +178,11 @@ static class SimulationChecks
     {
         long start = Stopwatch.GetTimestamp();
         int heads = StalledHeads();
+        IdleAfterReply();
         Drip();
         int bodies = StalledBodies();
         var (served, refused) = Seeds(seeds);
-        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, one byte a second, and {seeds} seeded " +
+        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, an idle client, one byte a second, and {seeds} seeded " +
             $"schedules ({served} served, {refused} cut off at the tick) in {Stopwatch.GetElapsedTime(start).TotalSeconds:F1} s with no socket");
     }
 }
