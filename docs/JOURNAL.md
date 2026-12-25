@@ -2239,3 +2239,11 @@ We deliberately made one request's body timer cancel the other uploads on the sa
 We [staggered three uploads](../spec/READER-DEADLINES.md). The oldest ran out of time while the others could still finish. All four new schedules caught the altered C# build. Then we removed the independence rule from the TLA+ checks. The same mistake passed the remaining checks in 170 distinct states.
 
 Review turned up another clock we had to account for. If starting the third upload takes too long, the second could reach its own deadline during the interval we attribute to shutdown. The observer now rejects that run as inconclusive. Even a correct outcome tells us little when two clocks could explain it.
+
+## 196 · We hung up while they were still talking
+
+A client sends an upload that is too large. We answer 413, keep reading for a moment so the reply survives, then close. We stopped reading after 64 KiB. A client still sending got a reset, and the reset destroyed the answer. Behind Apache, up to 22 of 40 refused uploads arrived as a 502.
+
+The first guess was that 100 ms was too short. Five seconds changed nothing. The second suspect was our own test relay, and it did make things worse. With it removed the replies were still lost. Only lifting the byte limit fixed it, and then [none of 960 were lost](../spec/TEARDOWN.md#why-is-there-no-byte-limit).
+
+We had a proof that the server read at most 65,536 bytes. It was correct. Nobody had asked whether that was a good thing to promise.
