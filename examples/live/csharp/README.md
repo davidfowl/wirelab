@@ -7,7 +7,7 @@ dotnet build examples/live/csharp -c Release
 dotnet examples/live/csharp/bin/Release/net11.0/Live.dll 8080 32 1000 10000 2000
 ```
 
-The five arguments are required. Wait for `ready`. In another terminal, start a poll and publish its first message.
+The first five arguments are required. Append a write budget in milliseconds and optionally an event count, as in the [finite subscription](../README.md#a-finite-subscription). Wait for `ready`. In another terminal, start a poll and publish its first message.
 
 ```sh
 curl -s 'http://127.0.0.1:8080/poll?after=0' &

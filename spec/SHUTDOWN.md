@@ -176,6 +176,31 @@ Twenty more traced replays passed on the same shared Linux x86-64 host with a fo
 
 In a separate control we delayed the observer by 1.1 s immediately after sending the host's `wait` command. The trace showed the first interruption 1,002.8 ms after listener shutdown. Reader 2 resumed at 1,110.4 ms and saw EOF at 1,125.5 ms with 4,014,080 bytes. The schedule failed as required. This shows how a late reader can produce a short body even when the server waits for grace. The original failure remains unexplained.
 
+### What if both readers and the server share a CPU?
+
+The [paired schedule](../tests/server/shutdown/rattle_pairs.py) runs the original `shutdown.mixed.expire` case. Reader 1 remains paused. Reader 2 must consume its entire 16 MiB before reader 3 resumes. Both must finish within 1,000 ms and the listener must restart. Each pair uses one CPU for the observer and native adapter, adding one other runnable process for one trial. The [shared driver](../tests/server/shutdown/competition.py) alternates which trial goes first. It bounds that process to 30 seconds and ends it after the trial.
+
+Build `:handler_checks` as above. Run these separately on Linux. The second command needs `strace` and a fresh output directory. Keep any failure line with its matching trace. Each file name includes the pair number and a 1 when the competitor ran.
+
+```sh
+python -m unittest tests.server.shutdown.rattle_pairs_test
+python -m tests.server.shutdown.rattle_pairs
+python -m tests.server.shutdown.rattle_pairs --traces ../scratch/mixed-pairs
+```
+
+All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native verdict matched the adapter (SHA-256 `4c64fcca0a3ee320b530cee69dd1b3edfec722d0d3abb255fbbfcb29102f2cf7`) built at `9ff9324`. The library and handler sources were unchanged at `44ac3dc`. Each row shows the range in milliseconds across four trials at `7a830b3` and four more after sharing the CPU driver with the C# probe. Both EOF columns start at the observer's stop command. The last column measures the interval from the first listener `SHUT_RD` to the first `SHUT_RDWR` in that trial.
+
+| Trace | Competitor | Reader 2 EOF | Reader 3 EOF | Interruption interval |
+| --- | --- | ---: | ---: | ---: |
+| Off | Off | 21.0–48.4 | 42.1–147.7 | — |
+| Off | On | 40.9–98.0 | 89.0–214.7 | — |
+| On | Off | 21.1–39.0 | 45.9–67.3 | 995.793–1,002.565 |
+| On | On | 41.6–129.7 | 80.7–176.8 | 1,000.075–1,128.027 |
+
+[The Rattle stop path](../src/rattle/src/shutdown.rs) starts its timer before shutting down the listener. An observed interval below 1,000 ms can omit time already charged. The trace does not timestamp the timer's origin. The short body in [#97](https://github.com/davidfowl/http11/issues/97) remains unexplained. A failure with both client and server observations would be stronger evidence than these passing repetitions.
+
+Review found two ways the observer could mislead us. A missing trace or malformed timestamp could hide a short write. A wall clock that moved backward on restart could make the restarted listener look first. The [observer tests](../tests/server/shutdown/rattle_pairs_test.py) check that we keep the original result, report trace errors separately, use the first calls in file order and reject reversed timestamps. Reprocessing the 16 saved traces left every interval above unchanged. All 16 fresh trials passed. The slowest readable peer took 468.1 ms without tracing or an added competitor. The eight new traces measured 999.760–1,010.710 ms.
+
 ## Does the existing Continue proof still hold?
 
 We reran [the compiled admission check](../lean/CallerIL.lean) after changing the lifetime of a request. A second compiler-generated entry into the region before the 100 write broke the previous proof. [The investigation](../docs/JOURNAL.md#117--a-cleanup-block-changed-the-compiled-proof) explains how changing the scope of reservation cleanup restored it. This check covers the transfer-coding decision on the path to Continue. The independent question of whether the exchange crossed the shutdown gate remains open at the compiled level.

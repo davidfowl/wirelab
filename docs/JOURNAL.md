@@ -2789,3 +2789,17 @@ The next four pairs all passed. Their slowest stop ran without the competitor. [
 ## 266 · The documented command passed. The simpler command failed.
 
 We exercised both workloads with `--fill`. A final smoke test ran only the default one. Its argument check rejected `False` as an integer smaller than one, so the driver exited before launching any listener. The [option checks](../bench/live/test_options.py) now exercise both modes and reject invalid numeric settings. We reran both commands on all three hosts. All nine process runs passed, with 48 subscriptions receiving complete event streams on requested stop. The separate 33-second experiment still fails.
+
+## 267 · Every event arrived. Did the message finish?
+
+The [33-second experiment](../bench/live#the-failing-case) still fails at the default 30-second deadline. Resetting the clock on each event would hide the failure while allowing a regular producer to hold the slot indefinitely. Instead we gave the [examples](../examples/live) an explicit lifetime and a finite event option. Neither changes the library default.
+
+live127_review showed that the original reader at c9eb1cd could accept the wrong chunk delimiter. The [replacement](../bench/live/stream.py) checks the bytes across chunk boundaries. The reviewer repeated the short trials at de9c7ac and identified another case, a lone CR at the start of a size. We added that regression too.
+
+With 45 seconds, every host completed 316 events over more than 30 seconds, reused the connection while a second reader stalled and served a fresh client. An open subscription also ended cleanly on cooperative stop. The stalled response ended without a last chunk on cancellation. [Lean and the two-reader model by live127_tlc](../spec/LIVE-RESPONSES.md) separate the arithmetic, interleavings and remaining assumptions. The model caught both fabricated completion and premature reuse. We still need real-time evidence for other loads.
+
+## 268 · Keep the failure even if the trace fails
+
+writer97 ran [paired native shutdowns](../spec/SHUTDOWN.md) with and without a competing task. live127_tlc reviewed b648b18 and found the diagnostic could lose a failed writer observation if its trace was absent. The interval calculation could also select a later restart after a wall clock adjustment. The [four observer tests](../tests/server/shutdown/rattle_pairs_test.py) now exercise those cases.
+
+After 48 passing trials on the topic, we independently repeated one plain and one traced pair at c5ba6fb. The two reading clients completed both 16 MiB responses on each trial, with the slowest EOF at 147.4 ms. Both traced interruptions were within a millisecond of one second. The original 8,847,360-byte response has no corresponding trace. [#97](https://github.com/davidfowl/http11/issues/97) remains open.

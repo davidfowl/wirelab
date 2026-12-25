@@ -5,6 +5,7 @@ A client subscribes to a stream, another waits for a message, and a publisher ne
 | Request | Observable behavior |
 | --- | --- |
 | `GET /events` | A chunked event stream starting with `data: 0` and two LFs. Each connection has its own counter. |
+| `GET /events/padded` | Same events with a 32 KiB SSE comment to fill a slow reader’s window during the backpressure test. |
 | `POST /message` | Save up to 8 KiB of binary data, increment the version and send 204. Only the latest value is retained. |
 | `GET /poll?after=0` | Wait for the first publication. Supply the last observed publication count in this single-publisher example. Receive 200 and the latest bytes, or 204 on timeout. |
 | `POST /duplex` | Echo each decoded upload piece while the request is still open. Native Rattle returns 501 pending [#83](https://github.com/davidfowl/http11/issues/83). |
@@ -36,6 +37,18 @@ curl --data-binary hello http://127.0.0.1:8080/message
 wait
 curl -N http://127.0.0.1:8080/events
 ```
+
+## A finite subscription
+
+All three hosts take `PORT SLOT_COUNT EVENT_MS POLL_MS GRACE_MS [WRITE_MS [EVENT_COUNT]]`. Set the optional write budget to 1 through 86,400,000 milliseconds. When supplied, the event count must be 1 through 1,000,000. Omit the count to stream until stop, disconnect or expiry.
+
+For example, start a fresh host with two slots and a 45-second write budget.
+
+```sh
+dotnet examples/live/csharp/bin/Release/net11.0/Live.dll 8080 2 100 500 1000 45000 316
+```
+
+In another terminal, run `curl -N http://127.0.0.1:8080/events`. Expect events 0 through 315 over roughly 32 seconds. The response ends automatically. The listener stays available until you type `stop`. See the [policy and proof](../../spec/LIVE-RESPONSES.md) for choosing a budget.
 
 ## What ends a stream?
 
