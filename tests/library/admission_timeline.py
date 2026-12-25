@@ -85,10 +85,12 @@ def correlate(client, rows):
     if any(r.name == "second_scan" for r in window):
         second = one(window, "second_scan")
         retired = [r for r in window if r.name == "retire"]
-        expected = min(32, max(1, idle_slots.SLOTS["csharp"] // 8))
+        slots = idle_slots.SLOTS["csharp"]
+        expected = min(32, max(1, slots // 8))
         if (len(polls) < 2 or not queued.ns <= retire.ns <= polls[1].ns <= second.ns <= release.ns
                 or any(r.name == "release" and r.ns < second.ns for r in window)
-                or any(not queued.ns <= r.ns <= polls[1].ns for r in retired)
+                or any(not queued.ns <= r.ns <= polls[1].ns or not 0 <= r.slot < slots or r.port <= 0
+                       for r in retired)
                 or len(retired) != expected or len({r.slot for r in retired}) != expected):
             raise ValueError("one waiting client must retire only the first batch before release")
         t.update(second_scan=second.ns, retired=len(retired))
@@ -127,7 +129,7 @@ def run(app, case, folder, work):
     offsets = " ".join(f"{k}={(t[k]-t['start'])/1e6:.3f}" for k in MARKERS)
     print(f"{case} slot {t['slot']} port {t['port']} ms {offsets} pending={cut}", flush=True)
     if case == "batch":
-        print(f"one waiter, {t['retired']} retirements, second scan at {(t['second_scan']-t['start'])/1e6:.3f} ms")
+        print(f"one waiter, {t['retired']} selections, second scan at {(t['second_scan']-t['start'])/1e6:.3f} ms")
     if EXPECTED[case] == "onTime" and miss is not None:
         # Stop at the first real miss. Verify the evidence without starting
         # another process or confusing the failed run with a passing control.

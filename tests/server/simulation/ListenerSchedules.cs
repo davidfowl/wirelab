@@ -348,6 +348,8 @@ static class ListenerSchedules
                 throw new InvalidDataException($"repeated selection during drain: {Retired()} retired, expected {closing}");
             Step(() => { foreach (var peer in peers.Skip(readsWon).Take(closing)) peer.Stream.End(); });
         }
+        if (closing > 0 && Retired() != closing)
+            throw new InvalidDataException($"repeated selection during release: {Retired()} retired, expected {closing}");
         // When every read won, the next idle peer must give up its slot.
         if (waiting.Disposals != 1 || !waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) ||
             listener.Accepts != slots + 1 || Retired() != Math.Max(1, closing))

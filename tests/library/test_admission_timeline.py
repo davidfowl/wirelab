@@ -38,9 +38,11 @@ trace 20 replied 7 9000"""))
         rows += [Event(14, "queued", -1, 0), Event(15, "second_scan", -1, 0)]
         held = correlate(self.client, reversed(rows))
         self.assertEqual((held["retired"], held["second_scan"]), (16, 15))
-        for extra in [Event(15, "retire", 16, 8016), Event(14, "release", 0, 8000)]:
-            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "first batch"):
-                correlate(self.client, [*rows, extra])
+        for bad in [rows + [Event(15, "retire", 16, 8016)], rows + [Event(14, "release", 0, 8000)],
+                    [Event(13, "retire", 128, 8001) if r.slot == 1 else r for r in rows],
+                    [Event(13, "retire", 1, 0) if r.slot == 1 else r for r in rows]]:
+            with self.subTest(rows=bad), self.assertRaisesRegex(ValueError, "first batch"):
+                correlate(self.client, bad)
 
     def test_only_release_changes(self):
         held = correlate(self.client, self.rows)
