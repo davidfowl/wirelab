@@ -88,7 +88,7 @@ flowchart LR
     G --> H
 ```
 
-1. **Eligibility.** [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires Connection to nominate Upgrade. The server can select a protocol from a longer offer. Compare names without ASCII case and versions exactly. [CONNECT](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) uses the destination instead. We restrict CONNECT to one configured authority with matching Host. The common Upgrade profile selects one configured layer on GET. It excludes pending Expect, positive content length and transfer coding. [The .NET opt-in](#can-a-post-become-a-protocol-switch) covers other methods and completed uploads. A close decision or an exhausted request budget always rules out a switch.
+1. **Eligibility.** [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires Connection to nominate Upgrade. The server can select a protocol from a longer offer. Compare names without ASCII case and versions exactly. [CONNECT](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) uses the destination instead. We restrict CONNECT to one configured authority with matching Host. The common Upgrade profile selects one configured layer on GET. It excludes pending Expect, positive content length and transfer coding. [The .NET and Blood opt-ins](#can-a-post-become-a-protocol-switch) covers other methods and completed uploads. A close decision or an exhausted request budget always rules out a switch.
 2. **Consent.** An eligible request can still get a 403. Only an explicit acceptance supplies an owner. We validate the status and extra fields before starting the write. The server emits 200 for a tunnel and 101 for Upgrade. Neither response has HTTP content or framing fields. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) puts the boundary at the end of the head.
 3. **Commitment.** A buffered write can succeed while a flush fails. Our library requires both to finish before the callback runs. A flush is a local transport observation. It says nothing about delivery to the peer. Once writing starts, a failure cannot produce a second status. After transfer the callback reads the buffered prefix before any further socket input. HTTP never resumes.
 
@@ -125,9 +125,9 @@ sequenceDiagram
 
 [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires the client to finish the request before using the new protocol. A server receiving both Upgrade and a 100-continue expectation must send 100 before 101. [RFC 9112 §§6.3 and 7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) determine where the upload ends. We require local flush completion at both transitions. A write to a buffering stream can finish while the peer still waits for permission to upload.
 
-[Kestrel's reader](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L144-L153) explicitly leaves upgrades with a body to ordinary HTTP. Its [fixed-length tests](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L159-L223) distinguish zero from one byte. Its [chunked test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L228-L263) checks that the normal reader wins. We used those distinctions in our [default and opt-in cases](../tests/server/upgrade/Methods.cs). This comparison is from source review.
+[Kestrel's reader](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L144-L153) explicitly leaves upgrades with a body to ordinary HTTP. Its [fixed-length tests](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L159-L223) distinguish zero from one byte. Its [chunked test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L228-L263) checks that the normal reader wins. We used those distinctions in the [.NET](../tests/server/upgrade/Methods.cs) and [Blood](../tests/server/upgrade/blood/run.py) tests. This comparison is from source review.
 
-| Situation | .NET 11 server decision |
+| Situation | .NET 11 and Blood server decision |
 |---|---|
 | Default options with a configured protocol | Only GET with absent or zero length and no transfer coding or Expect can qualify. |
 | [Opt-in methods and uploads](../src/csharp/Http11/README.md#upgrading-after-a-post) | Require exact method, nomination and matching offer. A streaming handler can see the candidate before the upload finishes. |
@@ -137,7 +137,7 @@ sequenceDiagram
 | Handler declines after consuming the request | Ordinary HTTP response. A queued request can still be served if the connection is reusable. |
 | Flush fails | End the exchange. No protocol callback. |
 
-These choices are local policy. Blood and native Rattle still implement the common server profile. The public clients have separate handshake APIs.
+These choices are local policy. [Blood](../src/blood/README.md) and [.NET](../src/csharp/Http11/README.md#upgrading-after-a-post) require separate opt-ins for methods and uploads. A zero Content-Length with Expect receives no grant, so the server withholds the offer. Native Rattle still implements the common server profile. The public clients have separate handshake APIs.
 
 ### What does checking the final switch decision buy us?
 
@@ -153,6 +153,38 @@ dotnet build verification/inspect -c Release
 dotnet run --project tests/server/upgrade -c Release
 python -u verification/upgrade_after_body.py
 python -u tests/server/upgrade/check_model.py ../scratch/tla2tools.jar
+```
+
+### Does the last data byte finish the upload in Blood?
+
+The same handler reads `abc` and calls `accept_upgrade()`. What the [streaming reader](../src/blood/request_body.blood) consumed on the wire decides whether the next byte belongs to HTTP.
+
+| Handler returns after | HTTP still owns | Normal server | Temporary build ignoring closure |
+|---|---|---|---|
+| Reading `a` of a three-byte fixed body | `bc` | Closing 500 | 101, then the owner echoes `bc` |
+| Reading `abc` of that fixed body | Nothing | 101 | 101 |
+| Reading the last data in a chunked body | `\r\n0\r\nX-End: yes\r\n\r\n` | Closing 500 | 101, then the owner echoes those exact bytes |
+| Draining through the trailer terminator | Nothing | 101 | 101 |
+
+The [negative control](../tests/server/upgrade/blood/mutation.py) builds a temporary copy and checks the extra bytes **before** the intended protocol suffix. Both completed-upload cases pass with the check removed. This is why the [TCP suite](../tests/server/upgrade/blood/run.py) also stops the reader early. A separate exchange withholds the final blank line until after the streaming handler reports its first read. The quiet interval is a timed observation. It cannot cover every schedule.
+
+The [native host](../tests/server/upgrade/blood/main.blood) runs 39 TCP exchanges and seven method configuration checks. It checks the buffered reservation during the callback and full release on return, including failed flushes. Streaming leaves the budget free. In a [40th exchange](../tests/server/upgrade/blood/stop.blood) the handler calls `stop()` after reading the trailers and immediately accepts. Shutdown wins. The listener sends a closing 500, skips the queued GET and drains without calling an owner.
+
+#### One rule for two compilers
+
+Both proofs import the same [eligibility rule](../lean/UpgradeRule.lean). The [Blood checker](../tests/server/upgrade/blood/proof.py) uses the library test program's pre-optimization LLVM output. It checks a call to `request_close` in nine handler definitions, matches argument loads and the refusal branch in three `prepare_switch` definitions, and decodes the 15 blocks of `server_handoff_ready`. Blood folds the stop decision into the close flag. C# passes it separately.
+
+[Lean](../lean/BloodUpgradeAfterBody.lean) checks the composed decision on all 64 inputs. If completion is the exact encoded boundary, every segmentation admitted by that decision leaves precisely the new protocol suffix. Redirecting the closing branch to the open path makes an otherwise eligible Upgrade succeed for **any** nonempty missing suffix. This graph change and the live control above are separate experiments.
+
+The proof assumes correct field offsets, offer classification, reader completion and propagation of close and stop. It trusts extraction and the restricted instruction semantics. It does not verify the optimizer, I/O, scheduling or runtime. The TCP host is compiled separately. Its tests check observable behavior, including flush order.
+
+```sh
+source env.sh
+(cd tests/server/upgrade/blood && blood check && blood lint && blood build -o upgrade)
+python -m tests.server.upgrade.blood.run tests/server/upgrade/blood/upgrade
+python -m tests.server.upgrade.blood.stop tests/server/upgrade/blood/upgrade
+python -m tests.server.upgrade.blood.proof
+python -m tests.server.upgrade.blood.mutation
 ```
 
 ### What can a proxy observe?
@@ -219,12 +251,12 @@ Upgrade: ChAt/Ab
 
 The connection option tells the next hop how to handle a field. Only the second request actually offers a protocol. Under [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8), only the second permits a switch to `chat/Ab`. The test application returns 403 for an ineligible GET and accepts an eligible one. The RFC does not prescribe that 403.
 
-We changed the [Blood decision](../src/blood/server_handoff.blood) from `get && nominated && offered` to `get && nominated && nominated`. Both versions accept the second request. The first separates them.
+We changed the [Blood decision](../src/blood/server_handoff.blood) from `method_ok && nominated && offered` to `method_ok && nominated && nominated`. Both versions accept the second request. The first separates them.
 
 | Check | Evidence |
 |---|---|
 | [Extracted decision](../verification/blood_server.py) | Both versions have 25 blocks. Two branches now read the same nomination slot. Counting branches misses the change. |
-| [Lean agreement](../lean/BloodServerAgreement.lean) | The original graph terminates and agrees with the [server rule](../lean/ServerHandoff.lean) for all 256 Boolean tuples. For GET with nomination alone, Lean evaluates the changed graph to true and the original to false. |
+| [Lean agreement](../lean/BloodServerAgreement.lean) | With the GET input interpreted as method eligibility and Expect and payload as outstanding blockers, the original graph terminates and agrees with the [server rule](../lean/ServerHandoff.lean) for all 256 Boolean tuples. For GET with nomination alone, Lean evaluates the changed graph to true and the original to false. |
 | [Portable observer](../conformance/server_handoff.py) | With one byte per read, the changed server invoked a protocol owner where none was permitted. This check runs the library's parser, handler and writer. |
 
 Run `python evidence/check-blood-server.py` with Blood and Lean. The [experiment](../evidence/check-blood-server.py) rebuilds both programs in a temporary workspace. A separate control replaces the offer argument with a constant at the call site. The [caller check](../verification/ir/classify_switch_call.template) rejects it even though the decision helper is unchanged.
