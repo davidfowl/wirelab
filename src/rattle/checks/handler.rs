@@ -1,5 +1,6 @@
 mod pipeline;
 mod request_body;
+mod body_budget;
 mod source;
 mod server_handoff;
 mod window;
@@ -161,6 +162,7 @@ fn main() -> std::io::Result<()> {
     }
     if port == "--pipeline" { return pipeline::observe(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--request-body" { return request_body::serve(&args.next().unwrap()); }
+    if port == "--body-budget" { return body_budget::run(args.collect()); }
     if port == "--upload-echo" { return source::echo(&args.next().unwrap()); }
     if port == "--source" { return source::observe(args.collect()); }
     if port == "--download" { return window::run(true); }
