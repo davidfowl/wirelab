@@ -6,7 +6,7 @@ import shutil
 import sys
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path.insert(1, str(HERE.parent))
 from run import build, launch, replace
 
 REVISIONS = {
@@ -30,16 +30,13 @@ def prepare(folder):
                             "cursor = 0;\n        return ValueTask.CompletedTask;"))
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("work", type=Path, help="empty directory for isolated builds and samples.csv")
-    work = parser.parse_args().work
+def measure(work, revisions, *, prepare_library=None, filename="samples.csv"):
     work.mkdir(exist_ok=True)
-    build(work, prepare, REVISIONS)
-    with (work / "samples.csv").open("x") as output:
+    build(work, prepare, revisions, prepare_library=prepare_library)
+    with (work / filename).open("x") as output:
         writer = None
         for trial in range(1, 4):
-            for name in REVISIONS:
+            for name in revisions:
                 for sample in launch(work, name, "off", "all"):
                     row = dict(trial=trial, build=name, **sample)
                     if writer is None:
@@ -48,3 +45,10 @@ if __name__ == "__main__":
                     writer.writerow(row)
                 output.flush()
                 print(trial, name, flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path, help="empty directory for isolated builds and samples.csv")
+    work = parser.parse_args().work
+    measure(work, REVISIONS)

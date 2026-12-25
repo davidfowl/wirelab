@@ -4,6 +4,8 @@ The [first comparison](../README.md#cost-of-checking-for-cancellation-after-a-re
 
 We also tested the [elapsed-time check](https://github.com/davidfowl/http11/issues/22). The earlier [16 extra managed bytes per request](../README.md#cost-of-the-elapsed-time-check) became one extra byte when 16 requests shared a connection. This distinction matters for a server that supports keep-alive.
 
+For buffered uploads, the [hosted probe](hosted/#what-does-the-handler-wrapper-cost) separates the cost of starting a connection from the cost of keeping a request charged through cancellation.
+
 ## CPU per request
 
 Each row summarizes groups of four processes. Values are medians of **within-group differences** in microseconds per request. A positive change means more CPU. Counts show how often CPU rose. The control column gives the median absolute difference between two launches of the same binary.

@@ -53,7 +53,7 @@ def prepare_probe(folder):
                             '    else RequestProbe.Run();'))
 
 
-def build(work, prepare=prepare_probe, revisions=REVISIONS):
+def build(work, prepare=prepare_probe, revisions=REVISIONS, *, prepare_library=None):
     for name, revision in revisions.items():
         root = work / name
         root.mkdir()
@@ -62,6 +62,8 @@ def build(work, prepare=prepare_probe, revisions=REVISIONS):
             paths.append(str(PROBE))
         archive = subprocess.check_output(["git", "archive", revision, *paths], cwd=ROOT)
         subprocess.run(["tar", "-x", "-C", root], input=archive, check=True)
+        if prepare_library:
+            prepare_library(name, root / "src/csharp")
         if name == "base":
             prepare(root / PROBE)
         project = PROBE if name == "base" else Path("src/csharp/Http11")

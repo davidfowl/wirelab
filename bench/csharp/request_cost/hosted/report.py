@@ -13,12 +13,12 @@ MODES = ("buffered", "reader")
 BUDGETS = ("default", "shared")
 
 
-def read(path):
+def read(path, revisions=REVISIONS, *, shared_base=False):
     values, sizes = {}, {}
     expected = {(build, size, framing, batch, mode, budget)
                 for build, (size, framing), batch, mode, budget in
-                product(REVISIONS, CASES, BATCHES, MODES, BUDGETS)
-                if build != "base" or budget == "default"}
+                product(revisions, CASES, BATCHES, MODES, BUDGETS)
+                if shared_base or build != "base" or budget == "default"}
     with path.open() as file:
         for row in csv.DictReader(file):
             build, batch, trial = row["build"], int(row["batch"]), int(row["trial"])
