@@ -90,6 +90,17 @@ class LibraryBench(unittest.TestCase):
             with self.assertRaises(ValueError):
                 allocations(bad)
 
+    def test_lanes(self):
+        with Path(__file__).with_name("library.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        four = [dict(row, lanes="4") for row in rows]
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            summarize(four)
+        self.assertIn("4 concurrent clients", report.getvalue())
+        for bad in ([rows[0], *four[1:]], [dict(row, lanes="3") for row in rows]):
+            with self.assertRaises(ValueError):
+                summarize(bad)
+
     def test_counters(self):
         with Path(__file__).with_name("library.csv").open() as f:
             rows = list(csv.DictReader(f))

@@ -12,7 +12,7 @@ def summarize(rows):
     for row in rows:
         name, trial = row["server"], int(row["trial"])
         n, wall, cpu = (int(row[k]) for k in ("requests", "wall_ns", "cpu_ns"))
-        workload.add((n, int(row["warmup"])))
+        workload.add((n, int(row["warmup"]), int(row.get("lanes", 1))))
         if min(n, wall, cpu, trial) <= 0 or trial in trials[name]:
             raise ValueError("Nonpositive counter or duplicate trial")
         data = {k: float(v) for k, v in row.items() if k != "server"}
@@ -29,7 +29,11 @@ def summarize(rows):
     count = max(max(t) for t in trials.values())
     if any(set(t) != set(range(1, count + 1)) for t in trials.values()):
         raise ValueError("Incomplete trial set")
-    n, warm = workload.pop()
+    n, warm, lanes = workload.pop()
+    if lanes < 1 or n % lanes or warm % lanes:
+        raise ValueError("Uneven lane counts")
+    if lanes > 1:
+        print(f"{lanes} concurrent clients share the total request count.\n")
     print(f"{count} trials per server, {warm:,} warmup and {n:,} measured requests per trial. "
           "Each column gives the median across trials. Brackets show the full CPU range.\n")
     print("| Server | CPU µs/req [min–max] | CPU % of one core | Idle MiB | Warm MiB | Peak MiB | Req/s | p50 µs | p99 µs |")

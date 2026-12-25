@@ -1,10 +1,12 @@
 """Measure one Linux HTTP/1.1 server process at a time on validated loopback traffic."""
 import argparse
+from contextlib import contextmanager
 import csv
 import ctypes
 from email.utils import formatdate
 from functools import lru_cache
 from math import ceil
+import multiprocessing
 from pathlib import Path
 import socket
 import sys
@@ -81,7 +83,35 @@ def drive(engine, rounds, regular, closing, payload=None):
     return samples
 
 
-def measure(engine, cmd, warmup, rounds, *, fields=b"", body_size=None, snapshot=None):
+def init_lane(barrier):
+    global ready
+    ready = barrier
+
+
+def lane(*args):
+    # A worker must not start a second batch before its peers begin the first.
+    ready.wait(timeout=TIMEOUT)
+    return drive(*args)
+
+
+@contextmanager
+def driver(lanes):
+    if lanes == 1:
+        yield drive
+        return
+
+    context = multiprocessing.get_context("spawn")
+    with context.Pool(lanes, init_lane, (context.Barrier(lanes),)) as pool:
+        def parallel(engine, rounds, regular, closing, payload):
+            if rounds < lanes or rounds % lanes:
+                raise ValueError("divide the connection count evenly between lanes")
+            job = (engine, rounds // lanes, regular, closing, payload)
+            batches = pool.starmap(lane, [job] * lanes, chunksize=1)
+            return [sample for batch in batches for sample in batch]
+        yield parallel
+
+
+def measure(engine, cmd, warmup, rounds, *, fields=b"", body_size=None, snapshot=None, run=drive):
     target = b"/control/links" if body_size is None else b"/stored-body"
     payload = None if body_size is None else bytes(range(256)) * (body_size // 256) + bytes(range(body_size % 256))
     regular = request(b"GET", target, fields)
@@ -99,13 +129,13 @@ def measure(engine, cmd, warmup, rounds, *, fields=b"", body_size=None, snapshot
                 peer.sendall(request(b"PUT", target, head) + payload)
                 receive(reader, 201, b"")
                 assert reader.read(1) == b""
-        drive(engine, warmup, regular, closing, payload)
+        run(engine, warmup, regular, closing, payload)
         warm = rss()
         if snapshot:
             snapshot(proc.pid)
         cpu_start = cpu()
         start = time.perf_counter_ns()
-        times = drive(engine, rounds, regular, closing, payload)
+        times = run(engine, rounds, regular, closing, payload)
         wall_ns = time.perf_counter_ns() - start
         cpu_ns = cpu() - cpu_start
         if snapshot:
@@ -115,6 +145,7 @@ def measure(engine, cmd, warmup, rounds, *, fields=b"", body_size=None, snapshot
         assert proc.poll() is None and cpu_ns > 0
     times.sort()
     n = len(times)
+    assert n == rounds * PER_CONNECTION
     return dict(requests=n, wall_ns=wall_ns, cpu_ns=cpu_ns, cpu_us_per_request=round(cpu_ns/n/1000, 3),
                 cpu_pct_one_core=round(100*cpu_ns/wall_ns, 2), idle_kib=idle, warm_kib=warm,
                 end_kib=end, peak_kib=max(idle, warm, end, high), hwm_kib=high,
@@ -127,18 +158,22 @@ def main():
     parser.add_argument("--nginx", type=Path)
     parser.add_argument("--before", type=Path, help="pair the native Rattle store with an earlier build")
     parser.add_argument("--body-size", type=int, help="PUT a binary object and measure GET responses of this size")
+    parser.add_argument("--lanes", type=int, choices=(1, 4), default=1,
+                        help="concurrent client processes sharing the connection counts")
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--rounds", type=int, default=128, help="measured connections per trial")
     parser.add_argument("--warmup", type=int, default=32, help="warmup connections per trial")
     args = parser.parse_args()
     if not __debug__ or min(args.trials, args.rounds, args.warmup) < 1:
         parser.error("use positive counts and run without -O")
+    if args.warmup % args.lanes or args.rounds % args.lanes:
+        parser.error("warmup and measured connections must divide evenly between lanes")
     if bool(args.go_origin) != bool(args.nginx) or (args.before and args.nginx):
         parser.error("supply --nginx with --go-origin, or --before alone")
     if args.body_size is not None and (args.nginx or not 1 <= args.body_size <= 16 * 1024 * 1024):
         parser.error("use --body-size with the three project libraries and a size from 1 to 16777216")
     writer = None
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory() as work, driver(args.lanes) as run:
         commands = programs(Path(work), args.go_origin, args.nginx)
         if args.before:
             commands = {"before": [str(args.before.resolve()), str(PORTS["Rattle"])], "Rattle": commands["Rattle"]}
@@ -151,8 +186,8 @@ def main():
         for i in range(args.trials):
             for label in order:
                 engine = "Rattle" if label == "before" else label
-                metrics = measure(engine, commands[label], args.warmup, args.rounds, body_size=args.body_size)
-                row = dict(server=label, trial=i+1, warmup=args.warmup*PER_CONNECTION, **metrics)
+                metrics = measure(engine, commands[label], args.warmup, args.rounds, body_size=args.body_size, run=run)
+                row = dict(server=label, trial=i+1, lanes=args.lanes, warmup=args.warmup*PER_CONNECTION, **metrics)
                 if args.body_size is not None:
                     row["body_bytes"] = args.body_size
                 if writer is None:
