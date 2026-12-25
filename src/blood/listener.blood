@@ -22,6 +22,9 @@ pub struct ServerOptions {
     /// Connections served at once. Listening fails with EINVAL if the
     /// runtime cannot give each one a thread.
     pub workers: u16 = 8,
+    /// Public listeners only. Per IPv4 address or IPv6 /64, including idle
+    /// peers. Keep zero (off) behind a proxy sharing one transport address.
+    pub max_connections_per_address: u16 = 0,
     pub backlog: i32 = 128,
     pub max_requests: u64 = MAX_REQUESTS,
     /// Maximum informational responses per request, including 100 Continue.
@@ -53,7 +56,12 @@ pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app
 
 /// Like wire.listen, but charge request bodies to this budget.
 pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    let listener = prepare_listener(.None, options, budget.capacity, 1)?
+    provide { NoPeerAddress } { budget.listen_with_addresses(.None, options, app)? }
+}
+
+/// Bind or adopt a listener with a host-supplied peer lookup.
+pub fn RequestBodyBudget.listen_with_addresses<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+    let listener = prepare_listener(move inherited, options, budget.capacity, 1)?
     serve_forever(move listener, options, app, budget)
 }
 
