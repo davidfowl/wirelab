@@ -181,6 +181,7 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-server-handoff.py
   dotnet run --project tests/server/upgrade -c Release
   python -u verification/upgrade_after_body.py
+  python -u tests/server/upgrade/check_model.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   python evidence/check-upload-decision.py
   python evidence/check-stream-length.py
   python evidence/check-body-storage.py

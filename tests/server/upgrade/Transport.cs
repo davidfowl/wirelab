@@ -150,11 +150,42 @@ internal static class Transport
         else
             await HttpServer.ServeConnectionAsync(peer, Enabled, (_, _) => ValueTask.FromResult(Attempt()));
 
-        string output = peer.Output;
-        if (calls != (stream ? 1 : 0) || owners != 0 || !output.StartsWith(Grant + $"HTTP/1.1 {status} ") ||
-            !output.EndsWith("\r\nConnection: close\r\nContent-Length: 0\r\n\r\n") ||
-            output.Split("HTTP/1.1 ").Length != 3)
-            throw new InvalidDataException($"Unexpected switch on incomplete input: {output}");
+        if (calls != (stream ? 1 : 0) || owners != 0 || !ClosingError(peer.Output, status))
+            throw new InvalidDataException($"Unexpected switch on incomplete input: {peer.Output}");
+    }
+
+    static bool ClosingError(string output, int status) =>
+        output.StartsWith(Grant + $"HTTP/1.1 {status} ", StringComparison.Ordinal) &&
+        output.EndsWith("\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", StringComparison.Ordinal) &&
+        output.Split("HTTP/1.1 ").Length == 3;
+
+    // RFC 9110 §§7.8, 15.5.14. The offer and grant precede knowledge of
+    // the chunked length. The second chunk can still exceed our local limit.
+    static async Task Quota(string input, int cut, int limit)
+    {
+        using var peer = new Peer(input, cut);
+        var metrics = new ServerMetrics();
+        var options = Enabled with { MaxBodyBytes = limit, Metrics = metrics };
+        int attempts = 0, owners = 0;
+        bool failed = false, complete = false;
+        await HttpServer.ServeConnectionAsync(peer, options, async (request, body, _) =>
+        {
+            var first = new byte[1];
+            if (request.UpgradeProtocol != "chat" || await body.ReadAsync(first) != 1 || first[0] != 'a')
+                throw new InvalidDataException("Expected a protocol offer and the first chunk");
+            try { await body.DrainAsync(); }
+            catch (IOException) { failed = true; }
+            complete = body.IsComplete;
+            attempts++;
+            return HttpResponse.AcceptUpgrade((_, _) => { owners++; return ValueTask.CompletedTask; });
+        });
+
+        bool allowed = limit == Data.Length;
+        var outcome = allowed ? ExchangeOutcome.Completed : ExchangeOutcome.Rejected;
+        bool reply = allowed ? peer.Output == Grant + Switching : ClosingError(peer.Output, 413);
+        if (!reply || attempts != 1 || owners != (allowed ? 1 : 0) ||
+            failed == allowed || complete != allowed || metrics[outcome] != 1)
+            throw new InvalidDataException($"Upload limit={limit}, cut={cut}, owners={owners}: {peer.Output}");
     }
 
     static async Task FlushFailure(bool stream, bool grant)
@@ -217,6 +248,12 @@ internal static class Transport
         await Stop(Fixed + Data + Next, true, 500, read: 0);
         await Stop(Fixed + Data + Next, true, 500, read: 2);
         await Stop(Chunks + "3\r\na\0b\r\n0\r\n\r\n" + Next, true, 500, read: 3);
-        Console.WriteLine($"Upgrade passed {schedules} split schedules, 2 declines, 2 forbidden trailers, 6 truncated uploads, 3 incomplete reads and 4 failed flushes");
+        const string uploadWithOffer = Offer + Expect + Chunks + Encoded + Opaque;
+        for (int cut = 1; cut <= uploadWithOffer.Length; cut++)
+        {
+            await Quota(uploadWithOffer, cut, Data.Length - 1);
+            await Quota(uploadWithOffer, cut, Data.Length);
+        }
+        Console.WriteLine($"Upgrade passed {schedules} split schedules, {2 * uploadWithOffer.Length} quota schedules, 2 declines, 2 forbidden trailers, 6 truncated uploads, 3 incomplete reads and 4 failed flushes");
     }
 }
