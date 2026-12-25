@@ -18,12 +18,18 @@ def prefetch (first : Bool) : Option Bool :=
 def wraps : Bool :=
   handler == [19,7,114] ++ reason ++ [17,7,115] ++ constructor ++ [122]
 
+-- The quota branch starts each admitted exchange with ldarg.0,
+-- ldc.i4.0 and stfld on the precise flag used by the outer handler.
+def resets : Bool := reset == [2, 22, 125] ++ EOFBytes.committed
+
+theorem admitted : resets = true := by rfl
+
 -- EOF is raised either by Fill before the first byte or by LineBytes.
 -- Fill leaves the byte available to LineBytes and consumes no input.
 -- Session retries the start line once after an empty CRLF (RFC 9112 §2.2).
 -- Both paths use the same field reader once the request line is complete.
 def outcome (startLine hasData : Bool) (ignored : Bool := false) : Option Action := do
-  if !wraps || !validOuter then none else
+  if !resets || !wraps || !validOuter then none else
     let first ← literal (if !startLine then fieldArg else if ignored then retryArg else startArg)
     let checkingIdle ← prefetch first
     return if checkingIdle && !hasData then .silentClose else .badRequestClose
@@ -54,6 +60,7 @@ theorem exact (lines bytes : Nat) :
       some (if 2*lines+bytes = 0 then .silentClose else .badRequestClose) :=
   exactAfter false lines bytes
 end HeadEOF
+#print axioms HeadEOF.admitted
 #print axioms HeadEOF.idle
 #print axioms HeadEOF.retry
 #print axioms HeadEOF.started

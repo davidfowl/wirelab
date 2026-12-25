@@ -86,6 +86,23 @@ def callers(session):
     return [raw[pc - 1] for pc in (first, retry, field)]
 
 
+def admission(session):
+    # Follow the successful quota branch to the reset at the start of
+    # each exchange. Lean checks the bytes against the outer EOF field.
+    rows = {r['start']: r for r in session['rows']}
+    admit, = [r for r in rows.values() if r['symbol'] == 'Quota::Boolean Admit(UInt32)']
+    branch = rows[admit['end']]
+    if admit['name'] != 'call' or branch['name'] not in ('brtrue', 'brtrue.s'):
+        raise ValueError('unexpected quota branch')
+    entry, = branch['targets']
+    slots = [r for r in rows.values() if r['name'] == 'stfld' and
+             re.fullmatch(r'Wire\+<Session>d__\d+::Boolean <committed>5__\d+', r['symbol'] or '')]
+    store = slots[0]
+    if not entry < store['start'] < min(r['start'] for r in rows.values() if r['symbol'] == READ):
+        raise ValueError('missing initial commitment store')
+    return list(bytes.fromhex(session['bytes'])[entry:store['end']])
+
+
 def extract(inspect,dll,target):
     def read(*args):
         return json.loads(subprocess.check_output(['dotnet',str(inspect),*args,str(dll)]))
@@ -110,7 +127,7 @@ def extract(inspect,dll,target):
         dict(TryOffset=125,TryLength=102,HandlerOffset=227,HandlerLength=15,type='System.IO.EndOfStreamException'),
         dict(TryOffset=14,TryLength=228,HandlerOffset=242,HandlerLength=25,type='System.Exception')]:
         raise ValueError('EOF region changed')
-    values=dict(startArg=start,retryArg=retry,fieldArg=field,guard=list(code[21:29]),firstToken=list(code[23:27]),
+    values=dict(reset=admission(session),startArg=start,retryArg=retry,fieldArg=field,guard=list(code[21:29]),firstToken=list(code[23:27]),
         handler=list(code[227:242]),reason=token(229,'Incomplete request head'),
         constructor=token(236,'System.IO.InvalidDataException::Void .ctor(System.String, System.Exception)'))
     print('Session literals',args,'prefetch outside EOF region, line await inside')

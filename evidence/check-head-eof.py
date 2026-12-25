@@ -21,15 +21,16 @@ CONTROLS = {
     "retry": ("if (line.IsEmpty) line = await RequestLine(true)",
               "if (line.IsEmpty) line = await RequestLine(false)", b"\r\n", 400),
     "fields": ("var raw = await RequestLine(false)", "var raw = await RequestLine(true)", LINE, None),
+    "admitted": ("bool committed = false;", "bool committed = used > 1;", LINE, None),
     "branch": ("if (line.IsEmpty) line =", "if (!line.IsEmpty) line =", b"\r\n", 400),
 }
 
 
-def probe(prefix, expected, prior=False):
+def probe(prefix, expected, prior=0):
     with socket.create_connection(("127.0.0.1", 18094), timeout=6) as peer, peer.makefile("rb") as reader:
-        peer.sendall((HEAD if prior else b"") + prefix)
+        peer.sendall(HEAD * prior + prefix)
         peer.shutdown(socket.SHUT_WR)
-        if prior:
+        for _ in range(prior):
             reply(reader, 200)
         if expected:
             reply(reader, expected)
@@ -41,11 +42,11 @@ def live(dll, name):
     with server(["dotnet", str(dll), "serve"], 18094):
         if name in CONTROLS:
             _, _, prefix, expected = CONTROLS[name]
-            probe(prefix, expected)
+            probe(prefix, expected, 2 if name == "admitted" else 0)
             print(name, "changed loopback outcome to", expected or "silent close")
             return
         count = 0
-        for prior in (False, True):
+        for prior in (0, 1, 2):
             # A cut inside the optional CRLF is an incomplete line. A cut
             # exactly after it leaves no bytes of the actual request line.
             for ignored in (b"", b"\r\n"):
