@@ -142,7 +142,7 @@ sequenceDiagram
 
 | Public entry | Charge and release | Boundary |
 | --- | --- | --- |
-| [C# ListenAsync](../src/csharp/HttpServer.cs) | [Compare-exchange](../src/csharp/ServerApplication.cs) and scoped disposal in [Session](../src/csharp/Server.cs) | `MaxBufferedBodyBytes` is shared per listener. Separate `ServeConnectionAsync` calls have separate counters. Their host owns aggregate admission. |
+| [C# ListenAsync](../src/csharp/HttpServer.cs) | [Compare-exchange](../src/csharp/RequestBodyBudget.cs) and scoped disposal in [Session](../src/csharp/Server.cs) | `MaxBufferedBodyBytes` is shared per listener. Separate `ServeConnectionAsync` calls have separate counters. One `BodyBudget` can span any number of listeners and calls. |
 | [Blood listen](../src/blood/listener.blood) | Shared weighted semaphore and [deferred return](../src/blood/application.blood) | `max_buffered_body_bytes` spans scoped workers. |
 | [Rattle Server](../src/rattle/src/lib.rs) | Atomic checked subtraction and a guard released on drop | `max_buffered_body_bytes` spans calls using that Server, including `serve_connection`. |
 
@@ -151,6 +151,12 @@ sequenceDiagram
 [Admission.tla](../tla/Admission.tla) explores three competing decisions, including reads that fail and writes that finish. A decision using an old snapshot admits too much. Early return and failure to return a charge break accounting. With only the upper bound and eventual completion, the leaking server passes. See the [portable controls](../conformance#3-connect-an-implementation-to-a-proof) for assumptions and commands. The [socket checks](../tests/library/admission.py) exercise competing heads and paused producers in all three public libraries. Their interleavings are samples.
 
 These reservations apply to buffered handlers. The [streaming handlers](REQUEST-END.md) in all three libraries read into application memory and take no decoded-body reservation. Each charge counts decoded content once. Copies, allocator retention, application-owned memory after the exchange, request heads, transport buffers and responses require separate accounting. A timed-out handler can retain its input. See the [four-upload measurements](../bench/UPLOADS.md).
+
+### What if one process runs several listeners?
+
+A limit per listener is not a limit for the process. Two listeners with the 128 MiB default can reserve 256 MiB, and a host that serves each connection separately gets a new limit every time. A server may therefore accept a budget created by its host. The rule above is unchanged. `held` is now the sum over every server given that budget, so a charge on one listener can cause a 503 on another.
+
+Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C# implements this. [Blood](https://github.com/davidfowl/http11/issues/29) and [Rattle](https://github.com/davidfowl/http11/issues/30) still count per listener.
 
 ### Can another request release a paused response?
 

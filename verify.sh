@@ -130,6 +130,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
+  python -u evidence/check-body-budget.py
   python evidence/check-stop-window.py
   python evidence/check-shutdown.py
   python evidence/check-shutdown-action.py

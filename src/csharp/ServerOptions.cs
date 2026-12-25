@@ -30,8 +30,12 @@ public sealed record ServerOptions
     /// Per-connection wait for late peer bytes after sending FIN.
     public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromMilliseconds(100);
     public int MaxBodyBytes { get; init; } = Limits.BodyBytes;
-    /// Listener-wide limit on reserved decoded request bytes.
+    /// Limit on reserved decoded request bytes for one listener or one
+    /// ServeConnectionAsync call. BodyBudget replaces it.
     public long MaxBufferedBodyBytes { get; init; } = 128L * 1024 * 1024;
+    /// <summary>One limit shared by every listener and connection given the
+    /// same instance. Null gives each its own MaxBufferedBodyBytes.</summary>
+    public RequestBodyBudget? BodyBudget { get; init; }
     public int MaxRequests { get; init; } = Limits.Requests;
 
     /// <summary>Counts how exchanges end. Null records nothing.</summary>
@@ -49,7 +53,11 @@ public sealed record ServerOptions
         if (MaxConnections is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(MaxConnections));
         if (Backlog < 1) throw new ArgumentOutOfRangeException(nameof(Backlog));
         if (MaxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBodyBytes));
-        if (MaxBufferedBodyBytes < MaxBodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBufferedBodyBytes));
+        if (BodyBudget is { } budget)
+        {
+            if (budget.Capacity < MaxBodyBytes) throw new ArgumentOutOfRangeException(nameof(BodyBudget));
+        }
+        else if (MaxBufferedBodyBytes < MaxBodyBytes) throw new ArgumentOutOfRangeException(nameof(MaxBufferedBodyBytes));
         if (MaxRequests is < 1 or > Limits.Requests) throw new ArgumentOutOfRangeException(nameof(MaxRequests));
         ValidateTimeout(HeaderTimeout);
         ValidateTimeout(BodyTimeout);

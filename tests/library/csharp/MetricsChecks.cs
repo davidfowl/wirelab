@@ -272,7 +272,7 @@ static class MetricsChecks
         if (!bytes.IsEmpty) throw new InvalidDataException("Unexpected bytes at shutdown");
     }
 
-    static int FreePort()
+    internal static int FreePort()
     {
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
