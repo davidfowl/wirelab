@@ -1,6 +1,7 @@
 """Exercise a supervisor-owned HTTP/1.1 accept queue across Linux processes."""
 import argparse
 from contextlib import ExitStack
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import select
@@ -8,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = Path("tests/library/activation")
@@ -17,7 +19,7 @@ GRANT = b"HTTP/1.1 100 Continue\r\n\r\n"
 
 def build(work, name):
     for tree in (Path("src") / name, PROBES / name):
-        shutil.copytree(ROOT / tree, work / tree, ignore=shutil.ignore_patterns("bin", "obj"))
+        shutil.copytree(ROOT / tree, work / tree, ignore=shutil.ignore_patterns("bin", "obj", ".blood"))
     project = work / PROBES / name
     if name == "blood":
         (work / "workspace.blood").write_text(
@@ -33,14 +35,43 @@ def build(work, name):
     return command
 
 
+@dataclass(frozen=True)
+class Probe:
+    command: list
+    native: bool = False
+    stream: bool = False
+
+    def argv(self, fd, label, expire=False):
+        args = [*self.command, str(fd), label]
+        if expire:
+            args.append("expire")
+        if self.stream:
+            args.append("stream")
+        return args
+
+
+class ListenerShutdown(RuntimeError):
+    pass
+
+
+def check_listener(listener):
+    # The child's duplicate and our descriptor share O_NONBLOCK and the
+    # listening state. Python's cached getblocking() misses changes by a child.
+    if os.get_blocking(listener.fileno()):
+        raise ValueError("worker cleared O_NONBLOCK on the shared listener")
+    if not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN):
+        raise ListenerShutdown("worker shut down the shared listener (SO_ACCEPTCONN=0)")
+
+
 class Worker:
-    def __init__(self, stack, listener, command, label):
+    def __init__(self, stack, listener, probe, label, *, expire=False):
         fd = listener.fileno()
-        self.label = label
-        self.child = subprocess.Popen([*command, str(fd), label], pass_fds=[fd], bufsize=0,
+        self.label, self.listener, self.probe = label, listener, probe
+        self.child = subprocess.Popen(probe.argv(fd, label, expire), pass_fds=[fd], bufsize=0,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         stack.callback(self.close)
         self.expect(b"ready\n")
+        check_listener(listener)
 
     def expect(self, event):
         for byte in event:
@@ -53,10 +84,11 @@ class Worker:
         self.child.stdin.write(b"stop\n")
         self.expect(b"draining\n")
 
-    def joined(self):
-        self.expect(b"drained\n")
+    def joined(self, *, expired=False):
+        self.expect(b"timedout\n" if expired else b"drained\n")
         if self.child.wait(timeout=WAIT) or self.child.stdout.read():
-            raise ValueError(f"{self.label} did not drain cleanly")
+            raise ValueError(f"{self.label} did not exit cleanly")
+        check_listener(self.listener)
 
     def close(self):
         if self.child.poll() is None:
@@ -82,27 +114,60 @@ def read_exact(peer, size):
     return data
 
 
-def receive(peer, expected):
+def receive(peer, expected, *, persistent=False):
     data = b""
     while part := peer.recv(4096):
         data += part
         if len(data) > 4096:
             raise ValueError("oversized response")
-    peer.close()
+        if persistent and len(data.partition(b"\r\n\r\n")[2]) >= len(expected):
+            break
+    if not persistent:
+        peer.close()
     if not data:
         raise EOFError("no response")
     head, _, body = data.partition(b"\r\n\r\n")
     status, *fields = head.lower().split(b"\r\n")
     lengths = [f for f in fields if f.startswith(b"content-length:")]
-    if (not status.startswith(b"http/1.1 200 ") or b"connection: close" not in fields
+    if (not status.startswith(b"http/1.1 200 ") or (b"connection: close" in fields) == persistent
             or any(f.startswith(b"transfer-encoding:") for f in fields)
             or lengths != [f"content-length: {len(expected)}".encode()] or body != expected):
-        raise ValueError(f"expected {expected!r} and EOF, got {data!r}")
+        raise ValueError(f"expected {expected!r}, persistent={persistent}, got {data!r}")
 
 
 GET = b"GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"
+KEEP = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n"
 POST = (b"POST / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n"
         b"Expect: 100-continue\r\nContent-Length: 3\r\n\r\n")
+
+
+def admitted(stack, address, old):
+    if old.probe.native:
+        # An idle slot must not be displaced when no client is waiting.
+        # Reuse the very same connection for the admitted request.
+        active = connect(stack, address, KEEP)
+        receive(active, old.label.encode(), persistent=True)
+        time.sleep(.25)
+        active.sendall(POST)
+    else:
+        active = connect(stack, address, POST)
+    if read_exact(active, len(GRANT)) != GRANT:
+        raise ValueError("expected an admitted POST")
+    return active
+
+
+def supervisor_accept(stack, listener):
+    # No pending accept from a retired worker may take another client.
+    fresh = connect(stack, listener.getsockname(), GET)
+    if not select.select([listener], [], [], WAIT)[0]:
+        raise TimeoutError("no connection left for the supervisor")
+    peer, _ = listener.accept()
+    with peer:
+        peer.settimeout(WAIT)
+        if read_exact(peer, len(GET)) != GET:
+            raise ValueError("supervisor lost the final GET")
+    if fresh.recv(1):
+        raise ValueError("unexpected response after stop")
 
 
 def rollout(commands, *, overlap, drop=False):
@@ -113,9 +178,7 @@ def rollout(commands, *, overlap, drop=False):
         address = listener.getsockname()
         old = Worker(stack, listener, commands[0], "A")
         for command, label in ((commands[1], "B"), (commands[0], "A")):
-            active = connect(stack, address, POST)
-            if read_exact(active, len(GRANT)) != GRANT:
-                raise ValueError("expected an admitted POST")
+            active = admitted(stack, address, old)
             queued = connect(stack, address, GET)
             old.stop()
             if drop:
@@ -146,22 +209,67 @@ def rollout(commands, *, overlap, drop=False):
             if overlap:
                 drain()
             receive(connect(stack, address, GET), label.encode())
-            if os.get_blocking(listener.fileno()) or not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN):
-                raise ValueError("worker changed the shared listener")
             old = new
         old.stop()
         old.joined()
-        # No pending accept from the retired worker may take another client.
-        fresh = connect(stack, address, GET)
-        if not select.select([listener], [], [], WAIT)[0]:
-            raise TimeoutError("no connection left for the supervisor")
-        peer, _ = listener.accept()
-        with peer:
-            peer.settimeout(WAIT)
-            if read_exact(peer, len(GET)) != GET:
-                raise ValueError("supervisor lost the final GET")
-        if fresh.recv(1):
-            raise ValueError("unexpected response after stop")
+        supervisor_accept(stack, listener)
+
+
+def expire_upload(probe):
+    # Separate the two ownership boundaries. Expiry interrupts the admitted
+    # POST, but a queued GET still belongs to the supervisor.
+    with ExitStack() as stack:
+        listener = stack.enter_context(socket.create_server(("127.0.0.1", 0), backlog=16))
+        listener.setblocking(False)
+        address = listener.getsockname()
+        old = Worker(stack, listener, probe, "A", expire=True)
+        active = admitted(stack, address, old)
+        queued = connect(stack, address, GET)
+        begin = time.monotonic()
+        old.stop()
+        old.joined(expired=True)
+        if time.monotonic() - begin < .14:
+            raise ValueError("worker reported expiry before the 150 ms grace interval")
+        try:
+            if active.recv(1):
+                raise ValueError("expired POST received response bytes after Continue")
+        except ConnectionResetError:
+            pass
+        gap = connect(stack, address, GET)
+        new = Worker(stack, listener, probe, "B")
+        receive(queued, b"B")
+        receive(gap, b"B")
+        receive(connect(stack, address, GET), b"B")
+        new.stop()
+        new.joined()
+        supervisor_accept(stack, listener)
+
+
+def reject_blocking(probe):
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        fd = listener.fileno()
+        result = subprocess.run(probe.argv(fd, "A"), pass_fds=[fd], input=b"stop\n",
+                                capture_output=True, timeout=WAIT)
+        if result.returncode <= 0 or result.stdout:
+            raise ValueError(f"blocking listener must be rejected before ready: {result!r}")
+        if not os.get_blocking(fd) or not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN):
+            raise ValueError("rejecting a blocking listener changed the supervisor's socket")
+
+
+def broken_control(path):
+    # A worker can report a clean drain after shutdown(SHUT_RD) destroyed
+    # the shared queue. Only that specific kernel state counts as detection.
+    with ExitStack() as stack:
+        listener = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
+        listener.setblocking(False)
+        old = Worker(stack, listener, Probe([path], native=True), "A")
+        old.stop()
+        try:
+            old.joined()
+        except ListenerShutdown as error:
+            print(f"rattle negative control caught: {error}", flush=True)
+            return
+        raise ValueError("altered Rattle build retained SO_ACCEPTCONN, shared shutdown control escaped")
 
 
 def restart_batches(command, pairs):
@@ -199,15 +307,31 @@ def restart_batches(command, pairs):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--only", choices=("blood", "csharp"))
+    parser.add_argument("--only", choices=("blood", "csharp", "rattle"))
+    parser.add_argument("--rattle", type=Path, metavar="PATH", help="include a native buffered and streaming adapter")
+    parser.add_argument("--broken-rattle", type=Path, metavar="PATH", help="require detection of shared listener shutdown")
     parser.add_argument("--pairs", type=int, default=10, help="extra same-build A-B-A restart pairs per library")
     args = parser.parse_args()
     if args.pairs < 0:
         parser.error("--pairs must be nonnegative")
+    if args.only == "rattle" and not args.rattle:
+        parser.error("--only rattle requires --rattle PATH")
+    if args.rattle and args.only not in (None, "rattle"):
+        parser.error("--rattle cannot be used when selecting only another library")
+    if args.broken_rattle and not args.rattle:
+        parser.error("--broken-rattle requires the unaltered --rattle PATH")
     with tempfile.TemporaryDirectory() as tmp:
-        names = [args.only] if args.only else ["blood", "csharp"]
-        apps = {name: build(Path(tmp) / name, name) for name in names}
+        apps = {name: Probe(build(Path(tmp) / name, name)) for name in ("blood", "csharp")
+                if not args.only or args.only == name}
+        if args.rattle:
+            command = [args.rattle.resolve(strict=True)]
+            apps["rattle"] = Probe(command, native=True)
+            apps["rattle-stream"] = Probe(command, native=True, stream=True)
         for left, first in apps.items():
+            if first.native:
+                reject_blocking(first)
+                expire_upload(first)
+                print(f"{left}: blocking listener rejected, expired POST closed, queued GET preserved", flush=True)
             for right, second in apps.items():
                 for overlap in (False, True):
                     rollout((first, second), overlap=overlap)
@@ -218,3 +342,5 @@ if __name__ == "__main__":
                 count = restart_batches(first, args.pairs)
                 print(f"{left}: {2 * args.pairs} same-build swaps, {count} gap connections served, "
                       "0 refused, 0 retries", flush=True)
+        if args.broken_rattle:
+            broken_control(args.broken_rattle.resolve(strict=True))
