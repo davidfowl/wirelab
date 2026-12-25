@@ -2261,3 +2261,13 @@ We saw four resets in 256 tries after a C# producer threw. The client had alread
 Why did the same test usually pass? Both requests could arrive in a single read. We [paused the producer](../spec/PRODUCER-CLOSE.md) until the client saw the first output and sent its next request. An independent replay on the fixed-length route saw clean EOF 32 times without that request and a reset 32 times with it.
 
 The previous fix gave the server more room to drain. This exception skipped the drain entirely. The listener now ends HTTP processing and enters its existing bounded drain. Callers that supplied their own stream still get the exception and keep the unread request. In both cases the download is incomplete. We now check that separately from how the connection ends.
+
+## 199 · Eight quiet clients could close the shop
+
+A Blood listener has eight slots by default. Eight clients that connected and said nothing could keep everyone else out for ten seconds. C# needed 128. Nobody had to attack us. A few browsers holding keep-alive connections would do.
+
+Now a full listener [closes the connection that has been idle longest](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) when someone else is waiting. The wait fell from ten seconds to about a tenth of one.
+
+The first Blood version was 8% slower, so we kept one poller open per connection. That version stalled after two seconds of load with about 20,000 open descriptors. Matching on the poller had quietly given us a copy, and whatever we added to the copy was never closed. We guessed wrong twice about that before an altered build that should have leaked, and did not, made us look. Our new test had passed the leak too, because it sent too few requests to notice. It now counts descriptors. The fixed version is about 15% faster than the one we started from.
+
+One old check then failed. It held a slot by staying connected and doing nothing, which is exactly what no longer works. Its clients now [start a request](../conformance/README.md#output-pressure-adapter) instead.

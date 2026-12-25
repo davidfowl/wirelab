@@ -144,6 +144,8 @@ Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close` 
 
 Run `python -m tests.library.teardown` to check [closure with late bytes](../../spec/TEARDOWN.md) against the public examples. The test requires exactly one reply and EOF even with a second request larger than the read-ahead buffer.
 
+Run `python -m tests.library.idle_slots` to check that a new client gets in when [idle clients hold every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). `python evidence/check-idle-slots.py` rebuilds C# with four faults and Blood with four, and each must be caught.
+
 Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](../../bench/RECOVERY.md), an unread echo and interrupted uploads.
 
 ## Client downloads

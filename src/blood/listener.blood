@@ -44,10 +44,8 @@ pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app
 
 /// Like wire.listen, but charge request bodies to this budget.
 pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    require_threads(options.workers.to_u64())?
-    let listener = bind_listener(options, budget.capacity)?
-    defer { std.sys.Net.close(move listener) ?? () }
-    workers(listener, options, app, budget.free, options.workers.to_u64())
+    let listener = prepare_listener(.None, options, budget.capacity, 1)?
+    serve_forever(move listener, options, app, budget)
 }
 
 priv fn bind_listener(options: ServerOptions, capacity: u64) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
@@ -82,22 +80,9 @@ priv fn validate_limits(options: ServerOptions, capacity: u64) fails { std.sys.I
     }
 }
 
-// RFC 9112 §9.3.2 orders responses within each connection. An idle
-// keep-alive must leave other workers free to serve independent clients.
-priv fn workers<H: ?Discard + Handler + std.Shareable>(listener: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
-    if count > 1 {
-        scope {
-            let other = fork { workers(listener, options, app, budget, count / 2) }
-            workers(listener, options, app, budget, count - count / 2)
-            std.tasks.Task.join_ok(move other)
-        }
-        return
-    }
-    accept_loop(listener, options) { peer => serve_application(peer, options, app, budget, .None, .None, { => true }) ?? () }
-}
-
-// Only a worker that already owns a slot may accept a connection. Each
-// connection is half-closed, drained and closed before the slot is reused.
+// The research fixture's blocking listener. Only a worker that already owns a
+// slot may accept a connection. Each connection is half-closed, drained and
+// closed before the slot is reused.
 priv fn accept_loop(listener: std.os.Fd, options: ServerOptions, serve: |std.os.Fd| -> () from {}) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
     while true {
         let peer = std.sys.Net.accept_nonblocking(listener) catch {
@@ -140,5 +125,7 @@ pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(se
     std.sys.Net.set_nonblocking(peer, true)?
     defer { finish_output(peer, server.options.drain_timeout_ms) ?? () }
     let budget = server.shared ?? server.own
-    serve_application(peer, server.options, app, budget.free, .None, .None, flush)?
+    // The host owns this connection's slot, so nothing here can give it up.
+    let idle: Option<std.sys.Poller> = .None
+    serve_application(peer, server.options, app, budget.free, .None, .None, .None, 0, mut idle, flush)?
 }

@@ -281,6 +281,24 @@ def paused(address, large, small, count, *, drain):
                 finish_pipeline(reader, large, small, count)
 
 
+# Enough of a request to begin one, shared by both forms of fetch().
+HELD = len(b"GET ")
+
+
+def hold(pair):
+    """Keep a slot by starting the next request. A server may close an idle
+    connection for a waiting client, so staying connected is not enough."""
+    pair[0].sendall(fetch(b"/small")[:HELD])
+
+
+def finish(pair, small, *, close=False):
+    peer, reader = pair
+    peer.sendall(fetch(b"/small", close)[HELD:])
+    fixed(reader, small)
+    if close:
+        equal(reader.read(1), b"", "EOF")
+
+
 def waiting(peers, seconds, expected):
     # These peers have each sent one request. No reader has prefetched input.
     ready, _, _ = select.select(list(peers), [], [], seconds)
@@ -303,6 +321,7 @@ def recover(case, address, large, small, first, drains):
         for _ in range(case["slots"] - 2):
             pair = connect()
             quick(*pair, small)
+            hold(pair)
             live.append(pair)
         stalled = []
         for drain in drains:
@@ -316,7 +335,8 @@ def recover(case, address, large, small, first, drains):
             queued[peer] = reader
 
         for index in (first, 1 - first):
-            quick(*live[0], small)
+            finish(live[0], small)
+            hold(live[0])
             waiting(queued, quiet_time, 0)
             # On resume, close() completes and checks the entire pipeline.
             # Otherwise it closes the connection with unread response bytes.
@@ -325,10 +345,11 @@ def recover(case, address, large, small, first, drains):
             reader = queued.pop(peer)
             fixed(reader, small)
             quick(peer, reader, small)
+            hold((peer, reader))
             live.append((peer, reader))
         # Verify every old owner and both new ones before freeing any slot.
         for pair in live:
-            quick(*pair, small)
+            finish(pair, small)
         for pair in live:
             quick(*pair, small, close=True)
 
@@ -358,10 +379,12 @@ def pressure(case, address):
                 for _ in range((slots or 2) - 2):
                     guard = connect()
                     quick(*guard, small)
+                    hold(guard)
                     guards.append(guard)
                 with paused(address, large, small, case["pairs"], drain=drain):
                     other = connect()
                     quick(*other, small)
+                    hold(other)
                     if slots is not None:
                         fresh, result = connect()
                         fresh.sendall(fetch(b"/small", True))
@@ -372,9 +395,9 @@ def pressure(case, address):
                     fresh.sendall(fetch(b"/small", True))
                 fixed(result, small)
                 equal(result.read(1), b"", "fresh EOF")
-                quick(*other, small, close=True)
+                finish(other, small, close=True)
                 for guard in guards:
-                    quick(*guard, small, close=True)
+                    finish(guard, small, close=True)
         except Exception as exc:
             raise ValueError(f"{label}: {exc}") from exc
         yield label

@@ -31,6 +31,7 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     }
 
     int pos, end;
+    IdleSlots.Slot? idleSlot;
 
     // All internal read awaitables have one consumer. Pool suspended state
     // machines independently of the connection's byte buffers.
@@ -46,7 +47,11 @@ sealed partial class Wire(Stream transport, CancellationToken token,
         // Do not start a second read for the rest of the line.
         token.ThrowIfCancellationRequested();
         pos = 0;
-        end = await transport.ReadAsync(ReadWindow, token);
+        // Only a connection between requests may be closed for another client.
+        var waiting = !active && phase == Http11.ExchangeOutcome.HeaderTimeout ? idleSlot : null;
+        waiting?.Wait();
+        try { end = await transport.ReadAsync(ReadWindow, token); }
+        finally { waiting?.Resume(); }
         if (end == 0) throw new EndOfStreamException();
         Arrive();
     }

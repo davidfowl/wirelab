@@ -1,0 +1,182 @@
+"""Idle clients hold every slot. A new client must still get in.
+
+A listener may close a connection only while it waits for its next request, only
+when every slot is taken, and only when another client is queued (#55)."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import socket
+import sys
+import time
+
+from tests.interop import server
+from tests.library.consumers import EXAMPLES, HELLO, request, response
+
+# The default number of slots in each library.
+SLOTS = {"csharp": 128, "blood": 8}
+GET = request(b"GET", b"/")
+LIMIT = 1.0
+# Closes chosen for one new client can reach their clients just after its reply.
+SETTLE = .3
+
+
+class Client:
+    def __init__(self, port):
+        self.peer = socket.create_connection(("127.0.0.1", port), 15)
+        self.reader = self.peer.makefile("rb")
+
+    def get(self, data=GET):
+        self.peer.sendall(data)
+        return self.reply()
+
+    def reply(self):
+        return response(self.reader, 200, HELLO)
+
+    def closed(self):
+        """Whether the server has ended the connection, without waiting."""
+        self.peer.setblocking(False)
+        try:
+            return self.peer.recv(1, socket.MSG_PEEK) == b""
+        except BlockingIOError:
+            return False
+        except ConnectionResetError:
+            return True
+        finally:
+            self.peer.settimeout(15)
+
+    def close(self):
+        self.reader.close()
+        self.peer.close()
+
+
+def admitted(port):
+    """Seconds until a new client has its reply."""
+    start = time.monotonic()
+    client = Client(port)
+    client.get()
+    took = time.monotonic() - start
+    client.close()
+    return took
+
+
+def idle(port, slots, silent):
+    clients = []
+    # Connections made together have no fixed order, so the last comes later.
+    for count in (slots - 1, 1):
+        time.sleep(.1)
+        group = [Client(port) for _ in range(count)]
+        if not silent:
+            for client in group:
+                client.get()
+        clients += group
+    time.sleep(.6)
+    early = sum(client.closed() for client in clients)
+    assert early == 0, f"{early} idle connections closed while nobody waited"
+    took = admitted(port)
+    assert took < LIMIT, f"a new client waited {took:.1f} s"
+    time.sleep(SETTLE)
+    kept = [client for client in clients if not client.closed()]
+    gone = slots - len(kept)
+    assert 1 <= gone <= max(1, slots // 8), f"closed {gone} connections for one client"
+    assert clients[-1] in kept, "the connection idle for the shortest time was closed"
+    for client in kept:
+        client.get()
+    for client in clients:
+        client.close()
+    return took
+
+
+def started(port, slots):
+    """Every slot but one has begun a request. Only the idle one may go."""
+    clients = [Client(port) for _ in range(slots)]
+    for client in clients:
+        client.get()
+    half = len(GET) // 2
+    for client in clients[:-1]:
+        client.peer.sendall(GET[:half])
+    time.sleep(.3)
+    took = admitted(port)
+    assert took < LIMIT, f"a new client waited {took:.1f} s"
+    time.sleep(SETTLE)
+    assert clients[-1].closed(), "the idle connection stayed"
+    for client in clients[:-1]:
+        client.get(GET[half:])
+        client.close()
+    clients[-1].close()
+    return took
+
+
+def busy(port, slots):
+    """Each client sends its next request within 30 ms. None may be cut off."""
+    clients = [Client(port) for _ in range(slots)]
+    for client in clients:
+        client.get()
+
+    def work(client):
+        for _ in range(40):
+            client.get()
+            time.sleep(.03)
+        client.close()
+
+    with ThreadPoolExecutor(slots + 1) as pool:
+        jobs = [pool.submit(work, client) for client in clients]
+        time.sleep(.2)
+        waiter = pool.submit(admitted, port)
+        for job in jobs:
+            job.result()
+        return waiter.result()
+
+
+def queue(port, slots):
+    """As many new clients as slots arrive at once behind idle ones."""
+    clients = [Client(port) for _ in range(slots)]
+    for client in clients:
+        client.get()
+    with ThreadPoolExecutor(slots) as pool:
+        slowest = max(pool.map(lambda _: admitted(port), range(slots)))
+    for client in clients:
+        client.close()
+    return slowest
+
+
+def descriptors(process, port, slots):
+    """Neither repeated waits nor new connections may collect descriptors."""
+    def held():
+        return len(list(Path(f"/proc/{process.pid}/fd").iterdir()))
+
+    def visit(rounds):
+        clients = [Client(port) for _ in range(slots)]
+        for _ in range(rounds):
+            for client in clients:
+                client.get()
+        count = held()
+        for client in clients:
+            client.close()
+        return count
+
+    before = visit(1)
+    # Both servers close a connection after 100 requests.
+    waited = visit(50) - before
+    for _ in range(20):
+        visit(2)
+    replaced = visit(1) - before
+    assert max(waited, replaced) <= slots, f"{waited} more descriptors after waits, {replaced} after new connections"
+    return max(waited, replaced)
+
+
+def check(name):
+    command, port = EXAMPLES[name]
+    slots = SLOTS[name]
+    with server(command + [str(port)], port) as process:
+        print(name, f"{slots} idle after a reply, new client in {idle(port, slots, False) * 1000:.0f} ms", flush=True)
+        print(name, f"{slots} never sent a byte, new client in {idle(port, slots, True) * 1000:.0f} ms", flush=True)
+        print(name, f"{slots - 1} partial requests finished, new client in {started(port, slots) * 1000:.0f} ms", flush=True)
+        print(name, f"{slots} busy clients finished, new client in {busy(port, slots) * 1000:.0f} ms", flush=True)
+        print(name, f"{slots} queued clients behind {slots} idle, slowest {queue(port, slots) * 1000:.0f} ms", flush=True)
+        print(name, f"{50 * slots} waits and {20 * slots} connections, {descriptors(process, port, slots)} more descriptors", flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("run without -O")
+    for name in sys.argv[1:] or SLOTS:
+        check(name)

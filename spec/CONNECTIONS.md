@@ -30,8 +30,41 @@ A slot covers a connection from acceptance through teardown, including idle read
 
 * **Bound.** Never serve more than the configured number of simultaneous connections.
 * **Progress.** For one waiting client with a complete valid request that fits the available body budget, if a slot is available or becomes available, the listener must eventually accept, dispatch and finish the response without requiring another client's release. Assume a functioning transport, runnable workers that receive CPU time, a terminating handler and a client that reads. No other clients compete for the free slot in this scenario.
-* **At capacity.** A new request may wait. In the test, one occupied slot is released and the queued request must finish while the remaining clients stay connected.
+* **At capacity.** A new request waits while every slot is serving one. If a connection is only waiting for its next request, C# and Blood [close it](#what-if-idle-clients-hold-every-slot) and give the slot to the new client. In the older capacity test one occupied slot is released and the queued request must finish while the remaining clients stay connected.
 * **Application state.** One connection owns its parser and buffers. Distinct connections may enter the handler concurrently. In the comparison store, once a PUT succeeds, a later GET on another connection must see the new bytes in the absence of intervening writes. The application owns synchronization. No store lock spans socket I/O.
+
+## What if idle clients hold every slot?
+
+Keep-alive lets a client hold a connection it is not using. If such clients fill the listener, a new one has to wait for the header deadline, which is ten seconds by default. We measured 9.96 to 10.09 s with 64 slots in C# and Blood.
+
+[RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) lets a server close an idle connection at any time. nginx uses that when it runs short. [`ngx_drain_connections`](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c) closes the connections that have been reusable longest, an eighth of them at once and at most 32. We read that code but did not run nginx's tests for it. In its pinned test suite we found only an HTTP/3 case, [`h3_reusable.t`](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/h3_reusable.t).
+
+C# and Blood now follow the same idea, with stricter conditions. A connection is closed for another client only when **all** of these hold.
+
+1. Every slot is taken.
+2. Another client is in the accept queue.
+3. The connection is waiting for a request and no byte of it has been read.
+4. It has waited at least 100 ms.
+5. It is among the longest waiting eighth, or is the single longest.
+
+nginx starts before it is completely full. We wait until no slot is left, so a listener that is not full never closes a connection early.
+
+| Every slot held by | New client waited before | Now |
+|---|---|---|
+| Clients idle after a reply | 10 s | about 0.1 s |
+| Clients that never sent a byte | 10 s | about 0.1 s |
+
+In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection.
+
+The [test](../tests/library/idle_slots.py) also requires that nobody is closed while no client waits, that every connection not chosen still gets its next reply, that clients which had sent half a request can finish it, and that clients pausing 30 ms between requests are never cut off. The [altered builds](../evidence/check-idle-slots.py) break these one at a time.
+
+What this does not solve:
+
+* **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
+* **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener.
+* **Busy clients on every slot keep it.** In the test the new client waited until they finished.
+* **Rattle still waits for the deadline.** [#55](https://github.com/davidfowl/http11/issues/55) tracks it.
+* **A host that accepts its own connections** decides for itself.
 
 ## What if the client stops reading?
 

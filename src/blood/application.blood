@@ -235,9 +235,9 @@ priv fn finish_write(until: u64, flush: () -> bool) needs { std.sys.Clock } fail
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
 }
 
-priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>, flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>, index: u64, mut idle: Option<std.sys.Poller>, flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let exchange = Exchange {}
-    match (try serve_exchanges(peer, options, app, budget, slot, control, flush, mut exchange)) {
+    match (try serve_exchanges(peer, options, app, budget, slot, control, listener, index, mut idle, flush, mut exchange)) {
         // Only a stop returns while an exchange is still open.
         .Ok(_) => settle(app, mut exchange, .Cancelled),
         .Err(error) => {
@@ -251,7 +251,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
     }
 }
 
-priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>, flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>, index: u64, mut idle: Option<std.sys.Poller>, flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
@@ -267,6 +267,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
         // whole head so each byte cannot restart the clock (CVE-2018-12122,
         // lean/PhaseClock.lean).
         begin_phase(mut exchange, .HeaderTimeout, deadline(options.header_timeout_ms))
+        if listener is .Some(full) && slot is .Some(own) {
+            if await_request(mut idle, peer, mut rx, exchange.until, full, own, index)? != .Request { return }
+        }
         let status = fields(Buffered { protocol: configured_protocol(options) }, peer, mut rx, mut req, false, exchange.until, slot) catch {
             std.sys.IoError { kind, path } => {
                 // Without a byte of the next request there is no exchange to fail.

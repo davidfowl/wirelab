@@ -47,9 +47,10 @@ sealed partial class Wire
     static async Task RunSlots(Socket listener, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken accepting, CancellationToken abort, CancellationToken draining)
     {
+        var idle = new IdleSlots(listener, settings.MaxConnections, accepting);
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
         // socket so a slow peer holds no lock or thread while waiting for I/O.
-        async Task ConnectionSlot()
+        async Task ConnectionSlot(IdleSlots.Slot slot)
         {
             while (!accepting.IsCancellationRequested)
             {
@@ -68,12 +69,14 @@ sealed partial class Wire
                 }
                 // An error that escaped here would end the slot, not only the
                 // connection, and nobody would hear of it before shutdown.
+                idle.Take(slot, accepted);
                 try { await Serve(accepted); }
                 catch (Exception ex)
                 {
                     try { settings.ConnectionError?.Invoke(ex); }
                     catch (Exception) { }
                 }
+                finally { idle.Release(slot); }
             }
 
             async Task Serve(Socket accepted)
@@ -86,7 +89,7 @@ sealed partial class Wire
                     if (!socket.Blocking) socket.Blocking = true;
                     socket.NoDelay = true;
                     using var stream = new NetworkStream(socket, ownsSocket: false);
-                    await RunAsync(stream, settings, createApplication, abort, draining);
+                    await RunAsync(stream, settings, createApplication, abort, draining, slot);
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Shutdown(SocketShutdown.Send);
                     using var closing = CancellationTokenSource.CreateLinkedTokenSource(abort);
@@ -106,7 +109,7 @@ sealed partial class Wire
             }
         }
         var slots = new Task[settings.MaxConnections];
-        for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot();
+        for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot(idle.Add(i));
         await Task.WhenAll(slots);
     }
 

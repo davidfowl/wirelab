@@ -17,8 +17,8 @@ OWN = "RequestBodyBudget.new(budget.capacity)"
 RETURN = "defer { if held { budget.release(charge) } }"
 CHANGES = {
     "give a listener its own budget": (LISTENER,
-        "    workers(listener, options, app, budget.free, options",
-        f"    let own = {OWN}\n    workers(listener, options, app, own.free, options",
+        "    serve_forever(move listener, options, app, budget)",
+        f"    let own = {OWN}\n    serve_forever(move listener, options, app, own)",
         "listeners, chunks need three: status 100, expected 503"),
     "give a graceful listener its own budget": (SHUTDOWN,
         "    scope {\n        let token = std.tasks.scope_token()",

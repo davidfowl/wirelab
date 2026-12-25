@@ -16,18 +16,18 @@ sealed partial class Wire
     // ServeConnectionAsync borrows the stream, even when it is a NetworkStream.
     internal static Task RunAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken cancellation) =>
-        RunSessionAsync(stream, settings, createApplication, cancellation, default, hosted: false);
+        RunSessionAsync(stream, settings, createApplication, cancellation, default, slot: null);
 
     // Only the TCP listener owns the half-close and drain after the HTTP session.
     static Task RunAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
-        CancellationToken cancellation, CancellationToken draining) =>
-        RunSessionAsync(stream, settings, createApplication, cancellation, draining, hosted: true);
+        CancellationToken cancellation, CancellationToken draining, IdleSlots.Slot slot) =>
+        RunSessionAsync(stream, settings, createApplication, cancellation, draining, slot);
 
     static async Task RunSessionAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
-        CancellationToken cancellation, CancellationToken draining, bool hosted)
+        CancellationToken cancellation, CancellationToken draining, IdleSlots.Slot? slot)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        using var connection = new Wire(stream, lifetime.Token, settings, draining);
+        using var connection = new Wire(stream, lifetime.Token, settings, draining) { idleSlot = slot };
         try
         {
             await connection.Session(lifetime, createApplication);
@@ -42,7 +42,7 @@ sealed partial class Wire
             // #53, RFC 9112 §§8 and 9.6. A failed producer leaves an incomplete
             // response. End HTTP here so the listener can send FIN and discard
             // late input. A throw would skip that drain and can reset the peer.
-            if (hosted && connection.phase == ExchangeOutcome.ResponseTimeout &&
+            if (slot != null && connection.phase == ExchangeOutcome.ResponseTimeout &&
                 outcome == ExchangeOutcome.ApplicationFailed) return;
             if (ex is not EndOfStreamException) throw;
         }
