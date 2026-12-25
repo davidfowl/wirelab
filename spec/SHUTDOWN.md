@@ -183,6 +183,7 @@ The [paired schedule](../tests/server/shutdown/rattle_pairs.py) runs the origina
 Build `:handler_checks` as above. Run these separately on Linux. The second command needs `strace` and a fresh output directory. Keep any failure line with its matching trace. Each file name includes the pair number and a 1 when the competitor ran.
 
 ```sh
+python -m unittest tests.server.shutdown.rattle_pairs_test
 python -m tests.server.shutdown.rattle_pairs
 python -m tests.server.shutdown.rattle_pairs --traces ../scratch/mixed-pairs
 ```
@@ -197,6 +198,8 @@ All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native v
 | On | On | 41.6–129.7 | 80.7–176.8 | 1,000.075–1,128.027 |
 
 [The Rattle stop path](../src/rattle/src/shutdown.rs) starts its timer before shutting down the listener. An observed interval below 1,000 ms can omit time already charged. The trace does not timestamp the timer's origin. The short body in [#97](https://github.com/davidfowl/http11/issues/97) remains unexplained. A failure with both client and server observations would be stronger evidence than these passing repetitions.
+
+Review found two ways the observer could mislead us. A missing trace or malformed timestamp could hide a short write. A wall clock that moved backward on restart could make the restarted listener look first. The [observer tests](../tests/server/shutdown/rattle_pairs_test.py) check that we keep the original result, report trace errors separately, use the first calls in file order and reject reversed timestamps. Reprocessing the 16 saved traces left every interval above unchanged. All 16 fresh trials passed. The slowest readable peer took 468.1 ms without tracing or an added competitor. The eight new traces measured 999.760–1,010.710 ms.
 
 ## Does the existing Continue proof still hold?
 

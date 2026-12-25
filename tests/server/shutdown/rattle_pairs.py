@@ -3,6 +3,7 @@ import argparse
 from decimal import Decimal
 import json
 from pathlib import Path
+import re
 import sys
 
 from tests.server.shutdown.competition import competition, pairs
@@ -13,14 +14,27 @@ import shutdown
 
 
 def interval(path):
-    # Bound listener only. Measure from syscall entry to syscall entry.
-    calls = path.read_text().splitlines()
-
-    def first(how):
-        return min(Decimal(line.split()[1]) for line in calls
-                   if "shutdown(" in line and f", {how})" in line)
-
-    return float(1000 * (first("SHUT_RDWR") - first("SHUT_RD")))
+    # -ttt reports wall time. Use trace order so a clock adjustment on
+    # restart cannot replace the original listener shutdown.
+    start = None
+    for line in path.read_text().splitlines():
+        call = re.search(r"shutdown\(\d+, (SHUT_RD|SHUT_RDWR)\)", line)
+        if not call:
+            continue
+        stamp = re.match(r"\s*\d+\s+(\d+(?:\.\d+)?)\s+", line)
+        if not stamp:
+            raise ValueError(f"invalid shutdown timestamp: {line}")
+        if call[1] == "SHUT_RD":
+            if start is None:
+                start = Decimal(stamp[1])
+            continue
+        if start is None:
+            raise ValueError("SHUT_RDWR before listener shutdown")
+        end = Decimal(stamp[1])
+        if end < start:
+            raise ValueError("reversed shutdown timestamps")
+        return float(1000 * (end - start))
+    raise ValueError("missing shutdown calls")
 
 
 def main():
@@ -47,7 +61,7 @@ def main():
         if args.traces:
             try:
                 row["interrupt_ms"] = interval(path)
-            except ValueError as exc:
+            except (OSError, ValueError) as exc:
                 row["trace_error"] = str(exc)
                 missed = True
         print(json.dumps(dict(pair=pair, cpu=cpu, competing=busy, **row)), flush=True)
