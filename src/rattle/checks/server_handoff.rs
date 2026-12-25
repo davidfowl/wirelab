@@ -58,7 +58,9 @@ impl Write for Transport<'_> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        if self.mode == "flush-error" { return Err(io::ErrorKind::BrokenPipe.into()); }
+        if self.mode == "flush-error" || (self.mode == "switch-error" && self.trace.flushes.get() == 1) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         self.stream.flush()?;
         self.events.lock().unwrap().flushed = self.trace.sent.borrow().len();
         Ok(())
@@ -502,4 +504,176 @@ pub fn listen(port: &str) -> io::Result<()> {
         else if request.path() == "/handoff" && request.upgrade_protocol.is_some() { Response::accept_upgrade(echo) }
         else { Response::new(404, Vec::new()) }
     })
+}
+
+// RFC 9110 §7.8. An offer visible to a streaming handler is provisional.
+// HTTP still owns every byte through the end of the trailer section.
+fn upload_options() -> ServerOptions {
+    ServerOptions {
+        upgrade_methods: vec!["GET".to_owned(), "POST".to_owned()],
+        allow_upgrade_with_body: true,
+        max_body_bytes: 3,
+        ..options()
+    }
+}
+
+pub fn upload_tcp(mode: &str) -> io::Result<()> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    println!("{}", listener.local_addr()?.port());
+    io::stdout().flush()?;
+    let (socket, _) = listener.accept()?;
+    let server = ServerProtocol::new(upload_options())?;
+    let decide = |req: http11::Request| match req.path() {
+        "/next" => Response::new(204, Vec::new()),
+        "/decline" => Response::new(403, Vec::new()),
+        _ => Response::accept_upgrade(echo),
+    };
+    let result = match mode {
+        "buffer" => server.serve_transport(socket, decide),
+        "stream" => server.serve_transport_streaming(socket, |req, body| {
+            if req.path() == "/partial" { body.read_exact(&mut [0]).unwrap(); }
+            else { let _ = body.drain(); }
+            decide(req)
+        }),
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    result.ok_or_else(|| io::ErrorKind::Other.into())
+}
+
+const GRANT: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
+const SWITCH: &[u8] = b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: chat/Ab\r\n\r\n";
+const NEXT: &[u8] = b"GET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
+
+fn upload_case(stream: bool, chunked: bool, mode: &str, status: usize) -> io::Result<usize> {
+    let mut config = upload_options();
+    match mode {
+        "method-only" => config.allow_upgrade_with_body = false,
+        "body-only" => config.upgrade_methods = vec!["GET".to_owned()],
+        "last-request" => config.max_requests = 1,
+        "quota" => config.max_body_bytes = 2,
+        _ => {}
+    }
+    let server = ServerProtocol::new(config)?;
+    let method = if mode == "case" { "post" } else { "POST" };
+    let connection = if mode == "close" { "Upgrade, close" } else { "Upgrade" };
+    let (framing, data) = if mode == "empty-chunks" {
+        ("Transfer-Encoding: chunked\r\nTrailer: X-End", "0\r\nX-End: yes\r\n\r\n")
+    } else if chunked {
+        ("Transfer-Encoding: chunked\r\nTrailer: X-End", "1\r\na\r\n2\r\nbc\r\n0\r\nX-End: yes\r\n\r\n")
+    } else if mode == "zero" {
+        ("Content-Length: 0", "")
+    } else {
+        ("Content-Length: 3", "abc")
+    };
+    let expect = if mode == "eager" { "" } else { "Expect: 100-continue\r\n" };
+    let head = format!("{method} /upgrade HTTP/1.1\r\nHost: test\r\nConnection: {connection}\r\nUpgrade: ChAt/Ab\r\n{framing}\r\n{expect}\r\n");
+    let mut wire = head.into_bytes();
+    wire.extend_from_slice(data.as_bytes());
+    if mode == "truncated" { wire.pop(); }
+    else {
+        wire.extend_from_slice(NEXT);
+        if status == 101 { wire.extend_from_slice(&[0, 255]); }
+    }
+    let mut hex = Vec::new();
+    emit(&mut hex, &wire)?;
+    let grant = mode != "eager" && mode != "zero" && !(mode == "quota" && !chunked);
+    let start = if grant { GRANT.len() } else { 0 };
+    let success = status == 101 && mode != "switch-error";
+    let expected_calls = if mode == "flush-error" || status == 400 && !stream
+        || status == 413 && !(stream && chunked) { 0 } else if status == 403 { 2 } else { 1 };
+    // Sweep every possible first read boundary, including full read-ahead.
+    for width in 1..=wire.len() {
+        let trace = Trace::default();
+        let events = Arc::new(Mutex::new(Observations::default()));
+        let peer = Transport { stream: trace.peer(width, std::str::from_utf8(&hex).unwrap(), false)?,
+            trace: &trace, mode, events: events.clone() };
+        let mut calls = 0;
+        let mut handle = |req: http11::Request| {
+            calls += 1;
+            if req.path() == "/next" {
+                assert_eq!(status, 403);
+                return Response::new(204, Vec::new());
+            }
+            assert_eq!(events.lock().unwrap().flushed, start);
+            let candidate = !matches!(mode, "method-only" | "body-only" | "case" | "last-request" | "close" | "zero");
+            assert_eq!(req.upgrade_protocol.as_deref(), if candidate { Some("chat/Ab") } else { None });
+            if !stream {
+                assert_eq!(req.body, if mode == "zero" || mode == "empty-chunks" { &b""[..] } else { &b"abc"[..] });
+                assert_eq!(req.trailers.len(), usize::from(chunked));
+            }
+            if mode == "decline" { return Response::new(403, Vec::new()); }
+            let shared = events.clone();
+            Response::accept_upgrade(move |channel| {
+                assert!(success, "unexpected protocol owner");
+                {
+                    let mut log = shared.lock().unwrap();
+                    assert_eq!(log.flushed, start + SWITCH.len());
+                    log.entry = Some((log.fetched, log.flushed));
+                }
+                echo(channel)
+            })
+        };
+        let result = if stream {
+            server.serve_transport_streaming(peer, |req, input| {
+                if req.path() != "/next" {
+                    match mode {
+                        "partial" => input.read_exact(&mut [0]).unwrap(),
+                        "last-data" => input.read_exact(&mut [0; 3]).unwrap(),
+                        "quota" | "truncated" => assert!(input.drain().is_err()),
+                        _ => {
+                            input.drain().unwrap();
+                            assert_eq!(input.trailers().unwrap().len(), usize::from(chunked));
+                        }
+                    }
+                }
+                handle(req)
+            })
+        } else { server.serve_transport(peer, handle) };
+        assert_eq!(result.is_none(), mode.ends_with("-error"), "{mode} {width}");
+        assert_eq!(calls, expected_calls, "{mode} {width}");
+        assert_eq!(events.lock().unwrap().entry.is_some(), success);
+        let sent = trace.sent.borrow();
+        if grant { assert!(sent.starts_with(GRANT)); }
+        let reply = &sent[start..];
+        if mode == "flush-error" { assert!(reply.is_empty()); }
+        else if status == 101 {
+            assert!(reply.starts_with(SWITCH));
+            let suffix = &reply[SWITCH.len()..];
+            if success {
+                assert_eq!(&suffix[..NEXT.len()], NEXT);
+                assert_eq!(&suffix[NEXT.len()..], &[0, 255]);
+            } else { assert!(suffix.is_empty()); }
+        } else {
+            let text = std::str::from_utf8(reply).unwrap();
+            assert!(text.starts_with(&format!("HTTP/1.1 {status} ")), "{mode} {width} {text}");
+            assert_eq!(text.contains("HTTP/1.1 204 "), status == 403);
+            assert!(text.contains("Connection: close\r\n"));
+        }
+    }
+    Ok(wire.len())
+}
+
+pub fn uploads() -> io::Result<()> {
+    for methods in [Vec::new(), vec![String::new()], vec!["CONNECT".to_owned()], vec!["bad method".to_owned()],
+                    vec!["a".repeat(8182)]] {
+        assert!(ServerProtocol::new(ServerOptions { upgrade_methods: methods, ..upload_options() }).is_err());
+    }
+    let mut schedules = 0;
+    for stream in [false, true] {
+        for chunked in [false, true] {
+            for (mode, status) in [("accept", 101), ("eager", 101), ("decline", 403), ("quota", 413),
+                                   ("truncated", 400), ("flush-error", 0), ("switch-error", 101)] {
+                schedules += upload_case(stream, chunked, mode, status)?;
+            }
+        }
+        schedules += upload_case(stream, true, "empty-chunks", 101)?;
+        for mode in ["case", "last-request", "close", "method-only", "body-only", "zero"] {
+            schedules += upload_case(stream, false, mode, 500)?;
+        }
+    }
+    schedules += upload_case(true, false, "partial", 500)?;
+    schedules += upload_case(true, false, "last-data", 101)?;
+    schedules += upload_case(true, true, "last-data", 500)?;
+    println!("{schedules} upload Upgrade read schedules passed");
+    Ok(())
 }
