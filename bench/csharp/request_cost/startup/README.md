@@ -1,6 +1,6 @@
 # Does the buffered slowdown repeat in isolation?
 
-The [fixed-read change](../buffered_clock) removed one clock sample in a streaming method. Buffered requests never call it, yet their CPU cost rose in seven of eight groups when we included every trial. All four handlers shared one process. Did the buffered workload slow down on its own?
+The [fixed-read change](../buffered_clock) removed one clock sample in a streaming method. Buffered requests never call it, yet their CPU cost rose in seven of eight groups when we included every trial. The buffered handler and three streaming read sizes shared one process. Did the buffered workload slow down on its own?
 
 **We could not reproduce a consistent buffered CPU increase.** In isolation the median change switched sign. In mixed runs a slowdown larger than both repeat gaps appeared in two of eight groups at most. The [threshold](https://github.com/davidfowl/http11/issues/34#issuecomment-8054108914) was six. These results leave room for smaller effects.
 

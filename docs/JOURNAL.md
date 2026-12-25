@@ -2221,3 +2221,11 @@ A supervisor kept the listener open. We deliberately accepted a queued GET and d
 In [TLA+](../tla/README.md#who-serves-the-queued-request-during-a-restart), a reset counts as a terminal outcome. Remove just `PreserveQueue` and the faulty model passes the remaining checks in 136 distinct states. We now check the [original connection](../spec/ACTIVATION.md) and distinguish losing a first reply from losing a request on a reused socket.
 
 The [version swaps](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) ran twenty times each on C# and Blood with a listener backport on the old build. All 40 queued GETs reached the expected replacements. All 1,019 ordinary connections got a first response. Yet 955 attempts on reused connections went unanswered. In one swap the first ordinary reply arrived 1,449.6 ms after the old process exited. A supervisor can preserve the queue while a client still runs out of time.
+
+## 194 · How warm is a warmed-up server?
+
+We removed a clock check on a streaming path. The [earlier comparison](../bench/csharp/request_cost/buffered_clock) also saw more buffered CPU in seven of eight groups when counting every trial. The buffered handler never enters that branch.
+
+We [ran the buffered workload alone](../bench/csharp/request_cost/startup) and then interleaved it with 256-byte streaming reads. In isolation the candidate used 4.32 µs more CPU per request early and 2.32 µs less late. In each window only one of eight groups slowed down by more than both repeat gaps. We had set the threshold at six.
+
+Even in trials 21–32 the runtime reported over 3,000 method compilations per revision across the isolated buffered intervals. A fixed warmup count tells us how much work we did. It cannot tell us when compilation stopped. The slowdown did not repeat consistently and its cause remains unknown.
