@@ -1,0 +1,123 @@
+"""Malformed lengths, chunk sizes and leading empty lines on the public servers.
+
+Each case came from a published CVE in another server. All three servers must
+give the same answer, send one reply and never repeat request bytes in an
+error. See evidence/cves and spec/FRAMING.md."""
+import socket
+import sys
+import time
+
+from tests.interop import server
+from tests.library.consumers import EXAMPLES
+
+MARK = b"MARK-7f3a"
+GET = b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+BODY = b"01234"
+
+
+def post(fields, body=b""):
+    return b"POST /echo HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + fields + b"\r\n" + body
+
+
+def chunked(size_line, rest=b"01234\r\n0\r\n\r\n"):
+    return post(b"Transfer-Encoding: chunked\r\n", size_line + b"\r\n" + rest)
+
+
+# (what, CVE that prompted it, request bytes, status, echoed body or None)
+CASES = [
+    # A space inside the number once made "1 0" count as 10 (CVE-2018-7159).
+    ("space inside Content-Length", "CVE-2018-7159", post(b"Content-Length: 1 0\r\n", b"0123456789"), 400, None),
+    ("tab inside Content-Length", "CVE-2018-7159", post(b"Content-Length: 1\t0\r\n", b"0123456789"), 400, None),
+    ("signed Content-Length", "CVE-2018-7159", post(b"Content-Length: +5\r\n", BODY), 400, None),
+    ("hexadecimal Content-Length", "CVE-2018-7159", post(b"Content-Length: 0x5\r\n", BODY), 400, None),
+    ("two different lengths in one field", "CVE-2018-7159", post(b"Content-Length: 5, 6\r\n", BODY), 400, None),
+    # RFC 9110 §8.6 lets a recipient accept a list of identical lengths.
+    ("the same length twice in one field", "RFC 9110 §8.6", post(b"Content-Length: 5,5\r\n", BODY), 200, BODY),
+    # Optional white space around a value is not part of it (CVE-2019-15606).
+    ("space after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5 \r\n", BODY), 200, BODY),
+    ("tab after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5\t\r\n", BODY), 200, BODY),
+    ("space after chunked", "CVE-2019-15606", post(b"Transfer-Encoding: chunked \r\n", b"5\r\n01234\r\n0\r\n\r\n"), 200, BODY),
+    ("vertical tab after chunked", "CVE-2019-15606", post(b"Transfer-Encoding: chunked\x0b\r\n", b"5\r\n01234\r\n0\r\n\r\n"), 400, None),
+    ("space before the colon", "CVE-2019-15606", post(b"Content-Length : 5\r\n", BODY), 400, None),
+    ("chunked with a length", "CVE-2019-15606", post(b"Transfer-Encoding: chunked\r\nContent-Length: 5\r\n", b"5\r\n01234\r\n0\r\n\r\n"), 400, None),
+    # A chunk size too large to count must not wrap to a small one
+    # (CVE-2013-2028, CVE-2015-3183, CVE-2002-0392).
+    ("chunk size of 17 hex digits", "CVE-2013-2028", chunked(b"F" * 17, b"abc"), 413, None),
+    ("chunk size of 2^63 - 1", "CVE-2013-2028", chunked(b"7FFFFFFFFFFFFFFF", b"abc"), 413, None),
+    ("chunk size that is 5 modulo 2^32", "CVE-2015-3183", chunked(b"100000005"), 413, None),
+    ("chunk size with 40 leading zeros", "CVE-2015-3183", chunked(b"0" * 40 + b"5"), 200, BODY),
+    ("space after the chunk size", "CVE-2015-3183", chunked(b"5 "), 400, None),
+    ("negative chunk size", "CVE-2002-0392", chunked(b"-5"), 400, None),
+    # RFC 9112 §2.2 says a server SHOULD ignore at least one empty line before
+    # a request line. We refuse them. Skipping them without a bound was
+    # CVE-2003-0132. See spec/FRAMING.md for the cost.
+    ("one empty line before the request", "CVE-2003-0132", b"\r\n" + GET, 400, None),
+    ("two empty lines before the request", "CVE-2003-0132", b"\r\n\r\n" + GET, 400, None),
+    ("100,000 empty lines before the request", "CVE-2003-0132", b"\r\n" * 100000 + GET, 400, None),
+    ("a bare LF before the request", "CVE-2003-0132", b"\n" + GET, 400, None),
+    # An error reply must not repeat what the client sent
+    # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).
+    ("control byte in the target", "CVE-2007-6203", b"GET /<" + MARK + b">\x01 HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
+    ("space in a field name", "CVE-2012-0053", b"GET / HTTP/1.1\r\nHost: x\r\nBad " + MARK + b": 1\r\n\r\n", 400, None),
+    ("target longer than a line", "CVE-2012-0053", b"GET /" + MARK + b"a" * 9000 + b" HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
+    ("field longer than a line", "CVE-2012-0053", b"GET / HTTP/1.1\r\nHost: x\r\nCookie: " + MARK + b"a" * 9000 + b"\r\n\r\n", 400, None),
+    ("Expect value that is not a token", "CVE-2006-3918", b"GET / HTTP/1.1\r\nHost: x\r\nExpect: <" + MARK + b">\r\n\r\n", 400, None),
+    ("Expect value we do not support", "CVE-2006-3918", b"GET / HTTP/1.1\r\nHost: x\r\nExpect: " + MARK + b"\r\n\r\n", 417, None),
+    ("bad version", "CVE-2007-6203", b"GET / HTTP/9.9" + MARK + b"\r\nHost: x\r\n\r\n", 400, None),
+]
+
+
+def exchange(port, data):
+    """Everything the server sends until it closes."""
+    with socket.create_connection(("127.0.0.1", port), 5) as peer:
+        peer.settimeout(5)
+        try:
+            peer.sendall(data)
+        except OSError:
+            pass  # The server may refuse and close before a long request is sent.
+        received = b""
+        try:
+            while chunk := peer.recv(65536):
+                received += chunk
+        except ConnectionResetError:
+            pass
+        return received
+
+
+def check_case(name, port, what, data, status, body):
+    start = time.monotonic()
+    where = f"{name}, {what}"
+    try:
+        reply = exchange(port, data)
+    except socket.timeout:
+        raise AssertionError(f"{where}: no reply and no close in 5 s") from None
+    took = time.monotonic() - start
+    assert took < 3, f"{where}: took {took:.1f} s"
+    assert reply.count(b"HTTP/1.1 ") == 1, f"{where}: {reply.count(b'HTTP/1.1 ')} replies"
+    head, _, content = reply.partition(b"\r\n\r\n")
+    got = int(head.split(b" ", 2)[1])
+    assert got == status, f"{where}: status {got}, expected {status}"
+    if body is None:
+        assert content == b"", f"{where}: the error reply has a body of {len(content)} bytes"
+        assert MARK not in reply, f"{where}: the error reply repeats request bytes"
+        assert b"connection: close" in head.lower(), f"{where}: the error reply does not announce the close"
+    else:
+        assert content == body, f"{where}: body {content!r}"
+
+
+def check(name):
+    command, port = EXAMPLES[name]
+    with server(command + [str(port)], port):
+        for what, _, data, status, body in CASES:
+            check_case(name, port, what, data, status, body)
+        reply = exchange(port, GET)
+        assert reply.startswith(b"HTTP/1.1 200"), f"{name}: no reply after the malformed requests"
+    refused = sum(body is None for *_, body in CASES)
+    print(name, f"{refused} malformed requests refused with an empty reply, {len(CASES) - refused} accepted, then served a GET", flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("run without -O")
+    for name in sys.argv[1:] or EXAMPLES:
+        check(name)

@@ -4,6 +4,8 @@ Part of [#72](https://github.com/davidfowl/http11/issues/72) and [#7](https://gi
 
 The list has **40 records**: 12 for Go, 19 for Node.js and 9 for llhttp. **37 apply** to a server like ours, fully or partly, and 3 do not. 11 are already among the 24. **5 have no test yet**, and four issues cover them: [#90](https://github.com/davidfowl/http11/issues/90), [#91](https://github.com/davidfowl/http11/issues/91), [#92](https://github.com/davidfowl/http11/issues/92) and [#93](https://github.com/davidfowl/http11/issues/93).
 
+**Since this screen:** [framing_edges.py](../../tests/library/framing_edges.py) now covers CVE-2018-7159 and CVE-2019-15606 on all three public servers, and [four altered C# servers](../check-framing-edges.py) fail it. That closes [#91](https://github.com/davidfowl/http11/issues/91) and [#92](https://github.com/davidfowl/http11/issues/92). The rows below still say `none yet` as they did when written.
+
 ## What was checked and what was not
 
 - Our servers have no proxying, no HTTP/2 and no TLS. Records about those are left out.
