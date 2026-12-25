@@ -2421,3 +2421,11 @@ In the [job monitor](../examples/apps/README.md#watch-an-upload-while-it-is-stil
 For the [task board](../examples/apps/README.md#save-a-draft-without-overwriting-another-editor), checking a tag and updating the task are one operation. [Lean](../examples/apps/TaskBoard.lean) showed how doing the checks separately can accept two writes. The three handlers read the request outside the lock, then compare and store together. A temporary C# build that skipped the comparison returned two successes. The test caught it. The model assumes atomicity and fresh versions. It cannot establish that the language runtimes implement the locks correctly.
 
 All three native hosts passed the same workflows. The [resource samples](../examples/apps/README.md#what-does-repeating-the-upload-cost) also explain why run length matters. C# resident memory kept rising over 200 jobs. In a longer run the readings at 500 and 2,000 were within 80 KiB. We did not measure live managed objects.
+
+## 218 · The spare worker that cost nine percent
+
+Rattle needed a way to notice a client when every worker is busy. Our first version gave the accepting to one thread. The [idle test](../tests/library/idle_slots.py) passed at once. Throughput fell 15% with eight clients that reconnect every 100 requests.
+
+We blamed the idle marks, then the second descriptor, then a short sleep. Builds without each one were just as slow. A build with [no extra worker](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) matched the old speed. A worker that waits in `accept` takes the next client on a cold thread, and that was the whole cost. The extra worker now stays out of `accept` until the listener is full and a connection has been idle for 100 ms. In 16 paired runs the median was 2.5% lower, inside the spread.
+
+Our load tool had also been sending a request after `Connection: close`. It counted the failure as a server error on old and new builds alike. The tool was wrong and Rattle was right.

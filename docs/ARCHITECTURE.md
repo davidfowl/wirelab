@@ -1,0 +1,137 @@
+# How each server is built
+
+Three servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
+
+**Keep this page current.** If a change alters a threading model, a parser limit or a step in the connection's life, update this page in the same change. [CONTRIBUTING.md](../CONTRIBUTING.md#merge-without-a-pull-request) lists it with the other shared files.
+
+## What all three share
+
+### The life of a connection
+
+```mermaid
+stateDiagram-v2
+    [*] --> Accepted
+    Accepted --> Idle: slot taken
+    Idle --> Head: first byte arrives
+    Idle --> Closing: listener full, client waiting, idle 100 ms
+    Idle --> Closing: client closes or 10 s pass
+    Head --> Rejected: bad syntax, too large, or 10 s pass
+    Head --> Body: head valid
+    Body --> Rejected: bad framing or 30 s pass
+    Body --> Handler: body complete, or handler reads it
+    Handler --> Writing
+    Writing --> Idle: keep-alive, fewer than 100 requests
+    Writing --> Closing: close requested, error, or request 100
+    Handler --> Switched: Upgrade or CONNECT accepted
+    Rejected --> Closing: error reply sent
+    Closing --> [*]: send FIN, discard late input up to 100 ms
+    Switched --> [*]: new owner finishes
+```
+
+Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client. Once the first byte of a request arrives, the connection keeps its slot until a deadline.
+
+### Parsing
+
+| Rule | Value | Why |
+|---|---|---|
+| Line endings | CRLF only | Servers that disagree about a bare LF can be made to disagree about where a request ends |
+| Request line or field line | 8 KiB | Bounded before any allocation |
+| Whole head, and whole trailer section | 64 KiB, 100 fields | Same |
+| Body | 16 MiB per request, and a shared budget across connections | One client cannot take all memory |
+| Chunk framing | Counted separately from the payload | A small body cannot carry megabytes of framing |
+| `Transfer-Encoding` with `Content-Length`, repeated or unknown codings | Rejected, connection closed | These are the request smuggling inputs |
+
+The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the same table into C#, Blood and Rattle. The three servers cannot drift apart on those decisions without a check failing.
+
+What the proofs do **not** cover: the loops that read bytes and call those tables, the clock, and the operating system. [READINESS.md](READINESS.md) lists these gaps.
+
+## C# on .NET 11
+
+```mermaid
+flowchart LR
+    L[Listening socket] --> S1[Slot task 1]
+    L --> S2[Slot task 2]
+    L --> SN[Slot task N]
+    W[Watcher task] -. closes longest idle .-> S2
+    S1 --> H[Handler, async]
+    P[.NET thread pool] --- S1
+    P --- S2
+    P --- SN
+```
+
+- **Threads.** No thread per connection. `MaxConnections` slot tasks (128 by default, up to 16,384) each accept one connection, serve it, and accept again. They run on the .NET thread pool and wait without holding a thread. [Server.cs](../src/csharp/Server.cs)
+- **Parsing.** One rented 8 KiB buffer per connection, cleared when returned. Field names and values are copied out, so nothing a handler holds points into that buffer. [Wire.cs](../src/csharp/Wire.cs)
+- **Connection life.** Every wait takes a cancellation token, so a deadline or a stop ends it. One [watcher task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full and closes the longest idle connections for a waiting client.
+- **Handlers** are asynchronous and can stream requests and responses, send Early Hints, and take over the connection after an Upgrade.
+
+## Blood
+
+```mermaid
+flowchart LR
+    L[Listening socket] --> W1[Worker task 1]
+    L --> W2[Worker task 2]
+    L --> WN[Worker task N]
+    W1 --> P1[Poller for its connection]
+    W2 --> P2[Poller for its connection]
+    W1 --> H[Handler]
+    W2 -. checks listener when full .-> L
+```
+
+- **Threads.** `workers` scoped tasks (8 by default, up to 1,024) share the listener. Each owns one connection at a time. [shutdown.blood](../src/blood/shutdown.blood)
+- **Parsing.** The compiler tracks which functions may touch the network or the clock. Tests replace the network with a scripted one, so parser tests need no socket. [head.blood](../src/blood/head.blood)
+- **Connection life.** Each worker waits on a poller for its own connection. When the listener is full, an idle worker checks every 100 ms whether a client is queued and [decides for its own connection](../src/blood/idle.blood). A [TLA+ model](../tla/IdleSlots.tla) checks that workers deciding separately close one connection per waiting client.
+- **Handlers** run on the worker. Streaming responses use callbacks.
+
+## Native Rattle
+
+```mermaid
+flowchart LR
+    L[Listening socket] --> T1[Worker thread 1]
+    L --> T2[Worker thread 2]
+    L --> TN[Worker thread N]
+    L -. only when full .-> X[Extra worker thread]
+    X -. closes longest idle .-> T2
+    T1 --> H[Handler]
+```
+
+- **Threads.** One operating system thread per slot (8 by default, up to 1,024), plus one extra. Every read and write blocks its thread. [phase.rs](../src/rattle/src/phase.rs)
+- **Parsing.** Nine small components, such as line endings, framing and the coding chain, carry contracts that the Rattle compiler proves before it produces a binary. The rest is ordinary code that calls them. [message.rs](../src/rattle/src/message.rs)
+- **Connection life.** A worker that accepts a client while every slot is taken holds that client, closes the single longest-idle connection, and serves the client once the slot is free. The extra worker joins `accept` only while the listener is full and a connection has been idle for 100 ms. Each connection has a second descriptor so another thread can end its blocked read.
+- **Handlers** run on the worker thread and block it.
+
+## How does this compare with the servers we study?
+
+"Same" means we follow the same idea. "Behind" means the production server does more.
+
+| | Production servers | Ours | Verdict |
+|---|---|---|---|
+| Threads | nginx runs an event loop per worker process. Kestrel is asynchronous. Go starts [a goroutine per connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803). | C# is asynchronous. Blood uses a task per connection. Rattle uses a thread per connection. | C# and Blood: same idea, far less tested. Rattle: **behind**. A thread per connection is the oldest model and holds the fewest connections. |
+| Connections at once | Tens of thousands is normal for nginx, Kestrel and Go. | C# 16,384. Blood and Rattle 1,024. | **Behind** for Blood and Rattle. |
+| Head limits | Kestrel: [8 KiB line, 32 KiB head, 100 fields](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L23-L33). nginx: [four 8 KiB buffers](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3630-L3634). Go: [1 MiB](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1022). | 8 KiB line, 64 KiB head, 100 fields. | Same. |
+| Line endings and ambiguous framing | Each has accepted a bare LF or a conflicting length at some point, and several CVEs came from that. | Rejected in all three, from one proved table. | **Stricter.** The cost is that a sloppy but harmless client is refused. |
+| Idle clients on a full listener | nginx [closes the longest idle](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1427), an eighth at a time. | Same idea in all three, and only once the listener is completely full. | Same. |
+| Deadlines | Each has a head timeout. Three Node.js CVEs came from a timeout that progress could renew. | One deadline per phase that progress cannot renew, with the arithmetic proved. | Same as the fixed versions. |
+| Clients that stall mid-request | Apache has a minimum data rate. | They hold a slot until the deadline. | **Behind**, [#77](https://github.com/davidfowl/http11/issues/77). |
+| HTTPS, HTTP/2, compression, access logs | Built in. | None. | **Behind.** Out of scope so far. |
+| Years of real traffic | Decades. | None. | **Behind**, and no test replaces it. |
+
+We read the cited code at the pinned commits. We did not run those projects' tests for these rows. The statements about nginx's event loop and Kestrel's asynchronous design come from their documentation, not from code we read here.
+
+## Are ours more secure or faster?
+
+**Not shown, and we should not say so yet.**
+
+What we can say about security:
+
+- The parser is stricter than the servers above on the inputs behind request smuggling. That removes a class of bug by refusing the input. It is a design choice, not a measurement.
+- The framing and reuse decisions are the same proved table in all three servers. No production server we read has that.
+- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. None has a proof from the wire to the handler. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/http11/issues/70) to [#74](https://github.com/davidfowl/http11/issues/74) widen it and run each test on every server.
+- Small code helps. Each server is a few thousand lines with no HTTP dependency. It also means features that production servers harden for us, such as TLS, are missing.
+
+What we can say about speed:
+
+- In [matched runs](../bench/paired/reader), C# used less CPU than Kestrel in 24 of 24 pairs for small replies, and allocated about three times as many bytes. Kestrel does much more per request.
+- All other numbers are short loopback runs on one shared machine. None is beside nginx or Kestrel under the same sustained load. [#9](https://github.com/davidfowl/http11/issues/9) does that after the implementation work.
+- Rattle's thread per connection will lose to an event loop at high connection counts. We expect that and have not measured it.
+
+The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/http11/issues/1) exists to answer.

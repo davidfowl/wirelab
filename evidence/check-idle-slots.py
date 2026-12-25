@@ -1,6 +1,7 @@
-"""Check that the idle slot test rejects altered C# and Blood listeners.
+"""Check that the idle slot test rejects altered C#, Blood and Rattle listeners.
 
-Each altered build must fail with the message its change should cause."""
+Each altered build must fail with the message its change should cause.
+Rattle is built with rustc here, so these runs carry no native verdict."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ from tests.library import idle_slots
 from tests.library.consumers import EXAMPLES
 
 CSHARP, WIRE, BLOOD = "src/csharp/IdleSlots.cs", "src/csharp/Wire.cs", "src/blood/idle.blood"
+RATTLE = "src/rattle/src/phase.rs"
 WAITED, EARLY = "a new client waited", "closed while nobody waited"
 NEWEST = "the connection idle for the shortest time was closed"
 # Hold a connection that is being given up for 150 ms, longer than one check
@@ -40,15 +42,29 @@ CHANGES = {
         "never close the poller": (BLOOD, "    defer { let _ = try std.sys.Poll.close(mut poll) }\n    let previous = slot.idle",
             "    let previous = slot.idle", "after new connections"),
     },
+    # A worker holds a client before it closes anything, so Rattle has no
+    # way to close a connection for nobody.
+    "rattle": {
+        "retire after 10 ms": (RATTLE, "IDLE_MILLIS: u64 = 100;", "IDLE_MILLIS: u64 = 10;", "idle connection retired early"),
+        "never close an idle connection": (RATTLE, "        if choose() {\n            if let Some(peer) = &peers[index]", "        if choose() && false {\n            if let Some(peer) = &peers[index]", WAITED),
+        "close the shortest idle first": (RATTLE, "since < least", "since > least", NEWEST),
+        "treat a partial request as idle": (RATTLE, "        slot.resume();\n", "", None),
+    },
 }
 
 
 def run(root, name):
     """Build the example in root and return the test's complaint, if any."""
-    build = {"csharp": ["dotnet", "build", "-c", "Release", "--disable-build-servers"], "blood": ["blood", "build", "-o", "hello"]}
-    done = subprocess.run(build[name], cwd=root / f"examples/{name}", text=True, capture_output=True, timeout=300)
-    if done.returncode:
-        raise RuntimeError(done.stdout + done.stderr)
+    rustc = ["rustc", "--edition=2024", "-A", "dead_code", "-O"]
+    build = {"csharp": [["dotnet", "build", "-c", "Release", "--disable-build-servers"]], "blood": [["blood", "build", "-o", "hello"]],
+             "rattle": [["mkdir", "bazel-bin"],
+                        [*rustc, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"],
+                        [*rustc, "--extern", "http11=libhttp11.rlib", "examples/hello.rs", "-o", "bazel-bin/hello"]]}
+    for step in build[name]:
+        folder = root / ("src/rattle" if name == "rattle" else f"examples/{name}")
+        done = subprocess.run(step, cwd=folder, text=True, capture_output=True, timeout=300)
+        if done.returncode:
+            raise RuntimeError(done.stdout + done.stderr)
     command, port = EXAMPLES[name]
     moved = [str(root / part) if "/" in part else part for part in command]
     assert Path(moved[-1]).is_file() and moved != command, "the altered build would not be tested"
@@ -65,7 +81,7 @@ for name in sys.argv[1:] or CHANGES:
     for change, edit in {"nothing": None, **CHANGES[name]}.items():
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / "http11"
-            for part in (f"src/{name}", f"examples/{name}"):
+            for part in ([f"src/{name}/src", f"src/{name}/examples"] if name == "rattle" else [f"src/{name}", f"examples/{name}"]):
                 shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("bin", "obj", ".blood"))
             for part in ROOT.glob("Directory.*"):
                 shutil.copy(part, copy)

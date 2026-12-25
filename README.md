@@ -68,7 +68,7 @@ python conformance/suite.py conformance/project.json --require client \
 
 Run one example, then try `curl --http1.1 http://127.0.0.1:8080/`. Each handler receives a buffered request and returns or fills a response. The library owns framing and connection reuse.
 
-[Example guide](examples) · [Stateful PUT and GET handlers](comparison/boundary#what-we-observed) · [Rust compatibility build](src/rattle/examples) · [Consumer tests](tests/library)
+[How each server is built](docs/ARCHITECTURE.md) · [Example guide](examples) · [Stateful PUT and GET handlers](comparison/boundary#what-we-observed) · [Rust compatibility build](src/rattle/examples) · [Consumer tests](tests/library)
 
 ## Send a request
 
