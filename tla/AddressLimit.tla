@@ -26,6 +26,7 @@ Decide(p) ==
     LET k == Key[p]
         allow == CASE Fault = "stale" -> seen[p]
                    [] Fault = "global" -> charged["A"] + charged["B"] < Limit
+                   [] Fault = "denyA" -> k # "A"
                    [] OTHER -> charged[k] < Limit
     IN /\ phase[p] = "pending"
        /\ phase' = [phase EXCEPT ![p] = IF allow THEN "live" ELSE "refused"]
@@ -54,6 +55,10 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Work)
 Live(k) == {p \in Peers : Key[p] = k /\ phase[p] \in {"live", "draining"}}
 Bound == \A k \in Keys : Cardinality(Live(k)) <= Limit
 Accounting == \A k \in Keys : charged[k] = Cardinality(Live(k))
-Independent == phase[4] # "refused"
+\* Every refusal must be justified at the decision, even for a key
+\* that saw an earlier refusal. A check of peer 4 alone misses denyA.
+Eligible == [][\A p \in Peers :
+    (phase[p] = "pending" /\ phase'[p] = "refused") =>
+        Cardinality(Live(Key[p])) >= Limit]_vars
 Completion == <>Done
 ======================================================================

@@ -161,6 +161,66 @@ static class ListenerSchedules
         counts.Accepted += server.Accepts;
     }
 
+    // Reproduce the competing-key trace from AddressLimit.tla. The first
+    // peer has not sent a head and the last peer belongs to another /64.
+    static void Addresses()
+    {
+        var clock = new ManualClock { HoldTimers = false };
+        var context = new ScheduleContext();
+        var random = new Random(112);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var options = new ServerOptions
+        {
+            MaxConnections = 4, MaxConnectionsPerAddress = 1, TimeProvider = clock
+        };
+        int calls = 0;
+        ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+        {
+            calls++;
+            return ValueTask.FromResult(HttpResponse.Text("ok"));
+        }
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        ScriptedSocket Connect(string address, bool refuse = false)
+        {
+            ScriptedSocket peer = null!;
+            Step(() => peer = listener.Connect(address));
+            if (refuse)
+            {
+                if (peer.Disposals != 1 || peer.ReadAttempts != 0 ||
+                    !peer.Stream.Written.AsSpan().StartsWith("HTTP/1.1 503 "u8))
+                    throw new InvalidDataException($"expected refusal before reading {address}");
+            }
+            else if (peer.Disposals != 0 || peer.ReadAttempts == 0)
+                throw new InvalidDataException($"unexpected refusal of {address}");
+            return peer;
+        }
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options, Handle, stop.Token));
+        var a = Connect("2001:db8:1:2::1");
+        Connect("2001:db8:1:2:ffff::2", refuse: true);
+        var b = Connect("2001:db8:1:3::1");
+        var v4 = Connect("192.0.2.1");
+        Connect("::ffff:192.0.2.1", refuse: true);
+        Step(() => a.Stream.Feed("GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8));
+        if (a.Fin != 1 || a.Disposals != 0) throw new InvalidDataException("missing drain window");
+        Connect("2001:db8:1:2::3", refuse: true);
+        Step(a.Stream.End);
+        var replacement = Connect("2001:db8:1:2::3");
+        Step(() => { replacement.Stream.End(); v4.Stream.End(); b.Stream.End(); });
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained ||
+            a.Disposals != 1 || replacement.Disposals != 1 || calls != 1)
+            throw new InvalidDataException("address ownership survived shutdown");
+    }
+
     static int Main(string[] args)
     {
         var totals = new Coverage();
@@ -168,6 +228,7 @@ static class ListenerSchedules
         try
         {
             for (int seed = 0; seed < count; seed++) Run(seed, totals);
+            Addresses();
             if (count >= 100 && (totals.Retired != count || totals.Drained == 0 || totals.Forced == 0 ||
                 totals.Retried == 0 || totals.Reused == 0 || totals.Borrowed == count))
                 throw new InvalidDataException("incomplete listener coverage");

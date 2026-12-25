@@ -540,9 +540,9 @@ def model(work, jar):
     check_model(work, jar, "ClientEOF", {"swallow": None}, omit="Published")
     check_model(work, jar, "ClientEOF", {"report": None}, omit="Reported")
     check_model(work, jar, "Admission", {"race": "Bound", "early": "Accounting", "leak": "Accounting"})
-    check_model(work, jar, "AddressLimit", {"stale": "Bound", "global": "Independent",
+    check_model(work, jar, "AddressLimit", {"stale": "Bound", "global": "Eligible", "denyA": "Eligible",
                                            "leak": "Accounting", "early": "Accounting"})
-    check_model(work, jar, "AddressLimit", {"global": None}, omit="Independent")
+    check_model(work, jar, "AddressLimit", {"global": None, "denyA": None}, omit="Eligible")
 
     check_model(work, jar, "Duplex", {"serial": "deadlock", "late": "deadlock",
                                       "hint": "NoHintStop", "partial": "Complete"})
@@ -642,7 +642,7 @@ def check_model(work, jar, name, faults, omit=None):
                                  "tlc2.TLC", "-workers", "1", "-seed", "1", name],
                                 cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"
-        if prop in ("Deadline", "Announce", "NoFlush"):
+        if prop in ("Deadline", "Announce", "NoFlush", "Eligible"):
             expected = f"Action property {prop} is violated"
         if name == "Activation" and prop == "PreserveQueue":
             # Check that the control exercises a queued peer while the old POST

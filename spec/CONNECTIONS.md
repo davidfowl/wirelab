@@ -29,9 +29,42 @@ The last GET matters. Closing A to make room for B would look like progress if t
 A slot covers a connection from acceptance through teardown, including idle reads. The TCP listen backlog can hold pending connections outside this count. A successful handshake alone says nothing about HTTP progress.
 
 * **Bound.** Never serve more than the configured number of simultaneous connections.
-* **Progress.** For one waiting client with a complete valid request that fits the available body budget, if a slot is available or becomes available, the listener must eventually accept, dispatch and finish the response without requiring another client's release. Assume a functioning transport, runnable workers that receive CPU time, a terminating handler and a client that reads. No other clients compete for the free slot in this scenario.
-* **At capacity.** A new request waits while every slot is serving one. If a connection is only waiting for its next request, all three listeners [close it](#what-if-idle-clients-hold-every-slot) and give the slot to the new client. In the older capacity test one occupied slot is released and the queued request must finish while the remaining clients stay connected.
+* **Progress.** For one waiting client eligible under the address policy with a complete valid request that fits the available body budget, if a slot is available or becomes available, the listener must eventually accept, dispatch and finish the response without requiring another client's release. Assume a functioning transport, runnable workers that receive CPU time, a terminating handler and a client that reads. No other clients compete for the free slot in this scenario.
+* **At capacity.** A new request can wait while every slot is serving one. The address policy starts at accept, after any time in the listen backlog. If a connection is only waiting for its next request, all three listeners [close it](#what-if-idle-clients-hold-every-slot) and give the slot to the new client. In the older capacity test one occupied slot is released and the queued request must finish while the remaining clients stay connected.
 * **Application state.** One connection owns its parser and buffers. Distinct connections may enter the handler concurrently. In the comparison store, once a PUT succeeds, a later GET on another connection must see the new bytes in the absence of intervening writes. The application owns synchronization. No store lock spans socket I/O.
+
+## Can one address take all the slots?
+
+Suppose a listener has eight slots and an address limit of two. A has a keep-alive connection and an upload in progress. B has no connection yet.
+
+```mermaid
+sequenceDiagram
+    participant A as Address A
+    participant L as Listener
+    participant B as Address B
+    A->>L: First GET, keep socket open
+    L-->>A: 200
+    A->>L: Second connection, begin upload
+    L-->>A: 100 Continue
+    A->>L: Third TCP connection, no HTTP bytes
+    L-->>A: 503 and close third socket
+    B->>L: GET on new connection
+    L-->>B: 200
+    A->>L: Finish upload on second socket
+    L-->>A: 200
+```
+
+A single global limit of two would keep the bound and refuse B. Counting only active requests would let A keep opening idle connections. Both choices miss a requirement.
+
+**Local policy.** [RFC 9112 §9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.4) leaves the number of simultaneous connections to deployments. Set `MaxConnectionsPerAddress` in [C#](../src/csharp/ServerOptions.cs) or `max_connections_per_address` in [Blood](../src/blood/README.md) and [Rattle](../src/rattle/README.md). Zero disables the limit. In Blood use the address-aware listener with a host peer lookup. Each hello example takes `PORT [LIMIT]`.
+
+1. Count per listener, using the TCP peer alone. Ignore the port and HTTP fields. Fold IPv4-mapped IPv6 into the matching IPv4 key. Group other IPv6 addresses by the high 64 bits. Keep address families distinct.
+2. When a listener accepts a socket with a known key, claim one place atomically if its current count is below the enabled limit. Never wait for an HTTP byte before deciding. For a socket over the limit, attempt one nonblocking [503](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4) with `Connection: close` and zero content length, then dispose of it. An unread request or a write failure can mean the peer sees a reset or only part of that reply. No handler runs.
+3. Hold the place from admission through teardown, including the first head, all requests, time between requests and the final drain. Release once even on error. A request on the same socket needs no second place. No other key loses its allowance.
+
+**Deployment boundary.** Choose a positive limit below the global slot count if other addresses need room. A shared proxy or NAT can make many users look like one peer. Leave the default off behind a proxy and enforce a client limit where the actual peer is visible. Separate listeners and overlapping generations have separate counts. Caller-supplied connections require admission at their host. A full listen queue, many distinct keys and unfair scheduling can still delay a new client. In C# and Blood a queued connection can trigger ordinary idle retirement before the listener knows its address. Rattle's extra accept worker checks the address before asking for an idle slot.
+
+**Comparison.** nginx [registers its check in preaccess](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L766-L772). It [counts by a configured key in a shared zone](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L196-L290) and [defaults to 503](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L564-L570). We match that status. Our earlier check includes connections waiting for their first header. nginx can share accounting across processes and configure keys by deployment.
 
 ## What do production servers bound by default?
 
