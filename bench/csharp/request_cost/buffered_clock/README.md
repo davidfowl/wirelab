@@ -24,7 +24,9 @@ The threshold chosen before timing required a majority above both repeat gaps in
 
 These are medians of paired changes over the final 12 trials. The buffered control rose in four of eight groups in each mode. The 8 KiB differences were smaller than typical variation. With 1 KiB versus 8 KiB the secondary comparison saved 32.835 and 53.798 ns per additional read.
 
-**Warmup matters.** The selected window still recorded compilation activity in 11 of 32 default processes and zero with tiering off. Including [all 6,144 intervals](samples.csv) lowered the primary savings to 21.948 and 64.147 ns per additional read. Under default tiering the full-run buffered control used more CPU in seven groups, with a median increase of 3.751 µs/request. Only two increases exceeded both repeat gaps. At 8 KiB the full run showed seven increases too, only one above both gaps. The observed savings apply to the selected window and workload. We cannot assume they persist across runtimes or startup conditions.
+**Warmup matters.** The selected window still recorded compilation activity in 11 of 32 default processes and zero with tiering off. Including [all 6,144 intervals](samples.csv) lowered the primary savings to 21.948 and 64.147 ns per additional read. Under default tiering the full-run buffered control used more CPU in seven groups, with a median increase of 3.751 µs/request. Only two increases exceeded both repeat gaps. At 8 KiB the full run showed seven increases too, only one above both gaps. [#34](https://github.com/davidfowl/http11/issues/34) tracks the startup question. The observed savings apply to the selected window and workload. We cannot assume they persist across runtimes or startup conditions.
+
+Both pinned builds predate the shared request-body budget in [#28](https://github.com/davidfowl/http11/issues/28). The [separate lifetime measurement](https://github.com/davidfowl/http11/issues/36) after integration used two requests per connection. Do not carry the allocation numbers above over to that build.
 
 ## What changed inside a request?
 
