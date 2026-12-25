@@ -9,6 +9,7 @@ if (!BitConverter.IsLittleEndian) throw new PlatformNotSupportedException();
 var assembly = Assembly.LoadFile(Path.GetFullPath(args.Single()));
 var wire = assembly.GetType("Wire", true)!;
 var buffer = assembly.GetType("Wire+ResponseBuffer", true)!;
+var rejection = assembly.GetType("Wire+Rejection", true)!;
 var module = wire.Module;
 const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic |
                              BindingFlags.Public | BindingFlags.DeclaredOnly;
@@ -34,14 +35,14 @@ void Field(Type owner, string name, Type type, string label)
     Emit(label, BitConverter.GetBytes(field.MetadataToken));
 }
 
-byte[] Code(MethodInfo method, params Type[] locals)
+byte[] Code(MethodBase method, params Type[] locals)
 {
     var body = method.GetMethodBody()!;
     if (body.ExceptionHandlingClauses.Count != 0 ||
         !body.LocalVariables.Select(v => v.LocalType).SequenceEqual(locals))
         throw new InvalidDataException(method.Name);
     var bytes = body.GetILAsByteArray()!;
-    Emit(method.Name + "Code", bytes);
+    Emit((method.IsConstructor ? "ctor" : method.Name) + "Code", bytes);
     return bytes;
 }
 
@@ -66,6 +67,12 @@ void Literal(byte[] bytes, int pc, string name)
     Emit(name + "Data", RuntimeHelpers.CreateSpan<byte>(field.FieldHandle).ToArray());
 }
 
+if (!rejection.IsSealed || rejection.BaseType != typeof(Exception) || rejection.Module != module)
+    throw new InvalidDataException("Unexpected Rejection");
+Field(rejection, "<status>P", typeof(int), "savedStatus");
+var constructor = Code(rejection.GetConstructor([typeof(int)])!);
+External(constructor, 8, "baseCtor", typeof(Exception).GetConstructor(Type.EmptyTypes)!);
+Code(Method(rejection, "get_Status", typeof(int)));
 Field(wire, "output", buffer, "output");
 Field(wire, "<transport>P", typeof(Stream), "transport");
 Field(wire, "<token>P", typeof(CancellationToken), "cancellation");
@@ -79,8 +86,9 @@ var written = Code(Method(buffer, "get_Written", typeof(ReadOnlyMemory<byte>)));
 var send = Code(Method(wire, "WriteBytes", typeof(ValueTask), typeof(ReadOnlyMemory<byte>)));
 Method(buffer, "Reset", typeof(void));
 Method(buffer, "Reserve", typeof(Span<byte>), typeof(int));
-Method(buffer, "get_Count", typeof(int));
-Method(buffer, "set_Count", typeof(void), typeof(int));
+Field(buffer, "<Count>k__BackingField", typeof(int), "used");
+Code(Method(buffer, "get_Count", typeof(int)));
+Code(Method(buffer, "set_Count", typeof(void), typeof(int)));
 
 Literal(error, 23, "fields");
 Literal(start, 1, "protocol");

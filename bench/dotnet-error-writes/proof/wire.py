@@ -28,14 +28,15 @@ def reply(reader, status, tail):
 
 
 def check(dll: Path, change: str):
-    if change not in ("baseline", "status", "close", "length"):
+    if change not in ("baseline", "status", "getter", "close", "length"):
         raise ValueError(change)
     fallback = b"401 " if change == "status" else b"400 "
+    refused = b"418 " if change == "getter" else b"417 "
     close = b"" if change == "close" else b"Connection: close\r\n"
     length = b"1" if change == "length" else b"0"
     fields = b"\r\n" + close + b"Content-Length: " + length + b"\r\n\r\n"
     with server(["dotnet", str(dll), "serve"], PORT):
-        for request, status in ((PARTIAL, fallback), (REFUSED, b"417 ")):
+        for request, status in ((PARTIAL, fallback), (REFUSED, refused)):
             for prior in (False, True):
                 with socket.create_connection(("127.0.0.1", PORT), timeout=5) as peer:
                     peer.sendall((COMPLETE if prior else b"") + request)
@@ -47,5 +48,5 @@ def check(dll: Path, change: str):
                         # Even the altered length advertises a byte it never sends.
                         if reader.read(1) != b"":
                             raise AssertionError("Unexpected bytes after final head")
-    print(f"{change}: fresh and pipelined {int(fallback)}/417, close={bool(close)}, "
+    print(f"{change}: fresh and pipelined {int(fallback)}/{int(refused)}, close={bool(close)}, "
           f"length={int(length)}, empty body and EOF")

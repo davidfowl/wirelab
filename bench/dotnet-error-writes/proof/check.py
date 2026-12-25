@@ -18,13 +18,14 @@ import variant
 import wire
 from verification import head_path
 
-# Only the prefix up to the call and the call itself change in the outer
-# pattern. Keep the stock inner filter, status selection and cut theorem.
+# Change only the tail of the outer instruction pattern in a temporary
+# copy. Keep the stock filters, status selection and cut theorem.
 TEXT_CALL = "[23,40] ++ start ++ [114] ++ empty ++ [40] ++ concat ++ [40] ++ write"
 BYTE_CALL = "[40] ++ write"
 CHANGES = {
     "status": ("Server.cs", "WriteError(ex is Rejection r ? r.Status : 400)",
                "WriteError(ex is Rejection r ? r.Status : 401)", "EOFIL.recognizes"),
+    "getter": ("Server.cs", "int Status => status;", "int Status => status + 1;", "WriterIL.getter"),
     "close": ("Http11/ErrorWriter.cs", "Start(status, close: true)", "Start(status, close: false)",
               "WriterIL.closes"),
     "length": ("Http11/ErrorWriter.cs", "Content-Length: 0", "Content-Length: 1", "WriterIL.emptyLength"),

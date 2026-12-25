@@ -35,6 +35,8 @@ def closeArg : Option Bool :=
 def advance := [2,2] ++ call get_CountToken ++ [6,88] ++ call set_CountToken
 def invalid := [115] ++ invalidData ++ [122]
 def formats : Bool :=
+  get_CountCode == [2,123] ++ used ++ [42] &&
+  set_CountCode == [2,3,125] ++ used ++ [42] &&
   NumberCode == [3,2,31,10] ++ call ReserveToken ++ [18,0,4] ++ call standard ++
     call formatInt ++ [45,6] ++ invalid ++ advance ++ [42] &&
   AppendCode == [15,1,2,15,1] ++ call size ++ call ReserveToken ++ call copy ++
@@ -57,6 +59,24 @@ def sends : Bool :=
   WriteBytesCode == [2,123] ++ transport ++ [3,2,123] ++ cancellation ++
     [111] ++ writeAsync ++ [42]
 
+-- The outer handler loads the rejection's status. A method token alone
+-- says nothing about whether that getter returns the constructor argument.
+def returnsStatus : Bool :=
+  EOFBytes.status == get_StatusToken &&
+  ctorCode == [2,3,125] ++ savedStatus ++ [2] ++ call baseCtor ++ [42] &&
+  get_StatusCode == [2,123] ++ savedStatus ++ [42]
+
+theorem getter : returnsStatus = true := by decide
+
+-- In the matched outer handler the fallback is ldc.i4 at offset 119.
+-- Decode the little-endian operand. The other branch uses the getter.
+def fallback := ((EOFBytes.outer.drop 120).take 4).foldr (fun b n => b + 256 * n) 0
+theorem defaultCode : fallback = 400 := by decide
+
+def select (rejected : Option Nat) : Option Nat := do
+  guard (EOFIL.validOuter && returnsStatus)
+  return rejected.getD fallback
+
 def ascii (s : String) := s.toList.map Char.toNat
 theorem checked : (writer && formats && envelope && sends) = true := by decide
 theorem closes : closeArg = some true := by decide
@@ -67,7 +87,7 @@ theorem literals :
     closeData = ascii "\r\nConnection: close\r\n" ++ [0] := by decide
 
 -- Abstract successful executions of the recognized instructions. Reset,
--- Count, Reserve, the decimal formatter, the date bytes and the stream
+-- Reserve, the decimal formatter, the date bytes and the stream
 -- contract are assumptions. The compiler's trailing NUL is outside each span.
 def run (status : Nat) (date : Bytes) : Option Bytes := do
   guard (writer && formats && envelope && sends)
@@ -81,7 +101,7 @@ def expected (status : Nat) (date : Bytes) : Bytes :=
   ascii "HTTP/1.1 " ++ ascii status.repr ++ ascii " \r\nDate: " ++ date ++
     ascii "\r\nConnection: close\r\n" ++ ascii "Content-Length: 0\r\n\r\n"
 
-theorem rejection (status : Nat) (error : 400 ≤ status) (date : Bytes) :
+theorem encoded (status : Nat) (error : 400 ≤ status) (date : Bytes) :
     run status date = some (expected status date) := by
   obtain ⟨proto, d, _, _, c⟩ := literals
   unfold run
@@ -89,23 +109,50 @@ theorem rejection (status : Nat) (error : 400 ≤ status) (date : Bytes) :
   simp only [if_neg (show status ≠ 200 by omega)]
   rfl
 
--- A body EOF before commitment takes the 400 arm. The skipped call after
--- commitment is distinct from a decoder failing to recognize the build.
-def body (committed : Bool) (date : Bytes) : Option (Option Bytes) := do
-  match ← EOFIL.onBodyEOF committed with
+-- Status is the input to the exception constructor. Determining when to
+-- throw that exception is a separate obligation of the parser.
+def send (rejected : Option Nat) (date : Bytes) : Option Bytes := do
+  run (← select rejected) date
+
+theorem rejection (status : Nat) (error : 400 ≤ status) (date : Bytes) :
+    send (some status) date = some (expected status date) := by
+  unfold send select
+  rw [EOFIL.recognizes, getter]
+  exact encoded status error date
+
+-- Failure to recognize a build is distinct from a recognized silent close.
+def deliver (action : Option EOFIL.Action) (date : Bytes) : Option (Option Bytes) := do
+  match ← action with
   | .silentClose => return none
-  | .badRequestClose => return some (← run 400 date)
+  | .badRequestClose => return some (← send none date)
 
-theorem early (date : Bytes) : body false date = some (some (expected 400 date)) := by
-  unfold body
+theorem early (date : Bytes) :
+    deliver (EOFIL.onBodyEOF false) date = some (some (expected 400 date)) := by
   rw [EOFIL.beforeCommit]
-  exact congrArg (fun r => r.map some) (rejection 400 (by decide) date)
+  have h : send none date = some (expected 400 date) := by
+    unfold send select
+    rw [EOFIL.recognizes, getter, defaultCode]
+    exact encoded 400 (by decide) date
+  exact congrArg (fun r => r.map some) h
 
-theorem late (date : Bytes) : body true date = some none := by
-  unfold body
+theorem late (date : Bytes) : deliver (EOFIL.onBodyEOF true) date = some none := by
   rw [EOFIL.afterCommit]
   rfl
 
+-- Apply the original proper-prefix theorem to the recognized writer.
+theorem cut (sent : Bool) (fuel : Nat) (reads : List Chunks.Bytes)
+    (missing payload : Chunks.Bytes) (date : Bytes)
+    (complete : Chunks.decode fuel (reads.flatten ++ missing) = some (payload, []))
+    (short : missing ≠ []) :
+    deliver (EOFIL.onEnd sent fuel reads) date =
+      some (if sent then none else some (expected 400 date)) := by
+  rw [EOFIL.cut sent fuel reads missing payload complete short]
+  cases sent
+  · simpa only [EOFIL.beforeCommit] using early date
+  · simpa only [EOFIL.afterCommit] using late date
+
+#print axioms getter
+#print axioms cut
 #print axioms checked
 #print axioms closes
 #print axioms emptyLength
