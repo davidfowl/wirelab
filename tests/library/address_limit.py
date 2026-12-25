@@ -105,33 +105,31 @@ def contenders(port):
     count = 6
     ready = Barrier(count, timeout=WAIT)
     with ExitStack() as stack, ThreadPoolExecutor(max_workers=count) as pool:
-        def attempt(_):
-            mine = ExitStack()
+        def attempt(resources):
             ready.wait()
+            peer, reader = connect(resources, port, "127.0.0.4")
             try:
-                peer, reader = connect(mine, port, "127.0.0.4")
                 peer.sendall(GET)
                 line = reader.readline()
-                if line.startswith(b"HTTP/1.1 200 "):
-                    fields = parse_headers(reader)
-                    assert fields.get_all("Content-Length") == [str(len(HELLO))]
-                    assert reader.read(len(HELLO)) == HELLO
-                    return mine.pop_all(), (peer, reader)
-                refused(reader, line)
             except (BrokenPipeError, ConnectionResetError):
                 # The refusal can race bytes already sent by this client.
                 # The silent over-limit case separately requires a clean 503.
+                return None
+            if line.startswith(b"HTTP/1.1 200 "):
+                fields = parse_headers(reader)
+                assert fields.get_all("Content-Length") == [str(len(HELLO))]
+                assert "Transfer-Encoding" not in fields
+                assert reader.read(len(HELLO)) == HELLO
+                return peer, reader
+            try:
+                refused(reader, line)
+            except ConnectionResetError:
                 pass
-            finally:
-                mine.close()
             return None
 
-        winners = []
-        for result in pool.map(attempt, range(count)):
-            if result:
-                resources, pair = result
-                stack.enter_context(resources)
-                winners.append(pair)
+        # All peers belong to the main thread even if a future raises.
+        resources = [stack.enter_context(ExitStack()) for _ in range(count)]
+        winners = [pair for pair in pool.map(attempt, resources) if pair]
         assert len(winners) == LIMIT, f"{len(winners)} admitted out of {count}"
         for pair in winners:
             hello(pair)

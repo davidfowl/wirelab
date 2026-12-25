@@ -66,6 +66,46 @@ A single global limit of two would keep the bound and refuse B. Counting only ac
 
 **Comparison.** nginx [registers its check in preaccess](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L766-L772). It [counts by a configured key in a shared zone](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L196-L290) and [defaults to 503](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L564-L570). We match that status. Our earlier check includes connections waiting for their first header. nginx can share accounting across processes and configure keys by deployment.
 
+### Which errors can a proof of the bound miss?
+
+A listener that always says no never exceeds its limit. The first [model](https://github.com/davidfowl/http11/blob/fcb3694/tla/AddressLimit.tla) required that B get in when A filled its own allowance. An independent replay found a server that still passed. It refused **every** connection from A. A reviewer changed the rule to check each refusal at the instant of the decision. At that instant the listener must already hold at least the limit for **that** key.
+
+| Deliberate change | What detects it |
+|---|---|
+| Use the count observed before a competing accept | `Bound` sees three owners for A |
+| Release before drain or forget to release on error | `Accounting` compares charges to live sockets |
+| Use a global cap or refuse A unconditionally | `Eligible` requires a reason for every refusal. Both changes pass when that property is removed. |
+
+[TLC](../tla/AddressLimit.tla) explored 1,215 distinct states for three A peers, one B peer, a cap of two and enough global slots. The unaltered model passed safety, deadlock and completion checks. Every peer attempts once. Weak fairness of the combined work action suffices because each action advances a peer toward a terminal state. This assumes even stalled peers eventually close. It establishes no time bound or fairness under continuous arrivals.
+
+[Lean](../lean/AddressLimit.lean) checks that the counters agree with a list of live keys for arbitrary admission and release orders. Closing one restores room for its key. Changing one count preserves all other counts. Correct key selection, atomic check and increment, release exactly once and the actual socket lifetime are assumptions. Neither Lean nor the Rattle theorem stage verifies the whole listener.
+
+### How to reproduce the address checks
+
+Build the [examples](../examples) and the native Rattle targets as in [verify.sh](../verify.sh). From the repository root on Linux run
+
+```sh
+source env.sh
+python -m tests.library.address_limit
+python evidence/check-address-limit.py
+python tests/server/simulation/listener.py --count 1000
+(cd src/blood && blood test -k "address quota")
+lean lean/AddressLimit.lean
+python conformance/check.py --tlc ../scratch/tla2tools.jar
+```
+
+The [shared test](../tests/library/address_limit.py) uses two loopback sources and the sequence above, then closes one socket and checks that exactly one place returns. Six competing connections to an otherwise free address must yield two usable winners. Omitting the option and setting it to zero must both admit a third connection. The [C# schedule](../tests/server/simulation/ListenerSchedules.cs) separately checks refusal before any read, IPv4-mapped peers, the /64 boundary and the final drain. IPv6 grouping was exercised with synthetic addresses. The live clients used IPv4.
+
+The [altered builds](../evidence/check-address-limit.py) admitted a third connection by moving the threshold by one in C# and Blood and bypassing refusal in native Rattle. The test requires an actual 200 for that third client to count a detection. All three changes were detected. The native Rattle run reused audited build actions and existing dependencies. These SHA-256 values identify the original examples and the altered Rattle verdict.
+
+| Artifact | SHA-256 |
+|---|---|
+| C# Example.dll | `251fe25bcb36aca11f36b8707c7a7dfd1b72a78ca077e8943aa48b1e5e5ced69` |
+| C# Http11.dll | `87908c11440eb8e886c396aaa1e874564e4353f6ad1d47b09495f6565773c7ba` |
+| Blood hello | `d83f2731197ee8588297b73dc2a6078b5bf49d813ed9240803dac07a33fb8ca9` |
+| Rattle hello | `ae074a9a151d751a4e6453e748e2b910ab40741f2b50e94942bc459d8e25e17d` |
+| Rattle hello without refusal | `ef6996452935398f037a383c8d28d1797518b653607d623351b3cc4401c3df41` |
+
 ## What do production servers bound by default?
 
 A 1 MiB upload limit answers how much one request may send. It says little about how much memory 1,000 simultaneous uploads occupy. That depends on how many requests get in, whether the server reads ahead, where it buffers data and how quickly a stalled reader releases its slot.
