@@ -30,3 +30,4 @@ src/blood/wire
 /bench/rollout/rollout.csv
 /comparison/proxies/blood/proxied
 /proxies.csv
+/interrupted.csv

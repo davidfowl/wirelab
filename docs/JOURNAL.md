@@ -2247,3 +2247,9 @@ A client sends an upload that is too large. We answer 413, keep reading for a mo
 The first guess was that 100 ms was too short. Five seconds changed nothing. The second suspect was our own test relay, and it did make things worse. With it removed the replies were still lost. Only lifting the byte limit fixed it, and then [none of 960 were lost](../spec/TEARDOWN.md#why-is-there-no-byte-limit).
 
 We had a proof that the server read at most 65,536 bytes. It was correct. Nobody had asked whether that was a good thing to promise.
+
+## 197 · What happens when someone leaves halfway?
+
+We ran clients that quit, handlers that failed and connections that closed at the worst moment, [all behind real proxies](../comparison/proxies#interruptions-and-many-clients). Sixteen clients at once got 15,331 correct replies.
+
+The run found two mistakes. One was in our servers, which hung up on refused uploads. The other was in our previous test, which had thrown away requests it did not expect. Checking the whole log, and not only the lines we were looking for, found the second.
