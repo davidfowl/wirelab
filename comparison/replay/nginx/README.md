@@ -1,6 +1,6 @@
 # Request cases read from nginx-tests
 
-[cases.json](cases.json) holds 211 raw requests taken from nginx's own Perl test suite, with what each test asserts about nginx's reply. They are the input for replaying the same bytes against the C#, Blood and Rattle servers ([#76](https://github.com/davidfowl/http11/issues/76)).
+[cases.json](cases.json) holds 211 raw requests taken from nginx's own Perl test suite, with what each test asserts about nginx's reply. They are the input for replaying the same bytes against the C#, Blood and Rattle servers ([#76](https://github.com/davidfowl/http11/issues/76)). The file also holds 172 adapted copies, so it has 383 entries. The [shared runner](../README.md) reads it as it is.
 
 ## What was and was not done
 
@@ -9,7 +9,29 @@
 - Our three servers were not run. The replay had not been run when this directory landed. There are no results here yet.
 - The nginx version at the pinned nginx commit `52f869bc2629281372a8cf5756881d467afec23b` is 1.31.12, read from `src/core/nginx.h`. Every version gate in the cited tests is at or below that, so the gated expectations apply. Each gated case records the gate in `nginx.since`.
 
-A throwaway script built the file. For each case it checked that the test name and the quoted Perl argument appear in the cited lines. That script is not in the repository. [check_cases.py](check_cases.py) is, and checks less: see below.
+[extract.py](extract.py) built the file. The requests are written out in it by hand, following each test's Perl. For each case it checks that the test's name and its quoted Perl argument appear in the cited lines, and stops if one does not. That ties each case to its lines. It does not run Perl, so a mistake in how a helper was read would not be caught. To rebuild:
+
+```
+git submodule update --init --depth 1 -- comparison/sources/nginx-tests
+python comparison/replay/nginx/extract.py
+```
+
+## Replay it
+
+Not done yet. When the test ports are free, from the repository root, one server at a time:
+
+```
+python comparison/replay/replay.py --server csharp comparison/replay/nginx/cases.json
+python comparison/replay/replay.py --server blood  comparison/replay/nginx/cases.json
+python comparison/replay/replay.py --server rattle comparison/replay/nginx/cases.json
+```
+
+The runner sends the `request` of every entry and compares the reply with the `nginx` object. It ignores the other fields described below. Two things decide how much a run can say:
+
+- **Targets.** Our example servers serve `GET /` and `POST /echo`. Most nginx tests use other paths.
+- **Line endings.** 108 of the 211 requests end their lines with a bare LF. See [below](#how-the-helpers-expand).
+
+So each case whose target or line endings can be changed without touching what the test is about has a second entry named `<name> [adapted: ...]`. Its `request` holds the changed bytes and its `adapted` text says what changed. Its `nginx` object is the original's. 105 copies change only the line endings, 62 only the target and 5 both. `--only "[adapted"` replays just the copies.
 
 ## Check the file
 
@@ -17,9 +39,17 @@ A throwaway script built the file. For each case it checked that the test name a
 python comparison/replay/nginx/check_cases.py
 ```
 
-It needs no network and starts nothing. It checks the field names and types, that each request decodes to bytes, that names are unique, that every permalink is pinned to the commit in [sources.lock](../../../evidence/sources.lock), that `lineEndings` matches the bytes, that each CRLF copy is the request with only bare LFs changed, and that `requestAdapted` differs from `request` only in the request target. If `comparison/sources/nginx-tests` is checked out at the pin it also checks that the cited line ranges exist. It does not check that the bytes match the Perl source.
+It needs no network and starts nothing. It checks the field names and types, that each request decodes to bytes, that names are unique, that every permalink is pinned to the commit in [sources.lock](../../../evidence/sources.lock), that `lineEndings` matches the bytes, that each CRLF form is the request with only bare LFs changed, that `requestAdapted` differs from `request` only in the request target, and that each adapted copy holds exactly the bytes and expectation its original gives. If `comparison/sources/nginx-tests` is checked out at the pin it also checks that the cited line ranges exist. It does not check that the bytes match the Perl source.
+
+The runner's own `--self-test` also passes on this file. It prints a note for each field the runner does not use.
+
+```
+python comparison/replay/replay.py --self-test comparison/replay/nginx/cases.json
+```
 
 ## Fields
+
+The runner's schema is in [the folder above](../README.md#case-schema). The 211 original entries carry more:
 
 | Field | Meaning |
 |---|---|
@@ -28,30 +58,36 @@ It needs no network and starts nothing. It checks the field names and types, tha
 | `helper` | Permalink to the local helper that builds the request, when the test uses one. |
 | `request` | The exact bytes the test sends, as a JSON string. Used only when every byte is ASCII. |
 | `requestBase64` | The same, base64, when any byte is above 0x7F. Two cases. |
-| `version` | `1.0` or `1.1` when the first request line carries that version. Otherwise the token under test (`1.2`, `2.0`, `0.9` for no version, `invalid`, `none`). |
+| `version` | Version of the request: `1.0` or `1.1` when the first request line carries it. Otherwise the token under test (`1.2`, `2.0`, `0.9` for no version, `invalid`, `none`). |
 | `kind` | One of `framing`, `request-line`, `headers`, `host`, `expect`, `persistence`, `limits`, `other`. |
 | `path_neutral` | `true` when the request target is not what the test is about. Absent otherwise. |
 | `requestAdapted` | Present with `path_neutral`. The same bytes with each target rewritten to `/`, or to `/echo` for POST. Nothing else changes, including the method: several nginx tests send GET with a body. |
 | `lineEndings` | `lf`, `crlf`, `mixed` or `none`, computed from `request`. |
-| `requestCrlf`, `requestAdaptedCrlf` | Not from nginx-tests. The request with each bare LF turned into CRLF. Present for all 108 `lf` cases and for two of the three `mixed` cases where the bare LF is an accident of how the test builds a header. |
+| `requestCrlf`, `requestAdaptedCrlf` | Not from nginx-tests. The request with each bare LF turned into CRLF. Present for all 108 `lf` cases and for two of the three `mixed` cases, where the bare LF is an accident of how the test builds a header. |
 | `nginx` | What the test asserts. See the next table. |
+
+An adapted copy carries only `name`, `source`, `kind`, `request`, `adapted` and `nginx`.
+
+The first eight `nginx` fields are the runner's and are compared. The rest are ours and are only recorded.
 
 | `nginx` field | Meaning |
 |---|---|
-| `status` | Status the test asserts, or the status the test's configuration produces when `config_status` is set. |
-| `config_status` | `true` when the status comes from the test's configuration (`return 204`, a static file, a proxied location). Then only "accepted, not refused" carries over to another server. |
-| `not_status` | The test asserts this status does not appear. |
+| `status` | Status the test asserts. |
+| `statusFrom` | `handler` is the runner's word for a status the upstream server did not choose. Here it means the test's configuration produced it (`return 204`, a static file, a proxied location). The runner then compares only accepted or refused. |
+| `rejected` | `true` when the asserted status is one the runner counts as a refusal (400, 413, 501 here). `false` when nginx serves the request. Absent for the three 405 cases and where the test does not show it. |
 | `closes` | `true`: the test passes only if nginx closes the connection. `false`: the reply says the connection stays open. Absent: not shown by the test. |
 | `served` | Number of final replies on the connection that the assertion needs. |
-| `interim100` | `true` or `false`: the test asserts a `100` interim reply is or is not sent. |
-| `todo` | `true`: the test wants this but marks it TODO with no version. nginx is expected not to behave this way. Two cases, both 417. |
+| `interim` | `[100]` or `[]`: the test asserts a `100` interim reply is or is not sent. |
+| `inferred` | Fields above that follow from how the test reads the reply, not from an assertion of their own. `closes` is always here. |
+| `note` | One or two sentences, including each directive the expectation depends on. |
+| `not_status` | The test asserts this status does not appear. |
+| `todo`, `wanted_status` | The test wants this status but marks it TODO with no version, so nginx is expected not to send it. Two cases, both 417. They carry no `status`. |
 | `since` | nginx version from which the test expects this. |
 | `parser` | `control-api` for cases from `control_api.t`. See below. |
 | `host` | The normalised host the test expects nginx to derive. |
 | `body_echo` | The test asserts the reply body contains the request body. |
 | `header_dropped` | The test asserts an upstream did not see the header. |
 | `dynamic_port` | The request holds a port the test picks at run time. The value written here is the first choice. |
-| `note` | One or two sentences, including each directive the expectation depends on. |
 
 ## How the helpers expand
 
@@ -63,7 +99,7 @@ All line numbers are in [lib/Test/Nginx.pm](https://github.com/nginx/nginx-tests
 - `CRLF` is `"\x0d\x0a"` and `LF` is `"\x0a"`, both from Perl's `Socket` module.
 - `port(8083)` tries 8083 first and picks another port only if it is taken ([L438-L468](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/lib/Test/Nginx.pm#L438-L468)).
 
-**Line endings.** The helpers above are Perl here-documents, so their lines end in a bare LF, not CRLF. 108 of the 211 cases are like that, among them all of `http_host.t` and `http_uri.t`. nginx accepts a bare LF. A server that does not will answer every one of those the same way and the case will say nothing about hosts or targets. The `requestCrlf` fields exist for that reason. They are our edit and nginx-tests never sends them.
+**Line endings.** The helpers above are Perl here-documents, so their lines end in a bare LF, not CRLF. 108 of the 211 cases are like that, among them all of `http_host.t` and `http_uri.t`. nginx accepts a bare LF. A server that does not will answer every one of those the same way and the case will say nothing about hosts or targets. The `requestCrlf` fields and the `CRLF` copies exist for that reason. They are our edit and nginx-tests never sends them.
 
 **Single-quoted Perl.** In `'example.com/\:552'` and `'\e/xample.com'` the backslash is a literal byte. In `'example.net:$p'` the `$p` is literal text.
 
@@ -91,7 +127,7 @@ All line numbers are in [lib/Test/Nginx.pm](https://github.com/nginx/nginx-tests
 
 By kind: 79 request-line, 68 host, 20 headers, 17 framing, 12 limits, 8 expect, 7 persistence, 0 other.
 
-91 cases have `config_status`. 113 assert a 4xx or 5xx status. Of those, six depend on a size or count directive, 31 come from the control API and 12 from `tunnel.t`. The other 64 are refusals by the main parser that no directive in the test produces.
+91 cases have `statusFrom: handler`. 113 assert a 4xx or 5xx status. Of those, six depend on a size or count directive, 31 come from the control API and 12 from `tunnel.t`. The other 64 are refusals by the main parser that no directive in the test produces.
 
 **The control API is a different parser.** `control_api.t` talks to nginx's control listener, not to an `http` server block. Its parser is in [ngx_control.c](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/os/unix/ngx_control.c) and is much stricter in places and looser in others. It answers 400 to any percent sign or fragment, which the main parser accepts in `http_uri.t`. It accepts `[::1-label]` as a host. Treat a difference from these 43 cases as a question, not as "nginx does it this way". `$v` in that test is the API version. It is `1` in `ngx_control.c` at the pin ([L645](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/os/unix/ngx_control.c#L645)).
 
@@ -125,6 +161,8 @@ Files the issue named that gave nothing: `http_absolute_redirect.t`, `http_disab
 - One case is one write. A test that sends in two writes is either left out or, for the two `Expect` cases with a body, joined into one string. The note says so.
 - Seven `tunnel.t` cases and three `control_api.t` cases hold a port the test picks at run time. The first choice is written here.
 - In `tunnel.t` the Host line repeats the bad authority. The test does not show whether nginx refuses the target or the Host line.
-- The two underscore cases in `ignore_invalid_headers.t` would also pass if nginx refused the request. They carry no status.
+- The two underscore cases in `ignore_invalid_headers.t` would also pass if nginx refused the request. They carry no status. They and the two TODO cases have nothing the runner can compare, so they will always be `unknown`. They are kept so that the reply is on record.
+- A copy with CRLF line endings assumes nginx answers CRLF as it answers LF. No nginx test shows that for these requests.
+- The runner counts 404 and 405 as accepted. An original entry with a path our servers do not serve can still agree on accepted or refused, but a body sent to a path other than `/echo` is not read by our example handler.
 - `closes: false` on the keep-alive case rests on the `Connection: keep-alive` reply header. The test does not wait to see the connection stay open.
 - A `path_neutral` case with a limit still depends on the limit. Sending `requestAdapted` to a server with other limits tests that server's limits.

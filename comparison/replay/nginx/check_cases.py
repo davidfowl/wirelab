@@ -2,8 +2,9 @@
 
 Checks the schema, that every request decodes to bytes, that names are
 unique and that every permalink is pinned to the recorded nginx-tests
-commit. When comparison/sources/nginx-tests is checked out at that commit
-it also checks that each cited line range exists in the cited file.
+commit. Checks that each adapted copy holds exactly the bytes its original
+says it should. When comparison/sources/nginx-tests is checked out at that
+commit it also checks that each cited line range exists in the cited file.
 """
 import base64
 import json
@@ -21,12 +22,14 @@ TOP = {
     "name": str, "source": str, "helper": str, "request": str, "requestBase64": str, "version": str,
     "lineEndings": str, "requestCrlf": str, "requestCrlfBase64": str, "path_neutral": bool,
     "requestAdapted": str, "requestAdaptedBase64": str, "requestAdaptedCrlf": str,
-    "requestAdaptedCrlfBase64": str, "nginx": dict, "kind": str,
+    "requestAdaptedCrlfBase64": str, "nginx": dict, "kind": str, "adapted": str,
 }
+COPY = {"name", "source", "kind", "request", "requestBase64", "adapted", "nginx"}
+SUFFIX = re.compile(r" \[adapted: (/echo|/)?(?:, )?(CRLF)?\]$")
 NGINX = {
-    "status": int, "closes": bool, "served": int, "note": str, "config_status": bool, "not_status": int,
-    "interim100": bool, "todo": bool, "since": str, "parser": str, "host": str, "body_echo": bool,
-    "header_dropped": bool, "dynamic_port": bool,
+    "status": int, "statusFrom": str, "rejected": bool, "closes": bool, "served": int, "interim": list,
+    "inferred": list, "note": str, "not_status": int, "wanted_status": int, "todo": bool, "since": str,
+    "parser": str, "host": str, "body_echo": bool, "header_dropped": bool, "dynamic_port": bool,
 }
 TARGET = re.compile(rb"^([^ ]* +)([^ \r]+)([ \r].*|)$", re.DOTALL)
 errors = []
@@ -125,14 +128,45 @@ cases = json.loads((here / "cases.json").read_text())
 if not isinstance(cases, list) or not all(isinstance(case, dict) for case in cases):
     raise SystemExit("cases.json must be a list of objects")
 names = set()
+by_name = {case.get("name"): case for case in cases}
+copies = 0
 for case in cases:
     typed(case, case, TOP, "case")
-    for key in ("name", "source", "nginx", "kind", "version", "lineEndings"):
-        if key not in case:
-            fail(case, f"missing {key}")
     if case.get("name") in names:
         fail(case, "duplicate name")
     names.add(case.get("name"))
+    if "adapted" in case:
+        # A copy for the runner: the original's preferred bytes and nothing new.
+        copies += 1
+        suffix = SUFFIX.search(case.get("name", ""))
+        original = by_name.get(case["name"][:suffix.start()]) if suffix and suffix.group(0) != " [adapted: ]" else None
+        if original is None or "adapted" in original:
+            fail(case, "an adapted copy must be named '<original name> [adapted: ...]'")
+            continue
+        if set(case) - COPY:
+            fail(case, "an adapted copy holds only name, source, kind, request, adapted and nginx")
+        if any(case.get(key) != original.get(key) for key in ("source", "kind", "nginx")):
+            fail(case, "an adapted copy must repeat its original's source, kind and nginx")
+        want = payload(original, "request")
+        target = payload(original, "requestAdapted") if original.get("path_neutral") else None
+        target_changed = target is not None and target != want
+        crlf_changed = "requestCrlf" in original or "requestCrlfBase64" in original
+        if target_changed:
+            want = target
+        if crlf_changed:
+            want = to_crlf(want)
+        got = payload(case, "request")
+        if got is None or got != want or got == payload(original, "request"):
+            fail(case, "request is not the original with its target and line ending changes applied")
+        if bool(suffix.group(1)) != target_changed or bool(suffix.group(2)) != crlf_changed:
+            fail(case, "the name does not say what was changed")
+        if (("request target changed" in case["adapted"]) != target_changed or
+                ("bare LF changed to CRLF" in case["adapted"]) != crlf_changed):
+            fail(case, "adapted does not say what was changed")
+        continue
+    for key in ("name", "source", "nginx", "kind", "version", "lineEndings"):
+        if key not in case:
+            fail(case, f"missing {key}")
     if not re.match(r"[a-z0-9_]+\.t: \S", case.get("name", "")):
         fail(case, "name must start with the test file and a colon")
     elif "/" + case["name"].split(":")[0] + "#" not in case.get("source", ""):
@@ -186,22 +220,36 @@ for case in cases:
     typed(case, nginx, NGINX, "nginx")
     if not nginx.get("note", "").strip():
         fail(case, "nginx.note is missing")
-    for key in ("status", "not_status"):
+    for key in ("status", "not_status", "wanted_status"):
         if key in nginx and not 100 <= nginx[key] <= 599:
             fail(case, f"nginx.{key} is not a status code")
     if "served" in nginx and nginx["served"] < 1:
         fail(case, "nginx.served must be at least 1")
     if "since" in nginx and not re.fullmatch(r"\d+\.\d+\.\d+", nginx["since"]):
         fail(case, "nginx.since is not a version")
-    if not {"status", "not_status", "interim100", "closes", "header_dropped"} & nginx.keys():
+    if not {"status", "not_status", "wanted_status", "interim", "closes", "header_dropped"} & nginx.keys():
         fail(case, "nginx has no checkable expectation")
+    if nginx.get("statusFrom", "handler") != "handler":
+        fail(case, "nginx.statusFrom can only be 'handler'")
+    if nginx.get("interim", []) not in ([], [100]):
+        fail(case, "nginx.interim must be [] or [100]")
+    if any(field not in nginx for field in nginx.get("inferred", [])):
+        fail(case, "nginx.inferred names a field that is not recorded")
+    if ("todo" in nginx) != ("wanted_status" in nginx) or ("todo" in nginx and "status" in nginx):
+        fail(case, "a TODO case records wanted_status and no status")
+    variant = (case.get("path_neutral") and payload(case, "requestAdapted") != request) or has_crlf
+    if bool(variant) != (any(name.startswith(case["name"] + " [adapted: ") for name in by_name)):
+        fail(case, "a case has an adapted copy exactly when its target or line endings can be adapted")
 
 if errors:
     print("\n".join(errors))
     sys.exit(1)
 kinds = {}
 for case in cases:
-    kinds[case["kind"]] = kinds.get(case["kind"], 0) + 1
-print(f"{len(cases)} cases:", ", ".join(f"{count} {kind}" for kind, count in sorted(kinds.items())))
+    if "adapted" not in case:
+        kinds[case["kind"]] = kinds.get(case["kind"], 0) + 1
+print(f"{len(cases) - copies} cases from nginx-tests:",
+      ", ".join(f"{count} {kind}" for kind, count in sorted(kinds.items())))
+print(f"{copies} adapted copies for the runner, {len(cases)} entries in all.")
 print("Line ranges checked against the pinned checkout." if have_sources
       else "nginx-tests is not checked out at the pin, so line ranges were not checked against the files.")
