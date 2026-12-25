@@ -13,6 +13,7 @@ pkg=tests.server.shutdown.read_origin
 lean "$d/Window.lean"
 python -m unittest "$pkg.test_run"
 python -m "$pkg.run" --replay "$d/repeat.jsonl"
+python -m "$pkg.run" --replay "$d/refresh.jsonl"
 # Expect nonzero with ordinary failures on rows 9 and 11, numbered from zero.
 python -m "$pkg.run" --replay "$d/first.jsonl"
 ```
@@ -55,3 +56,7 @@ All twelve [plain runs](plain.jsonl) passed. Reviewer `replay151` independently 
 For each phase the short timer alone produced an early readiness failure. The portable driver killed the process before the host trace was available. No catch time is inferred for those rows. Pausing the observer until send plus 1,100 ms gave an inconclusive lower-guard failure with **either** timer. The first run measured arm-to-catch intervals of 752.7 and 998.2 ms for fixed bodies and 759.4 and 1,007.9 ms for trailers. Finally, delaying consumption until 1,500 ms after `reading` exceeded the upper limit with the normal timer even though the completed line write was witnessed inside the limit. All eight controls reproduced.
 
 [Window.lean](Window.lean) proves the ambiguity with two histories, then establishes sufficient bounds for early cancellation and delayed observation. The argument assumes a common clock and one pending read. It does not verify the CLR timer or command pipe. The reviewer reproduced six Lean results and found impossible stop durations and conflicting diagnostics accepted at 83d186c. Replay now checks the stop interval, half-budget wait and timeout messages against the samples. Nine tests cover the retained failures and altered records. Replay cannot authenticate a capture.
+
+## Rechecking the reader change in #157
+
+The [plain](plain-refresh.jsonl) and [instrumented](refresh.jsonl) schedules ran again against 6cb6bce, using the drivers at d4b841b. Both sets of twelve ordinary trials passed and all eight diagnostic controls failed in the expected way. The body and trailer cases still distinguished an early catch from a late observation. The original two misses remain release evidence against the earlier build. These shutdown schedules do not run the repeated busy-client workload in #4. Two additional tests check the refreshed capture and both plain series.

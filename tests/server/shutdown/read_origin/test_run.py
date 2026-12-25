@@ -83,3 +83,24 @@ class Checks(unittest.TestCase):
     def test_repeat(self):
         with redirect_stdout(StringIO()):
             self.assertEqual(replay(HERE / "repeat.jsonl"), [])
+
+    def test_new_reader(self):
+        with redirect_stdout(StringIO()):
+            self.assertEqual(replay(HERE / "refresh.jsonl"), [])
+        current = json.loads((HERE / "refresh.jsonl").read_text().splitlines()[0])
+        self.assertNotEqual(current["hashes"]["Http11.dll"], rows()[0]["hashes"]["Http11.dll"])
+
+    def test_uninstrumented_runs(self):
+        libraries = set()
+        for name in ("plain.jsonl", "plain-refresh.jsonl"):
+            records = list(map(json.loads, (HERE / name).read_text().splitlines()))
+            for row, case in zip(records, CASES[:12], strict=True):
+                self.assertEqual((row["phase"], row["pair"], row["busy"]), case[:3])
+                self.assertEqual(row["hashes"], records[0]["hashes"])
+                self.assertEqual(row["cpu"], records[0]["cpu"])
+                self.assertIsNone(row["error"])
+                self.assertIs(row["result"]["restart"], True)
+                self.assertTrue(0 < row["result"]["read_ms"] <= 1350)
+                self.assertTrue(0 < row["result"]["stop_ms"] <= 6000)
+            libraries.add(records[0]["hashes"]["Http11.dll"])
+        self.assertEqual(len(libraries), 2)
