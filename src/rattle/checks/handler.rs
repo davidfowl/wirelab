@@ -7,6 +7,7 @@ mod window;
 mod handoff;
 mod eof;
 mod shutdown;
+mod outcomes;
 use http11::{Request, Response, Server, ServerOptions};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -165,6 +166,9 @@ fn main() -> std::io::Result<()> {
     if port == "--pipeline" { return pipeline::observe(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--request-body" { return request_body::serve(&args.next().unwrap()); }
     if port == "--body-budget" { return body_budget::run(args.collect()); }
+    if port == "--outcomes" || port == "--outcomes-buffered" {
+        return outcomes::run(args.collect(), port == "--outcomes-buffered");
+    }
     if port == "--upload-echo" { return source::echo(&args.next().unwrap()); }
     if port == "--source" { return source::observe(args.collect()); }
     if port == "--download" { return window::run(true); }

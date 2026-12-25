@@ -90,8 +90,14 @@ impl Probe {
             "/up/read" | "/up/ignore" => {
                 let ignore = request.path() == "/up/ignore";
                 Response::accept_upgrade(move |channel| {
-                    let result = io::copy(channel, &mut io::sink());
-                    if ignore { Ok(()) } else { result.map(|_| ()) }
+                    let mut block = [0; 512];
+                    loop {
+                        match channel.read(&mut block) {
+                            Ok(0) => return Ok(()),
+                            Ok(_) => {}
+                            Err(error) => return if ignore { Ok(()) } else { Err(error) },
+                        }
+                    }
                 })
             }
             "/up/write" => Response::accept_upgrade(|channel| {
@@ -120,12 +126,13 @@ fn command() -> String {
 
 // Rattle selects the handler kind once per listener. The overload schedule
 // must hold a real buffered reservation, while pull schedules use the reader.
-pub fn run(args: &[String], buffered: bool) -> io::Result<()> {
+pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
     assert_eq!(args.len(), 8);
     let millis = |index: usize| Duration::from_millis(args[index].parse().unwrap());
     let reports = Arc::new(Reports(ServerMetrics::new()));
+    let observer: Arc<dyn ExchangeObserver> = reports.clone();
     let options = ServerOptions {
-        observer: Some(reports.clone()),
+        observer: Some(observer),
         workers: args[1].parse().unwrap(),
         max_body_bytes: 4, max_buffered_body_bytes: 4,
         header_timeout: millis(4), body_timeout: millis(5),
