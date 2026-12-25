@@ -1,0 +1,9 @@
+{
+  "client": 2,
+  "other": 4,
+  "builds": {
+    "Example.dll": "b76f7710c7f4699d76f4fba8beb2b17ca9372e33068d4a83585ebaeb6121527d",
+    "Http11.dll": "b5998cddef3c44f1edc40a0e20de2357970c14eb59e5af680a14d2f885a13d7a",
+    "Meter.dll": "3a01e8af2681f5f04b1844db29456e15d944ed3c680aaa97cb8e8d4f0b1e782c"
+  }
+}
