@@ -2811,3 +2811,11 @@ A waiting client sends `a` and waits for its echo before sending `b`. At 44ac3dc
 The [duplex writer](../src/blood/duplex.blood) now takes its framing from the staged response tail, as ordinary streams already did. The [hosted checks](../tests/server/duplex/blood/run.py) and [listener check](../bench/blood/duplex/run.py) require exactly `ab` followed by EOF for that request. The HTTP/1.1 control also closes, but still needs two data chunks and the last chunk. Checking only for a close would miss the difference.
 
 At da72bff, root independently replayed both checks with the same binaries. The [Lean proof](../lean/BloodDuplex.lean) checks when a reply may finish. The wire tests distinguish the writer choices. [#129](https://github.com/davidfowl/http11/issues/129#issuecomment-8074246959) records the native runs, timing misses and pending cross-library comparison.
+
+## 270 · When does a faster field scan matter?
+
+The same 4 KiB of text can be a field name, a request value or a response value. In C# each follows a different path. RFC 9110 §5.6.2 restricts names to tokens. The reader preserves obs-text, while the application writer accepts just HTAB, space and visible ASCII. A single search alphabet would have changed what the server accepts.
+
+[The paired runs](../bench/csharp/scans) used one .NET 11 driver against the old and new libraries. The long name, request target and outgoing value benefited most. Absolute URIs also saved 32 managed bytes per request by using a span to locate the authority delimiter. The first short GET measurements changed direction between runs. Socket measurements remain inconclusive.
+
+[The public checks](../tests/library/csharp/SpanChecks.cs) run the scalar rules against 18,876 server exchanges with hardware intrinsics enabled and disabled. Rerunning the compiled checks exposed two stale assumptions in our evidence tools. The reader now lends the caller memory that the next read may overwrite. The caller can also skip one empty line before splitting a request. The checks inspect the bytes before reuse and follow both stores of the selected line. Reversing the empty-line decision fails the caller check. Lean checks the separator and buffered-line rules under their existing assumptions.

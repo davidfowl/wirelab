@@ -68,6 +68,24 @@ The two CPU columns show medians over 16 launches each, in µs per request. The 
 
 The 4 KiB incoming value cost 32% more at the median. Seven groups were slower, but only one increase exceeded both repeat gaps. The 50-field median also increased, with only three slower groups. Neither crossed both thresholds. The three long scans improved again.
 
+### Repeat with project compilers paused
+
+We repeated the same command, order and thresholds with no other project builds or benchmarks. Linux cgroup CPU throttling counters stayed unchanged during the 110-second [quiet sample](quiet.csv). To recalculate this table, pass `bench/csharp/scans/quiet.csv` to the same analysis script.
+
+| Workload | Before | After | Slower groups | Beyond both gaps |
+| --- | ---: | ---: | ---: | ---: |
+| links | 3.671 | 3.445 | 4 | 0 |
+| wide | 6.416 | 6.062 | 3 | 0 |
+| many | 15.841 | 15.569 | 4 | 2 |
+| split | 4.706 | 4.584 | 3 | 0 |
+| long-name | 13.705 | 6.980 | 0 | 0 |
+| long-target | 19.460 | 6.576 | 0 | 0 |
+| escaped | 6.219 | 5.542 | 2 | 1 |
+| absolute | 3.060 | 2.543 | 3 | 0 |
+| long-reply | 6.709 | 3.074 | 0 | 0 |
+
+The incoming-value slowdown did not repeat. A long field name, long target or long outgoing value took less CPU in every group. The short GET split four groups each way. Keep the distinction between a measurable gain for specific long inputs and a much less certain result for typical traffic.
+
 ## What happened on a socket?
 
 Four more [loopback pairs](loopback.csv) used the store application, default tiering, 2,048 warmups and 4,096 measured GETs per process. Median server CPU was 593 → 486 µs per request and median peak RSS was 51,686 → 49,380 KiB. Both metrics improved in only two of four pairs. Baseline throughput varied from 161 to 1,203 requests per second while other builds ran. These measurements check the real application path but cannot support a speed or memory claim.
