@@ -2978,3 +2978,11 @@ Our first Lean model allowed the same connection to renew its stamp indefinitely
 The [C# comparison](../bench/dotnet-error-writes) kept the application binary fixed and exchanged the library. Writing directly into a span saved 504–592 managed bytes on six error paths. The successful reply still used 912 bytes. In six of eight tiered pairs a throwing handler took longer on both CPU and elapsed time. We kept the measurements and left the replacement private.
 
 Three deliberate changes exposed three distinct obligations. Reset a staged 200 before writing a 500. Preserve HEAD's length while omitting its content. Keep the lease until the write finishes. All three checks failed as intended. Even the correct wire examples could not make the EOF proof apply. Its metadata reader expects a string concatenation where the new call now sits. The replacement needs a new connection to the compiled code.
+
+## 292 · What did we assume about the third request?
+
+An optional leading CRLF added a second request-line read. The old [EOF extractor](../verification/head_path.py) stopped at three arguments where it expected two. We connected the extra read to [Lean](../lean/HeadEOF.lean) and checked every byte cut with and without CRLF. EOF after CR gives a 400. After the complete ignored CRLF it closes silently.
+
+At 86efbac, observer_review changed one line in a disposable build. The server treated every request after the second as though its response had already started. Both assembly proofs and 208 loopback checks passed. After two complete GETs followed by a single G and EOF, the changed server silently dropped the third response. The original returned 200, 200, 400.
+
+[The revised check](../spec/STREAMING.md#an-incomplete-request-head) follows the successful quota branch. Lean checks that the assembly clears the very flag the outer error handler reads. The controlled change now fails HeadEOF.admitted. Both stock assemblies pass and the direct listener passes 312 cuts. The other four controls cover all three arguments and the branch that skips an empty line. The reset check alone cannot rule out a later change to the flag.
