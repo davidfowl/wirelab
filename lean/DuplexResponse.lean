@@ -232,13 +232,27 @@ def Exact (getter block : List Nat) : Prop :=
   permits getter block (some false) = some true ∧
   permits getter block (some true) = some false
 
--- Conditional on execution reaching this block with the right receiver.
+-- The caller stores the same non-null input it passes to the delegate.
+-- ldloc.1, ldarg.0, ldfld input, stfld upload. Then test input and
+-- call the duplex writer with input, this and token. The inspector binds
+-- all three input tokens and both uses of the writer upload field.
+-- In the negative control ldnull replaces the load before stfld.
+def installed (setup : List Nat) (failed : Bool) : Option (Option Bool) :=
+  match setup with
+  | [7,2,123,125,2,123,44,26,2,123,111,2,123,7,8,111] => some (some failed)
+  | [7,20,125,2,123,44,26,2,123,111,2,123,7,8,111] => some none
+  | _ => none
+
+def Bound (setup : List Nat) : Prop :=
+  installed setup false = some (some false) ∧ installed setup true = some (some true)
+
+-- Conditional on reaching both blocks with a stable receiver and fields.
 -- A failed read immediately before a new operation cannot admit that
 -- operation, even if all of the caller's later events look successful.
-theorem afterFailure (getter block : List Nat) (ok : Exact getter block)
+theorem afterFailure (setup getter block : List Nat) (boundInput : Bound setup) (ok : Exact getter block)
     (c : Cursor) (prior later : List Event) (clean : .failed ∉ prior) :
-    permits getter block (some true) = some false ∧
+    (installed setup true).bind (permits getter block) = some false ∧
     run c .joined (prior ++ .failed :: later) = ⟨writes prior, false⟩ :=
-  ⟨ok.2.2, stopped c .joined prior later clean⟩
+  ⟨by rw [boundInput.2]; exact ok.2.2, stopped c .joined prior later clean⟩
 
 end DuplexResponse.Admission

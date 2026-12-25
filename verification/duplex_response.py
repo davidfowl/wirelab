@@ -1,4 +1,4 @@
-"""Check the .NET 11 duplex writer admission block with Lean, including two controls."""
+"""Check the .NET 11 duplex writer reader transfer and admission block with Lean."""
 import hashlib
 import json
 import os
@@ -31,6 +31,37 @@ def instructions(data, start, end, operands):
     return list(code)
 
 
+def transfer(field):
+    producer = inspect("ProduceAsync")
+    rows = producer["rows"]
+    invoke = ("Http11.DuplexResponseWriter::System.Threading.Tasks.ValueTask "
+              "Invoke(Http11.HttpRequestBody, Http11.HttpResponseBody, System.Threading.CancellationToken)")
+    [call] = [r for r in rows if r["symbol"] == invoke]
+    [receiver] = [r for r in rows if r["start"] == 8]
+    machine, member = receiver["symbol"].split("::")
+    if (member != "Http11.HttpResponseBody <>4__this" or
+            producer["locals"][1:3] != ["Http11.HttpResponseBody", "System.Threading.CancellationToken"]):
+        raise ValueError("Unexpected producer receiver")
+    # The same state-machine field supplies the store, null test and callback.
+    # The exit of the conditional branch is the ordinary streaming path.
+    source = machine + "::Http11.HttpRequestBody input"
+    end = call["end"]
+    # Also decode the deliberate upload = null control. The load of
+    # input (ldarg.0, ldfld) becomes a single ldnull, five bytes shorter.
+    start = end - 44
+    if any(r["start"] == end - 37 and r["symbol"] == field and r["name"] == "stfld" for r in rows):
+        start += 5
+        prefix = {2: field}
+    else:
+        prefix = {2: source, 7: field}
+    if any(start < target < end for r in rows for target in r["targets"]):
+        raise ValueError("Unexpected entry into the transfer block")
+    return instructions(producer, start, end, {
+        **prefix, end - start - 31: source, end - start - 23: machine + "::Http11.HttpResponse response",
+        end - start - 18: "Http11.HttpResponse::Http11.DuplexResponseWriter get_DuplexWriter()",
+        end - start - 12: source, end - start - 5: invoke})
+
+
 def extract():
     getter = inspect("ReadFailed")
     writer = inspect("SendAsync")
@@ -42,11 +73,12 @@ def extract():
                 3: "Http11.HttpRequestBody::ReadFailure failure"}),
             instructions(writer, pc, pc + 31, {
                 1: field, 13: "Http11.HttpRequestBody::Boolean get_Failed()",
-                20: "Request body read failed", 25: "System.IO.IOException::Void .ctor(System.String)"}))
+                20: "Request body read failed", 25: "System.IO.IOException::Void .ctor(System.String)"}),
+            transfer(field))
 
 
 def check(work):
-    getter, block = extract()
+    getter, block, setup = extract()
     print("Http11.dll", hashlib.sha256(DLL.read_bytes()).hexdigest(), flush=True)
     shutil.copy(ROOT / "lean/DuplexResponse.lean", work)
     # Also evaluate two alternate instruction streams. Keep the operands
@@ -60,7 +92,10 @@ open DuplexResponse.Admission
 theorem linked : Exact {getter} {block} := by unfold Exact; decide
 theorem badGetter : ¬ Exact {inverse} {block} := by unfold Exact; decide
 theorem badBranch : ¬ Exact {getter} {reversed_branch} := by unfold Exact; decide
-def checked := afterFailure _ _ linked
+theorem binding : Bound {setup} := by unfold Bound; decide
+theorem disconnected : ¬ Bound {[7,20,125] + setup[4:]} := by unfold Bound; decide
+def checked := afterFailure _ _ _ binding linked
+#print axioms disconnected
 #print axioms checked
 #print axioms badGetter
 #print axioms badBranch
