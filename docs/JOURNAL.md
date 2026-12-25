@@ -2473,3 +2473,11 @@ Our C# deadline checks faked the clock by rewriting the source before compiling 
 Our first altered build moved the head deadline by one tick, and the test passed. .NET timers count whole milliseconds, so that build was the same server. Moving it by a millisecond fails in both directions. A build that still timed connections by the system clock passed at first too, because our test waited ten real seconds for it. The wait is now shorter than every default deadline.
 
 The request loop's compiled code did not change. The proof script could only confirm that up to a step that [already fails on main](https://github.com/davidfowl/http11/issues/98). The order in which tasks run is still left to the thread pool.
+
+## 225 · Which writer fell short, and when?
+
+A length mismatch told us that a 16 MiB response was incomplete. It left out two facts we needed. Which reader was it? How much of the one-second grace period remained when that reader started?
+
+The [observer](../conformance/shutdown.py) now records those times and the client ID. We checked it by deliberately holding all readers past grace. Reader 2 resumed at 1,110.4 ms and received only 4,014,080 bytes. A [separate trace of socket shutdown calls](../spec/SHUTDOWN.md#did-the-server-cancel-a-readable-writer-early) showed the server had already started interrupting connections. On a changed C# build that serialized the writers, reader 2 got just one byte.
+
+We kept the same body size and deadline. Twenty untraced and twenty traced repetitions of the original native Rattle schedule passed. We can now distinguish a late start from a short response observed before expiry. We cannot recover those timestamps for the [original failure](https://github.com/davidfowl/http11/issues/97).
