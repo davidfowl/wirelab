@@ -402,6 +402,12 @@ Run `python evidence/check-body-budget.py`. The [checks](csharp/BodyBudgetChecks
 
 Six altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice, forget a running handler, forget a running producer and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
 
+## One request body budget for several Blood servers
+
+Build the Blood test program, then run `python -m tests.library.body_budget`. The [driver](body_budget.py) starts [six servers in one process](blood/body_budget.blood). Four share four bytes and two keep their own. It follows the C# schedules above, and also checks that a streaming body takes no charge. It does not cover a handler that outlives its deadline, because Blood runs the handler on the connection's own worker.
+
+`python evidence/check-blood-body-budget.py` builds six broken versions. Each must fail with the message its change should cause. The driver speaks only HTTP and one stop command, so a Rattle probe can reuse it.
+
 ## Late body reads in Blood
 
 A body read can start in time and succeed after the deadline, or after the host cancels the task. Run `python evidence/check-late-read.py` to check that its result is discarded.

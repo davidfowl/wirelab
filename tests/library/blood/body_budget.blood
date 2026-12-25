@@ -1,0 +1,102 @@
+namespace checks
+
+// Several servers in one process, for tests/library/body_budget.py. The
+// handler counts the bytes it holds, apart from the budget's own counter.
+priv struct Holder {
+    budget: wire.RequestBodyBudget,
+    held: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    most: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+}
+
+impl wire.Handler for Holder {
+    fn stream_request(_app: Holder, req: wire.Request) -> bool { std.bytes.eq(req.path.view_of(), b"/pull") }
+
+    fn handle_stream(app: Holder, _req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        let data = std.bytes.Bytes.new()
+        loop {
+            match read(mut data, .Read(3)) { .Data(_) => {}, .End(_) => break, .Failed => return }
+        }
+        let free = app.budget.available()
+        res.body.push_str("$free")
+    }
+
+    fn handle(app: Holder, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.path.view_of(), b"/free") {
+            let free = app.budget.available()
+            res.body.push_str("$free")
+            return
+        }
+        if std.bytes.eq(req.path.view_of(), b"/most") {
+            let most = app.most.load(std.sync.Ordering.SeqCst)
+            res.body.push_str("$most")
+            return
+        }
+        let size = req.body.len()
+        let now = app.held.fetch_add(size, std.sync.Ordering.SeqCst) + size
+        loop {
+            let seen = app.most.load(std.sync.Ordering.SeqCst)
+            if now <= seen { break }
+            let _ = app.most.compare_exchange(seen, now, std.sync.Ordering.SeqCst, std.sync.Ordering.SeqCst)
+        }
+        let pause = std.sync.WaitFlag.new()
+        let _ = pause.wait_cancel(.Some(1000000))
+        let _ = app.held.fetch_sub(size, std.sync.Ordering.SeqCst)
+        res.body.push_str("ok")
+    }
+}
+
+// Accept as a custom host would, one connection at a time.
+priv fn host(listener: std.os.Fd, server: wire.ServerProtocol, app: Holder) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } {
+    loop {
+        let peer = std.sys.Net.accept_nonblocking(listener) catch { std.sys.IoError { .. } => return }
+        let _ = try server.serve_connection(move peer, app, { => true })
+    }
+}
+
+priv fn hosted(options: wire.ServerOptions, app: Holder) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(options.port), std.sys.ListenOptions { backlog: 128 })?
+    defer { std.sys.Net.close(move listener) ?? () }
+    let server = app.budget.protocol(options.clone())?
+    host(listener, server, app)
+}
+
+// A budget smaller than one request could never admit it.
+priv fn refuses_small(options: wire.ServerOptions, app: Holder) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let small = wire.RequestBodyBudget.new(2)
+    let control = wire.Shutdown.new()
+    let first = try small.listen(options, app)
+    let second = try small.listen_gracefully(options, app, control, 1000)
+    let third = try small.protocol(options.clone())
+    first is .Err(_) && second is .Err(_) && third is .Err(_)
+}
+
+priv fn budget_options(port: u16) -> wire.ServerOptions {
+    wire.ServerOptions { port, max_body_bytes: 3, max_buffered_body_bytes: 4 }
+}
+
+// Ports: a listener that can stop, a listener, two hosts, two listeners
+// that keep their own budgets.
+priv fn budget_probe(capacity: u64, ports: [u16]) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let app = Holder { budget: wire.RequestBodyBudget.new(capacity) }
+    if !refuses_small(budget_options(ports[0]), app) { return 1 }
+    let control = wire.Shutdown.new()
+    scope {
+        let stopping = fork { try app.budget.listen_gracefully(budget_options(ports[0]), app, control, 150) }
+        let second = fork { try app.budget.listen(budget_options(ports[1]), app) }
+        let third = fork { try hosted(budget_options(ports[2]), app) }
+        let fourth = fork { try hosted(budget_options(ports[3]), app) }
+        let fifth = fork { try wire.listen(budget_options(ports[4]), app) }
+        let sixth = fork { try wire.listen(budget_options(ports[5]), app) }
+        if command() == "stop\n" { control.stop() }
+        let _ = std.tasks.Task.join_ok(move stopping)
+        std.sys.Stdio.write_out("stopped\n") ?? ()
+        // The driver ends the other servers with this process.
+        let _ = std.tasks.Task.join_ok(move second)
+        let _ = std.tasks.Task.join_ok(move third)
+        let _ = std.tasks.Task.join_ok(move fourth)
+        let _ = std.tasks.Task.join_ok(move fifth)
+        let _ = std.tasks.Task.join_ok(move sixth)
+    }
+    1
+}

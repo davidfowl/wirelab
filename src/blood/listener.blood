@@ -1,5 +1,22 @@
 namespace wire
 
+/// Decoded request bytes that several servers in one process hold together.
+/// Servers started through it use its capacity instead of
+/// max_buffered_body_bytes. The host keeps it alive while they run.
+pub struct RequestBodyBudget {
+    priv capacity: u64,
+    priv free: std.sync.Semaphore,
+}
+
+pub fn RequestBodyBudget.new(capacity: u64) -> RequestBodyBudget {
+    RequestBodyBudget { capacity, free: std.sync.Semaphore.new(capacity) }
+}
+
+pub fn RequestBodyBudget.capacity(budget: view RequestBodyBudget) -> u64 { budget.capacity }
+
+/// Bytes free at this moment. Another connection may change it before you act.
+pub fn RequestBodyBudget.available(budget: view RequestBodyBudget) -> u64 { budget.free.available_permits() }
+
 pub struct ServerOptions {
     pub port: u16 = 8080,
     pub workers: u16 = 8,
@@ -19,22 +36,27 @@ pub struct ServerOptions {
 }
 
 pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    let listener = bind_listener(options)?
-    defer { std.sys.Net.close(move listener) ?? () }
-    let budget = std.sync.Semaphore.new(options.max_buffered_body_bytes)
-    workers(listener, options, app, budget, options.workers.to_u64())
+    let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
+    budget.listen(options, app)?
 }
 
-priv fn bind_listener(options: ServerOptions) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
-    validate_server(options)?
+/// Like wire.listen, but charge request bodies to this budget.
+pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = bind_listener(options, budget.capacity)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    workers(listener, options, app, budget.free, options.workers.to_u64())
+}
+
+priv fn bind_listener(options: ServerOptions, capacity: u64) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    validate_server(options, capacity)?
     std.sys.Net.listen(std.sys.SocketAddr.localhost(options.port), std.sys.ListenOptions { backlog: options.backlog })?
 }
 
-priv fn validate_server(options: ServerOptions) fails { std.sys.IoError } {
+priv fn validate_server(options: ServerOptions, capacity: u64) fails { std.sys.IoError } {
     if !valid_switch_options(options) || options.port == 0 || options.backlog <= 0 ||
         options.workers == 0 || options.workers.to_u64() > MAX_WORKERS ||
         options.max_requests == 0 || options.max_requests > MAX_REQUESTS ||
-        options.max_body_bytes > MAX_BODY_BYTES || options.max_buffered_body_bytes < options.max_body_bytes {
+        options.max_body_bytes > MAX_BODY_BYTES || capacity < options.max_body_bytes {
         fail std.sys.io_of(std.os.EINVAL, "")
     }
     for ms in [options.header_timeout_ms, options.body_timeout_ms, options.write_timeout_ms,
@@ -73,17 +95,25 @@ priv fn accept_loop(listener: std.os.Fd, options: ServerOptions, serve: |std.os.
     }
 }
 
-/// Host-supplied connections share this instance's request storage budget.
+/// Host-supplied connections share this instance's request storage budget, or
+/// the one it was made from.
 /// The host controls concurrency and supplies the Net effect.
 pub struct ServerProtocol {
     priv options: ServerOptions,
-    priv budget: std.sync.Semaphore,
+    priv own: RequestBodyBudget,
+    priv shared: Option<view RequestBodyBudget>,
 }
 
 pub fn ServerProtocol.new(move options: ServerOptions) -> ServerProtocol fails { std.sys.IoError } {
-    validate_server(options)?
-    let budget = std.sync.Semaphore.new(options.max_buffered_body_bytes)
-    ServerProtocol { options: move options, budget: move budget }
+    let own = RequestBodyBudget.new(options.max_buffered_body_bytes)
+    validate_server(options, own.capacity)?
+    ServerProtocol { options: move options, own: move own, shared: .None }
+}
+
+/// Like ServerProtocol.new, but charge request bodies to this budget.
+pub fn RequestBodyBudget.protocol(budget: view RequestBodyBudget, move options: ServerOptions) -> ServerProtocol from { budget } fails { std.sys.IoError } {
+    validate_server(options, budget.capacity)?
+    ServerProtocol { options: move options, own: RequestBodyBudget.new(0), shared: .Some(budget) }
 }
 
 /// Consume a connected descriptor. Net writes are direct on TCP. For a
@@ -92,5 +122,6 @@ pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(se
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?
     defer { finish_output(peer, server.options.drain_timeout_ms) ?? () }
-    serve_application(peer, server.options, app, server.budget, .None, .None, flush)?
+    let budget = server.shared ?? server.own
+    serve_application(peer, server.options, app, budget.free, .None, .None, flush)?
 }

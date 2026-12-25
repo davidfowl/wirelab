@@ -143,7 +143,7 @@ sequenceDiagram
 | Public entry | Charge and release | Boundary |
 | --- | --- | --- |
 | [C# ListenAsync](../src/csharp/HttpServer.cs) | [Compare-exchange](../src/csharp/RequestBodyBudget.cs) and scoped disposal in [Session](../src/csharp/Server.cs) | `MaxBufferedBodyBytes` is shared per listener. Separate `ServeConnectionAsync` calls have separate counters. One `BodyBudget` can span any number of listeners and calls. |
-| [Blood listen](../src/blood/listener.blood) | Shared weighted semaphore and [deferred return](../src/blood/application.blood) | `max_buffered_body_bytes` spans scoped workers. |
+| [Blood listen](../src/blood/listener.blood) | Shared weighted semaphore and [deferred return](../src/blood/application.blood) | `max_buffered_body_bytes` spans scoped workers. A `RequestBodyBudget` spans every listener and protocol started through it. |
 | [Rattle Server](../src/rattle/src/lib.rs) | Atomic checked subtraction and a guard released on drop | `max_buffered_body_bytes` spans calls using that Server, including `serve_connection`. |
 
 [Lean](../lean/BodyBudget.lean) proves conservation and the exact admission condition over arbitrary sequences of atomic charges and releases in any order. If each live request stays within its own charge, the total decoded content fits. Release consumes one matching charge. The proof assumes the implementation actually performs these transitions. It does not establish request identity, compiler correctness or cleanup on every exit.
@@ -156,7 +156,7 @@ These reservations apply to buffered handlers. The [streaming handlers](REQUEST-
 
 A limit per listener is not a limit for the process. Two listeners with the 128 MiB default can reserve 256 MiB, and a host that serves each connection separately gets a new limit every time. A server may therefore accept a budget created by its host. The rule above is unchanged. `held` is now the sum over every server given that budget, so a charge on one listener can cause a 503 on another.
 
-Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C# implements this. [Blood](https://github.com/davidfowl/http11/issues/29) and [Rattle](https://github.com/davidfowl/http11/issues/30) still count per listener.
+Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C# and Blood implement this. [Rattle](https://github.com/davidfowl/http11/issues/30) still counts per `Server`.
 
 ### What if the handler outlives its deadline?
 

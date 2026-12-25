@@ -135,7 +135,7 @@ priv fn session(peer: std.os.Fd, options: ServerOptions) needs { std.sys.Stdio, 
 
 priv fn serve_fixture() needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let options = ServerOptions { port: 18095, workers: 4 }
-    let listener = bind_listener(options)?
+    let listener = bind_listener(options, options.max_buffered_body_bytes)?
     defer { std.sys.Net.close(move listener) ?? () }
     let _ = std.tasks.run_workers(options.workers.to_u64()) { _ =>
         accept_loop(listener, options) { peer => session(peer, options) ?? () }
