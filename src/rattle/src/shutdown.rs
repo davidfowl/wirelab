@@ -1,7 +1,7 @@
 //! Graceful stop on Linux. See spec/SHUTDOWN.md for admission and expiry.
 #[cfg(not(feature = "contracts"))]
 use super::outbound;
-use super::{phase::Budget, Request, RequestBody, Response, Server};
+use super::{phase::{Budget, Door}, Request, RequestBody, Response, Server};
 use std::io;
 use std::net::{Shutdown, TcpStream};
 use std::os::fd::OwnedFd;
@@ -24,6 +24,9 @@ pub struct ShutdownHandle {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+    // Never lock `state` first and then call into the door. A worker that
+    // holds a client keeps the door's lock while it shuts down an idle peer.
+    door: Door,
 }
 
 struct State {
@@ -64,12 +67,15 @@ impl Server {
         // the backlog. Only use the duplicate for shutdown, never for I/O.
         let listener = TcpStream::from(OwnedFd::from(self.listener.try_clone()?));
         let mut slots = Vec::new();
-        for _ in 0..self.protocol.options.workers { slots.push(None); }
+        // One worker more than slots, so one can hold a client at capacity.
+        let workers = self.protocol.options.workers + 1;
+        for _ in 0..workers { slots.push(None); }
         let state = State {
-            listener: Some(listener), slots, workers: self.protocol.options.workers,
+            listener: Some(listener), slots, workers,
             grace, stopped: None, expired: false,
         };
-        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new() });
+        let door = Door::new(self.protocol.options.workers);
+        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), door });
         Ok(GracefulServer { server: self, control: ShutdownHandle { shared } })
     }
 }
@@ -77,15 +83,19 @@ impl Server {
 impl ShutdownHandle {
     /// Close admission once. Repeated calls cannot renew the grace period.
     pub fn stop(&self) -> io::Result<()> {
-        let mut state = self.shared.state.lock().unwrap();
-        if let Some(listener) = &state.listener {
-            let start = Budget::start(state.grace);
-            listener.shutdown(Shutdown::Read)?;
-            state.listener = None;
-            state.stopped = Some(start);
-            state.interrupt();
-            self.shared.changed.notify_all();
+        {
+            let mut state = self.shared.state.lock().unwrap();
+            if let Some(listener) = &state.listener {
+                let start = Budget::start(state.grace);
+                listener.shutdown(Shutdown::Read)?;
+                state.listener = None;
+                state.stopped = Some(start);
+                state.interrupt();
+                self.shared.changed.notify_all();
+            }
         }
+        // A worker holding a client without a slot drops it and leaves.
+        self.shared.door.wake();
         Ok(())
     }
 
@@ -127,20 +137,34 @@ impl Worker<'_> {
 
     fn run(&self, server: &Server, buffer: bool, handler: &impl Fn(Request, &mut RequestBody<'_>) -> Response) {
         let shared = &self.control.shared;
-        while !self.stopping() {
+        let kick = |index: usize, choose: &dyn Fn() -> bool| {
+            let state = shared.state.lock().unwrap();
+            if choose() {
+                if let Some(peer) = &state.slots[index] { let _ = peer.socket.shutdown(Shutdown::Read); }
+            }
+        };
+        while shared.door.ready(self.index, &|| self.stopping()) {
             let accepted = server.listener.accept().and_then(|(socket, _)| {
                 let duplicate = socket.try_clone()?;
                 Ok((socket, duplicate))
             });
             match accepted {
                 Ok((socket, duplicate)) => {
-                    {
+                    if !shared.door.enter(&kick, &|| self.stopping()) { break; }
+                    let admitted = {
                         let mut state = shared.state.lock().unwrap();
-                        if state.stopped.is_some() { break; }
-                        state.slots[self.index] = Some(Peer { socket: duplicate, active: false });
+                        let open = state.stopped.is_none();
+                        if open { state.slots[self.index] = Some(Peer { socket: duplicate, active: false }); }
+                        open
+                    };
+                    if admitted {
+                        let _ = server.drive(socket, buffer, handler, Some(self), Some(&shared.door.slot(self.index)));
+                        let mut state = shared.state.lock().unwrap();
+                        state.slots[self.index] = None;
+                        shared.door.clear(self.index);
                     }
-                    let _ = server.drive(socket, buffer, handler, Some(self));
-                    shared.state.lock().unwrap().slots[self.index] = None;
+                    shared.door.leave();
+                    if !admitted { break; }
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => {
@@ -180,7 +204,7 @@ impl GracefulServer {
         // A partially launched pool must never own sockets or invoke an
         // application. Construct a counted Worker only after publication.
         let result = super::phase::start_workers(
-            self.server.protocol.options.workers,
+            self.server.protocol.options.workers + 1,
             || Ok(std::thread::Builder::new()),
             |index| {
                 let worker = Worker { control: &self.control, index };

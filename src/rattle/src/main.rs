@@ -339,6 +339,7 @@ fn main() {
         &listener,
         phase::DEFAULT_WORKERS,
         Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
-        serve,
+        // The fixture never marks a connection idle, so none closes early.
+        |socket, _| serve(socket),
     ).unwrap();
 }

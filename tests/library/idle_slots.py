@@ -12,7 +12,7 @@ from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
 
 # The default number of slots in each library.
-SLOTS = {"csharp": 128, "blood": 8}
+SLOTS = {"csharp": 128, "blood": 8, "rattle": 8}
 GET = request(b"GET", b"/")
 LIMIT = 1.0
 IDLE_MS = 100

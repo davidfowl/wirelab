@@ -2,6 +2,8 @@
 //! The connection owns read-ahead, including any bytes for a successor.
 use std::io::{self, BufRead, BufReader, Read};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::AtomicU64;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_WORKERS: usize = 8;
@@ -11,6 +13,9 @@ pub const MAX_REQUESTS: usize = 100;
 pub const ACCEPT_BACKOFF_MS: u64 = 100;
 pub const HEADER_SECONDS: u64 = 10;
 pub const BODY_SECONDS: u64 = 30;
+// How long a connection must wait for its next request before a full
+// listener may close it for a waiting client. See spec/CONNECTIONS.md.
+pub const IDLE_MILLIS: u64 = 100;
 
 #[cfg(not(feature = "contracts"))]
 mod clock {
@@ -46,6 +51,16 @@ impl<'a, T: TimedRead> Phase<'a, T> {
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
         Self { reader, budget: Budget::start(timeout), timed_out: false, read_error: None }
+    }
+
+    /// Wait for the first byte of a request. Only this wait counts as idle,
+    /// so a request that has begun keeps its connection. The caller's next
+    /// read sees the same bytes, end or failure.
+    pub(super) fn first_byte(&mut self, slot: &Slot<'_>) {
+        if !self.reader.buffer().is_empty() { return; }
+        slot.wait();
+        let _ = self.fill_buf();
+        slot.resume();
     }
 }
 
@@ -135,19 +150,197 @@ pub fn finish_output(socket: &mut TcpStream, budget: Duration) {
     }
 }
 
+// Named in full because a test harness adds its own import of Ordering.
+const ORDER: std::sync::atomic::Ordering = std::sync::atomic::Ordering::SeqCst;
+const BUSY: u64 = 0;
+const GIVEN_UP: u64 = u64::MAX;
+
+/// Every worker accepts for itself, and there is one more worker than slots.
+/// A worker that accepts a client while every slot is taken holds it, closes
+/// the connection that has waited longest for its next request, and serves
+/// the client once a slot is free. Only one worker can be holding a client,
+/// so two connections never close for the same one.
+///
+/// The extra worker stays out of accept until the listener is full and a
+/// connection has been idle long enough to close. A worker waiting in accept
+/// takes the next client on a cold thread, which cost 9% of throughput when
+/// clients reconnected every 100 requests.
+pub(super) struct Door {
+    opened: Instant,
+    limit: usize,
+    taken: AtomicU64,
+    // Set while a worker holds a client without a slot.
+    holding: AtomicU64,
+    // When each worker began waiting for a request, or BUSY or GIVEN_UP.
+    since: Vec<AtomicU64>,
+    turn: Mutex<()>,
+    changed: Condvar,
+}
+
+pub struct Slot<'a> {
+    door: &'a Door,
+    index: usize,
+}
+
+impl Slot<'_> {
+    fn wait(&self) {
+        let now = self.door.now();
+        self.door.since[self.index].store(now, ORDER);
+    }
+
+    // A connection chosen for closing stays chosen, even if bytes arrived
+    // at the same moment. Its request is served and the next read ends it.
+    fn resume(&self) {
+        let mark = &self.door.since[self.index];
+        let seen = mark.load(ORDER);
+        if seen != GIVEN_UP {
+            let _ = mark.compare_exchange(seen, BUSY, ORDER, ORDER);
+        }
+    }
+}
+
+impl Door {
+    pub(super) fn new(slots: usize) -> Self {
+        let mut since = Vec::with_capacity(slots + 1);
+        for _ in 0..slots + 1 { since.push(AtomicU64::new(BUSY)); }
+        Self {
+            opened: Instant::now(), limit: slots, taken: AtomicU64::new(0), holding: AtomicU64::new(0),
+            since, turn: Mutex::new(()), changed: Condvar::new(),
+        }
+    }
+
+    pub(super) fn slot(&self, index: usize) -> Slot<'_> { Slot { door: self, index } }
+
+    fn now(&self) -> u64 {
+        // Never BUSY or GIVEN_UP.
+        u64::try_from(self.opened.elapsed().as_nanos()).unwrap_or(GIVEN_UP - 1).clamp(1, GIVEN_UP - 1)
+    }
+
+    fn take(&self) -> bool {
+        let limit = self.limit as u64;
+        self.taken.fetch_update(ORDER, ORDER, |n| if n < limit { Some(n + 1) } else { None }).is_ok()
+    }
+
+    /// Whether this worker may accept now. Only the extra worker waits.
+    /// Returns false if `stopped` came first.
+    pub(super) fn ready(&self, index: usize, stopped: &impl Fn() -> bool) -> bool {
+        if index < self.limit { return !stopped(); }
+        let mut turn = self.turn.lock().unwrap();
+        loop {
+            if stopped() { return false; }
+            if self.crowded() { return true; }
+            turn = self.changed.wait_timeout(turn, Duration::from_millis(IDLE_MILLIS)).unwrap().0;
+        }
+    }
+
+    fn crowded(&self) -> bool {
+        if self.taken.load(ORDER) < self.limit as u64 { return false; }
+        let now = self.now();
+        self.since.iter().any(|mark| {
+            let since = mark.load(ORDER);
+            since != BUSY && since != GIVEN_UP && now.saturating_sub(since) >= IDLE_MILLIS * 1_000_000
+        })
+    }
+
+    /// Take a slot for a client this worker has accepted. Returns false if
+    /// `stopped` came first. `kick` runs `choose` and, if it agrees, shuts
+    /// down reading on that worker's connection. It must do both under the
+    /// lock the worker holds to call `clear`, so it cannot reach a newer
+    /// connection.
+    pub(super) fn enter(&self, kick: &impl Fn(usize, &dyn Fn() -> bool), stopped: &impl Fn() -> bool) -> bool {
+        if self.take() { return true; }
+        let mut turn = self.turn.lock().unwrap();
+        self.holding.store(1, ORDER);
+        let entered = loop {
+            if self.take() { break true; }
+            if stopped() { break false; }
+            let pause = self.make_room(kick);
+            turn = self.changed.wait_timeout(turn, pause).unwrap().0;
+        };
+        self.holding.store(0, ORDER);
+        entered
+    }
+
+    /// The worker's connection is gone. Call under the lock `kick` uses.
+    pub(super) fn clear(&self, index: usize) {
+        self.since[index].store(BUSY, ORDER);
+    }
+
+    /// Give the slot back, after `clear`.
+    pub(super) fn leave(&self) {
+        self.taken.fetch_sub(1, ORDER);
+        if self.holding.load(ORDER) != 0 { self.wake(); }
+    }
+
+    pub(super) fn wake(&self) {
+        let _turn = self.turn.lock().unwrap();
+        self.changed.notify_all();
+    }
+
+    // Returns how long to wait before looking again.
+    fn make_room(&self, kick: &impl Fn(usize, &dyn Fn() -> bool)) -> Duration {
+        let idle = Duration::from_millis(IDLE_MILLIS);
+        let mut longest: Option<(usize, u64)> = None;
+        for (index, mark) in self.since.iter().enumerate() {
+            let since = mark.load(ORDER);
+            // The connection already chosen for this client is still closing.
+            if since == GIVEN_UP { return idle; }
+            if since != BUSY && longest.is_none_or(|(_, least)| since < least) {
+                longest = Some((index, since));
+            }
+        }
+        let Some((index, since)) = longest else { return idle; };
+        let waited = Duration::from_nanos(self.now().saturating_sub(since));
+        if waited < idle { return idle - waited; }
+        kick(index, &|| self.since[index].compare_exchange(since, GIVEN_UP, ORDER, ORDER).is_ok());
+        // If its request arrived first the mark has changed. Look again soon.
+        if self.since[index].load(ORDER) == GIVEN_UP { idle } else { Duration::from_nanos(1) }
+    }
+}
+
 // RFC 9112 §9.3.2 orders replies on one connection. An idle keep-alive
-// occupies a single worker. At capacity the listener queues new peers.
+// occupies a single slot. At capacity one worker holds a new peer and the
+// listener queues the rest.
 // Scope the workers so the handler can borrow synchronized state.
 pub fn serve(
     listener: &TcpListener,
-    workers: usize,
+    slots: usize,
     retry_delay: Duration,
-    handler: impl Fn(TcpStream) -> Option<()> + Sync,
+    handler: impl Fn(TcpStream, &Slot<'_>) -> Option<()> + Sync,
 ) -> io::Result<()> {
-    // The caller owns the last slot. The graceful listener instead uses
-    // its caller to monitor shutdown and launches every slot as a child.
-    let run = || worker(listener, retry_delay, &handler);
-    start_workers(workers - 1, || Ok(std::thread::Builder::new()), |_| run(), run)
+    let door = Door::new(slots);
+    // A second descriptor per connection lets another worker end a blocked read.
+    let mut none = Vec::with_capacity(slots + 1);
+    for _ in 0..slots + 1 { none.push(None); }
+    let peers: Mutex<Vec<Option<TcpStream>>> = Mutex::new(none);
+    let kick = |index: usize, choose: &dyn Fn() -> bool| {
+        let peers = peers.lock().unwrap();
+        if choose() {
+            if let Some(peer) = &peers[index] { let _ = peer.shutdown(std::net::Shutdown::Read); }
+        }
+    };
+    let run = |index: usize| while door.ready(index, &|| false) {
+        match listener.accept() {
+            Ok((socket, _)) => {
+                if !door.enter(&kick, &|| false) { continue; }
+                // Without the second descriptor the connection is still
+                // served. It cannot be closed early for another client.
+                peers.lock().unwrap()[index] = socket.try_clone().ok();
+                let _ = handler(socket, &door.slot(index));
+                {
+                    let mut peers = peers.lock().unwrap();
+                    peers[index] = None;
+                    door.clear(index);
+                }
+                door.leave();
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => std::thread::sleep(retry_delay),
+        }
+    };
+    // One worker more than slots. The caller is the extra one. The
+    // graceful listener instead uses its caller to monitor shutdown.
+    start_workers(slots, || Ok(std::thread::Builder::new()), run, || run(slots))
 }
 
 pub(super) fn start_workers<T>(
@@ -200,18 +393,4 @@ fn worker_startup_is_atomic() {
     assert_eq!(calls.load(Ordering::Relaxed), 0);
     start_workers(2, || Ok(std::thread::Builder::new()), |_| run(), run).unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 3);
-}
-
-fn worker(
-    listener: &TcpListener,
-    retry_delay: Duration,
-    handler: &impl Fn(TcpStream) -> Option<()>,
-) {
-    loop {
-        match listener.accept() {
-            Ok((socket, _)) => { let _ = handler(socket); }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => std::thread::sleep(retry_delay),
-        }
-    }
 }

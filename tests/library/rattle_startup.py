@@ -21,6 +21,7 @@ STACK = re.compile(r"mmap\(NULL, (\d+), .*MAP_STACK.*\)\s+= (\S+)")
 def calibrate(command, children, log):
     # -D keeps the native server as our own child. With no incoming traffic,
     # all eight accept loops must be waiting before we sample the footprint.
+    # The extra worker accepts only once the listener is full.
     args = [*TRACE, "-D", "-o", str(log), *command, "0"]
     with child(args, 0) as proc:
         deadline = time.monotonic() + TIMEOUT
@@ -101,7 +102,8 @@ def check(graceful):
     binary = Path(command[0])
     if binary.read_bytes() != binary.with_suffix(".verdict").read_bytes():
         raise RuntimeError(f"{binary} differs from its native verdict")
-    children = SLOTS if graceful else SLOTS - 1
+    # One worker more than slots. The ordinary caller is one of them.
+    children = SLOTS + 1 if graceful else SLOTS
     mode = "graceful" if graceful else "ordinary"
     command = [*command, "--startup", mode]
     with tempfile.TemporaryDirectory() as work:

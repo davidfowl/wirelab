@@ -39,7 +39,7 @@ Keep-alive lets a client hold a connection it is not using. If such clients fill
 
 [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) lets a server close an idle connection at any time. nginx uses that when it runs short. [`ngx_drain_connections`](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c) closes the connections that have been reusable longest, an eighth of them at once and at most 32. We read that code but did not run nginx's tests for it. In its pinned test suite we found only an HTTP/3 case, [`h3_reusable.t`](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/h3_reusable.t).
 
-C# and Blood now follow the same idea, with stricter conditions. A connection is closed for another client only when **all** of these hold.
+All three servers now follow the same idea, with stricter conditions. A connection is closed for another client only when **all** of these hold.
 
 1. Every slot is taken.
 2. Another client is in the accept queue.
@@ -53,6 +53,10 @@ nginx starts before it is completely full. We wait until no slot is left, so a l
 |---|---|---|
 | Clients idle after a reply | 10 s | about 0.1 s |
 | Clients that never sent a byte | 10 s | about 0.1 s |
+
+In Rattle, [there is one worker more than slots](../src/rattle/src/phase.rs). A worker that accepts a client while every slot is taken holds it, closes the single connection that has waited longest, and serves the client when the slot is free. Only one worker can be holding a client, so Rattle cannot close two for one. The extra worker starts accepting only when the listener is full and a connection has been idle for 100 ms. Each connection needs a second descriptor so another worker can end its blocked read. A stop drops the held client unserved.
+
+We first gave Rattle a single accepting thread. Throughput fell 15% with eight clients that reconnect every 100 requests, because every new connection crossed to another thread. Letting the extra worker accept all the time still cost 9%. Keeping it out of accept until it is needed left 2.5% in 16 paired runs, inside their spread.
 
 In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection. A connection that is already closing counts, so its neighbor does not close for the same client. The first version missed that and closed two for one client in 7 of 968 trials. The fixed one did so in 0 of 1,088.
 
@@ -71,7 +75,7 @@ What this does not solve:
 * **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
 * **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener.
 * **Busy clients on every slot keep it.** In the test the new client waited until they finished.
-* **Rattle still waits for the deadline.** [#55](https://github.com/davidfowl/http11/issues/55) tracks it.
+* **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
 
 ## What if the client stops reading?
