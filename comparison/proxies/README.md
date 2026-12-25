@@ -1,0 +1,48 @@
+[Production comparison](../README.md) / **Reverse proxies**
+
+# Does a proxy agree with us about where a request ends?
+
+A proxy sends requests from many clients over one connection to the server. If the two disagree about where one request ends, the bytes left over become the start of somebody else's request. That is request smuggling.
+
+We put four proxies in front of the C# and Blood servers. A small relay in between forwards bytes unchanged and counts connections. Every proxy adds one field to each request it forwards. If a handler sees a request without that field, the server has read content as a request.
+
+| Proxy | Version | 33 ordinary requests used |
+| --- | --- | ---: |
+| nginx | 1.31.12, built from the [pinned revision](https://github.com/nginx/nginx/tree/52f869bc2629281372a8cf5756881d467afec23b) | 1 connection |
+| HAProxy | 2.8.30, Ubuntu package | 1 connection |
+| Apache httpd | 2.4.58, Ubuntu package, older than the pinned source | 3 connections |
+| Go `httputil.ReverseProxy` | 1.27.5 | 1 connection |
+
+Reuse matters. Without it a leftover byte harms nobody, and the test would pass for the wrong reason. nginx's own tests [number the connections](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/proxy_keepalive.t#L94-L163) for the same reason.
+
+## Ordinary requests
+
+Sixteen kinds, sent twice, plus one upload that waits for `100 Continue`. Uploads of up to 70 KB with a length or in chunks, content that looks like a request, and fixed, streamed and empty replies all arrived as sent.
+
+There was one difference. nginx, Apache and Go dropped the trailer after a chunked upload, and HAProxy forwarded it. The content was intact. Our servers accept trailers when they connect directly, so this is the proxy's choice. Do not rely on request trailers behind a proxy without checking it.
+
+## Hidden requests
+
+37 requests with conflicting lengths, damaged chunks, odd spelling or odd line endings, each carrying `GET /hidden` in its content. After each one, three new clients ask for something else.
+
+| | nginx | HAProxy | Apache | Go |
+| --- | ---: | ---: | ---: | ---: |
+| Refused or not forwarded | 29 | 26 | 24 | 23 |
+| Forwarded to our handler as one request | 8 | 11 | 13 | 14 |
+| Hidden request reached a handler | 0 | 0 | 0 | 0 |
+| Another client got the wrong reply | 0 | 0 | 0 | 0 |
+
+C# and Blood gave the same result in every case, and three repeats matched. [All rows](results.csv).
+
+**Could it fail?** We changed both servers to ignore the declared length of a GET. The hidden request then reached the handler [behind all four proxies](../../evidence/check-proxies.py). None of the other 36 cases noticed that change.
+
+**What this does not show.** These proxies refuse or rewrite most ambiguous requests, so our servers rarely saw the original bytes. The [direct checks](../../tests/regression.py) cover those. A proxy that forwards them untouched would be a harder test. Each proxy ran with one configuration, over loopback, one request at a time. HTTP/2, TLS, caching, Upgrade and CONNECT were not used, and Rattle has not run.
+
+```sh
+source env.sh
+apt-get install haproxy apache2-bin   # And nginx, or pass --nginx with your own build.
+dotnet build comparison/proxies/csharp -c Release
+(cd comparison/proxies/blood && blood build -o proxied)
+python -m comparison.proxies.run --nginx /path/to/nginx
+python evidence/check-proxies.py --nginx /path/to/nginx
+```

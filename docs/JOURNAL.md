@@ -2206,3 +2206,11 @@ Then we sent [a mix of good, slow and broken clients](../bench/soak). C# reached
 Our first run said C# had lost four. The clients were still reading 8 MiB replies from their socket buffers when we compared. Smaller replies had the opposite problem. They fit in those buffers, so a Blood server with no grace period lost none and our control passed.
 
 We designed this test before reading the pinned servers. They showed what it was missing. nginx, Go and Kestrel can start from a port that is already open. Ours cannot, so new connections are refused during every swap. That is now [#48](https://github.com/davidfowl/http11/issues/48).
+
+## 192 · Whose request was that?
+
+We had tested our servers against careful clients and hostile ones, but never behind a real proxy. That is where a disagreement about length hurts somebody else.
+
+[Four proxies](../comparison/proxies) sent 37 disguised requests each to C# and Blood. No hidden request reached a handler. The proxies did much of that work, by refusing most of them and rewriting others.
+
+So we broke our servers to see if the test could tell. When they ignored the length of a GET, the hidden request ran behind all four. Only one of the 37 cases noticed. A long list of attacks is still a list, and each mistake needs its own entry.
