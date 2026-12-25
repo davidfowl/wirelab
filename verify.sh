@@ -138,6 +138,7 @@ if [[ ${1:-native} == native ]]; then
   (cd tests/server/hints/blood && blood check && blood lint && blood build -o hints)
   python -u -m tests.server.hints.run tests/server/hints/blood/hints
   python -u tests/server/hints/clock.py
+  python -u -m tests.server.hints.ir
   dotnet run --project tests/server/duplex -c Release
   dotnet build verification/inspect -c Release
   python -u verification/duplex_response.py

@@ -1,0 +1,38 @@
+bb_3:
+  %r_2 = load i64, ptr %slot_8, align 8
+  %r_3 = load i64, ptr %slot_5, align 8
+  %r_4 = icmp PRED i64 %r_2, %r_3
+  br i1 %r_4, label %bb_7, label %bb_8
+bb_4:
+  br label %bb_2
+bb_5:
+  br label %bb_14
+bb_6:
+  %bz8_1 = zext i1 true to i8
+  store i8 %bz8_1, ptr %slot_11, align 1
+  br label %bb_11
+bb_7:
+  br label %bb_6
+bb_8:
+  %r_6 = call fastcc i1 @blood$wire_wire.encode_hints$ENCODER(ptr %arg_4, ptr %arg_3)
+  %r_7 = xor i1 %r_6, INVERT
+  br i1 %r_7, label %bb_9, label %bb_10
+bb_9:
+  br label %bb_6
+bb_10:
+  %bz8_2 = zext i1 false to i8
+  store i8 %bz8_2, ptr %slot_11, align 1
+  br label %bb_11
+bb_11:
+  %r_10.b8 = load i8, ptr %slot_11, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_10 = trunc i8 %r_10.b8 to i1
+  br i1 %r_10, label %bb_12, label %bb_13
+bb_12:
+  store i8 0, ptr %areg_61, align 1
+  %mef_3 = getelementptr inbounds i8, ptr %areg_61, i64 8
+  %bz8_4 = zext i1 false to i8
+  store i8 %bz8_4, ptr %mef_3, align 1
+  ret void
+bb_13:
+  br label %bb_5
+bb_14:

@@ -9,6 +9,9 @@ HINT_A = b"HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n"
 HINTS = HINT_A + HINT_A.replace(b"</a>", b"</b>")
 DATE = b"Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n"
 FIRST = HINTS + b"HTTP/1.1 200 OK\r\n" + DATE + b"Content-Length: 3\r\n\r\nabc"
+REFUSAL = HINTS + b"HTTP/1.1 500 \r\n" + DATE + b"Connection: close\r\nContent-Length: 0\r\n\r\n"
+REFUSED_AT = len(REFUSAL) + 2
+RESTART = HINT_A.replace(b"</a>", b"</c>")
 NEXT = b"HTTP/1.1 204 \r\n" + DATE + b"Connection: close\r\n\r\n"
 # One millisecond per accepted byte, plus one for each of the two continuations.
 END = len(FIRST) + 2
@@ -21,6 +24,11 @@ def failure(prefix, callbacks, flushes, cause="TransportFailed"):
 
 def schedules():
     yield f"{END + 1} - 0", SUCCESS
+    yield f"{END + 1} - 0 restart", f"true {(FIRST + RESTART + NEXT).hex()} 2 3 5 Completed Completed"
+    # The failed callback already recorded ApplicationFailed. An expired
+    # closing write never flushes and must not record a second outcome.
+    yield f"{REFUSED_AT} - 0 refuse", failure(REFUSAL, 2, 2, "ApplicationFailed")
+    yield f"{REFUSED_AT + 1} - 0 refuse", f"true {REFUSAL.hex()} 1 2 3 ApplicationFailed"
     for cut in range(len(FIRST)):
         flushed = int(cut >= len(HINT_A)) + int(cut >= len(HINTS))
         yield f"{END + 1} {cut} 0", failure(FIRST[:cut], flushed, flushed)
@@ -69,12 +77,16 @@ def check(work):
     run(app, cases)
     print(f"Blood passed {len(cases)} schedules including all {len(FIRST)} byte cuts.", flush=True)
 
-    # Renew only the final response clock. The earlier hint deadlines still
-    # hold. At the original deadline the changed server now serves /next.
-    select = "                let until = hint_until ?? deadline(options.write_timeout_ms)"
-    change(work / "src/blood/application.blood", select, select.replace("hint_until ?? ", ""))
-    run(app, [(f"{END} - 0", SUCCESS)])
-    print("Resetting the final write deadline incorrectly allowed the queued request at equality.")
+    # Change both final paths, keeping the original hint clock in place.
+    select = "let until = hint_until ?? deadline(options.write_timeout_ms)"
+    source = work / "src/blood/application.blood"
+    original = source.read_text()
+    if original.count(select) != 2:
+        raise ValueError("Expected shared clocks for both success and refusal")
+    source.write_text(original.replace(select, select.replace("hint_until ?? ", "")))
+    run(app, [(f"{END} - 0", SUCCESS),
+              (f"{REFUSED_AT} - 0 refuse", f"true {REFUSAL.hex()} 1 2 3 ApplicationFailed")])
+    print("Resetting the deadline incorrectly served the queued request and flushed the 500 at equality.")
 
 
 if __name__ == "__main__":
