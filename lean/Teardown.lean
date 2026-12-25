@@ -51,17 +51,12 @@ theorem bounded (cutoff n : Nat) (xs : List Read) :
           · exact time x hx
       next => simp
 
--- C# and Blood stop only at EOF or the cutoff. A read count at least as
+-- All three servers stop only at EOF or the cutoff. A read count at least as
 -- long as the trace leaves the time test as the only limit.
 theorem timeOnly (cutoff : Nat) (xs : List Read) :
     discard cutoff xs.length xs = xs.takeWhile (eligible cutoff) := by
   rw [exactPrefix]
   exact List.take_of_length_le (List.takeWhile_sublist _).length_le
-
--- Rattle also stops after eight reads.
-theorem limit (xs : List Read) :
-    ((discard 100 8 xs).map Read.bytes).sum ≤ 65536 ∧
-    ∀ r ∈ discard 100 8 xs, r.start < 100 := bounded 100 8 xs
 
 -- A trace containing a single late byte distinguishes a fixed deadline
 -- from an idle timeout renewed by the first read.
@@ -69,5 +64,4 @@ example : (discard 100 8 [⟨99,1⟩,⟨100,1⟩]).length = 1 := by rfl
 #print axioms exactPrefix
 #print axioms bounded
 #print axioms timeOnly
-#print axioms limit
 end Teardown

@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_WORKERS: usize = 8;
 pub const DRAIN_MILLIS: u64 = 100;
-const DRAIN_READS: usize = 8;
 const DRAIN_BYTES: usize = 8192;
 pub const MAX_REQUESTS: usize = 100;
 pub const ACCEPT_BACKOFF_MS: u64 = 100;
@@ -119,13 +118,14 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
 
 // RFC 9112 §9.6. Discard late input after FIN so a reset does not
 // obscure the final reply. Never dispatch a buffered successor. One
-// absolute budget bounds the wait for a peer that keeps writing.
+// absolute budget bounds the wait for a peer that keeps writing. A limit
+// on bytes would lose the reply to a client that is still uploading (#51).
 // See spec/TEARDOWN.md and lean/Teardown.lean for the default bounds.
 pub fn finish_output(socket: &mut TcpStream, budget: Duration) {
     if socket.shutdown(std::net::Shutdown::Write).is_err() { return; }
     let start = Instant::now();
     let mut discard = [0u8; DRAIN_BYTES];
-    for _ in 0..DRAIN_READS {
+    loop {
         let left = budget.saturating_sub(start.elapsed());
         if left.is_zero() || socket.set_read_timeout(Some(left)).is_err() { break; }
         match socket.read(&mut discard) {
