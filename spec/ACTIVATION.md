@@ -38,14 +38,37 @@ On Linux the supervisor binds and listens once, sets nonblocking mode and passes
 
 - [C#](../src/csharp/Http11/README.md#serving-a-listening-socket) borrows a listening TCP `Socket`. Keep it alive until the task finishes. The child then disposes its own handle. A managed `Blocking` value does not establish the kernel flags on the inherited descriptor.
 - [Blood](../src/blood/README.md#serving-a-socket-opened-by-the-host) takes ownership of a dedicated descriptor. The host must supply a nonblocking listening socket. A blocking accept can prevent the worker from observing stop.
-- Native Rattle still uses its own bind path. Its [worker restart checks](WORKER-RECOVERY.md) exercise a different guarantee.
+- [Native Rattle](../src/rattle/README.md#serving-a-socket-opened-by-a-supervisor) consumes a dedicated nonblocking TCP listener. A private bind wakes blocked accepts with read shutdown. Applying that operation to a shared listener would close the supervisor's queue too.
 
 The comparison came from [nginx startup](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/nginx.c#L288), [Kestrel's ListenHandle](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerOptions.cs#L631) and its [open TCP socket test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/FunctionalTests/ListenHandleTests.cs). Ownership varies. [Go's Serve](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3711-L3722) accepts a listener and documents that it closes it. A supervisor intending to retain the endpoint needs its own copy. These are source comparisons only.
+
+## What if an idle slot becomes busy during handover?
+
+An extra worker may accept a waiting client when the listener is full and a connection has been idle for 100 ms. Start with one slot. Complete a GET and keep the connection open for 250 ms. Reuse it for the POST and wait for 100 Continue. The previous observation that a slot was idle is now obsolete. Connect a second client and send its GET.
+
+The [Rattle acceptor](../src/rattle/src/shutdown.rs) rechecks the current slot marks under the admission lock before every nonblocking accept. Only one worker holds the accept turn through slot acquisition. If every slot is busy, the second client stays queued in this schedule. The reverse check leaves the first connection idle and requires the new client to get a reply. A worker that always waits for voluntary disconnect would miss that one.
+
+A successful accept before stop transfers ownership immediately. The old generation can still close an accepted peer before it admits an exchange. These tests deliberately distinguish that race from the case where an upload already has a grant and the peer is still in the kernel queue.
 
 ## What would catch a lost client?
 
 Run the [Linux process checks](../tests/library/README.md#preserving-the-accept-queue). In the control, the supervisor deliberately accepts and closes the queued peer. The port still listens, the upload completes and both later GETs succeed. Only the original client observes the loss.
 
+A second control changes only how Rattle acquires its shutdown descriptor. The altered process reports a clean drain after shutting down the shared socket. The parent checks the actual Linux `SO_ACCEPTCONN` value and catches zero. A separate check reads the descriptor flags after each generation. The [native proof](../src/rattle/proofs/Lib.antt) and default tactic discharge the preconditions on the poll entry and the flag-query command. They establish a single eight-byte entry with zero result bits and the permitted command number. They assume the runtime and kernel implement these operations. They do not prove queue survival.
+
 In [TLA+](../tla/README.md#who-serves-the-queued-request-during-a-restart) a reset is terminal. Removing just `PreserveQueue` lets that same fault satisfy the other safety and progress checks. The bounded model also checks double admission, which a wire trace alone cannot exclude. Neither Lean nor Rattle currently proves the host descriptor lifecycle.
 
 A finite backlog can fill. Client deadlines can expire. Overlapping processes need capacity for both generations. These checks use loopback, cooperative workers and a surviving supervisor. A and B identify processes running development builds. The [separate cross-version trials](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) use 24 clients and a listener backport on the older build. Overload and supervisor failure remain open.
+
+## What did the native run cover?
+
+The [Linux replay](../tests/library/README.md#preserving-the-accept-queue) ran C#, Blood and native Rattle with each of its two handler APIs. All 16 ordered pairs passed both schedules, with and without process overlap. In a separate run each adapter handed off 20 times with eight connections queued per gap. All 640 received replies on the original connections. Deliberately closing a queued peer failed the client check on every adapter.
+
+Both Rattle modes rejected a blocking listener, released an idle slot to a waiting client and preserved the queued GET when a stalled POST exceeded its 150 ms grace. The [first implementation](https://github.com/davidfowl/http11/commit/f591d22) also exposed a different error. With no connections and one nanosecond of grace it reported a timeout in nine of ten stops. The [fix](https://github.com/davidfowl/http11/commit/7e32914) reported ten clean drains using the same adapter, five per mode. These counts illustrate a scheduling race. A polling thread can still take time to join. [The deadline concerns the last occupied slot](SHUTDOWN.md), including a slot that retires late before the monitor wakes up.
+
+The native run replayed audited Bazel actions for the library and probes with unchanged dependency artifacts on Linux x86-64. The published activation executable matched its verdict byte for byte. This run reused the compiler and dependency build.
+
+| Executable | SHA-256 |
+|---|---|
+| Activation at 7e32914 | `72df1bb0ed0e80ea79ae72ee38c0e9435aaa726796f9144b39e67fac21fd7291` |
+| Shared shutdown control built using the handler target | `175d73fde03f8aefed933af5dc6a658a696688edaeb453a4a1e4e0d080a5f303` |

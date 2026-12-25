@@ -74,7 +74,7 @@ The [builder](rattle/build.py) uses the native Rattle compiler and the audited a
 
 **After the [idle-worker change](https://github.com/davidfowl/http11/commit/6c61205)** we rebuilt the library, [sample applications](../../examples/apps) and probe using cached unchanged dependencies. Both apps passed their shared checks. A separate upgrade and rollback between 4d43be2 and 6c61205 recorded 862 older and 1,188 newer handler calls with matching reply counts. All three processes drained. There were 183 refusals and 48 unanswered attempts (37 GET, 11 POST). **One of the 48 was the first request on a new connection.** A handshake can succeed just as the process releases the port. We did not trace that socket or establish a cause. This shorter run cannot attribute the difference to the worker change. The process-owned test records these losses. The inherited test additionally requires a queued request to survive the gap.
 
-**Still open.** Rattle needs a listener supplied by the supervisor that keeps queued connections alive when a worker process stops. The driver rejects `--inherited` with Rattle pending [listener support](https://github.com/davidfowl/http11/issues/82) and [its rollout test](https://github.com/davidfowl/http11/issues/81).
+The [supervisor-owned Rattle listener](../../spec/ACTIVATION.md) now has same-build handover checks. [Cross-version testing](https://github.com/davidfowl/http11/issues/81) tracks the separate rollout adapter.
 
 ## Reproduce
 

@@ -2437,3 +2437,15 @@ In [twenty native Rattle swaps](../bench/rollout/README.md#what-happened-on-nati
 The observer also needed a stronger rule. Matching zero handler calls to zero replies would let an initial process that served no ordinary traffic pass. The [replay](../bench/rollout/rattle/test_accounting.py) now requires actual work before the first swap, excludes the queued readiness marker from that check, and counts the last in-flight reply before comparing both generations. A timeout while connecting counts as an error but no longer inflates the refusal count.
 
 Each Rattle process owned its port. The [inherited-listener check](../spec/ACTIVATION.md) needs a separate guarantee. A request queued while the old process is gone must receive its reply on the same socket from the replacement. That remains open for native Rattle.
+
+## 220 · Which Go and Node.js CVEs do we already test for?
+
+We [listed 40 published records](../evidence/cves/go.md) for Go net/http, the Node.js server and llhttp. 37 apply to a server with no proxy, HTTP/2 or TLS. Most parser records land on a test we already had. One test sends every byte value in a field name. Another breaks every line ending. Between them they answer most of the header and delimiter records. Three records do not apply: cookie counting, a JavaScript prototype crash and a reentrant parser call.
+
+Five rows have no test, and four issues now track them. They sit at the edge of the parser: a space inside a `Content-Length`, trailing white space on a framing field, CR LF in a field that a handler writes, and an idle connection while slots are free. Go's source names no CVE ids, so those ids are from memory and the file says so. We read the fixes at the pinned commits and ran none of the upstream tests.
+
+## 221 · Do thirty years of nginx and Apache httpd CVEs ask anything new of us?
+
+We [screened 39 CVEs](../evidence/cves/nginx.md) from nginx and Apache httpd that concern reading HTTP/1.1 from a socket. 28 apply to a server like ours in full or in part. Most land on rules we already test: strict line endings, one fixed deadline for the head, limits on the head, trailers kept apart from headers, and closing after a failed drain. Seven rows share three gaps. Only the C# library tests a chunk size too large to count ([#94](https://github.com/davidfowl/http11/issues/94)). Nothing bounds empty lines before a request line ([#95](https://github.com/davidfowl/http11/issues/95)). No test shows that every error reply leaves out the request's own bytes ([#96](https://github.com/davidfowl/http11/issues/96)).
+
+The pinned httpd commit is trunk, and its change log names no CVE. We read the 2.4.x change log instead and said so. Eleven rows come from memory and are marked as such. We read the fixes at the pins and our own tests. We ran none of them and built no altered server, so nothing was added to the 24 selected cases.
