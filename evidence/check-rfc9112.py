@@ -24,7 +24,8 @@ KINDS = ("public", "fixture", "exception", "gap")
 PUBLIC = {f"tests/library/{name}.py" for name in (
     "rfc9112 framing_edges cve_public legacy boundaries consumers deadlines teardown early_hints handlers "
     "response_fields response_injection response_trailers chunk_metadata idle_slots isolation").split()} | {
-    "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py"}
+    "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py",
+    "tests/server/duplex/blood/run.py"}
 # How verify.sh runs a file whose module name it does not spell out.
 RUN_BY = {"tests/server/upgrade/Loopback.cs": "dotnet run --project tests/server/upgrade",
           "tests/framing/authority.py": "tests.direct_checks", "tests/direct_checks.py": "tests.direct_checks"}
