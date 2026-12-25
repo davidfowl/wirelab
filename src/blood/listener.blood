@@ -134,5 +134,17 @@ pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(se
     let budget = server.shared ?? server.own
     // The host owns this connection's slot, so nothing here can give it up.
     let idle: Option<std.sys.Poller> = .None
-    serve_application(peer, server.options, app, budget.free, .None, .None, .None, 0, mut idle, flush)?
+    serve_application(peer, server.options, app, budget.free, .None, .None, .None, 0, mut idle,
+        { rx, cursor, data, action, outgoing, until, commit =>
+            // Hosted transports need no task service. Preserve their flush
+            // callback and complete the write before waiting for input.
+            let output = Output { remaining: .None, chunked: true, until }
+            let sent = try send_duplex(peer, mut output, outgoing, commit)
+            match (move sent) {
+                .Err(e) => return .Err(e.clone()),
+                .Ok(false) => return .Ok(.Failed),
+                .Ok(true) => {},
+            }
+            try read_part(peer, mut rx, mut cursor, mut data, action, until)
+        }, flush)?
 }

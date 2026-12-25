@@ -231,10 +231,10 @@ pub trait Handler {
     /// waits for socket capacity and cannot escape the response.
     fn produce(_app: Self, _req: Request, _write: [u8] -> bool) -> bool { false }
 
-    /// Resume the request cursor after the response head has flushed.
-    /// Each nonempty write flushes one chunk. Finish reading before returning true.
-    fn produce_duplex(_app: Self, _req: Request, _read: (mut std.bytes.Bytes, BodyRead) -> BodyStep,
-        _write: [u8] -> bool) -> bool { false }
+    /// Each nonempty outgoing slice writes and flushes one chunk. With
+    /// .Read or .Drain the listener can write while input is pending.
+    fn produce_duplex(_app: Self, _req: Request,
+        _transfer: (mut std.bytes.Bytes, DuplexAction, [u8]) -> DuplexStep) -> bool { false }
 
     /// Called once when an exchange ends, on the worker that served it.
     /// Return promptly. See ServerMetrics.
@@ -249,9 +249,15 @@ priv fn finish_write(until: u64, flush: () -> bool) needs { std.sys.Clock } fail
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
 }
 
-priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>, index: u64, mut idle: Option<std.sys.Poller>, flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
+    peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
+    slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>,
+    index: u64, mut idle: Option<std.sys.Poller>,
+    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], u64, () -> bool)
+        -> Result<BodyStep, std.sys.IoError>,
+    flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let exchange = Exchange {}
-    match (try serve_exchanges(peer, options, app, budget, slot, control, listener, index, mut idle, flush, mut exchange)) {
+    match (try serve_exchanges(peer, options, app, budget, slot, control, listener, index, mut idle, pair, flush, mut exchange)) {
         // Only a stop returns while an exchange is still open.
         .Ok(_) => settle(app, mut exchange, .Cancelled),
         .Err(error) => {
@@ -265,7 +271,13 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd
     }
 }
 
-priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore, slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>, index: u64, mut idle: Option<std.sys.Poller>, flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
+    peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
+    slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>,
+    index: u64, mut idle: Option<std.sys.Poller>,
+    pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], u64, () -> bool)
+        -> Result<BodyStep, std.sys.IoError>,
+    flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
     for i in 0..options.max_requests {
@@ -351,7 +363,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
                 hint_until = .Some(until)
                 begin_phase(mut exchange, .ResponseTimeout, until)
                 let allowed = if continued { options.max_interim - 1 } else { options.max_interim }
-                if req.connect || !send_hints(peer, app, req.request, mut res, mut tx, allowed, until, flush)? {
+                if req.connect || res.duplex_mode || !send_hints(peer, app, req.request, mut res, mut tx, allowed, until, flush)? {
                     status = 500
                 }
             }
@@ -382,16 +394,21 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
             if status == 0 {
                 let tail = std.bytes.Bytes.new()
                 let encoded = encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing)
-                let until = hint_until ?? deadline(options.write_timeout_ms)
-                begin_phase(mut exchange, .ResponseTimeout, until)
+                // The paired read and write must both stop at the first
+                // deadline, even after the faster direction finishes.
+                let write_until = hint_until ?? deadline(options.write_timeout_ms)
+                if res.duplex_mode && body_until <= write_until {
+                    begin_phase(mut exchange, .BodyTimeout, body_until)
+                } else { begin_phase(mut exchange, .ResponseTimeout, write_until) }
+                let until = exchange.until
                 match encoded {
                     .Invalid => { status = 500 },
                     .Buffered => transmit(peer, tx, until)?,
                     .Streaming => {
                         let .Some(stream) = res.stream else { return }
                         if res.duplex_mode {
-                            if !run_duplex(peer, app, req.request, mut rx, mut cursor, body_until,
-                                tx, tail, mut exchange, flush)? { return }
+                            if !run_duplex(peer, app, req.request, mut rx, mut cursor,
+                                tx, tail, mut exchange, pair, flush)? { return }
                         } else if !produce_response(peer, app, req.request, stream, tx, tail, mut exchange)? { return }
                     },
                     .SeparateBody => {
