@@ -1,0 +1,64 @@
+namespace progress
+
+priv struct Echo {
+    control: wire.Shutdown = wire.Shutdown.new(),
+    metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+}
+
+impl wire.Handler for Echo {
+    fn ended(app: Echo, outcome: wire.ExchangeOutcome) { app.metrics.record(outcome) }
+
+    fn stream_request(_app: Echo, req: wire.Request) -> bool {
+        std.bytes.eq(req.method.view_of(), b"POST")
+    }
+
+    fn handle_stream(_app: Echo, _req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        _read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        res.duplex()
+    }
+
+    // The peer waits for the echoed first byte before sending the second.
+    fn produce_duplex(_app: Echo, _req: wire.Request,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep,
+        write: [u8] -> bool) -> bool {
+        let data = std.bytes.Bytes.new()
+        loop {
+            data.clear()
+            match read(mut data, .Read(1)) {
+                .Data(_) => { if !write(data.view_of()) { return false } },
+                .End(_) => return true,
+                .Failed => return false,
+            }
+        }
+    }
+
+    fn handle(app: Echo, req: wire.Request, mut res: wire.Response) {
+        if !std.bytes.eq(req.path.view_of(), b"/stop") { res.status = 404; return }
+        app.control.stop()
+        res.status = 204
+    }
+}
+
+priv fn bind(backlog: i32) -> std.os.Fd needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog })?
+    errdefer { std.sys.Net.close(move listener) ?? () }
+    std.sys.Net.set_nonblocking(listener, true)?
+    let port = std.sys.Net.local_port(listener)?
+    std.sys.Stdio.write_out("$port\n")?
+    move listener
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let app = Echo {}
+        let options = wire.ServerOptions { workers: 2, max_body_bytes: 2 }
+        let listener = bind(options.backlog)?
+        // Let the listener's grace interval expire before the upload deadline.
+        let result = wire.listen_on_gracefully(move listener, options, app, app.control, 250)?
+        let status = if result is .TimedOut { "expired" } else { "drained" }
+        let complete = app.metrics.count(.Completed)
+        let cancelled = app.metrics.count(.Cancelled)
+        std.sys.Stdio.write_out("$status $complete $cancelled\n")?
+        0
+    }
+}

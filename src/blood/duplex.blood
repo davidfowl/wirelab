@@ -1,0 +1,65 @@
+namespace wire
+
+/// Call only from handle_stream. The same input cursor and its original
+/// deadline continue into produce_duplex. See spec/DUPLEX-RESPONSE.md.
+pub fn Response.duplex(mut res: Response) {
+    res.stream = .Some(Stream {})
+    res.duplex_mode = true
+}
+
+// RFC 9112 §§7.1, 8, 9.3. Our profile also requires complete input to
+// finish a closing reply. Never turn a failed drain into a successful end.
+priv fn duplex_end(complete: bool, read_ok: bool, write_ok: bool, produced: bool) -> bool {
+    complete && read_ok && write_ok && produced
+}
+
+priv fn send_duplex(peer: std.os.Fd, mut output: Output, data: [u8], flush: () -> bool) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    if !write_segment(peer, mut output, data)? { return false }
+    if data.len != 0 { finish_write(output.until, flush)? }
+    true
+}
+
+priv fn run_duplex<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
+    mut rx: std.bytes.Bytes, mut cursor: InputCursor, body_until: u64, tx: std.bytes.Bytes,
+    tail: std.bytes.Bytes, mut exchange: Exchange, flush: () -> bool) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let until = exchange.until
+    transmit(peer, tx, until)?
+    finish_write(until, flush)?
+    let output = Output { remaining: .None, chunked: true, until }
+    let failed = std.sync.WaitFlag.new()
+    let read_broken = false
+    let write_broken = false
+    let produced = Handler.produce_duplex(app, req,
+        { (mut data: std.bytes.Bytes, action: BodyRead) -> BodyStep =>
+            if failed.is_set() { return .Failed }
+            let step: BodyStep = match (try read_part(peer, mut rx, mut cursor, mut data, action, body_until)) {
+                .Ok(value) => move value,
+                .Err(error) => { read_broken = transport_error(error, body_until); .Failed },
+            }
+            if step is .Failed { failed.notify_all() }
+            move step
+        },
+        { data =>
+            if failed.is_set() { return false }
+            let ok = match (try send_duplex(peer, mut output, data, flush)) {
+                .Ok(sent) => sent,
+                .Err(error) => { write_broken = transport_error(error, until); false },
+            }
+            if !ok { failed.notify_all() }
+            ok
+        })
+    let read_ok = cursor.error == 0 && !read_broken
+    let write_ok = !output.failed && !failed.is_set()
+    if !duplex_end(cursor.complete, read_ok, write_ok, produced) || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until {
+        exchange.broken = read_broken || write_broken
+        if !cursor.complete && std.sys.Clock.now() >= body_until { begin_phase(mut exchange, .BodyTimeout, body_until) }
+        let outcome = failure(exchange)
+        if outcome == .ApplicationFailed && cursor.error != 0 { settle(app, mut exchange, refusal(exchange, cursor.error)) }
+        else { settle(app, mut exchange, outcome) }
+        return false
+    }
+    transmit(peer, tail, until)?
+    true
+}

@@ -1,0 +1,113 @@
+namespace duplex
+
+priv struct App {
+    mode: str,
+    chunked: bool,
+    grants: u64,
+    budget: wire.RequestBodyBudget,
+    flushes: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+}
+
+// The reader resumes at the cursor left by handle_stream. With chunked
+// framing, data completion alone cannot publish trailers (RFC 9112 §7.1).
+priv fn suffix(chunked: bool, read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) -> bool {
+    let data = std.bytes.Bytes.new()
+    let .Data(n) = read(mut data, .Read(1)) else { return false }
+    assert n == 1 && std.bytes.eq(data.view_of(), b"b")
+    let .End(fields) = read(mut data, .Drain) else { return false }
+    if chunked {
+        assert fields.len() == 1
+        assert std.bytes.eq(fields[0].name.view_of(), b"x-end")
+        assert std.bytes.eq(fields[0].value.view_of(), b"yes")
+    } else { assert fields.len() == 0 }
+    true
+}
+
+impl wire.Handler for App {
+    fn stream_request(_app: App, req: wire.Request) -> bool { std.bytes.eq(req.method.view_of(), b"POST") }
+
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        assert std.bytes.eq(req.path.view_of(), b"/next")
+        assert app.mode == "ok" || app.mode == "held"
+        assert app.metrics.count(.Completed) == 1
+        res.status = 204
+    }
+
+    fn handle_stream(app: App, _req: wire.Request, mut res: wire.Response, length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        if app.chunked { assert length is .None } else { assert length is .Some(2) }
+        assert app.flushes.load(std.sync.Ordering.SeqCst) == app.grants
+        assert app.budget.available() == app.budget.capacity()
+        let first = std.bytes.Bytes.new()
+        let .Data(n) = read(mut first, .Read(1)) else { assert false; return }
+        assert n == 1 && std.bytes.eq(first.view_of(), b"a")
+        res.duplex()
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str("X-Complete")
+        field.value.push_str("yes")
+        res.trailers.push(move field)
+    }
+
+    fn produce_duplex(app: App, _req: wire.Request,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep, write: [u8] -> bool) -> bool {
+        assert app.mode != "fail-head"
+        assert app.flushes.load(std.sync.Ordering.SeqCst) == app.grants + 1
+        // The peer withholds b until a reaches it. Draining first would
+        // block both sides even on a completely healthy connection.
+        assert write(b"a")
+        if app.mode == "early" { return true }
+        let complete = suffix(app.chunked, read)
+        assert app.flushes.load(std.sync.Ordering.SeqCst) == app.grants + 2
+        if !complete {
+            assert app.mode == "truncated" || app.mode == "timeout"
+            // Returning success after a failed read must never revive output.
+            assert !write(b"late")
+            return true
+        }
+        if app.mode == "refuse" { return false }
+        if app.mode == "fail-data" {
+            assert !write(b"b")
+            assert !write(b"late")
+            return true
+        }
+        write(b"b")
+    }
+
+    fn ended(app: App, outcome: wire.ExchangeOutcome) { app.metrics.record(outcome) }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 3 { return 2 }
+        let app = App {
+            mode: args[0].clone(), chunked: args[1] == "chunked",
+            grants: if args[2] == "grant" { 1 } else { 0 }, budget: wire.RequestBodyBudget.new(2),
+        }
+        let options = wire.ServerOptions { max_body_bytes: 2 }
+        if app.mode == "timeout" { options.body_timeout_ms = 500 }
+        let server = app.budget.protocol(move options)?
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
+        defer { std.sys.Net.close(move listener) ?? () }
+        let port = std.sys.Net.local_port(listener)?
+        std.sys.Stdio.write_out("$port\n")?
+        let peer = std.sys.Net.accept(listener)?
+        let result = try server.serve_connection(move peer, app) {
+            let n = app.flushes.fetch_add(1, std.sync.Ordering.SeqCst)
+            !(app.mode == "fail-head" && n == app.grants ||
+              app.mode == "fail-data" && n == app.grants + 2 ||
+              app.mode == "fail-end" && n == app.grants + 3)
+        }
+        if result is .Err(_) && !app.mode.starts_with("fail-") && app.mode != "timeout" { return 1 }
+        if app.budget.available() != app.budget.capacity() { return 1 }
+        let flushed = app.flushes.load(std.sync.Ordering.SeqCst)
+        let completed = app.metrics.count(.Completed)
+        let rejected = app.metrics.count(.Rejected)
+        let failed = app.metrics.count(.ApplicationFailed)
+        let broken = app.metrics.count(.TransportFailed)
+        let timeout = app.metrics.count(.BodyTimeout)
+        std.sys.Stdio.write_out("$flushed $completed $rejected $failed $broken $timeout\n")?
+        0
+    }
+}

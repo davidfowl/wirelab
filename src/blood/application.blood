@@ -22,6 +22,7 @@ pub struct Response {
     /// Set by early_hints. A plain status 103 cannot be a final reply.
     pub hints: bool = false,
     pub stream: Option<Stream> = .None,
+    pub duplex_mode: bool = false,
     pub status: u16 = 200,
     pub handoff: Option<ServerSwitch> = .None,
     // Optional ordered metadata. See spec/RESPONSE-TRAILERS.md.
@@ -230,6 +231,11 @@ pub trait Handler {
     /// waits for socket capacity and cannot escape the response.
     fn produce(_app: Self, _req: Request, _write: [u8] -> bool) -> bool { false }
 
+    /// Resume the request cursor after the response head has flushed.
+    /// Each nonempty write flushes one chunk. Finish reading before returning true.
+    fn produce_duplex(_app: Self, _req: Request, _read: (mut std.bytes.Bytes, BodyRead) -> BodyStep,
+        _write: [u8] -> bool) -> bool { false }
+
     /// Called once when an exchange ends, on the worker that served it.
     /// Return promptly. See ServerMetrics.
     fn ended(_app: Self, _outcome: ExchangeOutcome) {}
@@ -327,10 +333,15 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
             if std.tasks.scope_cancelled() { return }
             req.request.body = move data
             let res = Response {}
+            let body_until = exchange.until
+            let cursor = InputCursor {
+                left: req.length, chunked: req.chunked, remaining: req.max_body,
+                complete: !req.chunked && req.length == 0,
+            }
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             if pull {
-                status = handle_input(peer, mut rx, mut req, app, mut res, mut exchange)?
+                status = handle_input(peer, mut rx, mut req, app, mut res, mut cursor, mut exchange)?
             } else { Handler.handle(app, req.request, mut res) }
             if std.tasks.scope_cancelled() { return }
             if status == 0 && res.hints {
@@ -343,6 +354,15 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
                 if req.connect || !send_hints(peer, app, req.request, mut res, mut tx, allowed, until, flush)? {
                     status = 500
                 }
+            }
+            if status == 0 && res.duplex_mode {
+                // Only a live streaming request may lend its cursor. A switch,
+                // HEAD or fixed-length reply has no staged terminal chunk.
+                if !pull || req.connect || req.head_only || res.handoff is .Some(_) || hint_until is .Some(_) {
+                    status = 500
+                } else if res.stream is .Some(stream) {
+                    if stream.length is .Some(_) { status = 500 }
+                } else { status = 500 }
             }
             if control is .Some(stop) && stop.is_stopping() { req.close = true }
             if status == 0 && res.handoff is .Some(kind) {
@@ -369,7 +389,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(peer: std.os.Fd, 
                     .Buffered => transmit(peer, tx, until)?,
                     .Streaming => {
                         let .Some(stream) = res.stream else { return }
-                        if !produce_response(peer, app, req.request, stream, tx, tail, mut exchange)? { return }
+                        if res.duplex_mode {
+                            if !run_duplex(peer, app, req.request, mut rx, mut cursor, body_until,
+                                tx, tail, mut exchange, flush)? { return }
+                        } else if !produce_response(peer, app, req.request, stream, tx, tail, mut exchange)? { return }
                     },
                     .SeparateBody => {
                         transmit_pair(peer, tx.view_of(), res.body, until)?
