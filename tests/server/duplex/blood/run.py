@@ -50,6 +50,11 @@ def exchange(peer, reader, mode, chunked, expect, offer, premature, queued):
         peer.sendall(rest[-1:] + NEXT)
     elif mode == "truncated":
         peer.sendall(rest[:-1])
+    elif premature and chunked:
+        # The altered build returns early. Give it the next size, still
+        # withholding b. A data CRLF alone is skipped before a request
+        # line (RFC 9112 §2.2), so EOF there no longer tests redispatch.
+        peer.sendall(b"1\r\n")
     elif mode not in ("fail-head", "early", "timeout"):
         peer.sendall(rest + NEXT)
     if mode != "timeout":
@@ -62,8 +67,7 @@ def exchange(peer, reader, mode, chunked, expect, offer, premature, queued):
     if mode in REUSABLE:
         final(reader, 204)
     if premature and chunked:
-        # The altered server re-enters its request loop with the first
-        # chunk's data CRLF still unread. It rejects that as a start line.
+        # Only the altered server reads the size as a request line.
         final(reader, 400)
     # The original must never add another status after a committed failure.
     equal(reader.read(1), b"", "EOF")
