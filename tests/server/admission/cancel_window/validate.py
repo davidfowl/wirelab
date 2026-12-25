@@ -3,6 +3,35 @@ from tests.library import busy_timeline as timeline, idle_slots
 from tests.server.admission.busy_gap.validate import final_wait
 
 
+def slot_history(rows):
+    """The one-slot server accepts a startup probe, an incumbent and a waiter."""
+    probe, owner, waiter = [e.port for e in rows if e.name == "accept"]
+    if len({probe, owner, waiter}) != 3:
+        raise ValueError("reused port makes slot ownership ambiguous")
+    current = None
+    for e in rows:
+        if e.name == "queued":
+            if (e.slot, e.port) != (-1, 0):
+                raise ValueError("invalid listener marker")
+            continue
+        if e.slot != 0 or not 0 < e.port <= 65535:
+            raise ValueError("invalid single-slot connection")
+        if e.name == "accept":
+            if current is not None:
+                raise ValueError("overlapping owners of one slot")
+            current = e.port
+        # The watcher can return from Cancel after the worker released
+        # its slot. Its event still names the original connection.
+        if e.name == "cancelled" and e.port == owner:
+            continue
+        if e.port != current:
+            raise ValueError("event outside the connection's ownership")
+        if e.name == "release":
+            current = None
+    # The driver can stop the server once the waiter verifies its reply.
+    return owner, waiter
+
+
 def waiter_reply(rows):
     """The waiter sends one GET. The capture may end before its next idle read."""
     rows = sorted(rows, key=lambda e: e.ns)
@@ -39,9 +68,8 @@ def check(trace, rows, *, expect_match=True):
     waiting = [e for e in rows if e.port == waiter["port"]]
     accepted = timeline.connection(own, 1)
     admitted = waiter_reply(waiting)
-    if any(e.name == "accept" and e.port not in ports and accepted.ns <= e.ns <= admitted.ns
-           for e in rows):
-        raise ValueError("unexpected third connection during handoff")
+    if slot_history(rows) != ports:
+        raise ValueError("wrong incumbent or waiter")
     polls = [e.ns for e in rows if e.name == "queued" and e.slot == -1 and e.port == 0]
     mark, poll, candidate, claim = timeline.decision(own, polls)
     if claim.name != "retire":

@@ -127,3 +127,38 @@ class CancellationWindow(TestCase):
         waiter = max((e for e in rows if e.name == "accept"), key=lambda e: e.ns)
         with self.assertRaises(ValueError):
             check_ready([e for e in rows if e.port != waiter.port])
+
+    def test_slot_history_includes_startup_probe(self):
+        probe = next(e for e in self.rows if e.name == "release")
+        for rows in (self.changed(probe, ns=self.waiter["start"] + 25),
+                     [e for e in self.rows if e != probe],
+                     self.rows + [replace(probe, ns=self.event("accept").ns + 1)]):
+            with self.assertRaises(ValueError):
+                check(self.trace, rows)
+        # The cancel callback can outlast ownership of the slot.
+        check(self.trace, self.changed(self.event("cancelled"), ns=self.waiter["received"] + 1))
+
+    def test_ready_requires_pressure_and_the_parked_stamp(self):
+        from tests.server.admission.cancel_window.run import check_ready
+        rows = list(timeline.events(Path(__file__).with_name("fixtures") / "ready.log"))
+        skipped = timeline.one(rows, "readable")
+        check_ready(reversed(rows))
+        for altered in ([e for e in rows if e.name != "queued" or e.ns > skipped.ns],
+                        [replace(e, extra=-2) if e == skipped else e for e in rows],
+                        [replace(e, ns=skipped.ns - 1) if e.name == "shutdown" else e for e in rows]):
+            with self.assertRaises(ValueError):
+                check_ready(altered)
+        for name in ("respond", "empty", "read_cancel", "cancelled", "shutdown", "close"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                check_ready([e for e in rows if e.port != skipped.port or e.name != name])
+
+    def test_ready_rejects_other_slot_owners(self):
+        from tests.server.admission.cancel_window.run import check_ready
+        rows = list(timeline.events(Path(__file__).with_name("fixtures") / "ready.log"))
+        skipped = timeline.one(rows, "readable")
+        waiter = [e.port for e in rows if e.name == "accept"][-1]
+        for port in (65536, skipped.port):
+            with self.subTest(port=port), self.assertRaises(ValueError):
+                check_ready([replace(e, port=port) if e.port == waiter else e for e in rows])
+        with self.assertRaises(ValueError):
+            check_ready(rows + [replace(skipped, name="accept", port=50112)])

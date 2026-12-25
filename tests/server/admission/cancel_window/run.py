@@ -94,23 +94,43 @@ def capture(root):
 
 
 def check_ready(rows):
-    from tests.server.admission.cancel_window.validate import waiter_reply
-    # The original ready.run verifies both HTTP responses live. Recheck
-    # the server-side ordering independently from the retained log.
-    skipped = min((e for e in rows if e.name == "readable"), key=lambda e: e.ns)
-    own = [e for e in rows if e.port == skipped.port]
-    timeline.connection(own, 1)
-    first, second = sorted(e.ns for e in own if e.name == "replied")
-    byte = timeline.one([e for e in own if e.value == 1], "read")
-    polls = [e.ns for e in rows if e.name == "queued" and e.slot == -1 and e.port == 0]
-    mark, _, _, claim = timeline.decision(own, polls)
-    if skipped.value != 1 or skipped.extra >= mark.value or claim.name != "retire":
-        raise ValueError("expected one queued byte and retirement on a fresh wait")
-    timeline.ordered(first, timeline.one(own, "parked").ns, skipped.ns, byte.ns, second,
-                     mark.ns, claim.ns, timeline.one(own, "release").ns)
-    release = timeline.one(own, "release")
-    waiter = timeline.one([e for e in rows if e.ns >= release.ns and e.port != skipped.port], "accept")
-    waiter_reply([e for e in rows if e.port == waiter.port])
+    from tests.server.admission.cancel_window.validate import slot_history, waiter_reply
+    # ready.run verifies the HTTP bytes live. The retained server log
+    # identifies the waiter only by its place in the accept sequence.
+    rows = sorted(rows, key=lambda e: e.ns)
+    owner, waiter = slot_history(rows)
+    own = [e for e in rows if e.port == owner]
+    polls = [e.ns for e in rows if e.name == "queued"]
+    mark, poll, candidate, claim = timeline.decision(own, polls)
+    # The watcher logs the return of Cancel independently of the worker.
+    # It may also see the same unread G on more than one poll.
+    expected = ("accept idle read resume respond replied idle parked "
+                "read resume respond replied idle empty candidate retire "
+                "read_cancel shutdown close release").split()
+    if [e.name for e in own if e.name not in ("readable", "cancelled")] != expected:
+        raise ValueError("incomplete first-byte control or inconsistent worker order")
+    first, byte = [e for e in own if e.name == "read"]
+    if not 0 < first.value <= len(idle.GET) or byte.value != 1:
+        raise ValueError("expected an initial request and one byte of the next")
+    _, held, fresh = [e for e in own if e.name == "idle"]
+    parked = timeline.one(own, "parked")
+    skips = [e for e in own if e.name == "readable"]
+    if not skips or held.ns // timeline.MS != held.value or fresh != mark:
+        raise ValueError("missing readable wait or wrong retirement stamp")
+    for skipped in skips:
+        if (skipped.value, skipped.extra) != (1, held.value):
+            raise ValueError("wrong byte count or wait at readable check")
+        if skipped.ns // timeline.MS - held.value < idle.IDLE_MS:
+            raise ValueError("readable check before the idle floor")
+        timeline.ordered(parked.ns, skipped.ns, byte.ns)
+        if not any(parked.ns <= ns <= skipped.ns for ns in polls):
+            raise ValueError("missing queued peer before readable check")
+    empty = timeline.one(own, "empty")
+    if (empty.value, empty.extra) != (0, mark.value) or candidate.extra > empty.ns // timeline.MS:
+        raise ValueError("wrong availability check on fresh wait")
+    timeline.ordered(poll, empty.ns)
+    timeline.ordered(claim.ns, timeline.one(own, "cancelled").ns)
+    waiter_reply([e for e in rows if e.port == waiter])
 
 
 def replay(root):
