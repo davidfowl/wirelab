@@ -1,0 +1,36 @@
+namespace checks
+
+// Isolated process only. Fatal mode is chosen by the parent at startup.
+priv struct Probe {
+    fatal: bool,
+}
+
+impl wire.Handler for Probe {
+    fn handle(app: Probe, req: wire.Request, mut res: wire.Response) {
+        assert !app.fatal
+        if std.bytes.eq(req.path.view_of(), b"/partial") {
+            res.stream = .Some(wire.Stream { length: .Some(2) })
+        } else {
+            res.body.push_bytes(req.body.view_of())
+        }
+    }
+
+    fn produce(_app: Probe, _req: wire.Request, write: [u8] -> bool) -> bool {
+        let _ = write(b"x")
+        false
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 2 { return 2 }
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        let options = wire.ServerOptions {
+            port, workers: 4, max_body_bytes: 1, max_buffered_body_bytes: 4,
+        }
+        let control = wire.Shutdown.new()
+        let _ = wire.listen_gracefully(options, Probe { fatal: args[1] == "fatal" }, control, 1000)?
+        0
+    }
+}

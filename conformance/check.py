@@ -21,7 +21,7 @@ TLC = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "Startup", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("Switch", "Connect", "Forward", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Dispatch", "Shutdown", "ReadShutdown", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "forward.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
@@ -540,6 +540,7 @@ def model(work, jar):
     check_model(work, jar, "Recovery", {"early": "Held", "overbook": "Bound",
                                         "serial": "Independent", "leak": "deadlock"})
     check_model(work, jar, "Recovery", {"early": None}, omit="Held")
+    check_slot_failure(work, jar)
     check_model(work, jar, "Startup", {"early": "Ready", "skip": "Joined", "hold": "deadlock"})
     check_model(work, jar, "Startup", {"skip": None}, omit="Joined")
 
@@ -558,6 +559,12 @@ def model(work, jar):
 
     # A leaked reservation obeys the upper bound and can finish every peer.
     check_model(work, jar, "Admission", {"leak": None}, omit="Accounting")
+
+
+def check_slot_failure(work, jar):
+    check_model(work, jar, "SlotFailure", {"late": "AtReport", "twice": "OnReturn",
+                                          "escape": "deadlock", "propagate": "deadlock"})
+    check_model(work, jar, "SlotFailure", {"late": None}, omit="AtReport")
 
 
 def check_model(work, jar, name, faults, omit=None):
@@ -776,6 +783,14 @@ def check_model(work, jar, name, faults, omit=None):
                          and last["entered"] == last["exited"] == last["joined"] == "{}")
                 if valid:
                     print("Startup hold maps to second launch failure", last["mode"])
+            elif name == "SlotFailure":
+                # A queued peer cannot pass three held uploads. The fourth
+                # slot was lost before the first report or when it threw.
+                valid = (last["phase"] == '"lost"' and last["queued"] == "TRUE"
+                         and last["served"] == "0" and last["free"] == "3"
+                         and last["reports"] == ("0" if fault == "escape" else "1"))
+                if valid:
+                    print("SlotFailure", fault, "maps to check-slot-loss.py after /fail/1")
             elif name == "Recovery":
                 from run import recovery_schedules
                 # TLC chooses either writer. Both orders must be replayable with

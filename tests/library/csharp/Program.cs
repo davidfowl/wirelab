@@ -66,6 +66,12 @@ if (args is ["slots", var slotPort, var slots])
     return;
 }
 
+if (args is ["slots", var recoveryPort, var workers, "report" or "throw"])
+{
+    await SlotProbe.Recovery(int.Parse(recoveryPort), int.Parse(workers), args[3] == "throw");
+    return;
+}
+
 if (args is ["body-budget"])
 {
     await BodyBudgetChecks.Check();
