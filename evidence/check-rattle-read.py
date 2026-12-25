@@ -53,7 +53,7 @@ pub trait TimedRead: Read {
     phase.write_text(code)
 
 
-def build(work, graph):
+def build(work, graph, keep):
     targets = {t["id"]: t["label"] for t in graph["targets"]}
     for name, stages in (("http11", ("Interface", "Bodies", "Contracts", "Theorem", "Typing")),
                          ("handler_checks", ("Bodies", "Theorem", "Verdict"))):
@@ -74,11 +74,14 @@ def build(work, graph):
     shutil.copyfile(verdict, binary)
     binary.chmod(0o700)
     print("Native verdict SHA-256", hashlib.sha256(verdict.read_bytes()).hexdigest(), flush=True)
+    if keep is not None:
+        with keep.open("xb") as out:
+            out.write(verdict.read_bytes())
+        keep.chmod(0o700)
     return subprocess.check_output([binary], text=True, timeout=60).splitlines()
 
 
-def expected(mode, cut, tick):
-    live = tick < LIMIT
+def expected(mode, cut, tick, *, live):
     if live:
         events = {"buffer": "BN", "pull": "SabcdEN", "drain": "SEN"}[mode]
     else:
@@ -97,7 +100,8 @@ def check(lines, stale):
         raise ValueError(f"Expected {len(cases)} results, got {len(lines)}")
     failures = 0
     for line, (mode, cut, tick) in zip(lines, cases):
-        want = expected(mode, cut, tick)
+        baseline = expected(mode, cut, tick, live=tick < LIMIT)
+        want = baseline
         if stale and tick >= LIMIT:
             if cut in ("chunk", "chunk-last"):
                 # Another refill check precedes the delimiter. Only an
@@ -105,10 +109,10 @@ def check(lines, stale):
                 if mode == "pull":
                     want = f"pull,{cut},{tick},SabcdF,false,false"
             else:
-                want = expected(mode, cut, LIMIT-1).replace(str(LIMIT-1), str(tick))
+                want = expected(mode, cut, tick, live=True)
         if line != want:
             raise ValueError(f"Expected {want!r}, got {line!r}")
-        failures += line != expected(mode, cut, tick)
+        failures += line != baseline
     print(f"{len(cases)} schedules, {failures} violations of the publication rule")
 
 
@@ -116,7 +120,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?", type=Path, default=(PROJECT / "bazel-out").resolve().parent,
                         help="Bazel execution root with native dependencies built")
-    base = parser.parse_args().base.resolve()
+    parser.add_argument("--keep", type=Path, help="new directory for independent replay of both verdicts")
+    args = parser.parse_args()
+    if args.keep:
+        args.keep.mkdir()
+    base = args.base.resolve()
     plan = run_path(str(ROOT / "evidence/check-rattle-plan.py"))
     graph = plan["query"](PROJECT)
     plan["audit"](graph, PROJECT)
@@ -124,4 +132,5 @@ if __name__ == "__main__":
         print("Stale sample:", stale, flush=True)
         with tempfile.TemporaryDirectory(dir=ROOT.parent / "scratch") as tmp:
             prepare(Path(tmp), base, stale)
-            check(build(Path(tmp), graph), stale)
+            destination = args.keep / ("stale" if stale else "original") if args.keep else None
+            check(build(Path(tmp), graph, destination), stale)
