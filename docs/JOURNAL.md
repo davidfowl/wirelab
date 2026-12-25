@@ -2414,7 +2414,15 @@ We [filled all 10,000 slots](../bench/connection_ceiling/README.md#how-much-do-1
 
 The smaller timing test requested a 30 ms sleep. In one unmodified run the next send came 201 ms after the reply and saw EOF. That gap exceeds the 100 ms eligibility threshold. It cannot establish early closure. An unchanged repeat passed and caught five altered builds. Observing 100 Continue before withholding the body gives stronger evidence that a request is active than asking a client thread to wake up quickly.
 
-## 217 · The spare worker that cost nine percent
+## 217 · When can a second client see an upload?
+
+In the [job monitor](../examples/apps/README.md#watch-an-upload-while-it-is-still-running), a client saw 100 Continue and immediately opened an event stream. C# sometimes reported idle. The HTTP server had granted permission to send the body. The handler had yet to admit the job. The [shared check](../examples/apps/check.py) now waits for a running snapshot, then requires progress before it sends the second record. With chunked input it holds back the final empty line and checks that two records can still mean running. An interrupted upload must publish aborted and release the slot.
+
+For the [task board](../examples/apps/README.md#save-a-draft-without-overwriting-another-editor), checking a tag and updating the task are one operation. [Lean](../examples/apps/TaskBoard.lean) showed how doing the checks separately can accept two writes. The three handlers read the request outside the lock, then compare and store together. A temporary C# build that skipped the comparison returned two successes. The test caught it. The model assumes atomicity and fresh versions. It cannot establish that the language runtimes implement the locks correctly.
+
+All three native hosts passed the same workflows. The [resource samples](../examples/apps/README.md#what-does-repeating-the-upload-cost) also explain why run length matters. C# resident memory kept rising over 200 jobs. In a longer run the readings at 500 and 2,000 were within 80 KiB. We did not measure live managed objects.
+
+## 218 · The spare worker that cost nine percent
 
 Rattle needed a way to notice a client when every worker is busy. Our first version gave the accepting to one thread. The [idle test](../tests/library/idle_slots.py) passed at once. Throughput fell 15% with eight clients that reconnect every 100 requests.
 
