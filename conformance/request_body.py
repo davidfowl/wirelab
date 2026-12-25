@@ -95,8 +95,11 @@ def observe(command, case):
                         if not case.closing:
                             expect_event(proc, "next")
                             response(reader, 204, True)
-                if reader.read(1):
-                    raise ValueError("Unexpected additional response")
+                try:
+                    if reader.read(1):
+                        raise ValueError("Unexpected additional response")
+                except ConnectionResetError as error:
+                    raise ValueError("Connection reset after the expected response while waiting for EOF") from error
             data, _ = proc.communicate(timeout=8)
             if data or proc.returncode:
                 raise ValueError(f"Unexpected application output {data!r} or exit {proc.returncode}")

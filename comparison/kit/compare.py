@@ -1,7 +1,7 @@
-"""Replay the kit's server profiles against production servers and explain every difference.
+"""Replay the kit on production servers and explain the first difference on each schedule.
 
 The kit's own runner stops at the first mismatch. That suits a server you are
-fixing. Here each schedule runs to the end, and a mismatch is one of two kinds:
+fixing. Here the next schedule still runs. A mismatch is one of two kinds:
 
   details   Same decision: the same statuses, content and close. Some field,
             length or error page differs from what the profile asks for.
@@ -70,7 +70,7 @@ def bodyless(case, end_input):
 
 
 def parse(data, heads):
-    """Split captured bytes into (status, body, note). Never raises."""
+    """Split captured bytes into (status, body, note) for the comparison profiles."""
     replies, position = [], 0
     while position < len(data):
         end = data.find(b"\r\n\r\n", position)
@@ -90,7 +90,14 @@ def parse(data, heads):
             body, position, done = chunks(data, position)
             replies.append((status, body, "" if done else "incomplete"))
         elif b"content-length" in fields:
-            size = int(fields[b"content-length"][0])
+            length = fields[b"content-length"][0]
+            try:
+                size = int(length) if length.isdigit() else None
+            except ValueError:
+                size = None
+            if size is None:
+                replies.append((status, data[position:], "incomplete"))
+                break
             body = data[position:position + size]
             position += len(body)
             replies.append((status, body, "" if len(body) == size else "incomplete"))
@@ -108,7 +115,7 @@ def chunks(data, position):
             size = int(data[position:end].partition(b";")[0], 16) if end >= 0 else None
         except ValueError:
             size = None
-        if size is None:
+        if size is None or size < 0:
             return bytes(body), len(data), False
         position = end + 2
         if not size:
@@ -116,9 +123,10 @@ def chunks(data, position):
                 position = end + 2
             return bytes(body), end + 2 if end >= 0 else len(data), end >= 0
         body += data[position:position + size]
-        position += size + 2
-        if position > len(data):
+        position += size
+        if data[position:position + 2] != b"\r\n":
             return bytes(body), len(data), False
+        position += 2
 
 
 def wanted(expected, heads):
@@ -205,15 +213,19 @@ def shutdown_results(cases, command):
             yield case["id"], None if result["passed"] else result["error"]
 
 
+def request_body_label(case):
+    return (f"requestBody: {case.action} {'chunked' if case.chunked else 'fixed'}{' expect' if case.expect else ''}"
+            f"{' close' if case.closing else ''}{'' if case.cut is None else f' EOF after {case.cut}'}")
+
+
 def request_body_results(command):
     for case in request_body.schedules():
-        name = (f"{case.action} {'chunked' if case.chunked else 'fixed'}{' expect' if case.expect else ''}"
-                f"{' close' if case.closing else ''}{'' if case.cut is None else f' EOF after {case.cut}'}")
+        name = request_body_label(case)
         try:
             request_body.observe(command, case)
-            yield f"requestBody: {name}", None
+            yield name, None
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            yield f"requestBody: {name}", str(error)
+            yield name, str(error)
 
 
 def replay(server, command):
@@ -233,6 +245,37 @@ def replay(server, command):
             yield dict(profile=profile, **row)
 
 
+def expected_schedules(server):
+    """Enumerate independently of the network run, including work after a failed schedule."""
+    vectors = json.loads(run.CASES.read_text())["cases"]
+    for profile in server["profiles"]:
+        if profile == "requestBody":
+            for case in request_body.schedules():
+                yield profile, request_body_label(case)
+            continue
+        if profile not in PROFILES:
+            raise ValueError(f"unknown profile {profile}")
+        for case in vectors:
+            if not case["id"].startswith(profile + "."):
+                continue
+            if profile == "shutdown":
+                yield profile, case["id"]
+            elif profile == "pressure":
+                for name in ("resume", "disconnect"):
+                    yield profile, f"{case['id']}: {name}"
+            else:
+                make = run.storage_exchanges if profile == "storage" else run.server_exchanges
+                for label, *_ in make(case):
+                    yield profile, f"{case['id']}: {label}"
+
+
+def coverage(name, server, rows):
+    expected = set(expected_schedules(server))
+    actual = Counter((row["profile"], row["schedule"]) for row in rows)
+    return [f"{name}: {key} expected {int(key in expected)} row, got {actual[key]}"
+            for key in sorted(expected | actual.keys()) if actual[key] != int(key in expected)]
+
+
 def explain(name, rows, entries):
     """Attach one entry to each difference. Return the problems."""
     problems, used = [], Counter()
@@ -242,6 +285,7 @@ def explain(name, rows, entries):
         found = [e for e in entries if name in e["servers"] and e["verdict"] == row["verdict"]
                  and e["profile"] == row["profile"]
                  and re.fullmatch(e["schedule"], row["schedule"])
+                 and ("detail" not in e or e["detail"] == row.get("detail"))
                  and re.search(e["observed"], row["observed"] if row["verdict"] == "decision" else row["detail"])]
         if len(found) != 1:
             problems.append(f"{name}: {len(found)} explanations for {row}")
@@ -297,6 +341,7 @@ def main():
             version = (version.stdout or version.stderr).strip()
             started = time.monotonic()
             rows = list(replay(server, command))
+            problems += coverage(name, server, rows)
             problems += explain(name, rows, entries)
             print(f"{name} · {version} · {time.monotonic() - started:.0f} s")
             for profile in PROFILES:

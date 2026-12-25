@@ -2,22 +2,24 @@
 
 [Comparisons](../README.md) / **Conformance kit**
 
-We point the server side of the [conformance kit](../../conformance) at servers people run in production, and explain every difference. This tests two things at once: how those servers behave, and whether our kit is usable on a server we did not write.
+We run the server side of the [conformance kit](../../conformance) on loopback and record the first difference per schedule. We also track what the kit needs from an unfamiliar server and where it stops observing too soon.
 
 | Server | Build | Schedules | Same | Details differ | Decision differs |
 |---|---|---:|---:|---:|---:|
 | Go net/http | go1.27.5 | 410 | 192 | 203 | 15 |
 | Node node:http | v22.24.0 | 410 | 67 | 232 | 111 |
 | nginx | 1.31.12, built from the [pinned source](../boundary/build-nginx.sh) | 327 | 55 | 148 | 124 |
-| Kestrel | **not run** | | | | |
+| Kestrel | ASP.NET Core 11.0.1 | 410 | 241 | 3 | 166 |
 
-**These counts are not scores.** The profiles include our own policies, such as an empty 400, and one behavior can account for many schedules. Read the differences instead.
+**Read these as counts of observations.** The profiles include our own policies, such as an empty 400, and one behavior can account for many schedules. Read the differences instead.
 
 - **Same**: the kit's own check passes.
 - **Details differ**: same statuses, content and close. A field, a length or an error page differs from what the profile asks.
 - **Decision differs**: the server accepted, refused, answered or closed differently.
 
-All runs used default settings on loopback, on one shared Linux x86-64 machine. The installed Go and Node are different revisions from the [pinned sources](../../evidence/sources.lock) that the links below point to.
+Go, Node and nginx ran on one Linux x86-64 machine. Kestrel ran separately on Linux x86-64 with the .NET 11 SDK. The results record the loaded Kestrel assembly version. The installed Go, Node and Kestrel builds differ from the [source revisions](../../evidence/sources.lock) used for reading code and tests.
+
+The wire profiles compare status, body, completeness and closure after the first mismatch. A mismatch can hide a later field difference. For scripted profiles a decision difference means the script stopped at the reported step. Later steps remain unobserved. A finding calls for review and does not by itself establish a protocol violation.
 
 ## Findings
 
@@ -34,34 +36,42 @@ All runs used default settings on loopback, on one shared Linux x86-64 machine. 
 | nginx | `GET / ` with no version is served as HTTP/0.9, with no status line. | [RFC 9112 §3](https://www.rfc-editor.org/rfc/rfc9112#section-3) |
 | nginx | HTTP/1.11 is served. | [RFC 9112 §2.3](https://www.rfc-editor.org/rfc/rfc9112#section-2.3) |
 
-The Node and Go findings also reproduce without the kit: [node/findings.mjs](node/findings.mjs) and [go/findings.go](go/findings.go). None has been reported upstream. We have not searched the upstream trackers for them.
+The Go, Node and nginx observations come from the [original comparison](https://github.com/davidfowl/http11/commit/c50adda). The saved records were rechecked offline when Kestrel was added.
 
-**Where we are stricter on purpose.** Node and nginx accept repeated spaces in the request line. RFC 9112 §3 lets a recipient do that and warns that two recipients can then read the line differently. We require single spaces.
+**Request line policy.** Node and nginx accept repeated spaces in the request line. RFC 9112 §3 lets a recipient do that and warns that two recipients can then read the line differently. Kestrel accepted an extra space or a tab specifically between the target and version. We require single spaces.
 
-[differences.json](differences.json) has every difference, including the allowed ones, with its reason, RFC section and source lines.
+[differences.json](differences.json) classifies the first difference on each schedule and links the relevant rules and available source evidence.
 
 ## Run it
 
 ```sh
 bash comparison/boundary/build-nginx.sh comparison/sources/nginx /tmp/nginx
-python comparison/kit/compare.py --nginx /tmp/nginx/objs/nginx
+python comparison/kit/compare.py --nginx /tmp/nginx/objs/nginx --kestrel --results /tmp/http11-results
 ```
 
-This takes a little over two minutes. Leave out `--nginx` to run Go and Node only, or name the servers to run. `--kestrel` adds Kestrel and needs the .NET SDK. `--results DIR` writes one row per schedule. The runs above are in [results](results).
+Without options the runner selects Go and Node. Use `python comparison/kit/compare.py --kestrel Kestrel` for Kestrel alone with the .NET 11 SDK. Check the archived [results](results) without building any server with `python -m unittest discover -s comparison/kit` from the repository root.
 
-The command fails if a difference has no entry in differences.json, has more than one, or if an entry matches nothing. So a server that fixes a finding shows up as a failure here. [test_compare.py](test_compare.py) checks the comparison itself without any server.
+The runner checks every expected schedule appears exactly once. The command fails if a difference has no entry in differences.json, has more than one, or if an entry matches nothing. So a server that fixes a finding shows up as a failure here. [test_compare.py](test_compare.py) checks the comparison itself without any server.
 
-**Kestrel still needs a run.** [Its adapter](kestrel/Program.cs) covers three profiles and has never been compiled. Its differences are not recorded, so the first run will list them all as unexplained.
+## How Kestrel behaves
+
+- **Version handling.** Both `HTTP/1.2` and lowercase `http/1.1` got 505. Our profile expects 1.1 semantics for the first and 400 for the second. [RFC 9110 §2.5](https://www.rfc-editor.org/rfc/rfc9110#section-2.5) recommends accepting a higher minor. The [pinned parser test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L262-L277) expects 505 for [both inputs](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/shared/test/HttpParsingData.cs#L402-L410). We read those tests and ran our own schedules.
+- **Incomplete uploads.** Kestrel closed without a response at 29 small body cuts, 14 larger cuts and 28 streaming cuts. [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) allows this. The kit's 400 is a stronger local policy. [Kestrel's source](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L244-L256) explicitly closes before throwing.
+- **Response writes.** After a rejected oversized write, a smaller retry finished the declared response and the connection closed. Our rule makes the write failure terminal. The HTTP/1.1 response trailer API was unavailable, so the [adapter](kestrel/Program.cs) used its fixed-length fallback. The request trailer check still ran.
+- **Shutdown.** The [fixture](kestrel/Shutdown.cs) sets a three-connection limit and imposes the requested absolute body deadline with a handler timer. Kestrel owns graceful stop and the transport. The timer demonstrates an application policy. It cannot establish a default Kestrel guarantee.
+
+Of the 24 shutdown schedules, three matched. Fourteen stopped at a reset on the partial next head, one at a reset on a paused stream and four at a reset when the adapter aborted the oldest reader. The last two observed a write complete where the kit expected interruption. Kestrel [can suppress request cancellation](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L920-L931) on a final fixed-length write. These observations establish neither delivery nor loss of the remaining bytes.
 
 ## What the kit asks that these servers cannot give
 
 | Gap | What we did | What the kit could do |
 |---|---|---|
+| A reset stops the shutdown script even when the active peer has done nothing yet. | Distinguished a partial head from idle and response EOF. | Collect a separate outcome for every peer and retain the strict orderly-close check. |
 | The runner stops at the first mismatch. An error page then hides everything after it. | compare.py runs every schedule and separates details from decisions. | Offer this in the kit's own runner. |
 | The shutdown profile stops at the first client that stays connected. On Node a half-sent request head hides what happens to 12 paused requests. The message says "inconclusive", although it happens every time. | Recorded as a gap. The paused requests are untested. | Check the half-sent head in a schedule of its own. |
 | Four staggered reader schedules and three trailer schedules send content and half a trailer together, then wait for the handler to see the content. | Recorded as a Go finding. The deadlines behind it are untested on Go. | Send the trailer after the handler reports the content. |
 | `stream.tail-short` needs an API that takes a length and a trailer together. Go and Node have none. | Recorded as allowed. | Mark that schedule optional. |
 | The admission profile needs a shared budget for request bodies that refuses before 100 Continue. None of these servers has one. | Not run. | Keep it optional. |
 | The server handoff profile needs the library to decide who may switch protocols. Go and Node give the application the raw connection, so the profile would grade our adapter. | Not run. | Split out the part any server can pass: no byte lost or repeated at the handover. |
-| Eight of the ten pressure schedules need a fixed connection limit. Go and Node have none by default. | Ran the two that do not. | Nothing. |
+| Eight of the ten pressure schedules need a fixed connection limit. Go, Node and Kestrel have no fixed limit in the pressure adapters. | Ran the two that do not. | Nothing. |
 | nginx has no handler, so nothing can pause, stream or report a trailer. | Ran the profiles a configuration can serve. | Nothing. A module would test our module. |

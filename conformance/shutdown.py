@@ -184,6 +184,13 @@ def pause(proc, sock, reader, phase, index=None):
         raise ValueError(f"unknown phase {phase}")
 
 
+def expect_eof(reader, stage):
+    try:
+        equal(reader.read(1), b"", stage)
+    except ConnectionResetError as error:
+        raise ValueError(f"Connection reset while waiting for {stage}") from error
+
+
 def finish(sock, reader, phase, expire):
     if phase == "write":
         # Keep the TCP window shut through expiry. Read the queued prefix
@@ -200,7 +207,7 @@ def finish(sock, reader, phase, expire):
                 sock.sendall(b"done" + NEXT)
             reply(reader, {"status": 200, "length": 4, "data": "done",
                            "fields": {"connection": "close"}})
-    equal(reader.read(1), b"", "no extra status, bytes or fabricated completion")
+    expect_eof(reader, f"{phase} response EOF")
 
 
 def read_result(proc, sock, phase, failed):
@@ -391,8 +398,8 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                 raise ValueError("listener still accepting TCP connections")
         except ConnectionRefusedError:
             pass
-        for other in idle:
-            equal(other.read(1), b"", "idle or partial head EOF")
+        for other, stage in zip(idle, ("idle EOF", "partial head EOF")):
+            expect_eof(other, stage)
         waiting = [sock for sock, _, kind in active if kind != "write"]
         expires = sent + BODY_MS / 1000 if deadline else start + grace / 1000
         check_grace(waiting, proc.stdout, 0, "after idle EOF", sent if deadline else start, expires)
@@ -458,7 +465,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         fresh.sendall(fetch(b"/probe"))
         reply(result, {"status": 200, "length": 3, "data": "new"})
         signal(proc, "stop")
-        equal(result.read(1), b"", "restarted idle EOF")
+        expect_eof(result, "restarted idle EOF")
         observe(proc, "stopped Drained 0")
         equal(proc.wait(timeout=TIMEOUT), 0, "adapter exit")
         equal(proc.stdout.read(1), b"", "unexpected host events")

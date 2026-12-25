@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http.Features;
@@ -34,7 +35,8 @@ static class Shutdown
         await using var host = app;
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var draining = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        int successors = 0, pending = 0, started = 0;
+        var writes = new ConcurrentBag<Task>();
+        int successors = 0, pending = 0;
         bool? writeCompleted = null;
         app.Run(async context =>
         {
@@ -76,13 +78,14 @@ static class Shutdown
                     var bytes = new byte[16 * 1024 * 1024];
                     bytes.AsSpan().Fill((byte)id);
                     response.ContentLength = bytes.Length;
-                    Interlocked.Increment(ref started);
                     Interlocked.Increment(ref pending);
-                    Console.WriteLine("writing");
                     bool completed = false;
                     try
                     {
-                        await response.Body.WriteAsync(bytes, aborted);
+                        var write = response.Body.WriteAsync(bytes.AsMemory(), aborted).AsTask();
+                        writes.Add(write);
+                        Console.WriteLine("writing");
+                        await write;
                         completed = !aborted.IsCancellationRequested;
                     }
                     catch (Exception e) when (e is IOException or OperationCanceledException) { }
@@ -102,7 +105,7 @@ static class Shutdown
         await app.StartAsync();
         Console.WriteLine("ready");
         Expect("stop");
-        if (Volatile.Read(ref pending) != Volatile.Read(ref started))
+        if (writes.Any(write => write.IsCompleted))
             throw new InvalidOperationException("Write completed before stop");
 
         using var deadline = new CancellationTokenSource(grace);

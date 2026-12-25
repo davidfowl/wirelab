@@ -92,8 +92,27 @@ class ExplanationTests(unittest.TestCase):
         same = dict(profile="server", schedule="abc", verdict="same")
         self.assertEqual(len(kit.explain("X", [same], [self.entry])), 1)
 
-    def test_recorded_entries_load(self):
-        self.assertTrue(kit.load_entries(kit.HERE / "differences.json"))
+    def test_changed_detail_cannot_use_a_specific_explanation(self):
+        entry = dict(self.entry, detail="length missing")
+        self.assertTrue(kit.explain("X", [dict(self.row)], [entry]))
+
+    def test_duplicate_cannot_replace_a_missing_pressure_schedule(self):
+        row = dict(profile="pressure", schedule="pressure.progress: resume")
+        server = {"profiles": {"pressure": []}}
+        self.assertEqual(len(kit.coverage("X", server, [row, row])), 2)
+
+    def test_recorded_schedules_and_explanations(self):
+        manifest = json.loads((kit.HERE / "servers.json").read_text())
+        entries = kit.load_entries(kit.HERE / "differences.json")
+        for name, server in manifest.items():
+            with self.subTest(server=name):
+                saved = json.loads((kit.HERE / "results" / f"{name.lower()}.json").read_text())
+                self.assertEqual(saved["server"], name)
+                rows = saved["rows"]
+                self.assertEqual(kit.coverage(name, server, rows), [])
+                ids = [row.pop("difference", None) for row in rows]
+                self.assertEqual(kit.explain(name, rows, entries), [])
+                self.assertEqual(ids, [row.get("difference") for row in rows])
 
 
 if __name__ == "__main__":

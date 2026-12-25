@@ -80,8 +80,7 @@
    "9110#2.5"
   ],
   "why": "HTTP/1.2 gets 400. A recipient should process a higher minor version as the highest one it implements.",
-  "source": [],
-  "confirm": "node/findings.mjs"
+  "source": []
  },
  {
   "id": "repeated-spaces",
@@ -177,7 +176,8 @@
  {
   "id": "silent-eof",
   "servers": [
-   "nginx"
+   "nginx",
+   "Kestrel"
   ],
   "kind": "allowed",
   "profile": "server",
@@ -189,13 +189,15 @@
   ],
   "why": "An upload cut short gets a close and no 400. A server may answer first but need not.",
   "source": [
-   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L387-L395"
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L387-L395",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L244-L256"
   ]
  },
  {
   "id": "silent-eof-storage",
   "servers": [
-   "nginx"
+   "nginx",
+   "Kestrel"
   ],
   "kind": "allowed",
   "profile": "storage",
@@ -207,7 +209,8 @@
   ],
   "why": "As silent-eof, on larger uploads.",
   "source": [
-   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L387-L395"
+   "https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L387-L395",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L244-L256"
   ]
  },
  {
@@ -228,8 +231,7 @@
   "source": [
    "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L186",
    "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/outgoing.js#L1423-L1425"
-  ],
-  "confirm": "node/findings.mjs"
+  ]
  },
  {
   "id": "trailer-or-length",
@@ -263,8 +265,7 @@
   "source": [
    "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked.go#L119-L127",
    "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L895-L911"
-  ],
-  "confirm": "go/findings.go"
+  ]
  },
  {
   "id": "reply-after-failed-read",
@@ -298,8 +299,7 @@
   "why": "The handler answers after one byte and asks to close. The reply says close, but Go then reads the rest of the upload first, with no deadline by default. A client that has stopped sending holds the connection.",
   "source": [
    "https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L1082-L1099"
-  ],
-  "confirm": "go/findings.go"
+  ]
  },
  {
   "id": "close-not-announced",
@@ -347,8 +347,7 @@
    "9112#9.3.2"
   ],
   "why": "A POST and a GET arrive together. The GET handler starts before the POST handler has read its body. The RFC allows parallel processing when all the requests have safe methods, and POST does not. Replies still go out in order.",
-  "source": [],
-  "confirm": "node/findings.mjs"
+  "source": []
  },
  {
   "id": "half-sent-head-holds-stop",
@@ -366,8 +365,7 @@
   "why": "close() waits for a client that has sent only part of its next request head. It leaves only when the adapter closes every connection at the end of the grace period. The kit stops at this point, so the paused request behind it stays untested.",
   "source": [
    "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L845-L866"
-  ],
-  "confirm": "node/findings.mjs"
+  ]
  },
  {
   "id": "stop-truncates-response",
@@ -385,8 +383,7 @@
   "why": "close() destroys a connection whose handler has finished but whose response is still being sent. The client gets 3.8 of 16 MiB. The pinned later source checks that the response was sent. We read that fix and did not run it.",
   "source": [
    "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L854-L862"
-  ],
-  "confirm": "node/findings.mjs"
+  ]
  },
  {
   "id": "successor-runs-after-stop",
@@ -436,7 +433,248 @@
   "why": "close() clears the interval that enforces headersTimeout and requestTimeout. A stalled upload then lives until the host closes it by force.",
   "source": [
    "https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/lib/internal/http/server.js#L725-L729"
+  ]
+ },
+ {
+  "id": "higher-minor-505",
+  "servers": [
+   "Kestrel"
   ],
-  "confirm": "node/findings.mjs"
+  "kind": "finding",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\.request-line: valid line 1, split at byte \\d+",
+  "observed": "^505, closed$",
+  "rfc": [
+   "9110#2.5",
+   "9110#15.6.6"
+  ],
+  "why": "Kestrel answers HTTP/1.2 with 505. RFC 9110 recommends processing a higher minor at the highest supported minor. The definition of 505 refers to the major version.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpParser.cs#L526-L536",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L262-L277",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/shared/test/HttpParsingData.cs#L402-L410",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/shared/test/HttpParsingData.cs#L402-L410"
+  ]
+ },
+ {
+  "id": "lowercase-protocol-505",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "finding",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\.request-line: invalid line 11, split at byte \\d+",
+  "observed": "^505, closed$",
+  "rfc": [
+   "9112#2.3",
+   "9112#3",
+   "9110#15.6.6"
+  ],
+  "why": "Lowercase http/1.1 is invalid. Both reject it. The kit expects 400 for bad syntax and Kestrel returns 505 for an unknown version. This is a status choice to review against the recommendation in RFC 9112 section 3.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpParser.cs#L526-L536",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L262-L277",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/shared/test/HttpParsingData.cs#L402-L410",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/shared/test/HttpParsingData.cs#L402-L410"
+  ]
+ },
+ {
+  "id": "target-version-whitespace",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "server",
+  "verdict": "decision",
+  "schedule": "server\\.request-line: invalid line [25], split at byte \\d+",
+  "observed": "^200, 200, closed$",
+  "rfc": [
+   "9112#3"
+  ],
+  "why": "Kestrel accepts a tab or two spaces between target and version in these examples. The RFC allows whitespace splitting. The kit requires exactly one space in each position.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpParser.cs#L490-L502"
+  ]
+ },
+ {
+  "id": "abort-reset",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "allowed",
+  "profile": "stream",
+  "verdict": "details",
+  "schedule": "stream\\.abort: split at body byte 0",
+  "observed": "^connection expected 'closed', got 'reset'$",
+  "rfc": [
+   "9112#8",
+   "9112#9.6"
+  ],
+  "why": "The adapter aborts a started response. The peer observed a TCP reset after the incomplete reply. The profile checks for orderly EOF.",
+  "source": []
+ },
+ {
+  "id": "overrun-retry",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "stream",
+  "verdict": "decision",
+  "schedule": "stream\\.over: split at body byte 0",
+  "observed": "^200, closed$",
+  "rfc": [
+   "9112#6.3"
+  ],
+  "why": "After rejecting an oversized write, Kestrel disables reuse and allows the handler to finish the advertised length with a smaller write. The kit makes the write error terminal even if the handler catches it.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L886-L901",
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ResponseTests.cs#L1109-L1144"
+  ],
+  "detail": "EOF expected b'', got b'b'"
+ },
+ {
+  "id": "no-response-trailers",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "allowed",
+  "profile": "stream",
+  "verdict": "details",
+  "schedule": "stream\\.tail(-short)?: split at body byte 0",
+  "observed": "^length expected \\[\\], got \\[b'3'\\]$",
+  "rfc": [
+   "9112#7.1.2",
+   "9110#6.5"
+  ],
+  "why": "The public HTTP/1.1 response API does not offer trailers on this build. The adapter announces three bytes instead. The short variant remains incomplete and closes.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.Generated.cs#L90-L112"
+  ]
+ },
+ {
+  "id": "silent-eof-request-body",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "allowed",
+  "profile": "requestBody",
+  "verdict": "decision",
+  "schedule": "requestBody: drain (fixed|chunked) EOF after \\d+",
+  "observed": "^Unexpected status b'', expected 400$",
+  "rfc": [
+   "9112#8"
+  ],
+  "why": "The client saw EOF instead of a status line on a truncated streaming upload. As for the buffered cases, the RFC permits closing without a response.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L244-L256"
+  ]
+ },
+ {
+  "id": "reset-after-partial-read",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "requestBody",
+  "verdict": "decision",
+  "schedule": "requestBody: stop (fixed|chunked)( expect)?",
+  "observed": "^Connection reset after the expected response while waiting for EOF$",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The client received the expected final 200 and close indication after an early reply. Waiting for the orderly EOF required by the kit ended in a TCP reset. This says nothing about other response sizes or transports.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L80-L111"
+  ]
+ },
+ {
+  "id": "stop-write-result",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "finding",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.(writers|mixed)\\.expire",
+  "observed": "^expected one of \\[b'interrupted 1'(, b'interrupted 2', b'interrupted 3')?\\], got b'written [123]'$",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The fixture saw a successful WriteAsync with an uncancelled request token where it expected interruption. Kestrel can suppress cancellation on a final fixed-length write. The observer stops before counting bytes at the peer. This does not establish delivery or loss.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L920-L931"
+  ]
+ },
+ {
+  "id": "stop-partial-head-reset",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.((held|stream|continue|write)\\.(finish|expire)|(read|trailers)\\.(finish|expire|deadline))",
+  "observed": "^Connection reset while waiting for partial head EOF$",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The idle peer closed cleanly. The peer partway through its next request head saw a reset where the kit requires orderly EOF. The script stopped before releasing the active request, so its eventual outcome is unknown.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L129-L146"
+  ]
+ },
+ {
+  "id": "stop-expired-stream-reset",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.full\\.expire",
+  "observed": "^Connection reset while waiting for stream response EOF$",
+  "rfc": [
+   "9112#8",
+   "9112#9.6"
+  ],
+  "why": "After the grace period the stream observer saw a reset instead of orderly EOF. This does not establish how the other streams ended.",
+  "source": [
+   "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L129-L146"
+  ]
+ },
+ {
+  "id": "stop-old-read-reset",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.olderFixed\\.(finish|expire)",
+  "observed": "^Connection reset while waiting for read response EOF$",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The oldest reader reported failure. The adapter uses HttpContext.Abort at its body deadline. The kit then expected orderly EOF and saw a reset. The younger readers were not checked to completion.",
+  "source": []
+ },
+ {
+  "id": "stop-old-trailers-reset",
+  "servers": [
+   "Kestrel"
+  ],
+  "kind": "stricter",
+  "profile": "shutdown",
+  "verdict": "decision",
+  "schedule": "shutdown\\.olderTrailers\\.(finish|expire)",
+  "observed": "^Connection reset while waiting for trailers response EOF$",
+  "rfc": [
+   "9112#9.6"
+  ],
+  "why": "The oldest reader reported failure. The adapter uses HttpContext.Abort at its body deadline. The kit then expected orderly EOF and saw a reset. The younger readers were not checked to completion.",
+  "source": []
  }
 ]
