@@ -22,6 +22,11 @@ priv fn valid_switch_options(options: ServerOptions) -> bool {
     if options.tunnel_authority is .Some(authority) {
         if authority.len + b"CONNECT  HTTP/1.1".len > MAX_LINE_BYTES || !valid_host(authority, true) { return false }
     }
+    if options.upgrade_methods.len() == 0 { return false }
+    for i in 0..options.upgrade_methods.len() {
+        let method = options.upgrade_methods[i]
+        if method.len > MAX_LINE_BYTES - b" / HTTP/1.1".len || method == "CONNECT" || !send_token(method) { return false }
+    }
     if options.upgrade_protocol is .Some(protocol) {
         if protocol.len + b"Upgrade: ".len > MAX_LINE_BYTES || !single_offer(protocol) { return false }
     }
@@ -31,10 +36,19 @@ priv fn valid_switch_options(options: ServerOptions) -> bool {
 // RFC 9110 §§7.8, 9.3.6. An advertisement cannot authorize a switch
 // (CVE-2024-23326). Membership suffices for a request offer. CONNECT
 // uses our exact destination policy instead. See spec/HANDOFF.md.
-priv fn server_handoff_gate(tunnel: bool, get: bool, closing: bool, expect: bool, payload: bool, destination: bool, nominated: bool, offered: bool) -> bool {
+priv fn server_handoff_gate(tunnel: bool, method_ok: bool, closing: bool, expect: bool, payload: bool, destination: bool, nominated: bool, offered: bool) -> bool {
     if closing || expect || payload { return false }
     if tunnel { return destination }
-    get && nominated && offered
+    method_ok && nominated && offered
+}
+
+// RFC 9110 §9.1. Method tokens are case-sensitive even when protocol
+// names match without regard to ASCII case.
+priv fn upgrade_method(options: ServerOptions, method: [u8]) -> bool {
+    for i in 0..options.upgrade_methods.len() {
+        if std.bytes.eq(method, options.upgrade_methods[i]) { return true }
+    }
+    false
 }
 
 priv fn classify_switch(options: ServerOptions, mut req: Incoming) -> u16 {
@@ -44,25 +58,39 @@ priv fn classify_switch(options: ServerOptions, mut req: Incoming) -> u16 {
         if !std.bytes.eq(req.request.target.view_of(), authority) { return 403 }
         destination = std.bytes.eq(req.host.view_of(), authority)
     }
-    let get = std.bytes.eq(req.request.method.view_of(), b"GET")
-    let payload = req.length > 0 || req.coded
+    // RFC 9110 §7.8. A matching offer is provisional. Only an actual
+    // upload gets a 100 grant before 101. CONNECT stays bodyless.
+    let method_ok = upgrade_method(options, req.request.method.view_of())
+    let upload = options.allow_upgrade_with_body && !req.connect && (req.chunked || req.length > 0)
+    let expect = req.expect && !upload
+    let payload = !upload && (req.length > 0 || req.coded)
     let offered = req.protocols == 1 || req.protocols == 3
-    let allowed = server_handoff_gate(req.connect, get, req.close, req.expect, payload, destination, req.nominated, offered)
+    let allowed = server_handoff_gate(req.connect, method_ok, req.close, expect, payload, destination, req.nominated, offered)
     if req.connect && !allowed { return 400 }
     if !req.connect && allowed { req.request.upgrade_protocol = .Some(configured_protocol(options).to_owned()) }
     0
 }
 
+// RFC 9112 §§6.3, 7.1, 9.3. A zero chunk starts the trailer section.
+// request_close has folded an unfinished reader into closing before this
+// decision. A stop also sets closing. See spec/HANDOFF.md and #65.
+priv fn server_handoff_ready(closing: bool, tunnel: bool, connect: bool, selected: bool) -> bool {
+    if closing { return false }
+    if tunnel { return connect }
+    !connect && selected
+}
+
 priv fn prepare_switch(mut tx: std.bytes.Bytes, req: Incoming, res: Response, kind: ServerSwitch) -> bool needs { std.sys.Clock } {
-    if req.close || res.body.len() != 0 || res.stream is .Some(_) || res.trailers.len() != 0 { return false }
+    if !server_handoff_ready(req.close, kind is .Tunnel, req.connect, req.request.upgrade_protocol is .Some(_)) { return false }
+    if res.body.len() != 0 || res.stream is .Some(_) || res.trailers.len() != 0 { return false }
     match kind {
         .Tunnel => {
-            if !req.connect || res.status != 200 || res.headers.len() > MAX_FIELDS - 1 { return false }
+            if res.status != 200 || res.headers.len() > MAX_FIELDS - 1 { return false }
             reply_start(mut tx, 200, false)
         },
         .Upgrade => {
             let .Some(protocol) = req.request.upgrade_protocol else { return false }
-            if req.connect || res.status != 101 || res.headers.len() > MAX_FIELDS - 2 { return false }
+            if res.status != 101 || res.headers.len() > MAX_FIELDS - 2 { return false }
             tx.clear()
             tx.push_str("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: $protocol\r\n")
         },

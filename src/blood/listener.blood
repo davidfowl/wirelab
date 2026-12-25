@@ -37,6 +37,10 @@ pub struct ServerOptions {
     pub handoff_timeout_ms: u64 = 5000,
     pub drain_timeout_ms: u64 = 100,
     pub accept_retry_ms: u64 = 100,
+    /// Case-sensitive Upgrade method tokens. CONNECT uses tunnel_authority.
+    pub upgrade_methods: Vec<str> = ["GET"],
+    /// Require full consumption, including trailers, before an accepted switch.
+    pub allow_upgrade_with_body: bool = false,
 }
 
 pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {

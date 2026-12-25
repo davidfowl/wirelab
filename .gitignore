@@ -23,6 +23,7 @@ src/blood/wire
 /comparison/boundary/blood/store
 /tests/library/blood/checks
 /tests/server/hints/blood/hints
+/tests/server/upgrade/blood/upgrade
 /examples/client/blood/client
 /bench/connection_ceiling/blood/ceiling
 /bench/soak/blood/soak

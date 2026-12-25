@@ -50,7 +50,7 @@ def check(work):
     shutil.copy(ROOT / "lean/BloodServerAgreement.lean", work)
     compile_lean(work, "BloodServerAgreement", "BloodServerAgreement.complete",
                  "BloodServerAgreement.agreement", "BloodServerAgreement.owner")
-    changed = {p: text.replace("i1 %r_49, i1 %r_50)", "i1 %r_49, i1 true)")
+    changed = {p: text.replace("i1 %r_72, i1 %r_73)", "i1 %r_72, i1 true)")
                for p, text in modules.items()}
     try:
         extract(changed, "changedCode")
@@ -73,7 +73,7 @@ def check(work):
                    "rejected use_after_move: use of moved value `peer`", "checks.switch_row")
 
     # Keep the same expression shape, reading nomination twice instead of membership.
-    replace(work / "src/blood/server_handoff.blood", "get && nominated && offered", "get && nominated && nominated")
+    replace(work / "src/blood/server_handoff.blood", "method_ok && nominated && offered", "method_ok && nominated && nominated")
     graph = extract(emit(app, work / "changed-ir"), "changedCode")
     (work / "Counterexample.lean").write_text("import BloodServerGraph\n" + graph + """
 theorem noOffer :
