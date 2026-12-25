@@ -27,7 +27,7 @@ sealed class BusyTrace(int slot, Socket peer)
     internal Task Read(int count)
     {
         Log("read", count);
-        if (Mode != "race" || count == 0 || Volatile.Read(ref gated) == 0) return Task.CompletedTask;
+        if (Mode is not ("race" or "split") || count == 0 || Volatile.Read(ref gated) == 0) return Task.CompletedTask;
         // Bytes returned to user space. The worker has not cleared the mark.
         selected.TrySetResult();
         return resume.Task.WaitAsync(Guard);
@@ -35,15 +35,21 @@ sealed class BusyTrace(int slot, Socket peer)
 
     internal void Candidate(long stamp, long scan)
     {
-        bool pause = Mode is "stale" or "race" && Interlocked.Exchange(ref gated, 1) == 0;
+        bool pause = Mode is "stale" or "race" or "split" && Interlocked.Exchange(ref gated, 1) == 0;
         // The watcher has just checked both capacity and the listener queue.
         Log("candidate", stamp, scan);
         if (pause && !selected.Task.Wait(Guard)) throw new TimeoutException("Missing controlled read");
     }
 
-    internal void Shutdown()
+    internal void Resumed()
     {
-        Log("shutdown");
+        Log("resume");
+        if (Mode == "split" && resume.Task.IsCompleted) Log("resume_after_cancel");
+    }
+
+    internal void Cancelled()
+    {
+        Log("cancelled");
         resume.TrySetResult();
     }
 }

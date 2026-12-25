@@ -29,21 +29,19 @@ var options = new ServerOptions"""),
     instrument(lib / "IdleSlots.cs", [
         (clock, clock), (interval, interval),
         ("internal Socket? Peer;", "internal Socket? Peer;\n        internal BusyTrace Trace = null!;"),
-        ("internal void Wait() => Volatile.Write(ref since, Now(clock));", """internal void Wait()
-        {
-            if (clock != TimeProvider.System) throw new InvalidOperationException("Unexpected clock");
+        ("Volatile.Write(ref since, Now(clock));", """if (clock != TimeProvider.System) throw new InvalidOperationException("Unexpected clock");
             long ns = clock.GetTimestamp();
             long stamp = ns / (clock.TimestampFrequency / 1000);
             Volatile.Write(ref since, stamp);
-            Trace.Mark(ns, stamp);
-        }"""),
+            Trace.Mark(ns, stamp);"""),
         ("internal void Close(long seen)", "internal void Close(long seen, long scan)"),
-        ("if (Interlocked.CompareExchange(ref since, Busy, seen) != seen) return;", """var trace = Trace;
+        ("if (Interlocked.CompareExchange(ref since, Retiring, seen) != seen) return;", """var trace = Trace;
             trace.Candidate(seen, scan);
-            long previous = Interlocked.CompareExchange(ref since, Busy, seen);
+            long previous = Interlocked.CompareExchange(ref since, Retiring, seen);
             trace.Log(previous == seen ? "retire" : "reject", seen, previous);
             if (previous != seen) return;"""),
-        ("peer?.Shutdown(SocketShutdown.Receive);", "peer?.Shutdown(SocketShutdown.Receive); trace.Shutdown();"),
+        ("using (read) read!.Cancel();", "using (read) read!.Cancel(); trace.Cancelled();"),
+        ("Peer?.Shutdown(SocketShutdown.Receive);", 'Peer?.Shutdown(SocketShutdown.Receive); Trace.Log("shutdown");'),
         (".Close(oldest[i].Since);", ".Close(oldest[i].Since, latest + IntervalMs);"),
         ("if (HasWaiter()) CloseLongestIdle();", """if (HasWaiter())
                 {
@@ -52,12 +50,13 @@ var options = new ServerOptions"""),
                 }"""),
     ])
     instrument(lib / "Wire.cs", [
-        ("try { end = await transport.ReadAsync(ReadWindow, token); }", """try
+        ("try { end = await transport.ReadAsync(ReadWindow, readToken); }", """try
         {
-            end = await transport.ReadAsync(ReadWindow, token);
+            end = await transport.ReadAsync(ReadWindow, readToken);
             if (waiting is not null) await waiting.Trace.Read(end);
         }"""),
-        ("finally { waiting?.Resume(); }", 'finally { waiting?.Resume(); waiting?.Trace.Log("resume"); }'),
+        ("waiting.EndIdleRead();", 'waiting.Trace.Log("read_cancel"); waiting.EndIdleRead();'),
+        ("finally { waiting?.Resume(); }", 'finally { waiting?.Resume(); waiting?.Trace.Resumed(); }'),
     ])
     reply = "if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"
     instrument(lib / "Server.cs", [

@@ -15,7 +15,7 @@ from tests.interop import server
 from tests.library import idle_slots as clients
 from tests.server.admission.busy_probe import ROOT, build
 
-CONTROLS = ("stale", "race", "late")
+CONTROLS = ("stale", "race", "late", "split")
 MS = 1_000_000
 
 
@@ -65,10 +65,21 @@ def controlled(port, mode, log, trace):
             trace["waiter"] = dict(port=waiter.peer.getsockname()[1])
             waiter.peer.sendall(clients.GET)
             until(log, peer, "candidate")
-            if mode != "late":
+            if mode == "split":
+                row["sends"].append(time.monotonic_ns())
+                old.peer.sendall(clients.GET[:1])
+                # Hold back the suffix until the watcher has cancelled the
+                # selected read and its worker has cleared the old stamp.
+                until(log, peer, "cancelled")
+                until(log, peer, "resume_after_cancel")
+                row["suffix"] = time.monotonic_ns()
+                old.get(clients.GET[1:])
+                row["replies"].append(time.monotonic_ns())
+            elif mode != "late":
                 exchange()
-            if mode == "stale":
-                until(log, peer, "reject")
+            if mode != "late":
+                if mode == "stale":
+                    until(log, peer, "reject")
                 exchange()
             else:
                 until(log, peer, "close")
@@ -86,7 +97,7 @@ def controlled(port, mode, log, trace):
 def capture(app, folder, mode):
     port = clients.EXAMPLES["csharp"][1]
     slots = 1 if mode in CONTROLS else clients.SLOTS["csharp"]
-    trace = dict(mode=mode)
+    trace = dict(mode=mode, policy="cancel-read")
     log = folder / f"{mode}.log"
     with log.open("x") as output:
         try:
@@ -180,7 +191,8 @@ def inspect(trace, log):
         if not failure:
             return dict(mode=mode, completed=capacity * 41, waiter_ns=waiter["received"] - waiter["start"])
 
-    if mode == "stale":
+    protected = mode == "split" or (mode == "race" and trace.get("policy") == "cancel-read")
+    if mode == "stale" or protected:
         assert not failure
         index, number = 0, 2
     else:
@@ -191,7 +203,7 @@ def inspect(trace, log):
             assert number == {"late": 1, "race": 2}[mode]
     client = peers[index]
     assert len(client["sends"]) == number + 1
-    assert len(client["replies"]) == number + (mode == "stale")
+    assert len(client["replies"]) == number + (mode == "stale" or protected)
     rows = groups[client["port"]]
     accepted = connection(rows, capacity)
     previous = exchange(rows, client, number - 1)
@@ -218,6 +230,18 @@ def inspect(trace, log):
         return dict(result, fresh=newer.ns)
 
     assert cas.name == "retire"
+    if protected:
+        cancelled = one(rows, "cancelled").ns
+        assert not any(e.name in ("shutdown", "read_cancel") for e in rows)
+        ordered(candidate.ns, previous["send"], previous["read"], cas.ns, cancelled,
+                previous["resume"], previous["replied"], exchange(rows, client, number)["respond"], close)
+        if mode == "split":
+            first, = [e for e in rows if e.ns == previous["read"] and e.name == "read"]
+            assert first.value == 1
+            ordered(previous["resume"], client["suffix"], previous["respond"])
+            result["suffix"] = client["suffix"]
+        return dict(result, cancelled=cancelled)
+
     shutdown = one(rows, "shutdown").ns
     eof = failure["failed"]
     ordered(follow, eof)
@@ -231,12 +255,19 @@ def inspect(trace, log):
                 previous["resume"], close, follow)
     elif mode == "late":
         ordered(previous["replied"], mark.ns, shutdown, close, follow)
-    empty = one([e for e in rows if e.value == 0], "read")
+    cancelled = trace.get("policy") == "cancel-read"
+    if cancelled:
+        empty = one(rows, "read_cancel")
+        ordered(cas.ns, empty.ns, shutdown)
+        result["read_cancel"] = empty.ns
+    else:
+        empty = one([e for e in rows if e.value == 0], "read")
+        result["read_zero"] = empty.ns
     ordered(previous["replied"], empty.ns, close)
     ordered(candidate.ns, empty.ns)
     if any(e.name == "read" and e.value > 0 and e.ns > previous["read"] for e in rows):
         raise ValueError("additional request bytes require separate analysis")
-    return dict(result, shutdown=shutdown, read_zero=empty.ns, eof=eof)
+    return dict(result, shutdown=shutdown, eof=eof)
 
 
 def prove(work, results):
@@ -255,7 +286,7 @@ def prove(work, results):
                       "(by decide) (by decide) (by decide)")
         if name == "stale":
             replay.append(f"def fresh := stale {stamp} {scan} {r['observed']} (by decide) (by decide)")
-        elif before <= r["eof"] <= r["send"] + 99 * MS:
+        elif "eof" in r and before <= r["eof"] <= r["send"] + 99 * MS:
             replay.append(f"def prior_{name} := previousWait {mark} {before} {r['send']} {r['eof']} "
                           f"age_{name} (by decide) (by decide)")
     (work / "Replay.lean").write_text("\n".join(replay) + "\n")
@@ -270,9 +301,12 @@ def prove(work, results):
 
 def replay(folder):
     results = []
-    for mode in (*CONTROLS, "busy"):
+    # #115 records predate the split control. Keep them replayable.
+    policy = json.loads((folder / "busy.json").read_text()).get("policy")
+    controls = CONTROLS if policy == "cancel-read" else ("stale", "race", "late")
+    for mode in (*controls, "busy"):
         trace = json.loads((folder / f"{mode}.json").read_text())
-        assert trace["mode"] == mode
+        assert trace["mode"] == mode and trace.get("policy") == policy
         result = inspect(trace, events(folder / f"{mode}.log"))
         print(json.dumps(result), flush=True)
         results.append(result)
