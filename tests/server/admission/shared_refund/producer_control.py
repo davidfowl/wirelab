@@ -46,6 +46,6 @@ if __name__ == "__main__":
 
         result = run(work, PROBE, "Probe.dll")
         if (not result.returncode or "producerFirst=True" not in result.stdout or
-                "InvalidDataException: Refund while producer held the body" not in result.stderr):
+                "InvalidDataException: Wrong contender outcome for 2 bytes: HTTP/1.1 100 Continue" not in result.stderr):
             raise ValueError(result.stdout + result.stderr)
-        print("altered library passed producer-first and refunded early after write-first")
+        print("altered library passed producer-first and granted two extra bytes after write-first")

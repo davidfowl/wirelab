@@ -73,28 +73,39 @@ static class Program
         Require(budget.Available == expected, "Excess refund");
     }
 
-    sealed class Guarded() : Peer([.. Head(3), .. "abc"u8])
+    sealed class Guarded(byte[] payload) : Peer([.. Head(payload.Length), .. payload])
     {
         public readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
         {
-            if (bytes.Span.SequenceEqual("abc"u8))
+            if (bytes.Span.SequenceEqual(payload))
             {
                 Writing.SetResult();
                 await Release.Task.WaitAsync(Limit);
-                Require(bytes.Span.SequenceEqual("abc"u8) && token.IsCancellationRequested,
+                Require(bytes.Span.SequenceEqual(payload) && token.IsCancellationRequested,
                         "Lost pending payload or cancellation");
             }
             await base.WriteAsync(bytes, token);
         }
     }
 
-    static async Task BothOwners(bool producerFirst)
+    static async Task BothOwners(bool producerFirst, bool shared)
     {
         var budget = new RequestBodyBudget(4);
-        using var peer = new Guarded();
+        byte[] payload = shared ? "ab"u8.ToArray() : "abc"u8.ToArray();
+        int residual = shared ? 0 : 1;
+        using var peer = new Guarded(payload);
+        using var survivor = new Peer([.. Head(2), .. "cd"u8]);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task other = shared ? HttpServer.ServeConnectionAsync(survivor, Options(budget), async (request, token) =>
+        {
+            await finish.Task.WaitAsync(Limit);
+            Require(!token.IsCancellationRequested && request.Body.Span.SequenceEqual("cd"u8),
+                    "Lost survivor during producer cleanup");
+            return new HttpResponse(200, request.Body);
+        }) : Task.CompletedTask;
         using var stop = new CancellationTokenSource();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task? application = null, write = null;
@@ -102,7 +113,7 @@ static class Program
         async Task Hold(HttpRequest request, CancellationToken token)
         {
             await release.Task.WaitAsync(Limit);
-            Require(token.IsCancellationRequested && request.Body.Span.SequenceEqual("abc"u8),
+            Require(token.IsCancellationRequested && request.Body.Span.SequenceEqual(payload),
                     "Producer lost cancellation or its request body");
         }
 
@@ -113,26 +124,29 @@ static class Program
                 application = Hold(request, token);
                 write = writer.WriteAsync(request.Body).AsTask();
                 return new ValueTask(application);
-            }, contentLength: 3)), stop.Token);
+            }, contentLength: payload.Length)), stop.Token);
 
         await peer.Writing.Task.WaitAsync(Limit);
         Task producer = application ?? throw new InvalidDataException("Missing producer");
         Task transport = write ?? throw new InvalidDataException("Missing write");
         string committed = peer.Reply;
-        Require(committed.StartsWith("HTTP/1.1 200 OK\r\n") && committed.EndsWith("Content-Length: 3\r\n\r\n"),
+        Require(committed.StartsWith("HTTP/1.1 200 OK\r\n") && committed.EndsWith($"Content-Length: {payload.Length}\r\n\r\n"),
                 "Expected only the committed head");
         stop.Cancel();
-        Require(!transport.IsCompleted && !producer.IsCompleted && !serving.IsCompleted && budget.Available == 1,
+        Require(!transport.IsCompleted && !producer.IsCompleted && !serving.IsCompleted && budget.Available == residual,
                 "Unexpected initial ownership");
         await Compete(budget, "xy", false);
+
+        if (!shared) await Compete(budget, "x", true);
 
         if (producerFirst)
         {
             release.SetResult();
             await producer.WaitAsync(Limit);
-            Require(!transport.IsCompleted && !serving.IsCompleted && budget.Available == 1,
+            Require(!transport.IsCompleted && !serving.IsCompleted && budget.Available == residual,
                     "Refund while writer held the body");
             await Compete(budget, "xy", false);
+            if (!shared) await Compete(budget, "x", true);
             peer.Release.SetResult();
         }
         else
@@ -140,17 +154,28 @@ static class Program
             peer.Release.SetResult();
             await Cancelled(transport);
             await Cancelled(serving);
-            Require(!producer.IsCompleted && budget.Available == 1, "Refund while producer held the body");
+            // Probe on the wire before consulting the free counter.
             await Compete(budget, "xy", false);
+            if (!shared) await Compete(budget, "x", true);
+            Require(!producer.IsCompleted && budget.Available == residual, "Refund while producer held the body");
             release.SetResult();
         }
         await producer.WaitAsync(Limit);
         await Cancelled(transport);
         await Cancelled(serving);
+        if (shared)
+        {
+            await Refund(budget, 2);
+            await Compete(budget, "xyz", false);
+            await Compete(budget, "xy", true);
+            finish.SetResult();
+            await other.WaitAsync(Limit);
+            Require(survivor.Reply.EndsWith("Content-Length: 2\r\n\r\ncd"), "Survivor lost its body");
+        }
         await Refund(budget, 4);
         await Compete(budget, "xyz", true);
         Require(peer.Reply == committed, "Unexpected bytes after cancellation");
-        Console.WriteLine($"producerFirst={producerFirst} remaining=1,1 final={budget.Available} reuse=200");
+        Console.WriteLine($"producerFirst={producerFirst} shared={shared} remaining={residual} final={budget.Available} reuse=200");
     }
 
     static async Task TwoHolders()
@@ -195,8 +220,11 @@ static class Program
 
     public static async Task Main()
     {
-        await BothOwners(true);
-        await BothOwners(false);
+        foreach (bool shared in new[] { true, false })
+        {
+            await BothOwners(true, shared);
+            await BothOwners(false, shared);
+        }
         await TwoHolders();
     }
 }

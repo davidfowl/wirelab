@@ -1,5 +1,6 @@
 """Check the shared C# request body budget and reject seven altered builds."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -87,4 +88,11 @@ with tempfile.TemporaryDirectory() as tmp:
         # Require the failure this change should cause, not any crash.
         if result.returncode == 0 or "InvalidDataException: " + failure not in result.stderr:
             raise RuntimeError(f"not caught: {name}\n{result.stdout}{result.stderr}")
+        if name == "decide on an old balance":
+            # A load failure can also mean no refusals or no completions.
+            # Only an observed overrun witnesses the stale debit here.
+            found = re.search(r"InvalidDataException: load: held (\d+) of 7,", result.stderr)
+            if not found or int(found[1]) <= 7:
+                raise RuntimeError(f"no observed overrun: {result.stderr}")
+            print("peak held:", found[1], "of 7")
         print("caught:", name, flush=True)
