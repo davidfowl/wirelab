@@ -32,7 +32,7 @@ class StreamTests(unittest.TestCase):
             Events(BytesIO(HEAD + chunk(ONE) + END)).interrupted()
 
     def test_bad_framing_cannot_pass_either_check(self):
-        for suffix in (b"xx" + END, b"\r\n0\n\n", b"\r\n0\r\nbad\r\n\r\n", b"\r\ng\r\n"):
+        for suffix in (b"xx" + END, b"\r\n0\n\n", b"\r\n0\r\nbad\r\n\r\n", b"\r\ng\r\n", b"\r\n\r"):
             for check in (Events.drain, Events.interrupted):
                 with self.subTest(suffix=suffix, check=check), self.assertRaises(AssertionError):
                     check(Events(BytesIO(HEAD + chunk(ONE)[:-2] + suffix)))

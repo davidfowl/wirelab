@@ -123,6 +123,34 @@ def finite(name, quick):
         return result
 
 
+def cooperative(name, quick):
+    """With no event limit, wake a reading producer during a scheduled wait."""
+    address = ("127.0.0.1", port())
+    period, write = (5, 8000) if quick else (PERIOD_MS, LONG_MS)
+    command = HOSTS[name] + list(map(str, [address[1], 1, period, 500, GRACE_MS, write]))
+    with launch(command, TIMEOUT) as server:
+        with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+            sent = monotonic()
+            peer.sendall(request(b"GET", b"/events"))
+            stream = Events(reader)
+            stream.event()
+            first = monotonic()
+            for _ in range(1, COUNT):
+                stream.event()
+            span = monotonic() - first
+            if not quick:
+                assert span > 30, span
+            # Keep the connection open until the server has attempted the last
+            # chunk. It must be present even if the listener reports Drained.
+            stop_ms = stop(server, "Drained")
+            events = stream.drain()
+            elapsed = (monotonic() - sent) * 1000
+            assert elapsed < write, elapsed
+            return dict(host=name, mode="cooperative", period_ms=period, write_ms=write,
+                        events=events, span_ms=round(span * 1000, 2), stop_ms=stop_ms,
+                        eof_ms=round(elapsed, 2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hosts", nargs="+", choices=HOSTS)
@@ -133,6 +161,7 @@ def main():
     for name in args.hosts:
         print(json.dumps(expiry(name)), flush=True)
         print(json.dumps(finite(name, args.quick)), flush=True)
+        print(json.dumps(cooperative(name, args.quick)), flush=True)
 
 
 if __name__ == "__main__":

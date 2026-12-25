@@ -33,7 +33,7 @@ class Events:
         line = self.reader.readline(64)
         if not line.endswith(b"\r\n"):
             # Malformed input must never count as an interrupted writer.
-            if len(line) < 64 and not line.removesuffix(b"\r").strip(HEX):
+            if len(line) < 64 and line != b"\r" and not line.removesuffix(b"\r").strip(HEX):
                 raise Truncated("incomplete size line")
             raise AssertionError(f"bad size line {line!r}")
         digits = line[:-2]
