@@ -32,7 +32,7 @@ var api = new ServerOptions { Port = 8080, BodyBudget = budget };
 var admin = new ServerOptions { Port = 8081, BodyBudget = budget };
 ```
 
-`BodyBudget` replaces `MaxBufferedBodyBytes` and must fit at least one `MaxBodyBytes`. One busy listener can then use all of it and leave the others answering 503 to uploads. Requests without a body still run. `budget.Available` is a snapshot for monitoring. [What the checks cover](../../../tests/library/README.md#one-request-body-budget-for-several-c-servers).
+`BodyBudget` replaces `MaxBufferedBodyBytes` and must fit at least one `MaxBodyBytes`. One busy listener can then use all of it and leave the others answering 503 to uploads. Requests without a body still run. A handler that ignores its deadline [keeps its charge until it returns](../../../spec/CONNECTIONS.md#what-if-the-handler-outlives-its-deadline). `budget.Available` is a snapshot for monitoring. [What the checks cover](../../../tests/library/README.md#one-request-body-budget-for-several-c-servers).
 
 A handler can retain `HttpRequest.Body`. [BodyBuffer](../BodyBuffer.cs) stages incoming bytes in blocks and copies them into a private array before exposing them. Small fixed uploads can start directly in that array. Reuse of the connection never returns handler memory to the pool. Keeping bodies beyond the handler consumes application memory outside the listener budget. See [measurements and cleanup checks](../../../bench/csharp/uploads).
 
