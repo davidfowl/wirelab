@@ -1,7 +1,8 @@
 using System.Text;
 using Http11;
 
-// The same borrowed line parser reads request and response chunks.
+// The shared parser has different extension policies for requests and
+// responses. See spec/FRAMING.md and RFC 9112 §7.1.1.
 sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, width)
 {
     const string Upload = "POST / HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\n\r\n";
@@ -43,12 +44,16 @@ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, wi
     {
         // The second size fills the full line, including leading zeros.
         const string first = "000A \t; flag ; k = \"\\\";\u0080\u00ff\"\r\n0123456789\r\n";
-        string chunks = first + new string('0', 8191) + "6\r\nabcdef\r\n00;end\r\nX-End: yes\r\n\r\n";
+        string middle = new string('0', 8191) + "6\r\nabcdef\r\n";
+        const string trailers = "X-End: yes\r\n\r\n";
+        string chunks = "000A\r\n0123456789\r\n" + middle + "00\r\n" + trailers;
+        string extended = first + middle + "00;end\r\n" + trailers;
         foreach (int width in new[] { 1, 7, 8192 })
         {
             await UploadCheck(chunks, width, 204);
             await UploadCheck(chunks.Replace("000A", "000a"), width, 204);
-            await using var client = new ClientConnection(new TestConnection(Encoding.Latin1.GetBytes(Download + chunks), width), "test");
+            await UploadCheck(extended, width, 400);
+            await using var client = new ClientConnection(new TestConnection(Encoding.Latin1.GetBytes(Download + extended), width), "test");
             var reply = await client.SendAsync(new ClientRequest("GET", "/"));
             Contents(reply.Body, reply.Trailers);
 
@@ -57,6 +62,6 @@ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, wi
             foreach (string line in new[] { "1000001", "ffffffff", "100000000", new string('F', 8192) })
                 await UploadCheck(line + "\r\n", width, 413);
         }
-        Console.WriteLine("Chunk lines passed 39 uploads and 3 downloads at three read widths.");
+        Console.WriteLine("Chunk lines passed 42 uploads and 3 downloads at three read widths.");
     }
 }
