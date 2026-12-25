@@ -127,3 +127,11 @@ class Progress(TestCase):
         trace["clients"][0]["sends"][1] = 13
         with self.assertRaises(ValueError):
             progress.late_order(trace, rows)
+
+    def test_scan_is_known_only_to_the_whole_millisecond(self):
+        record = dict(follow=MS, scan=10, candidate=12 * MS, decision_ns=13 * MS,
+                      shutdown=14 * MS, close=15 * MS)
+        for sent, label in [(10 * MS - 1, "send returned before scan"),
+                            (10 * MS, "send returned before candidate log"),
+                            (12 * MS, "order unresolved")]:
+            self.assertEqual(progress.order(dict(record, sent=sent)), label)

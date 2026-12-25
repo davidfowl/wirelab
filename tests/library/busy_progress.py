@@ -94,8 +94,10 @@ def order(observation):
         return "after receive shutdown"
     if observation["decision_ns"] < observation["follow"]:
         return "after retirement decision"
+    if observation["sent"] < observation["scan"] * MS:
+        return "send returned before scan"
     if observation["sent"] < observation["candidate"]:
-        return "send returned before selection"
+        return "send returned before candidate log"
     return "order unresolved"
 
 
@@ -123,6 +125,7 @@ def observe(trace, rows, failures):
             continue
         results.append(dict(**failure, observation=order(t), ticks=t["scan"] - t["stamp"],
                             previous_reply_ns=t["received"], next_attempt_ns=t["follow"],
+                            sent_ns=t["sent"], scan_ms=t["scan"], candidate_ns=t["candidate"],
                             cancelled_ns=t["read_cancel"], send_shutdown_ns=t["close"]))
     return results
 

@@ -2717,3 +2717,11 @@ One more ordering mattered. What happens when the worker starts a new wait befor
 We ran 1,000 [simulated listener schedules](../spec/SIMULATION.md) and detected all four altered listeners. The 128-slot admission check saw one queued peer on two polls. Timing from the first poll recovered the original 309 ms result. The next run finished in 26.5 ms and classified each inserted delay correctly.
 
 [The full busy schedule](https://github.com/davidfowl/http11/issues/120) still failed on the ordinary build and two private builds. In the last trace the client sent after the server closed. The observation cannot explain the ordinary build's failure. We kept the threshold and all failed verdicts.
+
+## 257 · Same bytes, different work during a pause
+
+[The two busy schedules](../spec/CONNECTIONS.md#does-the-server-keep-working-when-all-128-clients-pause) move one byte across each pause. Once the server has read the first byte of a new request, the idle watcher owes the peer different behavior. All six active runs completed 5,248 incumbent replies each. All three ordinary example runs lost at least one reply with the original writes. We recorded 18 missed attempts in those three runs, separately from the 13 misses in private builds. We kept the full test failing.
+
+[Lean](../lean/BusyProgress.lean) checks both the final bytes and every nonfinal write boundary. A complete GET per write satisfies the first property alone. Duplicating the G in the final suffix breaks only the final-byte proof. These claims concern the write schedule. They do not prove socket arrival times.
+
+At b723562, progress120_review replayed the first capture and found that an impossible EOF time and a measurement window outside the workload could both pass. At 1444727 the reviewer independently reproduced 28 passing tests and rejection of both alterations. A 29th test separates the millisecond clock sample from the later candidate log. In the third trace, nine send calls returned before that sample and three more before the log. [#121](https://github.com/davidfowl/http11/issues/121) asks which sockets were readable at selection. The original build lacks those markers.
