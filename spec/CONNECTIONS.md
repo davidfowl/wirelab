@@ -56,6 +56,8 @@ nginx starts before it is completely full. We wait until no slot is left, so a l
 
 In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection. A connection that is already closing counts, so its neighbor does not close for the same client. The first version missed that and closed two for one client in 7 of 968 trials. The fixed one did so in 0 of 1,088.
 
+A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
+
 ### How can we tell whether a connection closed too soon?
 
 The [socket test](../tests/library/idle_slots.py) fills all but one slot with half-written requests. The last client sends another GET, reads the reply and falls silent. A new client queues immediately. We time from just before that GET to observing EOF, then check the queued reply and complete every half-written request.
