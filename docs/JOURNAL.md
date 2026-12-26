@@ -4015,3 +4015,16 @@ barrier only establishes participation by 64 of 65 workers. This supports
 a worker-local effect without identifying every allocation. The original
 build still misses. [#257](https://github.com/davidfowl/wirelab/issues/257)
 tracks a solution that keeps requests moving.
+
+## 381 · Why did the Blood client see one field twice?
+
+A Blood client that asked for the fields of a reply got `Connection` and
+`Transfer-Encoding` twice. Requests and replies had just moved into one
+list, and two functions each added the same line to it. Framing was right.
+Only the report was wrong. [#249](https://github.com/davidfowl/wirelab/issues/249)
+stores each field once.
+
+An existing case, `client-api.sections`, failed from the commit that
+introduced this. The short server scripts do not run the client cases, so
+nobody saw it until a [check of client rules](https://github.com/davidfowl/wirelab/issues/224)
+ran them.
