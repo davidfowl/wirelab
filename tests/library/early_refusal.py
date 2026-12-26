@@ -145,7 +145,7 @@ def check(name):
             run(what, refused, wire + b"\r\n", status)
         for what, wire in WAIT:
             run(what, waits, wire)
-        run("a good request afterwards", refused, b"GET /% HTTP/1.1\r\n", 400)
+        run("a good request afterwards", refused, GET + b"Connection: close\r\n\r\n", 200)
     assert not failures, "\n".join(failures)
     print(name, f"refused {len(CASES)} requests at their bad line, also while the client was sending, kept the order of {len(ORDER)} double faults "
           f"and waited on {len(WAIT)} unfinished heads", flush=True)
