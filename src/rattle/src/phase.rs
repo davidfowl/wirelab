@@ -114,9 +114,26 @@ impl<'a, T: TimedRead> Phase<'a, T> {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Budget {
     start: Instant,
     limit: u64,
+}
+
+impl<T> Phase<'_, T> {
+    // spec/DUPLEX-RESPONSE.md. A duplex reply writes between reads of the
+    // same upload. The reader never buffers output.
+    pub(super) fn socket(&mut self) -> &mut T { self.reader.get_mut() }
+
+    // Both directions stop at the earlier of this phase's deadline and a
+    // write deadline starting now. Returns that deadline and whether the
+    // write deadline was the earlier one.
+    pub(super) fn share_deadline(&mut self, write: Duration) -> (Budget, bool) {
+        let write = Budget::start(write);
+        let earlier = write.remaining() < self.budget.remaining();
+        if earlier { self.budget = write; }
+        (self.budget.clone(), earlier)
+    }
 }
 
 impl Budget {

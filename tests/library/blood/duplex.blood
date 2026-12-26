@@ -1,0 +1,115 @@
+namespace checks
+
+// Test-only host for tests/library/duplex.py. The Rattle host in
+// src/rattle/checks/duplex.rs and the C# host in
+// tests/library/csharp/DuplexHost.cs serve the same routes.
+priv struct DuplexApp {
+    buffered: bool,
+    metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
+}
+
+// How the earlier exchanges ended. This request is not counted yet.
+priv fn duplex_outcomes(app: DuplexApp, mut res: wire.Response) {
+    let completed = app.metrics.count(.Completed)
+    let rejected = app.metrics.count(.Rejected)
+    let failed = app.metrics.count(.ApplicationFailed)
+    let broken = app.metrics.count(.TransportFailed)
+    let body = app.metrics.count(.BodyTimeout)
+    let write = app.metrics.count(.ResponseTimeout)
+    res.body.push_str("$completed $rejected $failed $broken $body $write")
+}
+
+priv fn sent(transfer: (mut std.bytes.Bytes, wire.DuplexAction, [u8]) -> wire.DuplexStep, bytes: [u8]) -> bool {
+    let unused = std.bytes.Bytes.new()
+    transfer(mut unused, .Write, bytes) is .Sent
+}
+
+// Send each part of the upload back as it arrives, then the number of
+// request trailers. After a failed read a write must be refused.
+priv fn duplex_echo(transfer: (mut std.bytes.Bytes, wire.DuplexAction, [u8]) -> wire.DuplexStep) -> bool {
+    let count: u64 = 0
+    loop {
+        let data = std.bytes.Bytes.new()
+        match transfer(mut data, .Read(4096), b"") {
+            .Data(_) => { if !sent(transfer, data.view_of()) { return false } },
+            .End(fields) => { count = fields.len(); break },
+            _ => {
+                assert !sent(transfer, b"late")
+                return true
+            },
+        }
+    }
+    let tail = std.bytes.Bytes.new()
+    tail.push_str("end:$count")
+    sent(transfer, tail.view_of())
+}
+
+impl wire.Handler for DuplexApp {
+    fn ended(app: DuplexApp, outcome: wire.ExchangeOutcome) { app.metrics.record(outcome) }
+
+    fn stream_request(app: DuplexApp, req: wire.Request) -> bool {
+        let path = req.path.view_of()
+        !app.buffered && !std.bytes.eq(path, b"/next") && !std.bytes.eq(path, b"/outcomes")
+    }
+
+    fn handle(app: DuplexApp, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.path.view_of(), b"/outcomes") { duplex_outcomes(app, mut res); return }
+        // A buffered handler has no reader to lend.
+        if app.buffered { res.duplex() } else { res.status = 204 }
+    }
+
+    fn handle_stream(_app: DuplexApp, req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        let path = req.path.view_of()
+        if std.bytes.eq(path, b"/first") {
+            // The producer resumes after this byte, with the same length.
+            let first = std.bytes.Bytes.new()
+            let .Data(n) = read(mut first, .Read(1)) else { res.status = 400; return }
+            assert n == 1 && std.bytes.eq(first.view_of(), b"a")
+        }
+        res.duplex()
+        if std.bytes.eq(path, b"/status") { res.status = 204 }
+        if std.bytes.eq(path, b"/hint") {
+            // As in tests/server/duplex/blood/main.blood. Only the duplex
+            // mark is left to refuse the hint.
+            res.stream = .None
+            res.early_hints("</style.css>; rel=preload; as=style")
+            return
+        }
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str("X-Complete")
+        field.value.push_str("yes")
+        res.trailers.push(move field)
+    }
+
+    fn produce_duplex(_app: DuplexApp, req: wire.Request,
+        transfer: (mut std.bytes.Bytes, wire.DuplexAction, [u8]) -> wire.DuplexStep) -> bool {
+        let path = req.path.view_of()
+        let data = std.bytes.Bytes.new()
+        if std.bytes.eq(path, b"/early") {
+            // Stop after one byte. The rest of the upload stays unread.
+            let .Data(_) = transfer(mut data, .Read(1), b"") else { return false }
+            return sent(transfer, data.view_of())
+        }
+        if std.bytes.eq(path, b"/fail") {
+            let .End(_) = transfer(mut data, .Drain, b"") else { return false }
+            let _ = sent(transfer, b"a")
+            return false
+        }
+        if std.bytes.eq(path, b"/ahead") {
+            // The peer holds its upload back until this arrives.
+            if !sent(transfer, b"a") { return false }
+            let .End(_) = transfer(mut data, .Drain, b"") else { return false }
+            return sent(transfer, b"b")
+        }
+        if std.bytes.eq(path, b"/first") && !sent(transfer, b"a") { return false }
+        duplex_echo(transfer)
+    }
+}
+
+priv fn duplex_host(port: u16, mode: str) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let options = wire.ServerOptions { port, max_body_bytes: 16777216, allow_duplex: true }
+    if mode == "body" { options.body_timeout_ms = 600 }
+    if mode == "write" { options.write_timeout_ms = 600 }
+    wire.listen(options, DuplexApp { buffered: mode == "buffered" })?
+}

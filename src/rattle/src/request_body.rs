@@ -79,6 +79,42 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
     }
 }
 
+// spec/DUPLEX-RESPONSE.md. The same cursor, limit and failure latch go on
+// into a duplex producer. The transport type is erased there.
+pub(super) trait Upload {
+    fn pull(&mut self, dst: &mut [u8]) -> io::Result<usize>;
+    fn finish(&mut self) -> io::Result<()>;
+    fn length(&self) -> Option<usize>;
+    fn ended(&self) -> bool;
+    fn fields(&self) -> Option<&Fields>;
+    fn broken(&self) -> bool;
+    fn fault(&self, late: crate::ExchangeOutcome) -> Option<crate::ExchangeOutcome>;
+    fn socket(&mut self) -> &mut dyn crate::ServerTransport;
+    fn share_deadline(&mut self, write: std::time::Duration) -> (crate::phase::Budget, bool);
+}
+
+impl<T: crate::ServerTransport> Upload for RequestBody<'_, T> {
+    fn pull(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.read(dst) }
+    fn finish(&mut self) -> io::Result<()> { self.drain() }
+    fn length(&self) -> Option<usize> { self.length }
+    fn ended(&self) -> bool { self.is_complete() }
+    fn fields(&self) -> Option<&Fields> { self.trailers.as_ref() }
+    fn broken(&self) -> bool { self.failed }
+
+    // A deadline or a transport error, else a request the parser refused.
+    // EOF inside the body is a truncated request (RFC 9112 §8).
+    fn fault(&self, late: crate::ExchangeOutcome) -> Option<crate::ExchangeOutcome> {
+        if !self.failed { return None; }
+        Some(self.source.read_failure(late).unwrap_or(crate::ExchangeOutcome::Rejected))
+    }
+
+    fn socket(&mut self) -> &mut dyn crate::ServerTransport { self.source.socket() }
+
+    fn share_deadline(&mut self, write: std::time::Duration) -> (crate::phase::Budget, bool) {
+        self.source.share_deadline(write)
+    }
+}
+
 impl<T: TimedRead> Read for RequestBody<'_, T> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
         self.step(dst.len(), |part| dst[..part.len()].copy_from_slice(part))

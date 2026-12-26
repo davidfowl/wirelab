@@ -394,6 +394,25 @@ python evidence/check-rattle-hints.py
 lean lean/EarlyHints.lean
 ```
 
+## Replying during an upload
+
+One [wire test](duplex.py) runs the same cases against a duplex host in each library: [C#](csharp/DuplexHost.cs), [Blood](blood/duplex.blood) and [Rattle](../../src/rattle/checks/duplex.rs). It requires the same bytes from all three apart from the date. Each acknowledged record must arrive before the client sends the next one. The other cases cover a head sent before any upload, a held last byte of the trailer section, reuse and close, a producer that stops reading or fails, a truncated and a malformed upload, HEAD, 204, a hint and a buffered handler, HTTP/1.0, a second client, and a stalled, slow or unread exchange at the body and at the write deadline.
+
+Two differences are written into the test as expected values. Only Rattle puts a reason phrase on the closing 500. Blood refuses a hint combined with duplex before any 103, because its handler sets both on one response.
+
+[check-rattle-duplex.py](../../evidence/check-rattle-duplex.py) checks that the test fails on fourteen altered Rattle builds. The build that ignores whether the upload was finished still passes every case with a complete upload. The altered builds use rustc.
+
+```sh
+source env.sh
+dotnet build tests/library/csharp -c Release
+(cd tests/library/blood && blood build -o checks)
+python -m tests.library.duplex csharp blood rattle
+python evidence/check-rattle-duplex.py
+python evidence/check-rattle-duplex-rule.py
+```
+
+Rattle also runs the cases with default deadlines on a transport that sends nothing before a flush, and one reply that is finished and one that is cut off during a graceful stop. The [Lean check](../../evidence/check-rattle-duplex-rule.py) compares Rattle's native completion contract with the shared rule.
+
 ## Request cancellation at completion
 
 Run `python evidence/check-read-publication.py` after building verification/inspect in Release to [cancel during destination access](../../spec/READ-PUBLICATION.md). The check compares the returned count with the bytes actually delivered. It also tries a build that rechecks cancellation after the copy.
