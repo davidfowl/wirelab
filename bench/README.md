@@ -50,6 +50,8 @@ The [.NET 11 allocation study](csharp) separates request reading, handler execut
 
 [Streaming three bytes](STREAMING.md) measures server CPU and RSS for fixed, chunked and trailer-bearing response producers across the three public libraries.
 
+[Large replies and many connections](scale) compare our servers with nginx, Go, Node and Kestrel at 1 MiB and at 1,000 open connections.
+
 [Thread pool settings](csharp/threadpool) explain most of the CPU that C# uses beyond Go, and what two runtime settings change.
 
 [Blocked application code](csharp/DISPATCH.md) shows how socket scheduling affects progress during a handler or producer wait.

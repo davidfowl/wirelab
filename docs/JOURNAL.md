@@ -4304,3 +4304,22 @@ We gave every rule for a client in the two HTTP/1.1 RFCs [a row of its own](../e
 [A test that never closes the socket itself](../tests/library/client_hold.py) now shows it. Its first version was weak too. The client gave up after one second in every case, so a timeout could pass for a reaction to a bad reply. Another reviewer found that by sending no reply at all.
 
 Nobody had written a connection pool either. [All three libraries have one now](../spec/CLIENT-POOL.md), with one shared test ([#266](https://github.com/davidfowl/wirelab/issues/266)). A request that may have reached the peer is never sent again. Review found one real bug: the Rattle pool kept a new connection whose first request had been refused locally, and later reused it without a look. 34 deliberately broken pools must each fail the test.
+
+## 402 · When can we stop watching memory?
+
+The ordinary Rattle server finished 36 waves of uploads per process.
+Every quiet reading showed all 32 MiB of credit available. All twenty
+steady clients progressed. [Six of eight processes](../bench/soak/rattle/worker_recovery/long_run/)
+still gained resident memory in the final period.
+
+One process sat at 64,804 KiB through periods 10 and 11. In period 12
+it jumped to 68,132 KiB and crossed its limit. Every extra resident page
+we observed in the quiet snapshots was anonymous. That category includes
+memory the allocator could reuse. We cannot tell how many live objects
+were behind it.
+
+[Lean](../bench/soak/rattle/worker_recovery/long_run/Recovery.lean)
+verified both growth decisions from the saved readings. It also showed
+why a longer wait alone cannot settle the question. The same history
+can precede a constant level or repeated jumps within a fixed ceiling.
+We need a reason in the implementation for memory to stop growing.

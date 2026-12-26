@@ -34,7 +34,7 @@ Each of these 35 cases uses a fresh TCP connection and two HTTP/1.1 exchanges. T
 | --- | ---: | --- |
 | `Content-Length: 3` | 1 | Establish the expected content without chunk framing. |
 | Two chunks containing `a` and `\r\n` | 1 | The entire second chunk looks like a delimiter. |
-| One chunk with a valid `;id=1` extension | 1 | Metadata must stay out of the content. |
+| One chunk with a valid `;id=1` extension | 1 | Metadata must stay out of the content. [Our servers answer 400](../../spec/NOT-SUPPORTED.md), close and store nothing. |
 | [The guide's 25 bytes](../../spec/README.md#follow-the-bytes), with `Trailer: X-Note` declared | 26 | Put the write boundary at each possible position, including before and after the body. |
 | [Header and trailer controls](../../tests/library/boundaries.py) | 6 | Two matches and four nonmatches isolate the section, name and value. |
 
