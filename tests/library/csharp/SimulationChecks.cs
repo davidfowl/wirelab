@@ -20,14 +20,41 @@ static class SimulationChecks
         internal readonly Task Serving;
         internal int Handled;
 
-        internal Run(Func<HttpResponse>? reply = null)
+        internal Run(Func<HttpResponse>? reply = null, ServerOptions? options = null, bool streaming = false,
+            StreamingRequestHandler? reader = null)
         {
-            Options = new ServerOptions { TimeProvider = Clock };
-            Serving = HttpServer.ServeConnectionAsync(Peer, Options, (_, _) =>
+            Options = (options ?? new ServerOptions()) with { TimeProvider = Clock };
+            // The streaming handler reads the upload itself, a piece at a time.
+            Serving = reader != null ? HttpServer.ServeConnectionAsync(Peer, Options, reader) :
+                streaming ? HttpServer.ServeConnectionAsync(Peer, Options, async (_, body, _) =>
+            {
+                byte[] piece = new byte[4096];
+                while (await body.ReadAsync(piece) != 0) { }
+                Interlocked.Increment(ref Handled);
+                return new HttpResponse(204);
+            }) : HttpServer.ServeConnectionAsync(Peer, Options, (_, _) =>
             {
                 Interlocked.Increment(ref Handled);
                 return ValueTask.FromResult(reply?.Invoke() ?? new HttpResponse(204));
             });
+        }
+
+        // Feed bytes and wait until the server has taken all of them, so the
+        // time that follows is counted after they arrived.
+        internal void Deliver(ReadOnlySpan<byte> bytes, string what)
+        {
+            Peer.Feed(bytes);
+            Expect(() => Peer.Waiting || Serving.IsCompleted, $"{what}: the server did not take the bytes");
+        }
+
+        // One tick before the limit the connection is open. At the limit it
+        // is closed and the handler has not finished.
+        internal void ExpectCutAt(TimeSpan limit, string what)
+        {
+            Clock.Advance(limit - Clock.Elapsed - Tick);
+            ExpectOpen(what);
+            Clock.Advance(Tick);
+            ExpectClosedUnhandled(what);
         }
 
         internal string Text => System.Text.Encoding.ASCII.GetString(Peer.Written);
@@ -141,6 +168,203 @@ static class SimulationChecks
         }
     }
 
+    // #101. Content bytes that earn a request body one more second.
+    const int Rate = 64 * 1024;
+    static readonly byte[] Content = new byte[3 * Rate + 5];
+
+    static byte[] Head(long length) =>
+        System.Text.Encoding.ASCII.GetBytes($"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n");
+
+    // The body deadline is the body timeout plus one second for every 64 KiB
+    // of content received. One byte short of a step earns nothing. The same
+    // bytes earn the same in one piece or in many, fixed or chunked, buffered
+    // or read by a streaming handler whose own deadline is later.
+    static int EarnedUploads()
+    {
+        int cases = 0;
+        var patient = new ServerOptions { HandlerTimeout = TimeSpan.FromMinutes(10) };
+        foreach (int received in new[] { 1, Rate - 1, Rate, 2 * Rate - 1, 2 * Rate, 3 * Rate + 5 })
+        foreach (int piece in new[] { received, 1000 })
+        foreach (bool chunked in new[] { false, true })
+        foreach (bool streaming in new[] { false, true })
+        {
+            string what = $"upload of {received} bytes{(chunked ? " in chunks" : "")}{(streaming ? ", streamed" : "")}, pieces of {piece}";
+            var run = new Run(options: patient, streaming: streaming);
+            run.Peer.Feed(chunked ? "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"u8 : Head(received + 10));
+            for (int sent = 0; sent < received; sent += piece)
+            {
+                int size = Math.Min(piece, received - sent);
+                if (chunked) run.Peer.Feed(System.Text.Encoding.ASCII.GetBytes($"{size:x}\r\n"));
+                run.Peer.Feed(Content.AsSpan(0, size));
+                if (chunked) run.Peer.Feed("\r\n"u8);
+            }
+            run.Expect(() => run.Peer.Waiting, $"{what}: the server did not take the bytes");
+            run.ExpectCutAt(run.Options.BodyTimeout + TimeSpan.FromSeconds(received / Rate), what);
+            cases++;
+        }
+        return cases;
+    }
+
+    // Chunk framing earns nothing: 20,000 one-byte chunks are 120,000 bytes
+    // on the wire and 20,000 bytes of content.
+    static void ChunkFraming()
+    {
+        var run = new Run();
+        run.Peer.Feed("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"u8);
+        var wire = new byte[20000 * 6];
+        for (int i = 0; i < wire.Length; i += 6) "1\r\na\r\n"u8.CopyTo(wire.AsSpan(i));
+        run.Deliver(wire, "chunk framing");
+        run.ExpectCutAt(run.Options.BodyTimeout, "upload of chunk framing");
+    }
+
+    // A declared length earns nothing. Only bytes that arrived do.
+    static void DeclaredLength()
+    {
+        var run = new Run();
+        run.Peer.Feed(Head(run.Options.MaxBodyBytes));
+        run.Deliver(Content.AsSpan(0, 10), "declared length");
+        run.ExpectCutAt(run.Options.BodyTimeout, "upload with a large declared length");
+    }
+
+    // One byte a second gains nothing (CVE-2018-12122 for a body).
+    static void Trickle()
+    {
+        var run = new Run();
+        int seconds = (int)run.Options.BodyTimeout.TotalSeconds;
+        run.Peer.Feed(Head(1000));
+        for (int i = 0; i < seconds; i++)
+        {
+            run.ExpectOpen($"trickled upload, byte {i}");
+            run.Deliver(Content.AsSpan(0, 1), "trickled upload");
+            if (i < seconds - 1) run.Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        run.ExpectCutAt(run.Options.BodyTimeout, "trickled upload");
+    }
+
+    // 64 KiB a second always finishes, however long the body takes. Half
+    // that rate is cut off at exactly twice the body timeout: each piece
+    // buys one second and uses two.
+    static void SteadyUploads()
+    {
+        var run = new Run();
+        int pieces = (int)run.Options.BodyTimeout.TotalSeconds + 10;
+        run.Peer.Feed(Head((long)pieces * Rate));
+        for (int i = 0; i < pieces; i++)
+        {
+            run.ExpectOpen($"steady upload, second {i}");
+            run.Deliver(Content.AsSpan(0, Rate), "steady upload");
+            if (i < pieces - 1) run.Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        if (run.Clock.Elapsed <= run.Options.BodyTimeout) throw new InvalidDataException("steady upload: too short to outlast the body timeout");
+        run.Expect(() => run.Replied, "steady upload: a body sent at 64 KiB a second was not served");
+
+        var slow = new Run();
+        TimeSpan cut = 2 * slow.Options.BodyTimeout;
+        slow.Peer.Feed(Head(slow.Options.MaxBodyBytes));
+        for (TimeSpan at = TimeSpan.Zero; at < cut; at += TimeSpan.FromSeconds(2))
+        {
+            slow.Clock.Advance(at - slow.Clock.Elapsed);
+            slow.ExpectOpen($"half-rate upload at {at}");
+            slow.Deliver(Content.AsSpan(0, Rate), "half-rate upload");
+        }
+        slow.ExpectCutAt(cut, "half-rate upload");
+    }
+
+    // A timer can fire late. The clock decides at the moved deadline too:
+    // the rest of a body that arrives exactly there is refused, and bytes
+    // that arrive at the first deadline earn nothing.
+    static void LateEarnedBytes()
+    {
+        foreach (bool atLimit in new[] { false, true })
+        {
+            var run = new Run();
+            run.Peer.Feed(Head(Rate + 10));
+            run.Deliver(Content.AsSpan(0, Rate), "late timer");
+            run.Clock.HoldTimers = true;
+            run.Clock.Advance(run.Options.BodyTimeout + TimeSpan.FromSeconds(1) - (atLimit ? TimeSpan.Zero : Tick));
+            run.Peer.Feed(Content.AsSpan(0, 10));
+            if (atLimit)
+            {
+                run.Expect(() => run.Serving.IsCompleted || run.Handled != 0, "late timer: still open at the moved body deadline");
+                if (run.Handled != 0 || run.Replied) throw new InvalidDataException("late timer: a body that arrived at its moved deadline was served");
+            }
+            else run.Expect(() => run.Replied, "late timer: a body one tick inside its moved deadline was not served");
+
+            var late = new Run();
+            late.Peer.Feed(Head(2 * Rate));
+            late.Deliver(Content.AsSpan(0, 10), "late bytes");
+            late.Clock.HoldTimers = true;
+            late.Clock.Advance(late.Options.BodyTimeout - (atLimit ? TimeSpan.Zero : Tick));
+            late.Deliver(Content.AsSpan(0, Rate), "late bytes");
+            if (atLimit) late.ExpectClosedUnhandled("upload whose 64 KiB arrived at the deadline");
+            else
+            {
+                // In time by one tick, so the deadline moved by one second.
+                late.ExpectOpen("upload whose 64 KiB arrived one tick before the deadline");
+                late.Clock.Advance(TimeSpan.FromSeconds(1) + Tick);
+                late.Peer.Feed(Content.AsSpan(0, Rate - 10));
+                late.Expect(() => late.Serving.IsCompleted || late.Handled != 0, "late bytes: still open at the moved body deadline");
+                if (late.Handled != 0 || late.Replied) throw new InvalidDataException("late bytes: a body that arrived at its moved deadline was served");
+            }
+        }
+    }
+
+    // A streaming handler shares the shorter of its own deadline and the
+    // body deadline. Only the body deadline moves, so the handler deadline
+    // cuts off an upload that has earned more than the handler has left.
+    static void StreamedUploads()
+    {
+        foreach (var (handler, expected, outcome) in new[]
+        {
+            (TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), ExchangeOutcome.HandlerTimeout),
+            (TimeSpan.FromSeconds(30.5), TimeSpan.FromSeconds(30.5), ExchangeOutcome.HandlerTimeout),
+            (TimeSpan.FromSeconds(31), TimeSpan.FromSeconds(31), ExchangeOutcome.BodyTimeout),
+            (TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(31), ExchangeOutcome.BodyTimeout),
+        })
+        {
+            var metrics = new ServerMetrics();
+            var run = new Run(options: new ServerOptions { HandlerTimeout = handler, Metrics = metrics }, streaming: true);
+            string what = $"streamed upload with a {handler.TotalSeconds} s handler";
+            run.Peer.Feed(Head(2 * Rate));
+            run.Deliver(Content.AsSpan(0, Rate), what);
+            run.ExpectCutAt(expected, what);
+            if (metrics[outcome] != 1) throw new InvalidDataException($"{what}: not counted as {outcome}");
+        }
+    }
+
+    // A duplex reply keeps the deadline the upload had when it started. The
+    // handler reads 64 KiB, which earns one second, then hands the rest to
+    // the reply. Another 128 KiB earns nothing, so both directions stop at
+    // 31 s and the client never sees a terminal chunk.
+    static void DuplexUploads()
+    {
+        var patient = new ServerOptions { HandlerTimeout = TimeSpan.FromMinutes(10), WriteTimeout = TimeSpan.FromMinutes(10) };
+        foreach (bool more in new[] { false, true })
+        {
+            string what = $"duplex upload with {(more ? "128 KiB" : "nothing")} more";
+            var metrics = new ServerMetrics();
+            bool started = false, finished = false;
+            var run = new Run(options: patient with { Metrics = metrics }, reader: async (_, body, _) =>
+            {
+                byte[] piece = new byte[4096];
+                for (int left = Rate; left > 0;) left -= await body.ReadAsync(piece.AsMemory(0, Math.Min(left, piece.Length)));
+                return HttpResponse.Duplex(async (input, output, _) =>
+                {
+                    Volatile.Write(ref started, true);
+                    while (await input.ReadAsync(piece) != 0) { }
+                    Volatile.Write(ref finished, true);
+                });
+            });
+            run.Peer.Feed(Head(4 * Rate));
+            run.Deliver(Content.AsSpan(0, Rate), what);
+            run.Expect(() => Volatile.Read(ref started) && run.Peer.Waiting, $"{what}: no duplex reply");
+            if (more) run.Deliver(Content.AsSpan(0, 2 * Rate), what);
+            run.ExpectCutAt(run.Options.BodyTimeout + TimeSpan.FromSeconds(1), what);
+            if (finished || run.Text.EndsWith("0\r\n\r\n")) throw new InvalidDataException($"{what}: finished an incomplete exchange");
+            if (metrics[ExchangeOutcome.BodyTimeout] != 1) throw new InvalidDataException($"{what}: not counted as a body timeout");
+        }
+    }
+
     // RFC 9110 §15.2. An HTTP/1.1 client gets 100 Continue and Early Hints
     // before the final reply. An HTTP/1.0 client cannot read an interim
     // reply, so it gets neither, and its connection closes after one reply.
@@ -244,10 +468,19 @@ static class SimulationChecks
         IdleAfterReply();
         Drip();
         int bodies = StalledBodies();
+        Trickle();
         LateTimer();
+        DeclaredLength();
+        ChunkFraming();
+        int earned = EarnedUploads();
+        SteadyUploads();
+        LateEarnedBytes();
+        StreamedUploads();
+        DuplexUploads();
         InterimReplies();
         var (served, refused) = Seeds(seeds);
-        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, an idle client, a late timer, interim replies, one byte a second, and {seeds} seeded " +
+        Console.WriteLine($"Simulated {heads} stalled heads, {bodies} stalled bodies, {earned} uploads cut off at the deadline they earned, " +
+            "a trickled, a steady and a half-rate upload, a duplex upload that earns no more, an idle client, a late timer, interim replies, one byte a second, and " + $"{seeds} seeded " +
             $"schedules ({served} served, {refused} cut off at the tick) in {Stopwatch.GetElapsedTime(start).TotalSeconds:F1} s with no socket");
     }
 }

@@ -2704,7 +2704,7 @@ At cb28542, busy115_review independently replayed both saved failures and found 
 
 ## 255 · What do the three disagree on?
 
-Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The larger thing was common to all three. They took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. That spelling can disguise a coding, so it is refused now.
+Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies, with h11 and llhttp as outside opinions. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The outside opinions found the larger thing. All three servers took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. Go, nginx and h11 do not, and that spelling is a known disguise for smuggling.
 
 The owner then settled a question we had carried for a while: we have no old clients to keep working. Kestrel, Go and nginx each keep a lenient path only for compatibility, and we do not need one. So a request may carry one `Transfer-Encoding` line, and no chunk extension at all, which is Kestrel's default since its smuggling fix. That fix also gave the two ASP.NET Core records their rule: the 19 inputs of Kestrel's own tests are now rows in our [public CVE test](../tests/library/cve_public.py). The tie between the second record and its rule is our reading of the source, and the test says so.
 
@@ -3709,3 +3709,9 @@ Our first version was wrong at exactly one byte over the limit. There the cut fa
 Servers usually keep accepting odd input so that old clients go on working. We have no old clients, so where the RFC allows a lenient and a strict reading we take the strict one. Until now that choice was spread over many rows and issues. [One page](../spec/NOT-SUPPORTED.md) now lists what we do not support, the published CVEs that show why the feature is risky, and the test that holds each refusal. It also says what the list does not claim: refusing a feature removes code, and that is not a proof about the code that is left.
 
 The [differential fuzzer](../tests/fuzz/README.md) now compares our three servers only with each other. A mistake that all three share is left to the RFC and CVE tests, which hold them to an outside standard.
+
+## 345 · How long may an honest upload take?
+
+A fixed 30 seconds for 16 MiB refused any client below about 4.5 Mbit/s ([#101](https://github.com/davidfowl/wirelab/issues/101)). Now [a body earns one second for every 64 KiB that arrives](../spec/TEARDOWN.md#how-long-may-an-upload-take). One byte a second still ends at 30 seconds, and no 16 MiB body can hold a connection longer than 286. Apache and Kestrel use much lower rates without a cap, so slower clients finish there and not here.
+
+The same 60 schedules run against Blood and Rattle, and the C# simulation covers the same rule. Altered builds that renew the deadline, never move it or trust the declared length all fail. Lean proves the bound for the rule as we wrote it. A streaming handler in C# still stops at its own 30 seconds unless the host raises that limit.
