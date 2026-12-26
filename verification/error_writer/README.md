@@ -43,6 +43,15 @@ A second exchange sends an unsupported expectation and a zero-length body. This 
 
 `WriterIL.rejection` starts at the status supplied to the exception constructor. It checks that the getter returns the value stored by that constructor. It says nothing about which condition should throw that exception. `WriterIL.early` and `late` distinguish a missing reply from a required silent close. `WriterIL.cut` applies the existing chunk proof to every proper prefix of a complete encoding accepted by its model, for any segmentation satisfying the theorem's premises. The fixed-body example above exercises the same final writer over TCP.
 
+The [fixture separation change](https://github.com/davidfowl/wirelab/commit/1616ab2c)
+removed four awaits from `Session`. The Release compiler now saves
+state 8 for the error write. It emits single-byte `ldc.i4.8` and
+`ldc.i4.7` instead of loads with a separate operand. That moved the
+saved awaiter and shortened the dispatcher. The [reader](../eof_path.py)
+checks the state at the store and both dispatches, the resume target,
+the synchronous completion target and the matching awaiter field.
+Both paths must reach `GetResult`. The Lean statements were unchanged.
+
 The decoder recognizes a specific .NET 11 Release instruction sequence. Lean reasons about the corresponding operations under an explicit interpretation. We trust the metadata readers, exception and async runtime contracts, ownership of the input, the behavior of Reset and Reserve, the pool, the formatters and the stream. The proof treats Date bytes as a parameter. It assumes the rejection field remains unchanged between construction and use. It does not verify the GC, successful delivery or every caller. The 505 and application-failure paths retain their [separate transport checks](../../bench/dotnet-error-writes/Exchange.cs).
 
 ## What about 200 OK?

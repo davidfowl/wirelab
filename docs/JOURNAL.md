@@ -4351,3 +4351,24 @@ Yes, and both needed more than a copy of the [C# rule](#392--can-a-full-server-a
 The first Rattle version still lost 3 requests, and the first Blood version still closed connections silently in 24 of 80 runs. An idle worker could act before a busy one had finished its reply. Now it looks again 50 ms later. Rattle had also let new clients overtake those it already held, so one waited 4.8 s. They now go in order.
 
 One set of Rattle numbers had to be thrown away. The build had failed, but the command that ran it reported success, so we compared the old server with itself. The rerun first checks that the two files differ.
+
+## 405 · Why did deleting test code break a proof check?
+
+The C# server had six ways to handle a request body. Only two reached
+public applications. [#269](https://github.com/davidfowl/wirelab/issues/269)
+moved the other choices to the test origin. It now uses the public
+duplex writer, switch callbacks and drain operation. A resource can
+still refuse an upload before Continue. That policy stays in the fixture.
+
+The [compiled reader](../verification/error_writer/) stopped at a missing
+instruction. Four awaits were gone. The compiler could now encode the
+last state number, eight, in the opcode itself. We traced both the fast
+and suspended paths to the same completion check and updated the reader.
+The Lean claims stayed the same. Both assemblies passed. A build that
+discarded the asynchronous write still failed before Lean ran.
+
+One wire example shows why the [choice of owner](../src/csharp/#who-reads-the-request-body)
+matters. Across 47 incomplete prefixes of one chunked request, buffered
+echo sent a 400 and closed. Duplex echo had already sent its final
+status, so it closed without a terminating chunk. The complete message
+allowed the next request in both cases.
