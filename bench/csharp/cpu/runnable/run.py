@@ -13,12 +13,13 @@ from ...threadpool.latency.run import setting
 from .build import WINDOWS
 from .clocks import attribute, snapshot
 
-SENDERS = {"one": 1, "four": 4, "repeat": 4}
+SENDERS = {mode: dict(senders=count) for mode, count in (("one", 1), ("four", 4), ("repeat", 4))}
+CLIENT = {mode: dict(senders=4, gomaxprocs=count) for mode, count in (("p1", 1), ("p2", 2), ("repeat", 2))}
 SIZE = 3
 
 
-def order():
-    for number, group in enumerate(permutations(SENDERS), 1):
+def order(plan):
+    for number, group in enumerate(permutations(plan), 1):
         for position, label in enumerate(group, 1):
             yield number, position, label
 
@@ -58,11 +59,12 @@ def window(server, client, clocks, number, start):
     return row, end
 
 
-def launch(work, cpus, senders):
+def launch(work, cpus, senders, gomaxprocs=None):
+    prefix = ["env", f"GOMAXPROCS={gomaxprocs}"] if gomaxprocs else []
     rows = []
     with child(cpus[2:], "dotnet", work / "stock/publish/Probe.dll", str(SIZE)) as server:
         port = str(int(answer(server)))
-        with child(cpus[:2], work / "windows", port, "/", str(SIZE),
+        with child(cpus[:2], *prefix, work / "windows", port, "/", str(SIZE),
                    *map(str, (PEERS, senders, WARM, MEASURE))) as client:
             if answer(client).strip() != "ready":
                 raise ValueError("warmup")
@@ -77,16 +79,18 @@ def launch(work, cpus, senders):
     return rows
 
 
-def run(work):
+def run(work, plan):
+    if "GOMAXPROCS" in os.environ:
+        raise ValueError("unset inherited GOMAXPROCS")
     cpus = sorted(os.sched_getaffinity(0))[:4]
     if len(cpus) != 4 or not __debug__:
         raise ValueError("requires four CPUs and assertions")
     print("client", cpus[:2], "server", cpus[2:], file=sys.stderr)
     with setting("default"):
-        for number, position, label in order():
+        for number, position, label in order(plan):
             print(number, position, label, file=sys.stderr, flush=True)
-            rows = launch(work, cpus, SENDERS[label])
-            print(json.dumps(dict(round=number, position=position, label=label, senders=SENDERS[label],
+            rows = launch(work, cpus, **plan[label])
+            print(json.dumps(dict(round=number, position=position, label=label, **plan[label],
                                   size=SIZE, peers=PEERS, warm=WARM, sweep=PEERS, rows=rows),
                              separators=(",", ":"), allow_nan=False), flush=True)
 
@@ -94,4 +98,6 @@ def run(work):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
-    run(parser.parse_args().work.resolve())
+    parser.add_argument("--client", action="store_true", help="vary Go parallelism with four senders")
+    args = parser.parse_args()
+    run(args.work.resolve(), CLIENT if args.client else SENDERS)

@@ -5560,3 +5560,17 @@ eight separate process starts all 2,592 replies passed, but seven
 exceeded 10% quiet growth. The only pass failed on repeat. Keep the
 ordinary collector and leave [#257](https://github.com/davidfowl/wirelab/issues/257)
 open.
+
+## 483 · Can server CPU fall while clients wait longer?
+
+Yes. With the [same C# server](../bench/csharp/cpu/runnable/) and
+1,000 open connections, four senders used 35 µs less server CPU per
+GET than one sender and saw 908 µs higher p99, by median paired
+difference. The direction held in all six rounds. Client threads
+spent more time waiting for a CPU per GET.
+
+We held the sender count at four and changed only Go parallelism.
+The p99 difference ranged from −723 to +943 µs. Thread waits overlap
+and cannot explain individual slow requests. Keep the original settings.
+To locate the delay, match client and server timestamps on the same
+tail requests and preserve the early and later windows separately.

@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import median
 
 from ..threads import GROUPS
-from .run import MEASURE, PEERS, SENDERS, SIZE, WARM, WINDOWS, order
+from .run import CLIENT, MEASURE, PEERS, SENDERS, SIZE, WARM, WINDOWS, order
 
 COUNTERS = {"groups_ns", "wait_ns", "slices"}
 ROLES = set(GROUPS.values()) | {"other"}
@@ -35,12 +35,12 @@ def process(data):
             sum(data["groups_ns"].values()) + data["residual_ns"] == data["cpu_ns"], "CPU residual")
 
 
-def read(lines):
+def read(lines, plan=SENDERS):
     records = {}
-    for (number, position, label), line in zip(order(), lines, strict=True):
+    for (number, position, label), line in zip(order(plan), lines, strict=True):
         launch = json.loads(line)
         rows = launch.pop("rows")
-        require(launch == dict(round=number, position=position, label=label, senders=SENDERS[label],
+        require(launch == dict(round=number, position=position, label=label, **plan[label],
                                size=SIZE, peers=PEERS, warm=WARM, sweep=PEERS)
                 and all(natural(v) for k, v in launch.items() if k != "label"), "launch")
         for i, row in zip(range(1, WINDOWS + 1), rows, strict=True):
@@ -70,27 +70,29 @@ def metrics(row):
                 alloc=row["allocated"] / MEASURE, pss=s["pss_kib"] / 1024, rss=s["rss_kib"] / 1024)
 
 
-def report(rows):
+def report(rows, plan=SENDERS):
     print("Medians of launch windows. Times in µs, slices and allocation bytes per GET, PSS and RSS in MiB.")
     print("mode window", *metrics(next(iter(rows.values()))))
-    for mode in SENDERS:
+    for mode in plan:
         for i in range(1, WINDOWS + 1):
             group = [metrics(row) for (_, label, window), row in rows.items() if (mode, i) == (label, window)]
             print(mode, i, *(f"{median(d[k] for d in group):.2f}" for k in group[0]))
     # Reduce three successive observations to one median per process.
     # Independent comparisons are by round, not by window or by request.
+    first, second, _ = plan
     rounds = sorted({n for n, _, _ in rows})
     for field in ("rps", "p99", "cpu", "wait", "pool_wait", "socket_wait", "client_cpu", "client_wait"):
-        changes, larger, ratios = [], 0, []
+        changes, larger, smaller, ratios = [], 0, 0, []
         for n in rounds:
             one, a, b = (median(metrics(rows[n, label, i])[field] for i in range(1, WINDOWS + 1))
-                         for label in SENDERS)
+                         for label in plan)
             changes.append((a + b) / 2 - one)
             larger += min(a, b) > one
+            smaller += max(a, b) < one
             if min(a, b) > 0:
                 ratios.append(max(a, b) / min(a, b))
-        print(f"{field} four minus one {median(changes):+.2f} [{min(changes):+.2f}..{max(changes):+.2f}] "
-              f"both larger {larger}/{len(rounds)}, max control ratio "
+        print(f"{field} {second} minus {first} {median(changes):+.2f} [{min(changes):+.2f}..{max(changes):+.2f}] "
+              f"both larger {larger}/{len(rounds)}, both smaller {smaller}/{len(rounds)}, max control ratio "
               + (f"{max(ratios):.2f}x" if len(ratios) == len(rounds) else "undefined"))
     print("Windows with shared throttling", sum(bool(r["throttles"]) for r in rows.values()), "of", len(rows))
     print("Max combined scan ms", max(r["scan_ns"] for r in rows.values()) / 1e6)
@@ -102,6 +104,10 @@ def report(rows):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("path", type=Path, nargs="?", default=Path(__file__).with_name("windows.jsonl"))
-    with parser.parse_args().path.open() as stream:
-        report(read(stream))
+    parser.add_argument("path", type=Path, nargs="?")
+    parser.add_argument("--client", action="store_true")
+    args = parser.parse_args()
+    plan = CLIENT if args.client else SENDERS
+    path = args.path or Path(__file__).with_name("client.jsonl" if args.client else "windows.jsonl")
+    with path.open() as stream:
+        report(read(stream, plan), plan)

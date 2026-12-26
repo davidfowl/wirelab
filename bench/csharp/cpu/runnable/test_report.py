@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 from .build import repeat
-from .report import metrics, read
+from .report import CLIENT, metrics, read
 
 
 class Checks(unittest.TestCase):
@@ -17,6 +17,40 @@ class Checks(unittest.TestCase):
             self.assertCountEqual([item["position"] for item in launches], [1, 1, 2, 2, 3, 3])
             self.assertEqual({item["senders"] for item in launches}, {1 if label == "one" else 4})
         self.assertEqual(sum(row["requests"] for row in rows.values()), 1_080_000)
+
+    def test_client_control(self):
+        lines = Path(__file__).with_name("client.jsonl").read_text().splitlines()
+        self.assertEqual(len(read(lines, CLIENT)), 54)
+        for line in lines:
+            launch = json.loads(line)
+            self.assertEqual(launch["senders"], 4)
+            self.assertEqual(launch["gomaxprocs"], 1 if launch["label"] == "p1" else 2)
+        with self.assertRaises(ValueError):
+            read(lines)
+        with self.assertRaises(ValueError):
+            read(self.captures, CLIENT)
+        launch = json.loads(lines[0])
+        launch["gomaxprocs"] = 2
+        with self.assertRaises(ValueError):
+            read([json.dumps(launch), *lines[1:]], CLIENT)
+
+    def test_missing_role_is_not_zero(self):
+        launch = json.loads(self.captures[0])
+        server = launch["rows"][0]["server"]
+        server["residual_ns"] += server["groups_ns"].pop("pool")
+        del server["wait_ns"]["pool"], server["slices"]["pool"]
+        with self.assertRaisesRegex(ValueError, "missing server roles"):
+            read([json.dumps(launch), *self.captures[1:]])
+
+    def test_calibration(self):
+        data = json.loads(Path(__file__).with_name("calibration.json").read_text())
+        solo, pair = data["solo"], data["pair"]
+        baseline = solo["tasks"][0]["wait_ns"] / solo["wall_ns"]
+        self.assertTrue(data["passed"])
+        self.assertEqual(len(pair["tasks"]), 2)
+        for task in pair["tasks"]:
+            self.assertGreater(task["slices"], 0)
+            self.assertGreaterEqual(task["wait_ns"] / pair["wall_ns"], baseline + .10)
 
     def test_non_interchangeable(self):
         lines = self.captures

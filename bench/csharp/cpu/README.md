@@ -7,6 +7,11 @@ It used less CPU by the third measurement in every process. Pool
 workers used less CPU in only three. Keep both early and later results
 when deciding which part of a server to optimize.
 
+The [runnable wait experiment](runnable/) follows both processes
+over the same sockets. Increasing senders reduced server CPU per GET
+and raised client p99 in all six rounds. Varying only Go parallelism
+at four senders gave no consistent latency improvement.
+
 ## Follow the same process
 
 [Each server](age.jsonl) lived through three windows. A new client
