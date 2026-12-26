@@ -146,7 +146,7 @@ python -u evidence/check-forward.py
 if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
-  (cd src/blood && blood test -k "address quota")
+  (cd src/blood && blood test)
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
