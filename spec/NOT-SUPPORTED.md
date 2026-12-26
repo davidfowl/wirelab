@@ -23,6 +23,16 @@ This is a decision, not a list of missing work. A request that uses one of these
 | Control bytes in a field value, other than a tab | [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5): some may be kept in a safe context | [CVE-2016-2216](https://www.cve.org/CVERecord?id=CVE-2016-2216), on the writing side | 400. A handler that writes one gets a 500 | [rfc9112](../tests/library/rfc9112.py), [response_injection](../tests/library/response_injection.py) |
 | An empty label in a host name, such as `a..b` | [RFC 3986 §3.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2) allows it | No record. Hosts end up in paths and lookup keys | 400 | [framing_edges](../tests/library/framing_edges.py) |
 
+## Refused in a reply
+
+Our clients take the same view of a server.
+
+| Not supported in a reply | What the RFC says | Our answer | Test |
+|---|---|---|---|
+| A field or trailer folded over several lines | [RFC 9112 §5.2](https://www.rfc-editor.org/rfc/rfc9112#section-5.2): a user agent **must** replace the fold with spaces | The call fails and the connection closes | [client_rules](../tests/library/client_rules.py) |
+
+This one breaks a requirement. The RFC lets a server refuse a fold but not a user agent. We refuse it anyway, because a reader that joins lines and a reader that does not can see two different lengths, and Rattle reads requests and replies with the same code. The cost is that a reply from a server that still folds is lost. The caller gets an error, never a wrong value.
+
 ## Limits instead of patience
 
 These are supported, within bounds that do not stretch for a slow or large client.
