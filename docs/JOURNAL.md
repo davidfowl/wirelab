@@ -5644,3 +5644,16 @@ twice. They differed in how often an idle peer had already replied.
 All 24 stop checks distinguished the three decisions. Keep the current
 gate until [#234](https://github.com/davidfowl/wirelab/issues/234)
 has evidence for first-reply latency and progress to the last handler.
+
+## 489 · Can a response start before the client observes its write returning?
+
+[Yes](../bench/csharp/cpu/runnable/tail/RECEIVE.md). In one loopback
+exchange, C# reached body submission by 4 ms. Go recorded the request
+write returning almost 16 ms after starting it. Subtracting the whole
+write would have assigned a negative wait to the read.
+
+The follow-up bounds the overlap directly. With four senders, the
+median share of tail time in the read after the write return stamp
+was 51.51–51.88%. With one it was 26.63–26.92%. The pre-read stamp
+preceded the send on all 7,200 tail requests. Socket readiness and
+runtime scheduling remain unresolved.
