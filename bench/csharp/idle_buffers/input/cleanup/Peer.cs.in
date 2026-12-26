@@ -1,0 +1,98 @@
+// Script the transport only in this disposable probe. Split the GET so
+// ReadMore needs its own array, then suspend before a second request.
+public sealed class Peer : Stream
+{
+    internal readonly ArrayBufferWriter<byte> Reply = new();
+    int reads;
+    internal readonly TaskCompletionSource<int> Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    static bool failRent;
+    static int inputs, lines, responses;
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (buffer.IsEmpty) return reads == 0 ? new(0) : new(Ready.Task);
+        ReadOnlySpan<byte> part = reads++ switch
+        {
+            0 => "G"u8,
+            1 => "ET / HTTP/1.1\r\nHost: a\r\n\r\n"u8,
+            _ => default // EOF after a successful replacement rent.
+        };
+        part.CopyTo(buffer.Span);
+        return new(part.Length);
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        Reply.Write(buffer.Span);
+        return ValueTask.CompletedTask;
+    }
+
+    public override bool CanRead => true;
+    public override bool CanWrite => true;
+    public override bool CanSeek => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Flush() => throw new NotSupportedException();
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    internal static byte[] Replace()
+    {
+        if (failRent) throw new OutOfMemoryException("replacement rent");
+        return ArrayPool<byte>.Shared.Rent(Http11.Limits.ReadBufferBytes);
+    }
+
+    internal static void Return(byte[] bytes, bool clearArray,
+                                [CallerArgumentExpression(nameof(bytes))] string? field = null)
+    {
+        if (!clearArray) throw new InvalidOperationException("missing clear");
+        switch (field)
+        {
+            case "input": inputs++; break;
+            case "splitLine": lines++; break;
+            case "storage": responses++; break;
+            default: throw new InvalidOperationException(field);
+        }
+        ArrayPool<byte>.Shared.Return(bytes, clearArray);
+    }
+
+    public static async Task Check(bool fail)
+    {
+        failRent = fail;
+        using var peer = new Peer();
+        await Wire.CheckCleanup(peer, fail);
+        Console.WriteLine($"{inputs} {lines} {responses}");
+    }
+}
+
+sealed partial class Wire
+{
+    internal static async Task CheckCleanup(Peer peer, bool fail)
+    {
+        using var timer = new CancellationTokenSource();
+        var slot = new IdleSlots.Slot(TimeProvider.System);
+        var settings = new Http11.ServerOptions();
+        using var wire = new Wire(peer, timer.Token, settings, default) { idleSlot = slot };
+        var reply = new Http11.HttpResponse(200, "ok"u8.ToArray());
+        var task = wire.Session(timer, () => new BufferedApplication((_, _) => new(reply), settings));
+        // The first request runs synchronously until the empty read parks.
+        if (task.IsCompleted || wire.input.Length != 0 || wire.splitLine == null || wire.output.Free == 0 ||
+            !peer.Reply.WrittenSpan.StartsWith("HTTP/1.1 200 OK\r\n"u8) ||
+            !peer.Reply.WrittenSpan.EndsWith("\r\n\r\nok"u8))
+            throw new InvalidOperationException("expected a reply and two outstanding buffers");
+        peer.Ready.SetResult(0);
+        try
+        {
+            await task;
+            throw new InvalidOperationException("missing terminal read");
+        }
+        catch (EndOfStreamException) when (!fail) { }
+        catch (OutOfMemoryException e) when (fail && e.Message == "replacement rent") { }
+        slot.Release();
+        wire.Dispose(); // The using declaration repeats disposal on exit.
+    }
+}

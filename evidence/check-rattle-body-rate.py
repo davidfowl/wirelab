@@ -13,22 +13,16 @@ import tempfile
 from rattle_probe import PROJECT, ROOT, build, replace
 
 COUNT = "60 body rate schedules passed"
-EXTEND = "    pub(super) fn extend(&mut self, seconds: u64) { self.budget.extend(seconds); }\n"
-RENEW = """    pub(super) fn renew(&mut self) {
-        let left = self.budget.remaining();
-        self.budget.limit += 1_000_000_000 - left;
-    }
-"""
 CHANGES = {
     "nothing": None,
-    "let any progress renew the whole deadline": ("src/request_body.rs", "        if steps != 0 && !self.frozen { self.source.extend(steps); }\n",
-        "        let _ = steps; self.source.renew();\n",
+    "let any progress add a second": ("src/request_body.rs", "        if steps != 0 && !self.frozen { source.extend(steps); }\n",
+        "        let _ = steps; source.extend(1);\n",
         "/buffer chunked=false paced width=1 total=8 "),
-    "never move the deadline": ("src/request_body.rs", "        if steps != 0 && !self.frozen { self.source.extend(steps); }\n",
+    "never move the deadline": ("src/request_body.rs", "        if steps != 0 && !self.frozen { source.extend(steps); }\n",
         "        let _ = steps;\n", "/buffer chunked=false split width=1 total=65540 early=65536 at=1999999999 "),
     "move the deadline by the declared length": ("src/request_body.rs",
-        "        let mut chunks = message::Chunks::new(limit);\n",
-        "        let mut source = source; source.extend(length.unwrap_or(0) as u64 / BODY_RATE_BYTES);\n        let mut chunks = message::Chunks::new(limit);\n",
+        "        let before = self.earned / BODY_RATE_BYTES;\n",
+        "        if self.earned == 0 { source.extend(self.length.unwrap_or(0) as u64 / BODY_RATE_BYTES); }\n        let before = self.earned / BODY_RATE_BYTES;\n",
         "/buffer chunked=false split width=1 total=65540 early=65535 at=1000000000 "),
     "count 32 KiB as 64 KiB": ("src/phase.rs", "pub const BODY_RATE_BYTES: u64 = 64 * 1024;",
         "pub const BODY_RATE_BYTES: u64 = 32 * 1024;", "/buffer chunked=false split width=1 total=65540 early=65536 at=2000000000 "),
@@ -41,9 +35,6 @@ def schedules(work, base, graph, prepare_clock, edit):
     if edit:
         file, old, new, _ = edit
         (work / file).write_text(replace((work / file).read_text(), old, new))
-        # Only the renewing change calls this. The clean source has no such method.
-        phase = work / "src/phase.rs"
-        phase.write_text(replace(phase.read_text(), EXTEND, EXTEND + RENEW))
     return subprocess.run([build(work, graph)], text=True, capture_output=True, timeout=120)
 
 

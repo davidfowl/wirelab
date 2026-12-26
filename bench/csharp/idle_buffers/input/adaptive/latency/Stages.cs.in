@@ -1,0 +1,37 @@
+// Only used in disposable benchmark binaries. One active exchange per
+// connection. Emit events after shutdown, outside the timing window.
+public static class Stages
+{
+    readonly record struct Row(int Peer, int Ordinal, long Head, long Reply, long Write, long Read);
+    static Row[] rows = [];
+    static int count;
+
+    public static void Prepare(int requests)
+    {
+        if (System.Diagnostics.Stopwatch.Frequency != 1_000_000_000)
+            throw new PlatformNotSupportedException("expected nanosecond stopwatch");
+        rows = new Row[requests];
+    }
+
+    internal static void Add(int port, int ordinal, long read, long handler, long submit, long complete)
+    {
+        if (read <= 0 || read > handler || handler > submit || submit > complete)
+            throw new InvalidOperationException("incomplete server stamps");
+        int index = Interlocked.Increment(ref count) - 1;
+        rows[index] = new Row(port, ordinal, handler - read, submit - handler, complete - submit, read);
+    }
+
+    public static void Save(string path)
+    {
+        if (count != rows.Length) throw new InvalidOperationException("missing replies");
+        using var file = new StreamWriter(path);
+        foreach (var row in rows)
+            file.WriteLine($"{row.Peer} {row.Ordinal} {row.Head} {row.Reply} {row.Write} {row.Read}");
+    }
+}
+
+sealed partial class Wire
+{
+    int peerPort, ordinal;
+    long atRead, atHandler;
+}

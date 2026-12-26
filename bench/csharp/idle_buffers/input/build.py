@@ -33,10 +33,27 @@ WAIT = """        try
         }"""
 CHANGE = ("Wire.cs", READ, WAIT)
 
+# #296. A failed replacement rent leaves input empty. The split line and
+# response can still be leased from the preceding HTTP/1.1 exchange.
+CLEANUP = ("Wire.cs", """        if (input.Length == 0) return;
+        ArrayPool<byte>.Shared.Return(input, clearArray: true);
+        input = [];
+        if (splitLine != null) ArrayPool<byte>.Shared.Return(splitLine, clearArray: true);""",
+           """        if (input.Length != 0)
+        {
+            ArrayPool<byte>.Shared.Return(input, clearArray: true);
+            input = [];
+        }
+        if (splitLine != null)
+        {
+            ArrayPool<byte>.Shared.Return(splitLine, clearArray: true);
+            splitLine = null;
+        }""")
+
 
 def build(work):
     build_client(work)
-    for kind, edits in (("stock", []), ("wait", [CHANGE])):
+    for kind, edits in (("stock", []), ("wait", [CHANGE, CLEANUP])):
         build_probe(work / kind, [APP / "Program.cs.in", APP / "Boundary.cs.in"], edits)
 
 

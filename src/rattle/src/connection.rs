@@ -200,7 +200,7 @@ impl ClientTransport for TcpStream {
 
     fn abort_upload(writer: &TcpStream) { let _ = writer.shutdown(Shutdown::Both); }
     fn upload_writer(&self) -> io::Result<TcpStream> { self.try_clone() }
-    fn unread(&self) -> io::Result<bool> { shutdown::unread(self) }
+    fn unread(&self) -> io::Result<bool> { shutdown::unread(self, 0) }
     fn shutdown_write(&self) -> io::Result<()> { self.shutdown(Shutdown::Write) }
 }
 

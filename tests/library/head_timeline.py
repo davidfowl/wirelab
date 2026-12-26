@@ -125,7 +125,7 @@ def quoted(args):
     return bytes.fromhex(args.split('"')[1].replace("\\x", ""))
 
 
-def drive(host, case):
+def drive(host, case, buffered):
     events = []
     with host.connect() as peer:
         port = peer.getsockname()[1]
@@ -151,6 +151,9 @@ def drive(host, case):
         elif case == "late return":
             host.expect("HeaderTimeout")
         elif case == "body deadline":
+            host.expect("BodyTimeout")
+        elif case == "early host timeout" and buffered:
+            # Only a wait that ended. The deadline still decides (#291).
             host.expect("BodyTimeout")
         elif case in ("early host timeout", "write failure"):
             host.expect("TransportFailed")
@@ -191,7 +194,7 @@ def check_idle_control():
         raise AssertionError("accepted an ambiguous idle wait")
 
 
-def verify(case, server, client):
+def verify(case, server, client, buffered=False):
     # Independent checks on the wire, the ten totals and this worker's calls.
     names = [e.name for e in server]
     send = next(e for e in client if e.name == "sending")
@@ -215,6 +218,11 @@ def verify(case, server, client):
         "interrupted": [*success, "EINTR", "armed", *success, "EOF"],
         "probe elapsed": [*success, "EAGAIN", "parted", "armed", *success, "EOF"],
     }
+    parts = buffered and case in BODY_CASES
+    if parts:
+        # The server collects this body itself. After a short wait the
+        # connection gives its worker back, and the deadline finds another (#291).
+        expected[case] = ["read", "armed", "EAGAIN", "parted", "parted", "BodyTimeout"]
     if case == "probe elapsed" and names.count("parted") == 2:
         # strace counts reads per thread. A second worker took over and got
         # its own second read injected, before the client's end.
@@ -230,10 +238,15 @@ def verify(case, server, client):
     for before, after in zip(server, server[1:]):
         if before.name in ("accepted", "Completed"):
             check(after.value == PROBE * 1000, "wrong first-byte probe timeout")
-        elif before.name in ("EINTR", "parted"):
+        elif before.name in ("EINTR", "parted") and not parts:
             check(0 < after.value <= PROBE * 1000, "wrong repeated probe timeout")
     limit = BUDGET * 1000
-    if case in BODY_CASES:
+    if parts:
+        armed, first, report = server[3], server[5], server[7]
+        check(0 < armed.value <= PROBE * 1000, f"unexpected body wait {armed.value}")
+        check(report.us - armed.us >= limit - 1000, "body ended before its deadline")
+        check(first.us - armed.us < limit // 2, "the worker waited for the whole budget")
+    elif case in BODY_CASES:
         armed, report = server[3], server[5]
         check(0 < armed.value <= limit, f"unexpected body timeout {armed.value}")
         check((report.us - armed.us >= armed.value) == (case == "body deadline"),
@@ -280,19 +293,21 @@ def run(binary, mode, case):
         idle_port = None
         options = ({"body": True} if case in BODY_CASES else
                    {"header_ms": EARLY if case == "early close" else BUDGET})
-        # A worker waits for the next request only while another is free.
-        with outcomes.Server(command, 2, **options) as host:
+        # A worker waits for the next request only while another is free. The
+        # third covers the silent peer. An injected fault counts reads per
+        # worker, so those cases keep two.
+        with outcomes.Server(command, 2 if case in INJECT else 3, **options) as host:
             if case == "prompt":
                 with host.connect() as idle:
                     idle_port = idle.getsockname()[1]
                     check(idle.recv(1) == b"", "expected idle EOF")
-            port, client = drive(host, case)
+            port, client = drive(host, case, mode.endswith("buffered"))
             host.stop("Drained")
         if idle_port is not None:
             idle = list(connection(root, idle_port))
             verify_idle(idle, BUDGET)
         server = list(connection(root, port))
-        verify(case, server, client)
+        verify(case, server, client, mode.endswith("buffered"))
         if case in RETRY:
             check_probe_controls(case, server, client)
         origin = server[0].us

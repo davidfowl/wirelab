@@ -3,10 +3,12 @@
 //! One epoll set holds the listener and every connection that waits for a
 //! request. Free workers block on that set. A worker owns a connection from
 //! its first byte until the reply is finished, and hands it back here when no
-//! next request follows. The thread that called serve keeps the time: it
+//! next request follows. A request head that arrives slowly comes back as
+//! well, with the bytes so far (#291). The thread that called serve keeps the time: it
 //! closes what has waited too long and makes room when the listener is full.
-use super::phase::{finish_output, AddressLease, AddressLimit, Budget, Phase, TimedRead, IDLE_MILLIS, ORDER, PROMPT_NANOS};
+use super::phase::{Input, finish_output, AddressLease, AddressLimit, Budget, Phase, TimedRead, IDLE_MILLIS, ORDER, PROMPT_NANOS};
 use super::shutdown::{poll_read, unread};
+use super::{line_table, message, ExchangeOutcome};
 use std::cell::Cell;
 use std::io::{self, BufRead};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -35,6 +37,7 @@ const CLOEXEC: u32 = 0o2_000_000;
 const EPOLL_CTL_ADD: u32 = 1;
 const EPOLL_CTL_MOD: u32 = 3;
 const EPOLLIN: u32 = 1;
+const EPOLLOUT: u32 = 4;
 const EPOLLRDHUP: u32 = 0x2000;
 const EPOLLONESHOT: u32 = 1 << 30;
 
@@ -44,7 +47,7 @@ const BELL: u64 = u64::MAX - 1;
 
 // Only the TCP listener owns slots. Its transport can say whether input is
 // ready. Hosted transports supply their own wait policy.
-pub(super) type Idle<'a, T> = (&'a Slot<'a>, &'a dyn Fn(&T) -> bool);
+pub(super) type Idle<'a, T> = (&'a Slot<'a>, &'a dyn Fn(&T, u32) -> bool);
 
 pub(super) type Accepted = io::Result<(TcpStream, SocketAddr)>;
 
@@ -53,6 +56,7 @@ pub(super) type Accepted = io::Result<(TcpStream, SocketAddr)>;
 pub(super) struct Rules {
     pub(super) connections: usize,
     pub(super) header_timeout: Duration,
+    pub(super) body_timeout: Duration,
     pub(super) drain_timeout: Duration,
     pub(super) retry_delay: Duration,
 }
@@ -65,6 +69,14 @@ pub(super) struct Guest {
     lease: AddressLease,
     // None until a worker or a seat starts the wait for its first request.
     budget: Option<Budget>,
+    // The part of a request head that has arrived. Empty between requests.
+    kept: Vec<u8>,
+    // An unfinished body, once its request has been admitted.
+    upload: Option<Box<Upload>>,
+    // Its time is up. A worker still has to end it.
+    over: bool,
+    // Whether a request has already been forgiven our own delay.
+    late: bool,
     used: usize,
     began: u64,
     since: u64,
@@ -95,12 +107,17 @@ struct Inside {
     // A client accepted while the listener was full. The rest stay in the
     // accept queue, so clients are served in the order they arrived.
     held: Option<Held>,
+    // New clients stay in the kernel's queue. See `stuck`.
+    deaf: bool,
     // When to look at the listener again after a failed accept.
     rearm: u64,
     // When the keeper wakes next, and whether somebody has news for it.
     wake: u64,
     news: bool,
     stopping: bool,
+    // Unfinished heads that ended here, for the keeper to report.
+    expired: usize,
+    cancelled: usize,
 }
 
 pub(super) struct Room {
@@ -122,6 +139,15 @@ pub(super) struct Room {
     changed: Condvar,
 }
 
+/// A request whose body is still arriving. The next worker reads the head
+/// again and goes on from here. It owns the capacity that `reserved` and the
+/// endpoint's limits have given it, so only a worker may end it.
+pub(super) struct Upload {
+    pub(super) head: Vec<u8>,
+    pub(super) body: Vec<u8>,
+    pub(super) state: super::request_body::Paused,
+}
+
 /// The connection a worker is serving, as its session sees it.
 pub struct Slot<'a> {
     room: &'a Room,
@@ -131,6 +157,9 @@ pub struct Slot<'a> {
     since: Cell<u64>,
     used: Cell<usize>,
     budget: Cell<Option<Budget>>,
+    kept: Cell<Vec<u8>>,
+    upload: Cell<Option<Box<Upload>>>,
+    late: bool,
     leaving: Cell<bool>,
 }
 
@@ -168,8 +197,8 @@ fn event(events: u32, data: u64) -> [u8; 12] {
     [a, b, c, d, e, f, g, h, i, j, k, l]
 }
 
-/// Whether bytes, an end or an error are ready. Never waits.
-pub(super) fn readable(socket: &TcpStream) -> bool { !matches!(unread(socket), Ok(false)) }
+/// Whether bytes, an end or an error come within so many milliseconds.
+pub(super) fn readable(socket: &TcpStream, millis: u32) -> bool { !matches!(unread(socket, millis), Ok(false)) }
 
 impl Slot<'_> {
     pub(super) fn used(&self) -> usize { self.used.get() }
@@ -202,6 +231,26 @@ impl Slot<'_> {
     }
 
     pub(super) fn parting(&self) -> bool { self.leaving.get() }
+
+    /// The body that this visit continues.
+    pub(super) fn upload(&self) -> Option<Box<Upload>> { self.upload.take() }
+
+    pub(super) fn keep_upload(&self, upload: Upload) { self.upload.set(Some(Box::new(upload))); }
+
+    pub(super) fn uploading(&self) -> bool {
+        let upload = self.upload.take();
+        let there = upload.is_some();
+        self.upload.set(upload);
+        there
+    }
+
+    /// Whether this visit continues a request head.
+    pub(super) fn begun(&self) -> bool {
+        let kept = self.kept.take();
+        let begun = !kept.is_empty();
+        self.kept.set(kept);
+        begun
+    }
 
     /// RFC 9112 §9.6. A reply can say that it is the last one, which an idle
     /// close cannot. Ask with a whole request read and its reply not yet
@@ -239,7 +288,7 @@ impl<T: TimedRead> Phase<'_, T> {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         // Readiness is only a hint, so a resumed wait is capped as well.
-        self.probing = true;
+        self.patience = PROMPT_NANOS;
         let first = loop {
             let error = match self.fill_buf() {
                 Ok(data) => break Ok(!data.is_empty()),
@@ -258,8 +307,199 @@ impl<T: TimedRead> Phase<'_, T> {
             }
             break Err(error);
         };
-        self.probing = false;
+        self.patience = u64::MAX;
         first
+    }
+}
+
+/// A request as it arrives. It remembers what the parser has taken of a
+/// head, a chunk line or a trailer section, so that another worker can start
+/// that part over when the next byte is slow. The parser itself never knows.
+/// Content is not remembered here. A caller's own transport has no `idle`
+/// and simply waits.
+pub(super) struct Intake<'a, T> {
+    pub(super) phase: Phase<'a, T>,
+    idle: Option<Idle<'a, T>>,
+    kept: Vec<u8>,
+    at: usize,
+    head: bool,
+    // Whether bytes taken now must be remembered.
+    parsing: bool,
+    // How long this visit may still hold its worker for a slow peer.
+    patience: u64,
+    // Whether the content so far has earned a last millisecond.
+    earned: bool,
+}
+
+// Whether these bytes only lengthen an unfinished line. Then a parse would
+// learn nothing, and a head sent byte by byte costs no parse per byte. The
+// parser sees every end of line, bad byte and line over the limit at once.
+fn lengthens(kept: &[u8], data: &[u8]) -> bool {
+    let line = kept.iter().rev().take(message::LINE_WIRE).take_while(|&&byte| byte != b'\n').count();
+    if line + data.len() > message::LINE_WIRE - 2 { return false; }
+    let mut after_cr = kept.last() == Some(&b'\r');
+    data.iter().all(|&byte| match line_table::step(byte, after_cr) {
+        1 => true,
+        2 => { after_cr = true; true }
+        _ => false,
+    })
+}
+
+impl<'a, T: TimedRead> Intake<'a, T> {
+    /// A request head. `again` holds a complete one that was read before.
+    pub(super) fn head(phase: Phase<'a, T>, idle: Option<Idle<'a, T>>, again: Option<Vec<u8>>) -> Self {
+        let mut this = Self { phase, idle, kept: Vec::new(), at: 0, head: true, parsing: idle.is_some(), patience: PROMPT_NANOS, earned: false };
+        if let Some(bytes) = again { this.kept = bytes; }
+        else if let Some((slot, _)) = idle { this.kept = slot.kept.take(); }
+        this
+    }
+
+    /// A request body. `partial` holds the bytes of an unfinished chunk line
+    /// or trailer section, on a later visit.
+    pub(super) fn body(phase: Phase<'a, T>, idle: Option<Idle<'a, T>>, partial: Option<Vec<u8>>) -> Self {
+        let mut this = Self { phase, idle, kept: Vec::new(), at: 0, head: false, parsing: false, patience: PROMPT_NANOS, earned: false };
+        if let (Some((slot, _)), Some(bytes)) = (idle, partial) {
+            slot.resume(&mut this.phase.budget);
+            this.kept = bytes;
+            this.patience = 0;
+        }
+        this
+    }
+
+    /// Wait for a request to begin, or for the rest of a head that has.
+    pub(super) fn begin(&mut self, whole: bool) -> io::Result<bool> {
+        let Some((slot, _)) = self.idle else { return Ok(true); };
+        self.phase.saw_byte |= whole;
+        if whole { return Ok(true); }
+        if self.kept.is_empty() { return self.phase.first_byte(slot); }
+        slot.resume(&mut self.phase.budget);
+        self.phase.saw_byte = true;
+        // One wait has brought this head here. Do not hold a worker again.
+        self.patience = 0;
+        self.stuck()?;
+        Ok(true)
+    }
+
+    // Take what has arrived. Part again if the parser could not use it.
+    fn stuck(&mut self) -> io::Result<()> {
+        let Some((slot, _)) = self.idle else { return Ok(()); };
+        let count = self.fill_socket()?.len();
+        // The parser reports a truncated request.
+        if count == 0 || !lengthens(&self.kept, self.phase.reader.buffer()) { return Ok(()); }
+        self.kept.extend_from_slice(self.phase.reader.buffer());
+        self.phase.consume(count);
+        Err(self.part(slot))
+    }
+
+    /// Before a chunk line or a trailer section, new or partly read.
+    pub(super) fn open(&mut self) -> io::Result<()> {
+        self.parsing = self.idle.is_some();
+        if self.kept.is_empty() { return Ok(()); }
+        self.stuck()
+    }
+
+    /// It is complete. Content may follow.
+    pub(super) fn close(&mut self) {
+        self.parsing = false;
+        self.kept.clear();
+        self.at = 0;
+    }
+
+    /// The whole body is here.
+    pub(super) fn done(self) -> Phase<'a, T> { self.phase }
+
+    /// The bytes of a complete head.
+    pub(super) fn finish(self) -> Vec<u8> { self.kept }
+
+    /// The bytes of a part that is not complete, after parting.
+    pub(super) fn partial(&mut self) -> Vec<u8> { std::mem::take(&mut self.kept) }
+
+    // #101. More time for the content that came, and more patience too.
+    pub(super) fn extend(&mut self, seconds: u64) {
+        self.phase.extend(seconds);
+        self.patience = PROMPT_NANOS;
+        self.earned = true;
+    }
+
+    // Give the connection back, with an unfinished head. The session stores
+    // an unfinished body, which is more than these bytes.
+    fn part(&mut self, slot: &Slot<'_>) -> io::Error {
+        if self.head { slot.kept.set(std::mem::take(&mut self.kept)); }
+        slot.part(&self.phase.budget);
+        io::ErrorKind::WouldBlock.into()
+    }
+
+    // Wait a moment for bytes on their way. If no other worker is free, or
+    // this visit has waited enough, let the connection wait without a worker.
+    fn fill_socket(&mut self) -> io::Result<&[u8]> {
+        self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?;
+        Ok(self.phase.reader.buffer())
+    }
+
+    /// One read, unless the connection should rather wait elsewhere.
+    pub(super) fn input(&mut self, read: Input<'_, T>) -> io::Result<usize> {
+        if let Some((slot, ready)) = self.idle {
+            if self.phase.reader.buffer().is_empty() {
+                let before = self.phase.budget.remaining();
+                if self.patience == 0 || slot.alone() || before <= PROMPT_NANOS {
+                    // Parting at each short gap would slow a fast upload down.
+                    let socket = self.phase.reader.get_ref();
+                    let there = before == 0 || ready(socket, 0)
+                        || std::mem::take(&mut self.earned) && ready(socket, 1);
+                    if !there { return Err(self.part(slot)); }
+                    self.phase.ready = true;
+                    return self.phase.input(read);
+                }
+                self.phase.patience = self.patience;
+                let count = loop {
+                    let error = match self.phase.input(read) {
+                        Ok(count) => break Some(count),
+                        Err(error) => error,
+                    };
+                    if error.kind() == io::ErrorKind::Interrupted {
+                        self.phase.read_error = None;
+                        continue;
+                    }
+                    if self.phase.timed_out && !self.phase.expired && error.kind() == io::ErrorKind::WouldBlock {
+                        self.phase.timed_out = false;
+                        self.phase.read_error = None;
+                        break None;
+                    }
+                    return Err(error);
+                };
+                self.phase.patience = u64::MAX;
+                let Some(count) = count else { return Err(self.part(slot)); };
+                self.patience = self.patience.saturating_sub(before.saturating_sub(self.phase.budget.remaining()));
+                return Ok(count);
+            }
+        }
+        self.phase.input(read)
+    }
+}
+
+impl<T: TimedRead> io::Read for Intake<'_, T> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        let data = self.fill_buf()?;
+        let count = data.len().min(dst.len());
+        dst[..count].copy_from_slice(&data[..count]);
+        self.consume(count);
+        Ok(count)
+    }
+}
+
+impl<T: TimedRead> BufRead for Intake<'_, T> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.at < self.kept.len() { return Ok(&self.kept[self.at..]); }
+        self.fill_socket()
+    }
+
+    fn consume(&mut self, count: usize) {
+        if self.at < self.kept.len() { self.at += count; return; }
+        if self.parsing {
+            self.kept.extend_from_slice(&self.phase.reader.buffer()[..count]);
+            self.at = self.kept.len();
+        }
+        self.phase.consume(count);
     }
 }
 
@@ -269,7 +509,8 @@ impl Room {
     pub(super) fn script<'a>(&'a self, queue: &'a TcpListener, free: u64, budget: Option<Budget>) -> Slot<'a> {
         self.free.store(free, ORDER);
         Slot { room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
-               budget: Cell::new(budget), leaving: Cell::new(false) }
+               budget: Cell::new(budget), kept: Cell::new(Vec::new()), upload: Cell::new(None),
+               late: false, leaving: Cell::new(false) }
     }
 }
 
@@ -277,14 +518,17 @@ impl Guest {
     pub(super) fn slot<'a>(&mut self, room: &'a Room, index: usize, queue: &'a TcpListener) -> Slot<'a> {
         let mut budget = self.budget.take();
         // Its bytes waited for a worker past the deadline. That was our
-        // delay, not the client's. Only bytes end a wait, so this can
-        // happen once for each request.
-        if budget.as_ref().is_some_and(|it| it.remaining() == 0) {
-            budget = Some(Budget::start(room.rules.header_timeout));
+        // delay, not the client's. Once for each request.
+        let mut late = self.late;
+        if !late && !self.over && budget.as_ref().is_some_and(|it| it.remaining() == 0) {
+            budget = Some(Budget::start(if self.upload.is_some() { room.rules.body_timeout } else { room.rules.header_timeout }));
+            late = true;
         }
         Slot {
             room, index, queue, began: self.began, since: Cell::new(self.since),
-            used: Cell::new(self.used), budget: Cell::new(budget), leaving: Cell::new(false),
+            used: Cell::new(self.used), budget: Cell::new(budget),
+            kept: Cell::new(std::mem::take(&mut self.kept)), upload: Cell::new(self.upload.take()),
+            late, leaving: Cell::new(false),
         }
     }
 }
@@ -307,9 +551,13 @@ impl Record {
     pub(super) fn second(&mut self) -> &mut Option<TcpStream> { &mut self.second }
 
     pub(super) fn join(self, socket: TcpStream, slot: &Slot<'_>) -> Guest {
+        let (kept, upload) = (slot.kept.take(), slot.upload.take());
+        // A request that has begun keeps its place in a full listener.
+        let begun = !kept.is_empty() || upload.is_some();
+        let (since, late) = if begun { (NEVER, slot.late) } else { (slot.since.get(), false) };
         Guest {
             socket, second: self.second, lease: self.lease, budget: slot.budget.take(),
-            used: slot.used.get(), began: slot.began, since: slot.since.get(),
+            kept, upload, over: false, late, used: slot.used.get(), began: slot.began, since,
             deadline: NEVER, watched: self.watched, closing: false,
         }
     }
@@ -320,8 +568,8 @@ impl Room {
         let set = own(linux::epoll_create1(CLOEXEC))?;
         let bell = own(linux::eventfd2(1, CLOEXEC))?;
         let inside = Inside {
-            seats: Vec::new(), vacant: Vec::new(), seated: 0, held: None,
-            rearm: NEVER, wake: NEVER, news: false, stopping: false,
+            seats: Vec::new(), vacant: Vec::new(), seated: 0, held: None, deaf: false,
+            rearm: NEVER, wake: NEVER, news: false, stopping: false, expired: 0, cancelled: 0,
         };
         Ok(Self {
             set, bell, opened: Instant::now(), rules,
@@ -406,6 +654,13 @@ impl Room {
              accept: &impl Fn() -> Option<Accepted>) -> Option<Guest> {
         let mut last: Option<Guest> = None;
         for _ in 0..ACCEPT_BATCH {
+            if self.open.load(ORDER) >= self.rules.connections as u64 {
+                let mut inside = self.inside.lock().unwrap();
+                if self.stuck(&inside) {
+                    inside.deaf = true;
+                    return last;
+                }
+            }
             let Some(next) = accept() else { return last; };
             let accepted = next.and_then(|(socket, peer)| {
                 let duplicate = if second { Some(socket.try_clone()?) } else { None };
@@ -445,10 +700,21 @@ impl Room {
         last
     }
 
+    // Whether every place belongs to a request that waits for its client. Then
+    // nobody can make room, and a client accepted now could only be held. In
+    // the kernel's queue another process can still serve it after a stop.
+    fn stuck(&self, inside: &Inside) -> bool {
+        self.open.load(ORDER) >= self.rules.connections as u64
+            && inside.seated >= self.rules.connections
+            && inside.seats.iter().flat_map(|seat| &seat.guest)
+                .all(|guest| !guest.closing && (guest.upload.is_some() || !guest.kept.is_empty()))
+    }
+
     fn take(&self, data: u64) -> Option<Guest> {
         let index = (data & u64::from(u32::MAX)) as usize;
         let mut inside = self.inside.lock().unwrap();
         let guest = inside.leave_seat(index, (data >> 32) as u32)?;
+        if inside.stopping { self.tell(&mut inside); }
         Some(guest)
     }
 
@@ -456,11 +722,14 @@ impl Room {
     fn sit(&self, mut guest: Guest) -> Option<Guest> {
         let now = self.now();
         let mut inside = self.inside.lock().unwrap();
-        if inside.stopping { self.close(&mut guest, now); }
+        if inside.stopping && guest.upload.is_none() {
+            if !guest.kept.is_empty() { inside.cancelled += 1; }
+            self.close(&mut guest, now);
+        }
         else { guest.deadline = now.saturating_add(guest.budget.as_ref().map_or(0, |it| it.remaining())); }
         let deadline = guest.deadline;
         let refused = inside.seat(guest, |fd, data, known| self.watch(fd, data, EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, known));
-        if deadline < inside.wake || inside.held.is_some() || inside.stopping { self.tell(&mut inside); }
+        if deadline < inside.wake || inside.held.is_some() || inside.deaf || inside.stopping { self.tell(&mut inside); }
         refused
     }
 
@@ -469,6 +738,7 @@ impl Room {
     fn close(&self, guest: &mut Guest, now: u64) {
         let _ = guest.socket.shutdown(Shutdown::Write);
         guest.closing = true;
+        guest.kept = Vec::new();
         guest.budget = Some(Budget::start(self.rules.drain_timeout));
         guest.deadline = now.saturating_add(nanos(self.rules.drain_timeout));
     }
@@ -483,7 +753,7 @@ impl Room {
         let mut inside = self.inside.lock().unwrap();
         let Some(held) = inside.held.take() else {
             self.open.fetch_sub(1, ORDER);
-            if inside.stopping { self.tell(&mut inside); }
+            if inside.stopping || inside.deaf { self.tell(&mut inside); }
             return None;
         };
         self.holding.store(0, ORDER);
@@ -499,16 +769,37 @@ impl Room {
         inside.stopping = true;
         inside.held = None;
         self.holding.store(0, ORDER);
+        let mut cancelled = 0;
         for seat in &mut inside.seats {
             if let Some(guest) = &mut seat.guest {
+                // This request was admitted. It has the grace period.
+                if guest.upload.is_some() { continue; }
+                if !guest.kept.is_empty() { cancelled += 1; }
                 if !guest.closing { self.close(guest, now); }
             }
         }
+        inside.cancelled += cancelled;
         self.tell(&mut inside);
     }
 
     /// Whether no connection waits here.
     pub(super) fn is_empty(&self) -> bool { self.inside.lock().unwrap().seated == 0 }
+
+    /// The grace period is over. Send every unfinished body to a worker,
+    /// which will find it cancelled. Returns whether one is still here.
+    pub(super) fn cancel(&self) -> bool {
+        let mut inside = self.inside.lock().unwrap();
+        let mut left = false;
+        for seat in &mut inside.seats {
+            let Some(guest) = &mut seat.guest else { continue; };
+            if guest.upload.is_none() { continue; }
+            left = true;
+            guest.over = true;
+            guest.deadline = NEVER;
+            let _ = guest.socket.shutdown(Shutdown::Both);
+        }
+        left
+    }
 
     /// Drop every connection that waits here.
     pub(super) fn clear(&self) {
@@ -518,12 +809,16 @@ impl Room {
     }
 
     /// One round of the keeper: do what is due, then wait at most `left`
-    /// for the next deadline or for news.
-    pub(super) fn keep(&self, listener: &TcpListener, left: Option<Duration>) {
+    /// for the next deadline or for news. `report` hears of each head that
+    /// ended here, without the lock.
+    pub(super) fn keep(&self, listener: &TcpListener, left: Option<Duration>, report: &dyn Fn(ExchangeOutcome)) {
+        self.settle(report);
         let mut inside = self.inside.lock().unwrap();
         if !inside.news {
             let now = self.now();
             let wake = self.tend(&mut inside, listener, now);
+            // Report first. The next round waits.
+            if inside.expired != 0 { return; }
             inside.wake = wake;
             let pause = Duration::from_nanos(wake.saturating_sub(now));
             let pause = match left { Some(left) => pause.min(left), None => pause };
@@ -532,6 +827,15 @@ impl Room {
             inside = self.changed.wait_timeout(inside, pause.min(Duration::from_secs(3600))).unwrap().0;
         }
         inside.news = false;
+    }
+
+    pub(super) fn settle(&self, report: &dyn Fn(ExchangeOutcome)) {
+        let (expired, cancelled) = {
+            let mut inside = self.inside.lock().unwrap();
+            (std::mem::take(&mut inside.expired), std::mem::take(&mut inside.cancelled))
+        };
+        for _ in 0..expired { report(ExchangeOutcome::HeaderTimeout); }
+        for _ in 0..cancelled { report(ExchangeOutcome::Cancelled); }
     }
 
     // Returns when to look again.
@@ -543,6 +847,7 @@ impl Room {
         }
         wake = wake.min(inside.rearm);
         for index in 0..inside.seats.len() {
+            let turn = inside.seats[index].turn;
             let Some(guest) = &mut inside.seats[index].guest else { continue; };
             if guest.deadline <= now {
                 if guest.closing {
@@ -551,10 +856,31 @@ impl Room {
                     continue;
                 }
                 // Bytes in time are a request, however long they wait for a worker.
-                if readable(&guest.socket) { guest.deadline = NEVER; guest.since = NEVER; }
-                else { self.close(guest, now); }
+                if readable(&guest.socket, 0) { guest.deadline = NEVER; guest.since = NEVER; }
+                else if guest.upload.is_some() {
+                    // Only a worker can end it. If output stands in its way,
+                    // force it the next time.
+                    if guest.over {
+                        let _ = guest.socket.shutdown(Shutdown::Read);
+                        guest.deadline = NEVER;
+                    } else {
+                        guest.over = true;
+                        guest.deadline = now.saturating_add(nanos(self.rules.drain_timeout));
+                        self.watch(guest.socket.as_raw_fd(), token(index, turn), EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLONESHOT, true);
+                    }
+                } else {
+                    let begun = !guest.kept.is_empty();
+                    self.close(guest, now);
+                    wake = wake.min(guest.deadline);
+                    if begun { inside.expired += 1; }
+                    continue;
+                }
             }
             wake = wake.min(guest.deadline);
+        }
+        if inside.deaf && !inside.stopping && !self.stuck(inside) {
+            inside.deaf = false;
+            self.expect(listener);
         }
         if inside.held.is_some() { wake = wake.min(self.make_room(inside, listener, now)); }
         // Deadlines this close together share one look.
@@ -595,7 +921,7 @@ impl Room {
             if now < since.saturating_add(need) { return soon.min(since.saturating_add(need)); }
             let Some(guest) = &mut inside.seats[index].guest else { return soon; };
             // Its next request is here. It waits for a worker, not we for it.
-            if readable(&guest.socket) { guest.since = NEVER; continue; }
+            if readable(&guest.socket, 0) { guest.since = NEVER; continue; }
             self.close(guest, now);
             return soon.min(guest.deadline);
         }
@@ -604,7 +930,7 @@ impl Room {
 
 fn fresh(socket: TcpStream, second: Option<TcpStream>, lease: AddressLease, now: u64) -> Guest {
     Guest {
-        socket, second, lease, budget: None, used: 0, began: now, since: now,
+        socket, second, lease, budget: None, kept: Vec::new(), upload: None, over: false, late: false, used: 0, began: now, since: now,
         deadline: NEVER, watched: false, closing: false,
     }
 }
@@ -745,4 +1071,101 @@ fn stop_ends_quiet_connections_and_nothing_else() {
         assert!(started.elapsed() < Duration::from_secs(1));
     });
     assert_eq!(served.load(ORDER), 52);
+}
+
+#[cfg(test)]
+#[test]
+fn a_stop_leaves_an_unfinished_body_its_grace_period() {
+    use std::io::{Read, Write};
+    for finish in [true, false] {
+        let metrics = Arc::new(super::ServerMetrics::new());
+        let bytes = super::RequestBodyBudget::new(1000);
+        let options = super::ServerOptions { workers: 2, body_budget: Some(bytes.clone()), max_body_bytes: 1000,
+            observer: Some(metrics.clone()), ..super::ServerOptions::default() };
+        let server = super::Server::bind("127.0.0.1:0", options).unwrap();
+        let address = server.listener.local_addr().unwrap();
+        std::thread::scope(|scope| {
+            let graceful = server.graceful(Duration::from_millis(600)).unwrap();
+            let control = graceful.shutdown_handle();
+            let run = scope.spawn(move || graceful.serve(|request| {
+                super::Response::text(200, &format!("{} bytes", request.body.len()))
+            }).unwrap());
+            // More of them than workers.
+            let mut clients = Vec::new();
+            for _ in 0..5 {
+                let mut client = TcpStream::connect(address).unwrap();
+                client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                client.write_all(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 200\r\n\r\nhalf").unwrap();
+                clients.push(client);
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(bytes.available(), 0);
+            let started = Instant::now();
+            control.stop().unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            for mut client in clients {
+                if finish { client.write_all(&[b'x'; 196]).unwrap(); }
+                let mut reply = Vec::new();
+                let _ = client.read_to_end(&mut reply);
+                let reply = String::from_utf8(reply).unwrap();
+                if finish { assert!(reply.ends_with("200 bytes") && reply.contains("Connection: close"), "{reply}"); }
+                else { assert_eq!(reply, ""); }
+            }
+            let result = run.join().unwrap();
+            assert_eq!(result, if finish { super::ShutdownResult::Drained } else { super::ShutdownResult::TimedOut });
+            assert!(started.elapsed() < Duration::from_millis(1500), "{:?}", started.elapsed());
+        });
+        assert_eq!(bytes.available(), 1000);
+        let outcome = if finish { ExchangeOutcome::Completed } else { ExchangeOutcome::Cancelled };
+        for each in ExchangeOutcome::ALL { assert_eq!(metrics.count(each), if each == outcome { 5 } else { 0 }, "{each:?}"); }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_client_waits_outside_while_nobody_can_make_room() {
+    use std::io::{Read, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    // Whether the connection that finishes its request closes or stays.
+    for close in ["", "Connection: close\r\n"] {
+        std::thread::scope(|scope| {
+            let options = super::ServerOptions { workers: 1, max_connections: 1, ..super::ServerOptions::default() };
+            let graceful = super::GracefulServer::from_listener(listener.try_clone().unwrap(), options,
+                Duration::from_secs(5)).unwrap();
+            let control = graceful.shutdown_handle();
+            let run = scope.spawn(move || graceful.serve(|_| super::Response::text(200, "ok")).unwrap());
+            let connect = |bytes: &str| {
+                let mut client = TcpStream::connect(address).unwrap();
+                client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                client.write_all(bytes.as_bytes()).unwrap();
+                std::thread::sleep(Duration::from_millis(200));
+                client
+            };
+            let get = "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+            let post = format!("POST / HTTP/1.1\r\nHost: x\r\n{close}Content-Length: 3\r\n\r\na");
+            let mut first = connect(&post);
+            let mut second = connect(get);
+            first.write_all(b"bc").unwrap();
+            for client in [&mut first, &mut second] {
+                let mut reply = Vec::new();
+                client.read_to_end(&mut reply).unwrap();
+                assert!(reply.starts_with(b"HTTP/1.1 200 "), "{:?}", String::from_utf8_lossy(&reply));
+            }
+            // A stop does not take the client that waits. It is still there
+            // for whoever accepts next.
+            let mut first = connect(&post);
+            let _second = connect(get);
+            control.stop().unwrap();
+            first.write_all(b"bc").unwrap();
+            first.read_to_end(&mut Vec::new()).unwrap();
+            assert!(run.join().unwrap() == super::ShutdownResult::Drained);
+        });
+        let (mut left, _) = listener.accept().unwrap();
+        let mut start = [0; 4];
+        left.set_nonblocking(false).unwrap();
+        left.read_exact(&mut start).unwrap();
+        assert_eq!(&start, b"GET ");
+    }
 }

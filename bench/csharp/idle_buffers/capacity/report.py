@@ -33,7 +33,7 @@ def read(rows, *, original=False, candidate="grow"):
         if not 0 <= int(row["gen2"]) <= int(row["gen0"]):
             raise ValueError("invalid collection counts")
         block[kind] = dict(position=position, cpu=values["cpu_ns"]/MEASURE/1000,
-                           rps=1e9*MEASURE/values["wall_ns"], p99=p99/1000,
+                           rps=1e9*MEASURE/values["wall_ns"], p50=p50/1000, p99=p99/1000,
                            alloc=values["allocated"]/MEASURE, pss=values["pss_kib"]/1024)
     orders = set(permutations(kinds))
     expected = {(size, i) for size in SIZES for i in range(1, len(orders)+1)}
@@ -55,13 +55,13 @@ def read(rows, *, original=False, candidate="grow"):
 
 def report(blocks, *, candidate="grow"):
     kinds = builds(candidate)
-    print("size build CPU us/GET, GET/s, p99 ms, allocated B/GET, PSS MiB")
+    print("size build CPU us/GET, GET/s, p50 ms, p99 ms, allocated B/GET, PSS MiB")
     for size in SIZES:
         pairs = [v for (s, _), v in blocks.items() if s == size]
         for kind in kinds:
             print(size, kind, *(f"{median(p[kind][k] for p in pairs):.2f}"
-                                for k in ("cpu", "rps", "p99", "alloc", "pss")))
-        for metric in ("cpu", "pss", "p99"):
+                                for k in ("cpu", "rps", "p50", "p99", "alloc", "pss")))
+        for metric in ("cpu", "pss", "p50", "p99"):
             changes = [100*(p[candidate][metric]/median([p["stock"][metric], p["repeat"][metric]])-1)
                        for p in pairs]
             above = sum(p[candidate][metric] > max(p["stock"][metric], p["repeat"][metric]) for p in pairs)

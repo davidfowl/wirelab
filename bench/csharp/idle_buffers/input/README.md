@@ -9,6 +9,11 @@ do not establish that the next request costs the same. Under the burst,
 even the unchanged server used 83 and 50 µs per GET in the two control
 series. The memory target against nginx remains open.
 
+The [smaller first read](adaptive/) tests a different tradeoff.
+It keeps the array between requests and grows it on a full refill.
+It reduced memory use in both runtime-async workloads. The p99
+result depended on the workload and client scheduling.
+
 ## What does one socket own?
 
 The [candidate](build.py) changes only a temporary copy of the C# reader.
@@ -55,8 +60,9 @@ read or cancellation under a single-reader model. It shows what breaks
 when release precedes the suffix check or rent is skipped on cancellation.
 It assumes a non-consuming readiness wait, successful pool operations
 and no concurrent disposal. It does not verify the compiled reader.
-A failed replacement rent would leave an empty field, which Dispose
-currently treats as already cleaned up. Resolve that before integration.
+The [failed-rent regression](cleanup/) caught disposal skipping two
+other arrays. The disposable build now releases them independently.
+The recorded timings used the earlier cleanup at c426d95a.
 
 ## What did the next GET cost?
 

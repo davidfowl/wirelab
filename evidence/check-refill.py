@@ -85,7 +85,7 @@ def check_module(work, module):
 
 def proof(work, pair):
     from verification.clock_contract import translate
-    from verification.refill import extract, controls, BUFFER
+    from verification.refill import controls, extract
 
     source = PROJECT / "clock/src/lib.rt"
     (work / "ClockSpec.lean").write_text(translate(source.read_text()))
@@ -115,8 +115,8 @@ theorem {label}Late :
     for name in ("original", "stale"):
         binary = pair / name
         print(name, digest(binary))
-        for target, paths in sorted(extract(binary).items()):
-            label = name + ("Generic" if target == BUFFER else "Socket")
+        for body, paths in sorted(extract(binary).items()):
+            label = name + body
             if name == "stale":
                 reject(label, paths)
                 continue

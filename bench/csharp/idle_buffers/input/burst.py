@@ -1,4 +1,5 @@
 """Release a dedicated sender for each quiet connection at one barrier."""
+import argparse
 import csv
 from itertools import permutations
 import os
@@ -54,13 +55,20 @@ def measure(work, kind, cpus):
                 before_hwm=peak, after_hwm=high, **dict(zip(CLOCKS, times, strict=True)))
 
 
-def run(work):
+def schedule(candidate, reverse=False):
+    orders = list(permutations(builds(candidate)))
+    random.Random(296).shuffle(orders)
+    if reverse:
+        return [order[::-1] for order in reversed(orders)]
+    return orders
+
+
+def run(work, candidate="wait", reverse=False):
     cpus = sorted(os.sched_getaffinity(0))[:4]
     if len(cpus) != 4 or not __debug__:
         raise ValueError("need four CPUs and assertions")
     build(work)
-    orders = list(permutations(builds("wait")))
-    random.Random(296).shuffle(orders)
+    orders = schedule(candidate, reverse)
     writer = None
     for number, order in enumerate(orders, 1):
         for position, kind in enumerate(order, 1):
@@ -74,4 +82,9 @@ def run(work):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]).resolve())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--candidate", choices=("wait", "adaptive"), default="wait")
+    parser.add_argument("--reverse", action="store_true", help="reverse the entire launch sequence")
+    args = parser.parse_args()
+    run(args.work.resolve(), args.candidate, args.reverse)
