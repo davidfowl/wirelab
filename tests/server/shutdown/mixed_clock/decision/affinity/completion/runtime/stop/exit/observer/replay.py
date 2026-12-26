@@ -19,6 +19,13 @@ def timing(row, placement):
     require(e.keys() == set(FIELDS), "incomplete exit trace")
     h = stop.decisions.record(row["stop_report"]["host"], "stop", stop.HOST)
     origin = round(row["portable"]["2"]["origin"] * SECOND)
+    # A late stop has no portable per-reader summary. Still insist on
+    # the measured read brackets and both reports within the grace.
+    for key in ("2", "3"):
+        a, b = row["client"][key]
+        start, end = (round(t * SECOND) for t in row["portable"][key]["stamps"])
+        require(a[0] <= start <= end <= b[0], "outside client reader bracket")
+    require(row["lines"][2][1] < origin + SECOND, "report outside grace")
     deadline = origin + 2 * SECOND
     clock, second, third = row["clock"], row["decision"], row["third"]
     callback, first, last = clock["callback"], second["start"], third["end"]
