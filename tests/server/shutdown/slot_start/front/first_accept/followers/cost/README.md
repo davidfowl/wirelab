@@ -82,3 +82,58 @@ in a separate checkout. Sorting the raw timings and taking the 13th
 entry in each process reproduced all 48 blocks without importing the
 analysis. The zero control failed on full shared queues in blocks 1,
 2, 3 and 5 of the initial run and 3, 4 and 6 of the repeat.
+
+## Could an earlier session change receipt?
+
+Keep the same 25 paired launches per candidate process and the same
+strict two-control rule. Hold the accept time and all subsequent costs
+fixed except the gap from front acceptance to session entry. Test these
+separate changes on each launch before taking medians.
+
+* Remove only the measured wait between entering and resuming the
+  first worker's yield. If another slot accepted the front socket
+  there is no first-worker wait to remove.
+* Shorten the gap to the slower or faster shipping process median
+  in the same block. Keep any candidate gap already below the target.
+* Remove the entire gap. The client still cannot receive a complete
+  reply before entering receive. Never shift the server before accept.
+
+The last case gives an upper limit on wins from this interval alone
+under the fixed-cost assumption. Any smaller intervention must win
+a subset of those comparisons. A real change could alter downstream
+scheduling and invalidate that assumption.
+
+**Verdict.** With 128 queued requests, instant session entry changes
+none of the 12 shared-reader decisions and only one of 12 with a
+separate reader. Even though the candidate's acceptance-to-session
+gap was worse in all 24 blocks, removing this gap alone would rarely
+be enough. A one-request queue is more sensitive.
+
+| GETs | Reader | Observed | Remove yield | Slower median | Faster median | Instant |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Shared | 1 | 3 | 3 | 3 | 3 |
+| 1 | Separate | 2 | 5 | 5 | 5 | 5 |
+| 128 | Shared | 3 | 3 | 3 | 3 | 3 |
+| 128 | Separate | 0 | 1 | 1 | 1 | 1 |
+
+Each number counts wins out of 12 blocks. Equal counts here hide
+different adjusted times. A [synthetic block](test_session.py) moves
+the measured yield to the front slot in one more launch and flips
+the median decision. Moving receive entry to the strict cutoff
+prevents even instant entry from winning.
+
+Run `python -B -m "$p.session"`. The [replay](session.py) uses
+[session minus accepted](../../../placement.py) for the front socket
+and the [yield brackets](../../handoff/replay.py) in the same launch.
+[Cost.session](Cost.lean) checks the upper limit from each gap against
+the original strict rule. It assumes the rest of the launch is unchanged.
+The model cannot reorder the queue or predict the cost of a scheduler
+change. Keep the earlier failed simulation and both control builds.
+
+Reviewer independent_wave checked [413a5ed8](https://github.com/davidfowl/wirelab/commit/413a5ed8)
+in a separate archive and independently sorted each block's raw
+receipts. All 48 comparisons agreed. The one additional full-queue
+win was block four of the repeat with a separate reader. In a separate
+arithmetic control, also shortening session-to-receipt time by up to
+20 µs raised the count from one to three. This last control changes
+the fixed-cost assumption and has no measured implementation.

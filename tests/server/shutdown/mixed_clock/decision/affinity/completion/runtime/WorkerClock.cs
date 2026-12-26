@@ -9,6 +9,7 @@ public sealed class WorkerClock
 {
     public static readonly WorkerClock Second = new(), Third = new();
     static readonly string delay = Environment.GetEnvironmentVariable("RESET_DELAY") ?? "none";
+    static readonly bool cpuOnly = Environment.GetEnvironmentVariable("WORKER_CLOCK") == "cpu";
     [ThreadStatic] static int token;
     static int next;
 
@@ -30,7 +31,9 @@ public sealed class WorkerClock
                                   long Wait, long Slices, long End, long CpuBegin, long CpuEnd)
     {
         public override string ToString() =>
-            $"worker={Worker} begin={Begin} cpu={CpuNs} charged={Charged} wait={Wait} slices={Slices} end={End} " +
+            $"worker={Worker} begin={Begin} cpu={CpuNs} " +
+            (cpuOnly ? "" : $"charged={Charged} wait={Wait} slices={Slices} ") +
+            $"end={End} " +
             $"cpuBegin={CpuBegin} cpuEnd={CpuEnd}";
     }
 
@@ -46,8 +49,14 @@ public sealed class WorkerClock
             cpu = Cpu();
             last = Stopwatch.GetTimestamp();
         }
-        var fields = File.ReadAllText("/proc/thread-self/schedstat").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        long charged = long.Parse(fields[0]), wait = long.Parse(fields[1]), slices = long.Parse(fields[2]);
+        long charged = 0, wait = 0, slices = 0;
+        if (!cpuOnly)
+        {
+            var fields = File.ReadAllText("/proc/thread-self/schedstat").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            charged = long.Parse(fields[0]);
+            wait = long.Parse(fields[1]);
+            slices = long.Parse(fields[2]);
+        }
         if (late)
         {
             first = Stopwatch.GetTimestamp();
@@ -76,6 +85,6 @@ public sealed class WorkerClock
     }
 
     public static void Dump() => File.WriteAllLines(Environment.GetEnvironmentVariable("WORKER_TRACE")!,
-        new[] { delay, $"check {Second.check}", $"before {Second.before}", $"after {Second.after}",
+        new[] { cpuOnly ? "cpu" : "both", delay, $"check {Second.check}", $"before {Second.before}", $"after {Second.after}",
                 $"check {Third.check}", $"before {Third.before}", $"after {Third.after}" });
 }
