@@ -14,7 +14,7 @@ decision on each request leaves three questions about a running server.
 | --- | --- | --- |
 | Does every client make progress? | [131,072 scheduled GETs](../bench/occupancy/) matched during short trials with and without stalled readers across three libraries and Kestrel. | At capacity, trace each client's scheduled send, actual send, handler entry, write and final read on the original socket. Count reconnects separately. A fast average can hide a client that never finishes. |
 | Does the process recover? | [Repeated native bursts](../bench/soak/rattle/worker_recovery/long_run/) returned all 32 MiB of upload credit in 96 periods. Three processes still exceeded the memory ceiling. | Measure resident memory, queues, sockets, threads and time to recover after each burst. Retain the first three periods, the full trend and the peak. A budget counter only describes the bytes the listener charged. |
-| Can we change versions under traffic? | [120 queued checks](../bench/rollout/receipts/) reached the right replacement. Seven of 3,051 ordinary new connections got no first GET reply. Each library had one passing run and one failure. | [#273](https://github.com/davidfowl/wirelab/issues/273) needs to trace each connection through accept, dispatch and close. Repeat on the intended version pair under load. Require a complete first reply and account for each application effect through drain, restart and rollback. |
+| Can we change versions under traffic? | [120 queued checks](../bench/rollout/receipts/) reached the right replacement. Seven of 3,051 ordinary new connections got no first GET reply. Each library had one passing run and one failure. | In [controlled shutdowns](../bench/rollout/first_request/) a complete client send could still precede retirement without dispatch. Test [bounded handover](https://github.com/davidfowl/wirelab/issues/274) on the intended version pair under load. Require a complete first reply and account for each application effect through drain, restart and rollback. |
 
 ## Why each server is still experimental
 
@@ -147,11 +147,19 @@ the client sees EOF. Withhold the successful reply and it sees the
 same EOF after the application acted. A real deployment needs evidence
 at its own transaction boundary.
 
-All six runs passed the queued checks. The first Blood and Rattle
-runs missed four and one first GET replies respectively. The C#
-repeat missed two. In all seven cases the client observed connection
-establishment during stop. We still need to locate the loss and
-demonstrate continuous service to ordinary clients.
+All six runs passed the queued checks. Four new Blood connections,
+two C# and one Rattle got no first GET reply. Each client had already
+reconnected before the replacement launched. The earlier data cannot
+tell whether the old server dispatched those GETs.
+
+In [separate trials on the same binaries](../bench/rollout/first_request/),
+the client completed its send on an accepted socket just before the
+supervisor requested stop. In 80 of 120 attempts no handler ran and no
+reply arrived. In all 12 controls with 100 Continue before the signal,
+the client finished the body and received a valid final reply. These
+are deliberately timed races. They show why draining admitted work
+alone cannot establish uninterrupted service. A release needs to
+account for the gap between accept and admission during replacement.
 
 **What would change the decision?** Name a candidate and deployment.
 Run the [seven gates below](#production-exit-criteria) on its native

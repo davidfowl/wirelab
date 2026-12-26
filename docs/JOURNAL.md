@@ -4432,3 +4432,24 @@ client saw EOF twice. The application recorded one POST.
 before equal totals meant anything. Each reply must have the matching
 record and each record a unique attempt. The earlier 274 unanswered
 POSTs have no such evidence. We cannot reconstruct it from a rerun.
+
+## 409 · The client finished sending before we asked the server to stop
+
+All seven clients from the previous experiment had reconnected before
+the replacement launched. Starting the replacement faster could help
+queued work. It could not recover an accepted socket already closed by
+the previous process.
+
+We [isolated the first GET](../bench/rollout/first_request/) on the
+same binaries. In 80 of 120 trials a client finished writing before
+the stop signal and saw no reply. No target handler ran in those 80.
+The application had already served a readiness request in 41 of them.
+
+The [model](../bench/rollout/first_request/model/) let the server close
+admission between acceptance of the socket and validation of the head.
+That preserved all admitted work and still lost the first GET. The old
+records cannot show whether this happened in the original seven cases.
+
+[The next experiment](https://github.com/davidfowl/wirelab/issues/274)
+separates giving up the listen queue from closing request admission.
+Measure the extra preparation time as well as the requests it saves.

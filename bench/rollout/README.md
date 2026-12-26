@@ -2,6 +2,11 @@
 
 # Can we replace the server while clients keep sending?
 
+[The first GET during stop](first_request/) can go unanswered even if
+the client finished writing before the supervisor signalled stop. A
+[model](first_request/model/) shows how that can happen while admitted
+requests still finish.
+
 [Per-request records](receipts/) show what happened to 23,488 POST
 attempts across 120 swaps. Every recorded POST had a validated reply.
 Three runs still failed because seven ordinary new connections got no
