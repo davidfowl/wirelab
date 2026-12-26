@@ -555,6 +555,9 @@ pub struct ServerOptions {
     /// Absolute budget for the start line and all header fields.
     pub header_timeout: Duration,
     /// Includes chunk framing and trailers. Starts after any 100 Continue.
+    /// The body earns one more second for every 64 KiB of content received,
+    /// so the longest a body can take is this plus max_body_bytes / 64 KiB
+    /// seconds: 286 s by default. A declared length earns nothing.
     pub body_timeout: Duration,
     /// One absolute budget per ordinary response, including 100 Continue separately.
     pub write_timeout: Duration,

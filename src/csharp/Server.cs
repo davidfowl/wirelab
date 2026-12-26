@@ -313,6 +313,7 @@ sealed partial class Wire
         pos += count;
         payloadLeft -= count;
         if (payloadMode == Mode.Fixed && payloadLeft == 0) payloadEnd = [];
+        if (bodyTimer != null) EarnBodyTime(count);
     }
 
     internal int? RequestLength => payloadMode == Mode.Chunks ? null : payloadLeft;
@@ -329,7 +330,37 @@ sealed partial class Wire
     bool legacyPeer;
 
     TimeSpan BodyLimit => phase == ExchangeOutcome.HandlerTimeout
-        ? options.HandlerTimeout : options.BodyTimeout;
+        ? options.HandlerTimeout : options.BodyTimeout + bodyEarned;
+
+    // #101, spec/TEARDOWN.md. A body earns one second for every 64 KiB of
+    // content that has arrived, so an honest slow upload can finish and a
+    // trickle gains nothing. Count decoded bytes as they are taken, never a
+    // declared length, chunk framing or trailers. The most a body can earn
+    // is MaxBodyBytes / BodyRateBytes seconds (lean/PhaseClock.lean).
+    long bodyReceived;
+    TimeSpan bodyEarned;
+    // A streaming handler shares the shorter of its own deadline and the
+    // body deadline. Only the body deadline moves.
+    bool bodyPulled;
+    // A duplex reply keeps the deadline it started with.
+    bool bodyFrozen;
+
+    void EarnBodyTime(int count)
+    {
+        long before = bodyReceived / Limits.BodyRateBytes;
+        bodyReceived += count;
+        long steps = bodyReceived / Limits.BodyRateBytes - before;
+        if (steps == 0 || bodyFrozen || phase != ExchangeOutcome.BodyTimeout || bodyTimer is not { } timer) return;
+        // Bytes that arrive at or after the deadline earn nothing.
+        CheckBodyClock();
+        bodyEarned += TimeSpan.FromSeconds(steps);
+        if (bodyPulled && options.HandlerTimeout < options.BodyTimeout + bodyEarned) phase = ExchangeOutcome.HandlerTimeout;
+        // The timer counts whole milliseconds. Round up, so that it never
+        // fires early. The clock check still refuses a late byte exactly.
+        long left = (BodyLimit - clock.GetElapsedTime(bodyStart)).Ticks;
+        if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+        else CheckBodyClock();
+    }
 
     static bool WithinBodyBudget(long elapsed, long limit) => elapsed < limit;
 
@@ -646,6 +677,10 @@ sealed partial class Wire
                     : default;
                 bool buffer = handling == BodyHandling.Buffer;
                 bool hasPayload = mode == Mode.Chunks || length > 0;
+                bodyReceived = 0;
+                bodyEarned = TimeSpan.Zero;
+                bodyPulled = handling == BodyHandling.Pull;
+                bodyFrozen = false;
                 phase = handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
                     ? ExchangeOutcome.HandlerTimeout : ExchangeOutcome.BodyTimeout;
                 if (hasPayload || handling == BodyHandling.Pull)

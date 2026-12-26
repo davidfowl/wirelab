@@ -213,7 +213,7 @@ The library and the protocol fixture use the [same scoped workers and phase read
 | `workers` | 8 | Simultaneous connection owners, including idle keep-alives |
 | `accept_retry_delay` | 100 ms | Pause after accept failure. Interrupted calls retry immediately |
 | `header_timeout` | 10 s | Start line and all headers, including refills |
-| `body_timeout` | 30 s | Entire request body, including chunk framing and trailers |
+| `body_timeout` | 30 s | Entire request body, including chunk framing and trailers, plus [one second for every 64 KiB of content received](../../spec/TEARDOWN.md#how-long-may-an-upload-take) |
 | `write_timeout` | 30 s | One response across all writes, the streaming producer and flush |
 | `handoff_timeout` | 5 s | Switching head, flush and protocol callback together |
 | `drain_timeout` | 100 ms | How long to read late input after [output shutdown](../../spec/TEARDOWN.md) |

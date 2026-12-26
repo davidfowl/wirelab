@@ -45,7 +45,7 @@ public sealed class HttpRequestBody
         return ConsumeAsync(destination, false);
     }
 
-    /// <summary>Validate and discard the remaining content under the original deadline.</summary>
+    /// <summary>Validate and discard the remaining content under the body deadline.</summary>
     public async ValueTask DrainAsync() => await ConsumeAsync(default, true);
 
     internal sealed class ReadFailure(int status, Exception cause) : IOException("Request read failed.", cause)

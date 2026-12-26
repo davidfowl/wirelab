@@ -97,6 +97,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-rattle-read.py
+  python -u evidence/check-rattle-body-rate.py
   python -u evidence/check-rattle-errors.py
   python -u evidence/check-refill.py
   python -u verification/head_refill.py
@@ -162,6 +163,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-response-deadline.py
   tests/library/blood/checks --response-writes
   python -u evidence/check-late-read.py
+  python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
   src/rattle/bazel-bin/handler_checks --server-write-budget

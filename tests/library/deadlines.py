@@ -1,5 +1,10 @@
-"""Check absolute phase deadlines over real sockets in the standalone applications."""
+"""Check absolute phase deadlines over real sockets in the standalone applications.
+
+A request body has BODY_SECONDS from the end of the head, plus one second
+for every 64 KiB of content received (#101, spec/TEARDOWN.md). One byte a
+second gains nothing. 80 KiB a second is served however long it takes."""
 from concurrent.futures import ThreadPoolExecutor
+from http.client import parse_headers
 import socket
 import sys
 import time
@@ -10,6 +15,9 @@ from tests.library.consumers import EXAMPLES, HELLO, request, response
 HEADER_SECONDS = 10
 BODY_SECONDS = 30
 CONNECT_SECONDS = 5
+MAX_BODY = 16 * 1024 * 1024
+# 16 KiB every 0.2 s is 80 KiB a second, above the 64 KiB that earn a second.
+PIECE, PAUSE = bytes(range(256)) * 64, 0.2
 
 
 def expect_expiry(peer, reader, start, budget, progress):
@@ -25,10 +33,61 @@ def expect_expiry(peer, reader, start, budget, progress):
     return round(elapsed, 2)
 
 
+def trickle(address):
+    """Send one byte a second and return when the server gave up."""
+    with socket.create_connection(address, CONNECT_SECONDS) as peer:
+        # The largest length the server accepts. Declaring it earns nothing.
+        peer.sendall(request(b"POST", b"/echo", b"Content-Length: %d\r\n" % MAX_BODY))
+        start = time.monotonic()
+        peer.settimeout(1)
+        while (elapsed := time.monotonic() - start) < BODY_SECONDS * 1.35:
+            try:
+                data = peer.recv(1)
+            except socket.timeout:
+                try:
+                    peer.sendall(b"a")
+                    continue
+                except OSError:
+                    break
+            except OSError:
+                break
+            assert data == b"", ("expected a silent timeout", data)
+            break
+        elapsed = time.monotonic() - start
+        assert BODY_SECONDS - 0.5 <= elapsed < BODY_SECONDS * 1.35, f"trickled upload ended after {elapsed:.2f} s"
+        return round(elapsed, 2)
+
+
+def steady(address):
+    """Upload at 80 KiB a second for longer than BODY_SECONDS and require the echo."""
+    count = int((BODY_SECONDS + 5) / PAUSE)
+    with socket.create_connection(address, CONNECT_SECONDS) as peer, peer.makefile("rb") as reader:
+        peer.sendall(request(b"POST", b"/echo", b"Content-Length: %d\r\n" % (count * len(PIECE))))
+        start = time.monotonic()
+        try:
+            for i in range(count):
+                time.sleep(max(0, start + i * PAUSE - time.monotonic()))
+                peer.sendall(PIECE)
+            took = time.monotonic() - start
+            peer.settimeout(15)
+            line = reader.readline()
+        except OSError as error:
+            raise AssertionError(f"steady upload cut off after {time.monotonic() - start:.2f} s: {error!r}") from error
+        assert took > BODY_SECONDS, f"steady upload took only {took:.2f} s"
+        assert line.startswith(b"HTTP/1.1 200 "), f"steady upload of {took:.2f} s got {line!r}"
+        fields = parse_headers(reader)
+        assert fields.get_all("Content-Length") == [str(count * len(PIECE))], fields
+        for _ in range(count):
+            assert reader.read(len(PIECE)) == PIECE, "steady upload echoed different bytes"
+        return round(took, 2)
+
+
 def check(language):
     cmd, port = EXAMPLES[language]
     address = ("127.0.0.1", port)
-    with server(cmd + [str(port)], port):
+    with server(cmd + [str(port)], port), ThreadPoolExecutor(max_workers=2) as uploads:
+        # These two run beside the checks below, on their own connections.
+        trickled, served = uploads.submit(trickle, address), uploads.submit(steady, address)
         with socket.create_connection(address, CONNECT_SECONDS) as peer, peer.makefile("rb") as reader:
             # A client that got its reply and then says nothing keeps the
             # connection only until the next head deadline (CVE-2019-5739).
@@ -63,7 +122,9 @@ def check(language):
             peer.sendall(request(b"GET", b"/", b"Connection: close\r\n"))
             response(reader, 200, HELLO)
             assert reader.read() == b""
+        trickled, served = trickled.result(), served.result()
     print(language, "idle after a reply", idle, "s, second head", head, "s, chunk through incomplete trailers", body,
+          "s, one byte a second cut off after", trickled, "s, 80 KiB a second served after", served,
           "s, fresh connection served", flush=True)
 
 

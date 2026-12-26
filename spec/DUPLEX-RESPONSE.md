@@ -74,7 +74,7 @@ Our **local rule** requires a complete request even to finish a closing duplex r
 | A producer abandons a read or flush | Retire both handles, cancel and join the pending operation before returning pooled memory. |
 | Host cancels or time runs out | Stop output. A borrowed transport must support a concurrent read and write and cooperate with cancellation. |
 
-In .NET the reader retains the original shorter body or handler budget, starting before any Continue. Output, including the final flush, has the earlier of that deadline and the write deadline starting at transfer. The earlier timer signals both directions. The read publication check still uses the original read clock. If the write timer callback is late, a read can succeed after the write budget expires. An elapsed write check still blocks subsequent output. [Read publication](READ-PUBLICATION.md) explains why a count already granted to the application stays valid.
+In .NET the reader retains the original shorter body or handler budget, starting before any Continue. The body deadline includes [the time the upload earned before the transfer](TEARDOWN.md#how-long-may-an-upload-take). After it the deadline stays fixed. Output, including the final flush, has the earlier of that deadline and the write deadline starting at transfer. The earlier timer signals both directions. The read publication check still uses the original read clock. If the write timer callback is late, a read can succeed after the write budget expires. An elapsed write check still blocks subsequent output. [Read publication](READ-PUBLICATION.md) explains why a count already granted to the application stays valid.
 
 ## What does Blood guarantee?
 
@@ -87,7 +87,7 @@ The [producer](../src/blood/duplex.blood) gets a single scoped operation. It can
 | [Listener](../src/blood/shutdown.blood) | Fork one writer, advance the sole input cursor, join before returning. | The client can wait for output before uploading and defer reading the rest until its upload finishes. |
 | [Hosted connection](../src/blood/listener.blood) | Write, call the host's flush hook, then read. | Each acknowledgement crosses the flush boundary. A large paired write can still block input until its deadline. |
 
-In Blood the body clock starts **after** flushing any 100 Continue. The write clock starts when the server prepares the final response. The earlier deadline governs the duplex head, both directions, the terminal chunk and the final flush. The producer must cooperate. Neither clock can interrupt arbitrary handler computation.
+In Blood the body clock starts **after** flushing any 100 Continue. As in .NET, it includes the time earned before the transfer and then stays fixed. The write clock starts when the server prepares the final response. The earlier deadline governs the duplex head, both directions, the terminal chunk and the final flush. The producer must cooperate. Neither clock can interrupt arbitrary handler computation.
 
 If a paired write fails after a successful read, the caller's destination is truncated to its previous length. Bytes already sent cannot be recalled. The input cursor cannot be retried, output stays failed and the connection closes. A final flush failure can leave a complete-looking response on the wire and still prohibit reuse.
 

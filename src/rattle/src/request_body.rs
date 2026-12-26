@@ -58,13 +58,15 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
         if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
         accept(&bytes[..n]);
         self.source.consume(n);
+        self.source.earn(n);
         self.left -= n;
         if self.left == 0 && self.length.is_some() { self.trailers = Some(Vec::new()); }
         self.failed = false;
         Ok(n)
     }
 
-    /// Validate and discard unread bytes under the original body deadline.
+    /// Validate and discard unread bytes under the body deadline. Drained
+    /// bytes earn time like any others.
     pub fn drain(&mut self) -> io::Result<()> {
         while !self.is_complete() { self.step(usize::MAX, |_| {})?; }
         Ok(())
