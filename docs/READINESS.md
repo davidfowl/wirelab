@@ -29,14 +29,19 @@ to the server. An **open check** still needs evidence for a specific build.
 | Blood | [Three of eight saved launches](../tests/server/admission/qualification/) missed the busy-client target. A later [hosted run](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed eight of eight, including 2,624 replies and eight waiting clients. | [#4](https://github.com/davidfowl/wirelab/issues/4) requires each existing client to receive 41 checked replies and the waiter to finish. Trace client wakeup and send separately from server selection and retirement. Reproduce under the intended workload. |
 | Native Rattle | [All 14 ordinary starts](../bench/soak/rattle/worker_recovery/allocation/) exceeded 10% quiet memory growth. Both mixed starts exceeded their peak allowance. Reserving the full charge on first data still missed growth in 7 of 14 starts. | [#257](https://github.com/davidfowl/wirelab/issues/257) needs repeatable recovery with ordinary handlers. Keep cold starts and compare identical request counts. [#9](https://github.com/davidfowl/wirelab/issues/9) requires the selected build to meet the same limits under sustained load. |
 
-**Did the C# reader meet its deadline?** In a [separate shutdown
-check](https://github.com/davidfowl/wirelab/issues/277) the observer
-finished checking the oldest reader 422.1 ms beyond its latest expected
-deadline during concurrent builds. The test allows 300 ms. All 24
-shutdown schedules then passed in isolation on the same binaries.
-The original timing includes the adapter report and the final socket
-read. We need timestamps for those steps and the cancellation itself
-before assigning the delay to the server or to the observer.
+**Did the C# reader meet its deadline?** The [original observer](https://github.com/davidfowl/wirelab/issues/277)
+finished checking the oldest reader 422.1 ms past its latest estimated
+deadline. The tolerance is 300 ms. [Lean and two live controls](../tests/server/shutdown/reader_clock/)
+show why the old measurement cannot locate the delay. Pausing the
+observer after EOF and delaying the server timer produced the same
+error. New timestamps distinguished all 18 controls.
+
+The ordinary adapter passed all 24 shutdown schedules and nine focused
+reruns. In one of nine instrumented runs without a deliberate delay,
+the third reader missed its separate grace window. The host recorded
+cancellation 372.4 ms after the grace callback. [#278](https://github.com/davidfowl/wirelab/issues/278)
+tracks the work between those events and how much the probe costs.
+The old miss remains unexplained.
 
 **How far can we scale the connection count?** The [four-CPU
 comparison](../bench/scale/) kept 1,000 connections open with only

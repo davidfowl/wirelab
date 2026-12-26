@@ -3,7 +3,7 @@ from collections import Counter
 import json
 import unittest
 
-from .replay import HERE, MS, LATE, crossing, replay, validate
+from .replay import HERE, MS, LATE, crossing, replay, sample, validate
 
 
 def rows(name):
@@ -53,7 +53,8 @@ class ReaderClockTests(unittest.TestCase):
         reader["callback"] = reader["observed"] + MS
         self.assertEqual(validate(row), "inconclusive")
         reader["callback"] = 0
-        self.assertEqual(validate(row), "inconclusive")
+        with self.assertRaisesRegex(ValueError, "timestamps"):
+            validate(row)
 
     def test_missing_or_mismatched_reader(self):
         row = rows("trials.jsonl")[2]
@@ -71,4 +72,27 @@ class ReaderClockTests(unittest.TestCase):
         row = rows("trials.jsonl")[2]
         row["host"]["readers"][0]["due"] += MS
         with self.assertRaisesRegex(ValueError, "body budget"):
+            validate(row)
+
+    def test_grace_and_body_sample_bounds(self):
+        # A sample just past the cutoff can still display 300.0.
+        sample(0, 300.0, LATE + 1, LATE + MS)
+        with self.assertRaisesRegex(ValueError, "bracket"):
+            sample(0, 299.0, LATE + 1, LATE + MS)
+        for name in ("old_failure_ms", "stop_ms"):
+            row = rows("trials.jsonl")[3]
+            row["verdict"][name] = 0
+            with self.assertRaisesRegex(ValueError, "bracket"):
+                validate(row)
+
+    def test_sends_and_timer_need_causal_order(self):
+        row = rows("trials.jsonl")[3]
+        first = row["peers"][0]
+        first["sends"][1][0] = row["reports"][1][1] + MS
+        with self.assertRaisesRegex(ValueError, "timestamps"):
+            validate(row)
+        row = rows("trials.jsonl")[2]
+        reader = row["host"]["readers"][0]
+        reader["fired"] = reader["start"] - MS
+        with self.assertRaisesRegex(ValueError, "timestamps"):
             validate(row)

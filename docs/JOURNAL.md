@@ -4483,3 +4483,30 @@ The [regular shutdown observer](https://github.com/davidfowl/wirelab/issues/277)
 missed a reader deadline under load and passed in isolation. We still
 need to separate expiry from observation and to measure both processes
 through real version changes and rollback.
+
+## 411 · A late timestamp can belong to the test
+
+The observer in [#277](https://github.com/davidfowl/wirelab/issues/277)
+reported that an old request body outlived its estimated deadline by
+422.1 ms. It had already waited for both the application's failure
+report and the socket to close. Which step was late?
+
+We paused the client after EOF in one trial and held the server's
+timer callback in another. The [two traces](../tests/server/shutdown/reader_clock/#where-did-the-400-ms-go)
+look nearly identical at the final check. In the first, the client
+had seen EOF 32 ms past the estimate. In the second, the server had
+yet to deliver its timer 400 ms past the estimate. Both failed the
+same 300 ms allowance.
+
+[Lean](../tests/server/shutdown/reader_clock/Observation.lean) admits
+both histories given only the original observation. We now record
+the intermediate events. Independent review found that the replay
+would accept a timer that fired before its request. We added checks
+for that ordering, the age of the first reader and the rounding of
+the displayed time.
+
+The ordinary build passed nine focused repeats. The test assembly
+missed a different deadline in the pilot and once in nine further
+runs without a deliberate delay. We kept both. [#278](https://github.com/davidfowl/wirelab/issues/278)
+asks how much time the instrumented build itself adds between grace
+expiry and the last reader closing.

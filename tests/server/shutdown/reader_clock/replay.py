@@ -1,4 +1,5 @@
 """Validate the recorded windows first. Infer the late step without the control label."""
+import argparse
 from collections import Counter
 import json
 from pathlib import Path
@@ -21,6 +22,14 @@ def ordered(*values):
             and list(values) == sorted(values), "missing or unordered timestamps")
 
 
+def sample(origin, offset_ms, lower, upper):
+    # The portable verdict rounds a monotonic difference to 0.1 ms.
+    # Allow half a digit plus a nanosecond for conversion from float.
+    center = origin + round(offset_ms * MS)
+    require(max(lower, center - 50_001) <= min(upper, center + 50_001),
+            "outside observation bracket")
+
+
 def crossing(reader, peer, line, upper, grace=None):
     """Which step was already late? Never infer a delayed callback from a late report."""
     cutoff = upper + LATE
@@ -41,7 +50,7 @@ def crossing(reader, peer, line, upper, grace=None):
             return "late grace callback"
     else:
         fired, delivered = reader["fired"], reader["callback"]
-        if not 0 < fired <= delivered <= reader["observed"]:
+        if not reader["armed"] <= fired <= delivered <= reader["observed"]:
             return "inconclusive"
         if cutoff < fired:
             return "late timer entry"
@@ -66,6 +75,7 @@ def validate(row):
     ordered(*stamps)
     if "error" not in row["verdict"]:
         require(names[-2:] == ("ready", "stopped Drained 0"), "missing restart report")
+        restart = stamps[-2]
         names, stamps = names[:-2], stamps[:-2]
     require(names[:6] == ("ready", "reading", "reading", "reading", "draining", "failed"),
             "missing first failure")
@@ -79,12 +89,14 @@ def validate(row):
         require(reader["due"] == reader["start"] + BUDGET, "body budget changed")
         ordered(reader["reading"], reader["observed"], reader["printing"],
                 reader["printed"], stamps[-1])
+        if reader["fired"] or reader["callback"]:
+            ordered(reader["armed"], reader["fired"], reader["callback"])
         # Listener cleanup can precede the application's cancellation report.
         ordered(reader["reading"], reader["settled"], stamps[-1])
     earliest, latest, younger = row["earliest"], row["latest"], row["younger"]
     stop, draining = row["stop"], row["draining"]
     ordered(earliest - BUDGET, x["sends"][0][0], a["start"], stamps[1], latest - BUDGET,
-            *x["sends"][1], younger - BUDGET, y["sends"][0][0])
+            latest - BUDGET + 1200 * MS, *x["sends"][1], younger - BUDGET, y["sends"][0][0])
     ordered(stamps[3], stop, host["arm"], host["armed"], stamps[4], draining)
     require(stop < earliest - EARLY and latest + LATE < stop + GRACE - EARLY
             and draining + GRACE + LATE < younger, "insufficient deadline separation")
@@ -112,6 +124,10 @@ def validate(row):
         ordered(c["printing"], stamps[7])
     if not error:
         ordered(z["returning"], stamps[-1])
+        sample(stop, row["verdict"]["old_failure_ms"], x["returning"],
+               min(latest + LATE, y["sends"][1][0]))
+        sample(stop, row["verdict"]["stop_ms"], max(stamps[-1], stop + GRACE - EARLY),
+               min(stop + GRACE + 1000 * MS, restart))
         require(row["verdict"]["restart"] and "rejected" not in row, "missing restart")
         ordered(stop + GRACE - EARLY, z["returning"], draining + GRACE + LATE)
         return "pass"
@@ -120,9 +136,7 @@ def validate(row):
     require(match and "restart" not in row["verdict"], "different portable verdict")
     # The portable sample falls between returning from finish and raising.
     # Its error message rounds the offset from the upper bound to 0.1 ms.
-    reported = upper + round(float(match[1]) * MS)
-    require(peer["returning"] <= reported + 50_001 and reported - 50_001 <= row["rejected"]
-            and row["rejected"] > upper + LATE, "error outside observation bracket")
+    sample(upper, float(match[1]), max(peer["returning"], upper + LATE + 1), row["rejected"])
     if old:
         return crossing(a, x, stamps[5], upper)
     return "grace / " + crossing(c, z, stamps[7], upper, host["callback"])
@@ -137,10 +151,13 @@ def replay(path):
         except (KeyError, ValueError, TypeError, IndexError) as exc:
             raise ValueError(f"{path.name} row {i}: {exc}") from exc
         counts[row["hold"], result] += 1
+    require(counts, "empty capture")
     return counts
 
 
 if __name__ == "__main__":
-    for path in (HERE / "pilot.jsonl", HERE / "trials.jsonl"):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("traces", type=Path, nargs="*", help="instrumented JSONL captures")
+    for path in parser.parse_args().traces or (HERE / "pilot.jsonl", HERE / "trials.jsonl"):
         for (hold, result), count in sorted(replay(path).items()):
             print(path.name, hold, result, count)
