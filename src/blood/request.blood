@@ -184,6 +184,21 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
     while lo < hi && whitespace(d[lo]) { lo += 1 }
     while hi > lo && whitespace(d[hi-1]) { hi -= 1 }
     let value = d[lo..hi]
+    let length = same(name, "content-length")
+    if length && !trailer {
+        // RFC 9110 §8.6. Validate before capture. A comma or any other
+        // non-digit still means 400 after the prefix exceeds the body cap.
+        if value.len == 0 { return 400 }
+        let n: u64 = 0
+        for b in value {
+            if b < 48 || b > 57 { return 400 }
+            if n <= MAX_BODY_BYTES { n = n * 10 + b.to_u64() - 48 }
+        }
+        if n > MAX_BODY_BYTES { return 413 }
+        if req.sized && req.length != n { return 400 }
+        req.sized = true
+        req.length = n
+    }
     // Selection controls copying only. Validate every field as usual.
     if req.capture == .Message {
         let keep = if trailer { FieldCapture.Full } else { RequestPolicy.keep(policy, name) }
@@ -194,7 +209,6 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
             if trailer { req.request.trailers.push(move f) } else { req.request.headers.push(move f) }
         }
     }
-    let length = same(name, "content-length")
     let connection = same(name, "connection")
     if trailer {
         if length || connection || same(name, "range") || same(name, "if-range") || same(name, "if-modified-since") || same(name, "if-unmodified-since")
@@ -212,6 +226,7 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
         return 0
     }
     RequestPolicy.header(mut policy, name, value, mut req)
+    if length { return 0 }
     if same(name, "host") {
         if req.seen_host || !valid_host(value, false) { return 400 }
         req.seen_host = true
@@ -227,31 +242,22 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
     // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
     } else if same(name, "transfer-encoding") {
         if !coding_line(value, mut req, false) { return 400 }
-    } else if length || connection {
+    } else if connection {
         loop {
             let stop = lo
             while stop < hi && d[stop] != 44 { stop += 1 }
             let last = stop
             while last > lo && whitespace(d[last-1]) { last -= 1 }
             let member = d[lo..last]
-            if length {
-                if member.len == 0 { return 400 }
-                for b in member { if b < 48 || b > 57 { return 400 } }
-                let .Some(n) = number(member) else { return 413 }
-                if req.sized && n != req.length { return 400 }
-                req.sized = true
-                req.length = n
-            } else {
-                if member.len == 0 {
-                    req.empty_options += 1
-                    if req.empty_options > 16 { return 400 }
-                }
-                for b in member { if !token(b) { return 400 } }
-                if same(member, "te") { req.te = true }
-                RequestPolicy.option(policy, member, mut req)
-                if same(member, "upgrade") { req.nominated = true }
-                if same(member, "close") { req.close = true }
+            if member.len == 0 {
+                req.empty_options += 1
+                if req.empty_options > 16 { return 400 }
             }
+            for b in member { if !token(b) { return 400 } }
+            if same(member, "te") { req.te = true }
+            RequestPolicy.option(policy, member, mut req)
+            if same(member, "upgrade") { req.nominated = true }
+            if same(member, "close") { req.close = true }
             if stop == hi { break }
             lo = stop+1
             while lo < hi && whitespace(d[lo]) { lo += 1 }

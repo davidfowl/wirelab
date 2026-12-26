@@ -122,8 +122,9 @@ EDITS = {
         "rattle": (RATTLE + "message.rs", "        if self.plain && !self.raw.iter().all(u8::is_ascii_hexdigit) { return None; }\n", ""),
     },
     # A request with a repeated Content-Length is refused, also when the values agree (#104).
-    # C# and Rattle refuse a list and a second line apart. The second line is "accept the same
-    # length twice" below. Blood has one check for both.
+    # C# and Rattle use the list case here and the second line below.
+    # Blood's once_bit control now reaches the repeated line. Its decimal
+    # reader rejects a comma independently.
     "accept a repeated Content-Length": {
         "csharp": (CS_SERVER, CS_COUNT,
                    f"length = Count({CS_TEXT}.Split(',')[0]);"),
@@ -290,12 +291,9 @@ EDITS = {
         "csharp": (CS_SERVER, CS_COUNT,
                    f'length = Count({CS_TEXT}.Replace(" ", ""));'),
         "blood": (BLOOD + "request.blood",
-                  "                for b in member { if b < 48 || b > 57 { return 400 } }\n"
-                  "                let .Some(n) = number(member) else { return 413 }\n",
-                  "                let digits = std.bytes.Bytes.new()\n"
-                  "                for b in member { if b != 32 { digits.push_byte(b) } }\n"
-                  "                for b in digits.view_of() { if b < 48 || b > 57 { return 400 } }\n"
-                  "                let .Some(n) = number(digits.view_of()) else { return 413 }\n"),
+                  "        for b in value {\n            if b < 48 || b > 57 { return 400 }\n",
+                  "        for b in value {\n            if b == 32 { continue }\n"
+                  "            if b < 48 || b > 57 { return 400 }\n"),
         "rattle": (RATTLE + "message.rs",
                    "                if canonical.is_some() || value.is_empty()",
                    "                let value = value.iter().copied().filter(|&c| c != b' ').collect::<Vec<u8>>().leak();\n"

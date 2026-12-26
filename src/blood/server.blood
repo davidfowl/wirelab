@@ -223,7 +223,10 @@ priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: st
                 once += single
             }
             if (single == 2 || single == 4) && !one_credential(buf.view_of()) { return 400 }
-            if single == 1 {
+            // parse_field rejects commas while checking digits. Only the
+            // first excess line skips that parser. Keep its list error
+            // ahead of the field-count refusal below.
+            if single == 1 && count == MAX_FIELDS {
                 for c in buf.view_of() { if c == 44 { return 400 } }
             }
             // RFC 9112 §6.1: HTTP/1.0 has no transfer codings, so the framing
