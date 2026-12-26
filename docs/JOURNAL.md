@@ -3785,3 +3785,11 @@ Two questions came out of it. All three servers accept `%00` in a path, which RF
 [#232](https://github.com/davidfowl/wirelab/issues/232) adds a [dashboard](https://github.com/davidfowl/wirelab/tree/soak-history) and a [recorder](../bench/soak/dashboard/) for the overnight workload. Each attempt keeps its own numeric samples and verdicts. In the offline controls a retry passed while its earlier failure stayed visible. An omitted job had no measurements. A simulated traffic step failure still failed with 20 good rows.
 
 Replaying [the first hosted soak](https://github.com/davidfowl/wirelab/actions/runs/51909024818) at 02bb13d recovered 20 periods each for Blood and C#. Both recovered all 32 MiB every time. One run gives no trend. Native Rattle needs an adapter. No release criterion closes from a shared runner.
+
+## 356 · Can the client finish uploading before reading the whole reply?
+
+[The same client](../tests/server/duplex_progress/) waits for one byte of an 8 MiB reply, sends 8 MiB, then reads the rest. On native Rattle at `fd87908`, reading first stranded the client before that first byte. Writing first stranded it during upload. A second connection still worked in both cases. A responsive listener can hide a stalled exchange.
+
+For [#175](https://github.com/davidfowl/wirelab/issues/175), [Duplex::parallel](../src/rattle/src/duplex.rs) keeps the connection worker reading and gives one scoped writer a duplicate TCP socket. With two blocked writers, the Linux listener went from four threads and four descriptors to six and ten, then back to four and four. The serial API pays neither extra cost.
+
+An early end to the upload must wake a blocked writer. A failed writer must also wake a blocked reader. [Changing shutdown to one direction at a time](../tests/server/duplex_progress/rattle_controls.py) in rustc builds showed why we test both. The [15-state TLC model](../tests/server/duplex_progress/model/Join.tla) checks that both callbacks return before completion and the first failure survives. Progress assumes weak fairness of the combined work step and callbacks that return. Lean checks the completion rule. The mapping from socket outcomes to that rule and the actual wakeups still depend on the implementation and OS.
