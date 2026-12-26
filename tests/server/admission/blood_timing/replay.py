@@ -102,15 +102,23 @@ def verify(mode, trace, peers):
         ordered(trace, "sent", "start", "reply", "read", "attempt", "eof")
         require(trace["reply"] - trace["start"] < LIMIT * NS * 1000, "slow silent admission")
         held = set(trace["held"])
+        require(len(trace["held"]) == len(held), "duplicate incumbent")
     else:
         live, writers, queued = map(trace.get, ("live", "writers", "queued"))
         first, second = writers
         require(len(live) == CAPACITY - 2 and len(queued) == 2 and
                 len(set(live + writers + queued)) == CAPACITY + 2, "wrong pressure peers")
         held = {*live, second}
+        require(trace["held"] == live + [second], "wrong surviving peers")
+        incumbents = held | {first}
+        # The store has read from both writers and all guards before the
+        # first replacement. Check overlap without comparing client clocks.
+        occupied = max(inputs[p][0].ns for p in incumbents)
+        require(incumbents <= set(owners(peers, occupied)), "writers never overlapped")
         if mode == "extra":
             ninth = trace["extra"]
-            require(not trace["releases"] and ninth in queued and inputs[ninth] and peak == CAPACITY + 1 and
+            require(not trace["releases"] and ninth in queued and inputs[ninth] and
+                    occupied < inputs[ninth][0].ns and peak == CAPACITY + 1 and
                     set(owners(peers, inputs[ninth][0].ns)) == held | {first, ninth},
                     "missing ninth concurrent reader")
             return "rejected ninth owner with all eight incumbents present"
@@ -121,13 +129,13 @@ def verify(mode, trace, peers):
     require(len(held | {old, new}) == CAPACITY + 1 and inputs[old] and inputs[new],
             "missing replacement input")
     if mode in {"immediate", "delayed"}:
-        require(stamp(peers[first], "leave") <= stamp(peers[old], "enter") and
+        require(occupied < stamp(peers[first], "leave") < stamp(peers[old], "enter") and
                 set(owners(peers, inputs[old][0].ns)) == held | {old}, "first replacement")
         if mode == "immediate":
             a, b = trace["releases"]
             require(a == trace["release"] and trace["readable"] <= b <= trace["second"],
                     "second writer release")
-            require(not retirements and stamp(peers[second], "leave") <= stamp(peers[new], "enter")
+            require(not retirements and stamp(peers[second], "leave") < stamp(peers[new], "enter")
                     and set(owners(peers, inputs[new][0].ns)) == {*live, old, new}
                     and min(len(inputs[old]), len(inputs[new])) >= 2, "overlap or lost reuse")
             return "two releases, both replacements reused"
@@ -138,7 +146,7 @@ def verify(mode, trace, peers):
     active = owners(peers, end.ns)
     require(set(active) == held | {old} and all(active[p].name in INPUT for p in held),
             "retirement without seven active peers")
-    require(end.ns <= stamp(peers[old], "leave") <= stamp(peers[new], "enter")
+    require(end.ns <= stamp(peers[old], "leave") < stamp(peers[new], "enter")
             and set(owners(peers, inputs[new][0].ns)) == held | {new}, "slot succession")
     age = end.ns - end.value
     require((age < IDLE_MS * NS) == (mode == "early"), "unexpected retirement age")
@@ -163,4 +171,4 @@ def replay(folder):
 
 
 if __name__ == "__main__":
-    replay(Path(sys.argv[1]))
+    replay(Path(sys.argv[1]) if sys.argv[1:] else Path(__file__).with_name("observations"))
