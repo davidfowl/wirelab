@@ -42,6 +42,10 @@ target. Every burst reply also came within one second. Burst time is
 a comparison, not the isolated admission gate. All remaining original
 connections verified a GET. The first policy saved 60 peers across
 four isolated arrivals and added one successful poll in every burst.
+The four measured gaps between positive polls ranged from 106.549 to
+112.858 ms. The saved-data test checks that range for this capture.
+General replay checks event ordering. The saved-data test checks settlement.
+The scripted listener separately checks exact virtual times.
 
 ## Why two arrivals matter
 
@@ -97,7 +101,7 @@ The variant's single loss was client 31, follow-up 8, block 1. The worker
 marked slot 32 idle **181.914 ms before** the client verified its reply.
 Relative to that mark the retirement decision was logged at 191.902 ms,
 receive shutdown at 194.338 ms and waiter acceptance on the same slot at
-196.707 ms. The next send started at 212.048 ms. A 30.134 ms client
+196.707 ms. The next send started at 212.048 ms. A 30.135 ms client
 pause did not protect this connection. Limiting the first poll to one
 claim cannot save the client it selects.
 

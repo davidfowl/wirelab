@@ -49,6 +49,15 @@ class SavedScans(unittest.TestCase):
             proof.write_text("\n".join(statements) + "\n")
             subprocess.run(["lean", "-DwarningAsError=true", proof], check=True, timeout=60)
 
+    def test_saved_poll_gaps(self):
+        # A control moved the second poll to just after first acceptance.
+        # Settlement still held. Check the reported extrema independently
+        # of that ordering, without imposing a new gate on fresh captures.
+        bursts = [r["poll_ns"] for r in self.data["first"]["launches"] if r["count"] == 16]
+        gaps = [second - first for first, second in bursts]
+        self.assertEqual(len(gaps), 4)
+        self.assertEqual((min(gaps), max(gaps)), (106_548_679, 112_857_853))
+
     def test_settlement(self):
         row = next(r for r in self.data["first"]["launches"] if r["count"] == 16)
         boundary = row["poll_ns"][1]
