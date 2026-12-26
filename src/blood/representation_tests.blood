@@ -91,6 +91,33 @@ test "message projection without headers still interprets framing" {
     assert parse_field(mut policy, b"Host: example.org", mut msg, true) == 400
 }
 
+test "request length preserves the field and checks syntax past the limit" {
+    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert field(b"Content-Length: \t00016777216 \t", mut msg, false) == 0
+    assert msg.sized && msg.length == MAX_BODY_BYTES
+    assert msg.request.headers.len() == 1
+    assert std.bytes.eq(msg.request.headers[0].value.view_of(), b"00016777216")
+
+    let .Some(app) = project(ProjectionTest {}, .None) else { assert false; return }
+    let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+    let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert parse_field(mut policy, b"Content-Length: ", mut req, false) == 400
+    assert parse_field(mut policy, b"Content-Length: 16777217", mut req, false) == 413
+    assert parse_field(mut policy, b"Content-Length: 18446744073709551616", mut req, false) == 413
+    assert parse_field(mut policy, b"Content-Length: 18446744073709551616x", mut req, false) == 400
+    assert !req.sized && req.request.headers.len() == 0
+    assert parse_field(mut policy, b"Content-Length: 000", mut req, false) == 0
+    assert req.sized && req.length == 0
+}
+
+test "reply length can describe metadata beyond the request body cap" {
+    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    let digits = std.bytes.Bytes.new()
+    assert reply_field(b"Content-Length: 0016777217", mut msg, mut digits)
+    assert msg.sized && std.bytes.eq(digits.view_of(), b"16777217")
+    assert std.bytes.eq(msg.request.headers[0].value.view_of(), b"0016777217")
+}
+
 test "message text shares body validation and HEAD suppression" {
     provide { std.sys.Host } {
         let res = Response { text: "hello" }

@@ -333,6 +333,19 @@ fn endpoints_share_method_path_decision_and_only_reserve_buffered_bytes() {
 }
 
 #[test]
+fn selected_length_keeps_spelling_while_framing_uses_the_count() {
+    let input = b"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 0003\r\nConnection: close\r\n\r\nabc";
+    let routes = http11::Endpoints::new()
+        .required("POST", "/", "Content-Length", 3, None, |request, value| {
+            assert_eq!(value, b"0003");
+            assert_eq!(request.body(), b"abc");
+            Response::new(200, request.into_body())
+        }).unwrap();
+    let wire = exchange(&server(), &routes, input);
+    assert!(wire.starts_with(OK) && wire.ends_with("\r\n\r\nabc"));
+}
+
+#[test]
 fn endpoints_preserve_validation_and_reject_before_continue() {
     let protocol = ServerProtocol::new(ServerOptions { max_body_bytes: 4, ..ServerOptions::default() }).unwrap();
     let routes = http11::Endpoints::new().max_concurrent(1).unwrap()

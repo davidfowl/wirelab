@@ -36,6 +36,7 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         {
             await Mixed(width);
             await Specialized(width);
+            await ProjectedLength(width);
         }
         await BorrowedWrite();
         await Admission();
@@ -100,6 +101,32 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         await Send(plan, "POST /missing" + Host + Expect + One, 404);
         await Send(plan, "POST /missing" + Host + "Content-Length: x\r\n\r\n", 400);
         if (buffered != 1 || budget.Available != 4) throw new InvalidDataException("Dispatch or refund after refusal");
+    }
+
+    static async Task ProjectedLength(int width)
+    {
+        // RFC 9110 §8.6 and tests/library/framing_edges.py. Visibility of
+        // the field must not affect body boundaries or the decision to invite.
+        foreach (bool selected in new[] { false, true })
+        {
+            var field = selected ? EndpointField.Required("Content-Length") : EndpointField.None;
+            var plan = new EndpointPlan(new(), [
+                Endpoint.Borrowed("POST", "/", field, req =>
+                {
+                    if (req.SingleValue != (selected ? "05" : null) || !req.Body.SequenceEqual("abcde"u8))
+                        throw new InvalidDataException("Changed projected length or body");
+                    return new HttpResponse(204);
+                }, maxBodyBytes: 5),
+                Endpoint.Buffered("GET", "/", None, Empty)
+            ]);
+            const string head = "POST /" + Host + Expect + "cOnTeNt-LeNgTh: ";
+            using var peer = new EndpointChecks(head + "\t05 \t\r\n\r\nabcde" + Ping, width);
+            await plan.ServeConnectionAsync(peer);
+            peer.ExpectStatuses(100, 204, 204);
+            await Send(plan, head + "5\r\nContent-Length: 05\r\n\r\n", 400);
+            await Send(plan, head + "1 0\r\n\r\n", 400);
+            await Send(plan, head + "16777217\r\n\r\n", 413);
+        }
     }
 
     static async Task Specialized(int width)

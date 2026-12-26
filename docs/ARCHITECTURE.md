@@ -79,6 +79,12 @@ The [runnable consumers and measurements](../bench/representations/specialize/) 
 
 This follows the same storage principles as [Kestrel's known fields](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpHeaders.Generated.cs#L382-L433) and [nginx's request-scoped fields](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L1505-L1532). [Go's general header reader](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/textproto/reader.go#L531-L601) shares backing storage for initial values. WireLab can discard unselected application values early because the endpoint names them in advance. Its specialized API is narrower than a general header collection. These are source comparisons from [the design study](https://github.com/davidfowl/wirelab/issues/242). No comparative throughput result follows.
 
+#### What to keep after validation
+
+An endpoint can opt out of receiving the text of `Content-Length`. The protocol still needs its value. [The length experiment](../bench/representations/length/) separates the bounded count used for framing and admission from the original trimmed spelling an application may select. For example, `0003` and `3` need the same body credit. Only the selected field must preserve that distinction. A borrowed input slice expires before the next read.
+
+All three request readers continue checking decimal syntax when the count exceeds the body cap. Stopping arithmetic early cannot change a malformed length into a valid oversized one. Response metadata on HEAD and 304 has a separate lifetime and can describe a larger representation without authorizing a body allocation.
+
 #### Adding another policy
 
 First ask what the application knows at registration, what only the validated message can tell the server, and what must be shared across workloads. Bind the invariant part to the matched entry. Reuse the parser's decisions and give any acquired resource one clear owner through release. Keep validation, framing, connection reuse, deadlines and the final wire response under protocol control.

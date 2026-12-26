@@ -227,31 +227,36 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
     // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
     } else if same(name, "transfer-encoding") {
         if !coding_line(value, mut req, false) { return 400 }
-    } else if length || connection {
+    } else if length {
+        // RFC 9110 §8.6. read_fields already refuses lists and repeats.
+        // Stop arithmetic once over budget, but finish checking the digits.
+        // A malformed value is 400 even if its decimal prefix exceeded the cap.
+        if value.len == 0 { return 400 }
+        let n: u64 = 0
+        for b in value {
+            if b < 48 || b > 57 { return 400 }
+            if n <= MAX_BODY_BYTES { n = n * 10 + b.to_u64() - 48 }
+        }
+        if n > MAX_BODY_BYTES { return 413 }
+        if req.sized && req.length != n { return 400 }
+        req.sized = true
+        req.length = n
+    } else if connection {
         loop {
             let stop = lo
             while stop < hi && d[stop] != 44 { stop += 1 }
             let last = stop
             while last > lo && whitespace(d[last-1]) { last -= 1 }
             let member = d[lo..last]
-            if length {
-                if member.len == 0 { return 400 }
-                for b in member { if b < 48 || b > 57 { return 400 } }
-                let .Some(n) = number(member) else { return 413 }
-                if req.sized && n != req.length { return 400 }
-                req.sized = true
-                req.length = n
-            } else {
-                if member.len == 0 {
-                    req.empty_options += 1
-                    if req.empty_options > 16 { return 400 }
-                }
-                for b in member { if !token(b) { return 400 } }
-                if same(member, "te") { req.te = true }
-                RequestPolicy.option(policy, member, mut req)
-                if same(member, "upgrade") { req.nominated = true }
-                if same(member, "close") { req.close = true }
+            if member.len == 0 {
+                req.empty_options += 1
+                if req.empty_options > 16 { return 400 }
             }
+            for b in member { if !token(b) { return 400 } }
+            if same(member, "te") { req.te = true }
+            RequestPolicy.option(policy, member, mut req)
+            if same(member, "upgrade") { req.nominated = true }
+            if same(member, "close") { req.close = true }
             if stop == hi { break }
             lo = stop+1
             while lo < hi && whitespace(d[lo]) { lo += 1 }

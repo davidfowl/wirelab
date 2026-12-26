@@ -264,6 +264,9 @@ sealed partial class Wire
         });
     }
 
+    static ReadOnlySpan<byte> FieldValue(ReadOnlySpan<byte> line, int nameLength) =>
+        line[(nameLength + 1)..].Trim(" \t"u8);
+
     static (string, string) Field(ReadOnlySpan<byte> s) => Field(null, out _, s);
 
     static (string, string) Field(HeaderProjection? projection, out bool selected, ReadOnlySpan<byte> s)
@@ -283,10 +286,13 @@ sealed partial class Wire
             selected = match != null;
             key ??= match;
             if (key == null) return ("", "");
+            // The length reader consumes the original bytes before the next
+            // read. Only an application that selected this field needs text.
+            if (!selected && key == "content-length") return (key, "");
         }
         // RFC 9110 §5.5. Preserve obs-text one octet per char. Neither
         // the name nor the value can reference the rented read window.
-        return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim(" \t"u8)));
+        return (key, Encoding.Latin1.GetString(FieldValue(s, k)));
     }
 
     static void RequireCodingElements(ReadOnlySpan<char> value)
@@ -303,14 +309,19 @@ sealed partial class Wire
     // Decimal digits only. Chunk sizes have their own parser. A hexadecimal
     // branch lived here unused until fault injection found that no test
     // noticed it changing (evidence/MUTATION.md).
-    static int Count(string s)
+    static int Count(string s) => Count(s.AsSpan());
+
+    // Request bytes and owned client text use the same decimal grammar.
+    static int Count<T>(ReadOnlySpan<T> s) where T : System.Numerics.IBinaryInteger<T>
     {
         if (s.Length == 0) throw new InvalidDataException();
         int n = 0;
-        foreach (char c in s)
+        foreach (T c in s)
         {
-            if (!char.IsAsciiDigit(c)) throw new InvalidDataException();
-            if (n <= Limit) n = n * 10 + (c - '0');
+            int digit = int.CreateChecked(c) - '0';
+            if ((uint)digit > 9) throw new InvalidDataException();
+            // Still check the remaining digits before deciding 413.
+            if (n <= Limit) n = n * 10 + digit;
         }
         if (n > Limit) throw new Rejection(413);
         return n;
@@ -799,7 +810,8 @@ sealed partial class Wire
                         // list. One value has one reader (#104).
                         case "content-length":
                             if (length >= 0) throw new InvalidDataException();
-                            length = Count(value);
+                            // Field matched an ASCII token of exactly this width.
+                            length = selected ? Count(value) : Count(FieldValue(raw.Span, name.Length));
                             break;
                         // Two sets of credentials let two readers pick different ones.
                         case "authorization":
