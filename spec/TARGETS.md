@@ -66,6 +66,12 @@ No. A registered name with a leading dot or two dots in a row gets 400, in the `
 
 An empty `Host` field gets 400 too. [RFC 9112 §3.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2) asks a client to send one when the target URI has no authority. An `http` or `https` URI always has a host, so no request to these servers can need it.
 
+## Can a target hold an encoded NUL?
+
+No. `%00` anywhere in a target gets 400: in the path, the query or the host, in origin and absolute form. A `Host` field follows the same rule. [RFC 3986 §7.3](https://www.rfc-editor.org/rfc/rfc3986#section-7.3) says that `%00` may need special handling, and that an application should refuse it unless it expects raw data. A zero byte can end a string early in whatever reads the path next.
+
+The servers do not decode a target. They pass every other escape on as it came, so `%2500`, `%01` and `%0a` are accepted. `%000` is `%00` and a zero, so it is refused. Our clients use the same check and refuse to send one. The [public test](../tests/library/targets.py) sends 18 refused and 8 accepted forms to all three servers ([#229](https://github.com/davidfowl/wirelab/issues/229)).
+
 ## Which authority does a handler see?
 
 One. For an absolute-form target it is the host of the target, and the received `Host` has no effect. [RFC 9112 §3.2.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.2) requires that.

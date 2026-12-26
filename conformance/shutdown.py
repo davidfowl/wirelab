@@ -69,9 +69,10 @@ def signal(proc, command):
     proc.stdin.flush()
 
 
-def control_line(proc, expected):
+def control_line(proc, expected, *, deadline=None):
     result = bytearray()
-    deadline = time.monotonic() + TIMEOUT
+    if deadline is None:
+        deadline = time.monotonic() + TIMEOUT
     while len(result) < 128:
         if not select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
             raise TimeoutError(f"waiting for {expected}")
@@ -86,6 +87,44 @@ def control_line(proc, expected):
 
 def observe(proc, expected):
     equal(control_line(proc, expected), expected.encode("ascii"), "host control")
+
+
+class WriterMismatch(ValueError):
+    def __init__(self, message, observation):
+        super().__init__(message)
+        self.observation = observation
+
+
+def mixed_report(proc, writer, received, eof, start, grace):
+    expected = f"written {writer}"
+    line = control_line(proc, expected)
+    try:
+        equal(line, expected.encode("ascii"), "host control")
+    except ValueError as error:
+        # A full body plus EOF does not determine the producer outcome (#235).
+        # Preserve the first failure. Read only the remaining writer reports
+        # and stop line within the original allowance. Never resume a peer.
+        deadline = start + grace / 1000 + STOP_SLACK
+        reports = []
+        remaining = {1, 2, 3} - (received.keys() - {writer})
+        statuses = {f"{kind} {i}".encode("ascii"): i for i in remaining
+                    for kind in ("written", "interrupted")}
+        while True:
+            now = time.monotonic()
+            stopped = line == b"stopped TimedOut 0"
+            if not stopped and statuses.get(line) not in remaining:
+                break
+            reports.append([line.decode("ascii"), round((now - start) * 1000, 1)])
+            if stopped or now >= deadline:
+                break
+            remaining.remove(statuses[line])
+            try:
+                line = control_line(proc, "remaining reports", deadline=deadline)
+            except (ValueError, OSError):
+                break
+        detail = dict(writer=writer, received_bytes=received[writer], eof_ms=eof[writer],
+                      grace_ms=grace, reports=reports)
+        raise WriterMismatch(str(error), detail) from error
 
 
 def interruptions(proc, ids):
@@ -483,7 +522,10 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
             # earlier connection to make progress cannot pass this check.
             for i in resume:
                 received[i], eof[i] = read_writer(active[i-1][1], i, False, start, grace, draining)
-                observe(proc, f"written {i}")
+                if phase == "mixed":
+                    mixed_report(proc, i, received, eof, start, grace)
+                else:
+                    observe(proc, f"written {i}")
             if phase == "mixed" and time.monotonic() - start >= grace / 1000:
                 raise TimeoutError("readable peers did not finish during grace")
             if measure and phase == "mixed":
@@ -587,6 +629,9 @@ def observe_cases(cases, command, port, measure=False, *, collect_peers=False):
             report = schedule(command, phase, expire, measure, port, case.get("resume"), deadline,
                               outcomes=outcomes)
         except Exception as exc:
+            if isinstance(exc, WriterMismatch):
+                yield dict(id=case["id"], passed=False, error=str(exc), **exc.observation)
+                return
             if isinstance(exc, ShortWrite) and exc.observation:
                 detail = exc.observation
                 message = (f"writer {detail['writer']} delivered {detail['received_bytes']} of "

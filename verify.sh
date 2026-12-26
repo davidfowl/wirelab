@@ -29,6 +29,7 @@ lean lean/VectoredWrite.lean
 lean lean/ListenerDrain.lean
 python -m unittest tests.server.shutdown.test_writer
 python -m unittest tests.server.shutdown.mixed_clock.test_replay
+python -m unittest tests.server.shutdown.mixed_clock.test_load
 python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
@@ -318,6 +319,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.rfc9112
   python -u -m tests.library.response_injection
   python -u -m tests.library.targets
+  python -u -m tests.library.early_refusal
   python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py

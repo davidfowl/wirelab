@@ -21,6 +21,9 @@ sealed partial class Wire {
             if (i < 0) return true;
             if (text[i] != '%' || text.Length - i < 3 ||
                 !char.IsAsciiHexDigit(text[i + 1]) || !char.IsAsciiHexDigit(text[i + 2])) return false;
+            // RFC 3986 §7.3. An encoded NUL can end a string early in whatever reads
+            // the path next, so `%00` is refused here (#229). See spec/TARGETS.md.
+            if (text[i + 1] == '0' && text[i + 2] == '0') return false;
             text = text[(i + 3)..];
         }
     }

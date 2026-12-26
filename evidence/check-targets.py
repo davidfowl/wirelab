@@ -1,4 +1,4 @@
-"""Check that the target and 426 tests reject altered C#, Blood and Rattle libraries.
+"""Check that the target, early refusal and 426 tests reject altered C#, Blood and Rattle libraries.
 
 Each change takes one rule out of a copy of a library and must fail the test
 for that rule with the message given here. Rattle is built with rustc, so its
@@ -9,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import altered
-from tests.library import targets, upgrade_required
+from tests.library import early_refusal, targets, upgrade_required
 from tests.library.handlers import APPS
 
 AUTHORITY = "absolute-form, another host: /authority gave [(200, b'a.test')]"
@@ -66,6 +66,41 @@ CHANGES = {
     ],
 }
 
+# More rules, each with its own test, message and list of replacements.
+NUL = "an encoded NUL: /%00: status [500]"
+LATE = "a target that is only a query: no refusal and close in 3 s"
+MORE = {
+    "csharp": [
+        ("accept an encoded NUL", targets, NUL,
+         [("src/csharp/Target.cs", "            if (text[i + 1] == '0' && text[i + 2] == '0') return false;\n", "")]),
+        ("read on before judging the target", early_refusal, LATE,
+         [("src/csharp/Server.cs", "                var (path, absolute) = Target(method, target);\n",
+           "                await RequestLine(false);\n                var (path, absolute) = Target(method, target);\n")]),
+    ],
+    "blood": [
+        ("accept an encoded NUL", targets, NUL,
+         [("src/blood/target.blood", "            if d[i+1] == 48 && d[i+2] == 48 { return false }\n", "")]),
+        ("read on before judging the target", early_refusal, LATE,
+         [("src/blood/server.blood", "        let err = start_line(policy, buf.view_of(), mut req)\n",
+           "        let next = std.bytes.Bytes.new()\n        if bounded_line(peer, mut rx, mut next, until, MAX_LINE_BYTES, slot)? != 0 { return 400 }\n"
+           "        let err = start_line(policy, buf.view_of(), mut req)\n")]),
+    ],
+    "rattle": [
+        ("accept an encoded NUL", targets, NUL,
+         [("src/rattle/src/target.rs", '            if &bytes[i + 1..i + 3] == b"00" { return false; }\n', "")]),
+        ("read on before judging the target", early_refusal, LATE,
+         [("src/rattle/src/message.rs", "    let routed = if response_to.is_none() {\n",
+           "    let mut next = Vec::new();\n    if response_to.is_none() && !line(reader, &mut next, LINE_WIRE)? { return None; }\n    let routed = if response_to.is_none() {\n")]),
+        ("judge the fields at the end of the head", early_refusal, "a bad Host: no refusal and close in 3 s",
+         [("src/rattle/src/message.rs", "        see(&key, value)?;\n", ""),
+          ("src/rattle/src/message.rs", "        if raw.is_empty() {\n            return Some(result);\n",
+           "        if raw.is_empty() {\n            for field in &result { let field: &(String, Vec<u8>) = field; see(&field.0, &field.1)?; }\n            return Some(result);\n")]),
+        ("check the body limit before the expectation", early_refusal, "over this listener's limit and an unknown expectation: status [413]",
+         [("src/rattle/src/lib.rs", "            if h.refused_expectation {\n",
+           "            if h.size > self.options.max_body_bytes { return self.reject(reader.get_mut(), \"413 Content Too Large\"); }\n            if h.refused_expectation {\n")]),
+    ],
+}
+
 
 def run(name, command, test):
     with altered.swapped(APPS, name, (command, APPS[name][1])):
@@ -77,13 +112,15 @@ def run(name, command, test):
 
 for name in sys.argv[1:] or CHANGES:
     assert len(CHANGES[name]) == len(RULES)
-    for change, command in altered.builds(name, RULES, altered.CHECKS, dict(zip(RULES, CHANGES[name]))):
+    expected = {**RULES, **{change: (test, message) for change, test, message, _ in MORE[name]}}
+    edits = {**{rule: [edit] for rule, edit in zip(RULES, CHANGES[name])}, **{change: many for change, _, _, many in MORE[name]}}
+    for change, command in altered.builds(name, expected, altered.CHECKS, edits):
         if change is None:
-            for test in (targets, upgrade_required):
+            for test in (targets, early_refusal, upgrade_required):
                 error = run(name, command, test)
                 assert error is None, f"{name}: {error}"
             continue
-        test, expected = RULES[change]
+        test, message = expected[change]
         error = run(name, command, test)
-        assert error and expected in error, f"{name}, {change}: {error}"
+        assert error and message in error, f"{name}, {change}: {error}"
         print(f"{name}: caught {change}: {error[:150]}", flush=True)

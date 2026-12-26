@@ -968,8 +968,8 @@ impl ServerProtocol {
                 output.write_all(format!("{head}Connection: close\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\n{body}").as_bytes()).ok()?;
                 return output.flush().ok();
             }
-            let mut over = false;
-            let Some(h) = message::read_head_reporting(&mut head, &line, None, supported, &mut over) else {
+            let mut refusal = "400 Bad Request";
+            let Some(h) = message::read_head_reporting(&mut head, &line, None, supported, &mut refusal) else {
                 if worker.is_some_and(|slot| slot.stopping()) {
                     exchange.outcome = ExchangeOutcome::Cancelled;
                     return None;
@@ -978,14 +978,8 @@ impl ServerProtocol {
                     exchange.outcome = failure;
                     return None;
                 }
-                // RFC 6585 §5. Too many fields, or too many bytes of them.
-                if over { return self.reject(reader.get_mut(), "431 Request Header Fields Too Large"); }
-                return self.reject(reader.get_mut(), "400 Bad Request");
+                return self.reject(reader.get_mut(), refusal);
             };
-            let limit = self.options.max_body_bytes;
-            if h.too_large || h.size > limit {
-                return self.reject(reader.get_mut(), "413 Content Too Large");
-            }
             match capability::request_error(h.mode, h.unsupported) {
                 0 => {}
                 501 => return self.reject(reader.get_mut(), "501 Not Implemented"),
@@ -995,6 +989,12 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "417 Expectation Failed");
             }
             let tunnel = h.method == "CONNECT";
+            // The same order as C# and Blood. A length no server of ours can
+            // take was refused when its line arrived.
+            let limit = self.options.max_body_bytes;
+            if h.size > limit && !(tunnel && self.options.tunnel_authority.is_none()) {
+                return self.reject(reader.get_mut(), "413 Content Too Large");
+            }
             let close = h.close || index + 1 == self.options.max_requests;
             let eligible = match self.options.eligible(&h, close) {
                 Ok(value) => value,
