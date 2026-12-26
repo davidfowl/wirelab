@@ -167,3 +167,12 @@ BenchmarkDotNet reported 8.576 and 8.312 µs/request for stock and
 5.078 and 5.790 for aligned. All 24 cells again reported 696 B/request.
 Only the held-write observations isolate the avoided pool rental.
 The measurements do not establish a general throughput improvement.
+
+Reviewer `review139` independently recomputed all 24 paired medians
+and six counts from [d66bcd5](https://github.com/davidfowl/http11/commit/d66bcd5)
+and reproduced the controls and 17 unit tests. All 3,908 selected .NET
+server cases passed. The wider idle check lost client 78's follow-up 8
+after 31.23 ms from reply verification to send, 206.84 ms between
+attempts and 1.10 ms to EOF. The isolated repeat completed all 128
+clients with a longest pause of 129.96 ms. Neither measurement dates
+the worker's decision.
