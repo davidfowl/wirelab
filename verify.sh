@@ -140,6 +140,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
+  python -u -m tests.library.client_reuse
+  python -u -m tests.library.client_framing
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
@@ -296,6 +298,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-fuzz.py
   python -u evidence/check-response-injection.py
   python -u evidence/check-framing-edges.py
+  python -u evidence/check-client-reuse.py
   python -u evidence/check-cve-public.py
   python -u -m tests.library.address_limit
   python -u evidence/check-address-limit.py

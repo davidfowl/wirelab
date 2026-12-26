@@ -41,6 +41,7 @@ namespace Http11
                 }
                 timeout.Token.ThrowIfCancellationRequested();
                 reusable = false;
+                CheckUnread();
                 reusable = await wire.PipelineAsync(methods, options.MaxInterim, deliver);
             }
             catch (Wire.Rejection ex)

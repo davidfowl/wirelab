@@ -26,6 +26,7 @@ sealed partial class Wire
         var negotiation = new Negotiation();
         int budget = Limits.SectionBytes - start.Length - 2;
         string? length = null;
+        bool coded = false;
         var chain = new TransferChain();
         for (int fields = 0; ; fields++)
         {
@@ -45,19 +46,19 @@ sealed partial class Wire
                     repeatedRange = rangeValue != null;
                     rangeValue = value;
                     break;
+                // Strict, as our servers are (#186). RFC 9110 §5.6.1 and RFC 9112
+                // §6.3 allow a reader to skip an empty list element and to take
+                // equal lengths. One value then has more than one reading.
                 case "transfer-encoding":
+                    if (coded) throw new InvalidDataException("Repeated Transfer-Encoding");
+                    coded = true;
+                    RequireCodingElements(value);
                     chain.Push(value);
                     break;
                 case "content-length":
-                    foreach (var part in value.Split(','))
-                    {
-                        string digits = part.Trim(' ', '\t');
-                        if (digits.Length == 0) throw new InvalidDataException();
-                        foreach (char c in digits) if (!char.IsAsciiDigit(c)) throw new InvalidDataException();
-                        string canonical = digits.TrimStart('0');
-                        if (length != null && canonical != length) throw new InvalidDataException();
-                        length = canonical;
-                    }
+                    if (length != null || value.Length == 0) throw new InvalidDataException("Expected one Content-Length");
+                    foreach (char c in value) if (!char.IsAsciiDigit(c)) throw new InvalidDataException("Expected one Content-Length");
+                    length = value.TrimStart('0');
                     break;
                 case "connection": negotiation.Connection(value); break;
             }

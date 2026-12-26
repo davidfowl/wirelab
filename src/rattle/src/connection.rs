@@ -1,5 +1,5 @@
 //! One exchange or bounded request pipeline at a time on an owned transport.
-use crate::{client_handoff, message, phase, target, ClientHandoff, Fields, Response};
+use crate::{client_handoff, message, phase, shutdown, target, ClientHandoff, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
 use std::io::{self, BufRead, BufReader, Write};
@@ -153,6 +153,11 @@ pub trait ClientTransport: phase::TimedRead + Write {
     /// Try one nonblocking upload write. Return zero if it would block.
     fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize>;
     fn upload_writer(&self) -> io::Result<Self::Writer>;
+    /// Without waiting, say whether a read would return bytes, an error or
+    /// the end of the stream. Asked before a connection carries another
+    /// request. A transport that cannot tell returns false, and then only
+    /// bytes already read into the client's buffer prevent reuse.
+    fn unread(&self) -> io::Result<bool> { Ok(false) }
     fn shutdown_write(&self) -> io::Result<()>;
     /// On a local producer failure, wake a concurrent response read.
     /// Transports without a wakeup rely on the configured read deadline.
@@ -183,6 +188,7 @@ impl ClientTransport for TcpStream {
 
     fn abort_upload(writer: &TcpStream) { let _ = writer.shutdown(Shutdown::Both); }
     fn upload_writer(&self) -> io::Result<TcpStream> { self.try_clone() }
+    fn unread(&self) -> io::Result<bool> { shutdown::wait_peer(self, Duration::ZERO) }
     fn shutdown_write(&self) -> io::Result<()> { self.shutdown(Shutdown::Write) }
 }
 
@@ -218,6 +224,7 @@ pub struct ClientConnection<T = TcpStream> {
     reader: Option<BufReader<T>>,
     authority: String,
     options: ClientOptions,
+    used: bool,
 }
 
 impl<T: ClientTransport> ClientConnection<T> {
@@ -229,7 +236,21 @@ impl<T: ClientTransport> ClientConnection<T> {
             || options.continue_timeout.is_zero()
         { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.configure(options.write_timeout)?;
-        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options })
+        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false })
+    }
+
+    // RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
+    // already sent can answer the next one. The reader's buffer was empty when
+    // the last exchange ended, but the socket may hold more, or the end of the
+    // stream (#185). Bytes still on their way cannot be seen. On an error the
+    // reader is dropped, which closes the connection. Nothing was sent.
+    fn take_reader(&mut self) -> io::Result<BufReader<T>> {
+        let reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        if self.used && reader.get_ref().unread()? {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        self.used = true;
+        Ok(reader)
     }
 
     pub fn can_send(&self) -> bool { self.reader.is_some() }
@@ -255,7 +276,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         let request = request.ok_or(io::ErrorKind::InvalidInput)?;
         // After preflight the reader leaves HTTP permanently. Failure drops
         // it. Success transfers the very same buffer to the protocol owner.
-        let reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        let reader = self.take_reader()?;
         client_handoff::exchange(reader, request, self.options)
     }
 
@@ -288,7 +309,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         }
         // Local validation leaves the transport untouched. From this point
         // only a successfully drained queue can restore the idle reader.
-        let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        let mut reader = self.take_reader()?;
         write_heads(reader.get_mut(), &heads, self.options.write_timeout)?;
         let start = Instant::now();
         for (i, request) in requests.iter().enumerate() {
@@ -342,7 +363,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         let head = request.encode(&self.authority, upload.as_ref(), self.options.max_request_body_bytes).ok_or(io::ErrorKind::InvalidInput)?;
         // Take before writing. Every failure drops the socket, including a
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
-        let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        let mut reader = self.take_reader()?;
         write_heads(reader.get_mut(), &head, self.options.write_timeout)?;
         let mut options = self.options;
         if request.expect_continue {
