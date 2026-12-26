@@ -122,25 +122,30 @@ def fetch(path):
     return subprocess.check_output(["gh", "api", f"repos/{REPO}/actions/{path}"])
 
 
-def collect(directory, api=fetch):
-    """Catch up recent runs, including attempts superseded by a retry."""
-    directory.mkdir(exist_ok=True)
-    runs = json.loads(api(f"workflows/{WORKFLOW}/runs?branch=main&per_page=50"))["workflow_runs"]
+def completed(api, workflow, events, trigger):
+    """Read completed main runs of one workflow, including an older retry."""
+    runs = json.loads(api(f"workflows/{workflow}/runs?branch=main&per_page=50"))["workflow_runs"]
     # An old run can be retried long after its creation date.
-    trigger = os.environ.get("SOAK_RUN_ID")
     if trigger:
         triggered = json.loads(api(f"runs/{int(trigger)}"))
         runs = [triggered] + [r for r in runs if r["id"] != triggered["id"]]
-    current = profile("HEAD")
     for run in runs:
         if (run["head_branch"] != "main" or run["status"] != "completed"
-                or run["path"] != ".github/workflows/" + WORKFLOW
-                or run["event"] not in ("schedule", "workflow_dispatch")
+                or run["path"] != ".github/workflows/" + workflow
+                or run["event"] not in events
                 or (run["head_repository"] or {}).get("full_name") != REPO):
             continue
-        number, sha = int(run["id"]), run["head_sha"]
-        if not re.fullmatch("[a-f0-9]{40}", sha):
+        if not re.fullmatch("[a-f0-9]{40}", run["head_sha"]):
             raise ValueError("invalid revision")
+        yield run
+
+
+def collect(directory, api=fetch):
+    """Catch up recent runs, including attempts superseded by a retry."""
+    directory.mkdir(exist_ok=True)
+    current = profile("HEAD")
+    for run in completed(api, WORKFLOW, ("schedule", "workflow_dispatch"), os.getenv("SOAK_RUN_ID")):
+        number, sha = int(run["id"]), run["head_sha"]
         artifacts = None
         for attempt in range(1, run["run_attempt"] + 1):
             target = directory / f"{number}-{attempt}.json"

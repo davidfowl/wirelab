@@ -68,11 +68,41 @@ sealed class FieldNameChecks(byte[] bytes, int width) : TestConnection(bytes, wi
             throw new InvalidDataException($"Changed request fields or framing at width {width}, chunked={chunked}");
     }
 
+    static async Task CheckRetention(int width)
+    {
+        // Retain two full sections through scratch reuse and a final Host-only request.
+        static string Post(string tag) =>
+            $"POST /?{tag}?raw HTTP/1.1\r\nHost: example.org\r\nTransfer-Encoding: chunked\r\n" +
+            string.Concat(Enumerable.Range(0, 98).Select(i => $"X-Order: {tag}{i}\r\n")) +
+            $"\r\n0\r\nX-Trace: {tag}1\r\nX-Trace: {tag}2\r\n\r\n";
+        var bytes = Encoding.ASCII.GetBytes(Post("A") + Post("B") + "GET / HTTP/1.1\r\nHost: example.org\r\n\r\n");
+        using var server = new FieldNameChecks(bytes, width);
+        List<HttpRequest> saved = [];
+        await HttpServer.ServeConnectionAsync(server, new() { MaxRequests = 3 }, (request, _) =>
+        {
+            saved.Add(request);
+            return ValueTask.FromResult(new HttpResponse(204));
+        });
+        if (saved.Count != 3 || saved[2].Headers.Count != 1 || saved[2].Trailers.Count != 0 ||
+            !saved[2].QuerySpan.IsEmpty || !(saved[2] with { Target = "/?" }).QuerySpan.SequenceEqual("?"))
+            throw new InvalidDataException("Request state crossed a pipeline boundary");
+
+        foreach (var (request, tag) in saved.Zip(new[] { "A", "B" }))
+        {
+            var fields = Enumerable.Range(0, 98).Select(i => new HttpField("x-order", $"{tag}{i}"));
+            HttpField[] trailers = [new("x-trace", tag + "1"), new("x-trace", tag + "2")];
+            if (!request.Headers.Skip(2).SequenceEqual(fields) || !request.Trailers.SequenceEqual(trailers) ||
+                !request.QuerySpan.SequenceEqual($"?{tag}?raw") || !request.QuerySpan.SequenceEqual(request.QueryString))
+                throw new InvalidDataException($"Changed retained fields or query at width {width}");
+        }
+    }
+
     public static async Task Check()
     {
         const string token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~";
         foreach (int width in new[] { 1, 8192 })
         {
+            await CheckRetention(width);
             await CheckCommonNames(width, chunked: false);
             await CheckCommonNames(width, chunked: true);
             for (int mask = 0; mask < 16; mask++)

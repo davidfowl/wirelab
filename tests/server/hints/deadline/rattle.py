@@ -10,16 +10,17 @@ RESET = ("Some(budget) => Output { socket, budget },",
          "Some(_) => Output::new(socket, self.options.write_timeout),")
 
 # Anchor each slice by a unique line prefix so edits elsewhere may shift it.
-# Recheck the branches before renewing with sed -n '191,313p' ... | sha256sum.
+# Recheck the branches before renewing with sed -n '203,325p' ... | sha256sum.
 _SLICES = (
-    # 191–313: Output creation, write and flush checks, refusal, streaming writer.
+    # 203–325: Output creation, write and flush checks, refusal, streaming writer.
     ("struct Output<'a> {", 123, "669eedff9f9614774fb03a6bab7607842c9724c0e44f8054847cd6682788ebf9"),
-    # 327–344: Response::send through the final flush.
-    ("    fn send(self, mut output:", 18, "09e6ecdf5a0870f2507d2c8863cd6742df29a7f638cb7a5bb30ad64e88f15141"),
-    # 758–763: match the optional budget, including the no-hints case.
+    # 404–421: Regular streams keep Output, owned/static bytes use write_parts.
+    ("    fn send(self, mut output:", 18, "446b8a8e41ecc936f942115c671f1ff8765795804348c6655c07dab4f1e36278"),
+    # 889–894: match the optional budget, including the no-hints case.
     ("    fn output<'a>(", 6, "113f927ee689e897eb854c0d9970044168f3d03a13e2cd8ff575c09db1eb1916"),
-    # 909–984: keep the handoff contiguous through both final call sites.
-    ("            let mut response = response;", 76, "b6f799262f90be9f22caec7fd1a133d08f6428b583cbb49f44df5922d0b29fde"),
+    # 1067–1172: Duplex is dispatched before hints. Keep the carry through
+    # invalid duplex refusal, protocol selection and both final call sites.
+    ("            let mut response = response;", 106, "70cef29df4ee48bd810e7939da7614908de6b64c46d7d524305b049f3d8dde9d"),
 )
 
 

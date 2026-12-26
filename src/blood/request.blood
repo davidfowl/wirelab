@@ -3,20 +3,17 @@ namespace wire
 @derive(Copy, std.Eq)
 priv enum Route { Trace, Options, Connect, Upgrade, Download, Echo, Live, Health, Head, Authority, NoContent, Missing, Reset }
 
+// The parser visits one direction per message. Reuse the ordered header
+// vector for client replies. Header-only consumers keep their own body path.
+@derive(Copy, std.Eq)
+priv enum Capture { None, Headers, Message }
+
 priv struct Incoming {
-    capture: bool = false,
-    collect_reply: bool = false,
-    reply_headers: Vec<Field> = [],
+    capture: Capture = .None,
     request: Request = Request {},
     max_body: u64 = MAX_BODY_BYTES,
     route: Route = .Missing,
     returned: ReturnedRange = ReturnedRange {},
-    ranges: Ranges = Ranges {},
-    ims: DateField = DateField {},
-    ius: DateField = DateField {},
-    required: Tags = Tags {},
-    excluded: Tags = Tags {},
-    bad_tags: bool = false,
     resource: u64 = 0,
     routing: u16 = 0,
     head_only: bool = false,
@@ -57,7 +54,7 @@ priv trait RequestPolicy {
     fn offer(policy: Self) -> view str;
     fn option(policy: Self, name: [u8], mut req: Incoming);
     fn target(policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16;
-    fn header(policy: Self, name: [u8], value: [u8], mut req: Incoming);
+    fn header(mut policy: Self, name: [u8], value: [u8], mut req: Incoming);
 }
 
 @derive(Copy)
@@ -72,7 +69,7 @@ impl RequestPolicy for Buffered {
         0
     }
 
-    fn header(_policy: Self, _name: [u8], _value: [u8], mut _req: Incoming) {}
+    fn header(mut _policy: Self, _name: [u8], _value: [u8], mut _req: Incoming) {}
 }
 
 priv fn start_line<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming) -> u16 {
@@ -87,7 +84,7 @@ priv fn start_line<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming) -> u
     if j == d.len || j == i+1 { return 400 }
     let raw = d[i+1..j]
     let method = d[0..i]
-    if req.capture {
+    if req.capture == .Message {
         req.request.method.push_bytes(method)
         req.request.target.push_bytes(raw)
     }
@@ -126,11 +123,17 @@ priv fn field_name_byte(c: u8) -> u8 {
     if c >= 65 && c <= 90 { c+32 } else { c }
 }
 
-priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 {
-    parse_field(Buffered { protocol: "" }, d, mut req, trailer)
+// Both directions expose ordered, owned fields after the line scratch is reused.
+priv fn field_storage(name: [u8], value: [u8]) -> Field {
+    Field { name: std.bytes.Bytes.with_capacity(name.len), value: std.bytes.Bytes.with_capacity(value.len) }
 }
 
-priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, trailer: bool) -> u16 {
+priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 {
+    let policy = Buffered { protocol: "" }
+    parse_field(mut policy, d, mut req, trailer)
+}
+
+priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming, trailer: bool) -> u16 {
     let i: u64 = 0
     while i < d.len && token(d[i]) { i += 1 }
     if i == 0 || i == d.len || d[i] != 58 { return 400 }
@@ -140,8 +143,8 @@ priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, tra
     while lo < hi && whitespace(d[lo]) { lo += 1 }
     while hi > lo && whitespace(d[hi-1]) { hi -= 1 }
     let value = d[lo..hi]
-    if req.capture {
-        let f = Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    if req.capture == .Message {
+        let f = field_storage(name, value)
         for c in name { f.name.push_byte(field_name_byte(c)) }
         f.value.push_bytes(value)
         if trailer { req.request.trailers.push(move f) } else { req.request.headers.push(move f) }
@@ -154,7 +157,7 @@ priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, tra
             || same(name, "te") || same(name, "trailer") || same(name, "upgrade") || same(name, "expect")
             || same(name, "authorization") || same(name, "proxy-authorization")
             || same(name, "content-type") || same(name, "content-encoding") { return 400 }
-        if req.capture { return 0 }
+        if req.capture == .Message { return 0 }
         for c in name {
             req.trailers.push_byte(field_name_byte(c))
         }
@@ -163,7 +166,7 @@ priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, tra
         req.trailers.push_str("\r\n")
         return 0
     }
-    RequestPolicy.header(policy, name, value, mut req)
+    RequestPolicy.header(mut policy, name, value, mut req)
     if same(name, "host") {
         if req.seen_host || !valid_host(value, false) { return 400 }
         req.seen_host = true

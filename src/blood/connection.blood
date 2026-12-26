@@ -95,6 +95,9 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
     if path == "*" {
         if method != "OPTIONS" { return false }
     } else if !path.starts_with("/") || !component(path, true) { return false }
+    // The request line is local to this head. The section cap also
+    // bounds the entire unpublished pipeline accumulated so far.
+    let start = tx.len()
     tx.push_str(method)
     tx.push_byte(32)
     // RFC 9112 §§3.2.2, 3.2.4. Use the origin for both absolute-form and Host.
@@ -106,7 +109,7 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
         if path != "*" { tx.push_str(path) }
     } else { tx.push_str(path) }
     tx.push_str(" HTTP/1.1")
-    if tx.len() > MAX_LINE_BYTES { return false }
+    if tx.len() - start > MAX_LINE_BYTES { return false }
     // RFC 9112 §§3.2 and 6.3. The connection owns Host and framing.
     tx.push_str("\r\nHost: ")
     if req.forward_authority is .Some(host) { tx.push_str(host) }
@@ -270,7 +273,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
             state.release = true
             return .None
         }
-        let msg = Incoming { capture: true, collect_reply: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let status = response_head(peer, mut state.rx, mut msg, head, until)?
         if status == 0 { return .None }
         if waiting {
@@ -302,7 +305,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         // RFC 9110 §6.5.1. Keep trailers separate.
         return .Some(Response {
             status: status.to_u16(),
-            headers: std.mem.replace<Vec<Field>>(mut msg.reply_headers, []),
+            headers: std.mem.replace<Vec<Field>>(mut msg.request.headers, []),
             trailers: std.mem.replace<Vec<Field>>(mut msg.request.trailers, []),
             body: move body,
         })

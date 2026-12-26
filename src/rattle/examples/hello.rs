@@ -2,7 +2,7 @@ use http11::{Request, Response, Server, ServerOptions};
 
 fn handle(request: Request) -> Response {
     match (request.method.as_str(), request.path()) {
-        ("GET" | "HEAD", "/") => Response::text(200, "Hello World!"),
+        ("GET" | "HEAD", "/") => Response::static_text(200, "Hello World!"),
         ("POST", "/echo") => {
             let mut response = Response::new(200, request.body);
             // RFC 9110 §6.5.1. Inspect trailers separately from initial headers.
@@ -11,7 +11,7 @@ fn handle(request: Request) -> Response {
             }
             response
         }
-        _ => Response::text(404, "Not found"),
+        _ => Response::static_text(404, "Not found"),
     }
 }
 

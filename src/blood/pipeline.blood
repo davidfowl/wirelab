@@ -18,17 +18,15 @@ pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<Cli
     if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || requests.len() == 0 ||
         requests.len() > client.options.max_pipeline_requests { return false }
     // Preflight the entire batch before committing any head.
-    let batch = std.bytes.Bytes.new()
-    let head = std.bytes.Bytes.new()
+    // Budget an initial 64 bytes per head for short requests. Grow for
+    // longer targets and fields, checking the combined limit in client_head.
+    let batch = std.bytes.Bytes.with_capacity(if requests.len() <= MAX_SECTION_BYTES / 64 { requests.len() * 64 } else { MAX_SECTION_BYTES })
     for i in 0..requests.len() {
         let req = requests[i]
         if req.method != "GET" && req.method != "HEAD" && req.method != "OPTIONS" { return false }
         // RFC 9112 §9.6. Nothing may follow a request that says close.
         if req.close && i + 1 < requests.len() { return false }
-        head.clear()
-        if !client_head(mut head, client.authority.view_of(), req, .None, client.options.max_request_body_bytes) { return false }
-        if head.len() > MAX_SECTION_BYTES - batch.len() { return false }
-        batch.push_bytes(head.view_of())
+        if !client_head(mut batch, client.authority.view_of(), req, .None, client.options.max_request_body_bytes) { return false }
     }
     client.ready = false
     client.used = true
