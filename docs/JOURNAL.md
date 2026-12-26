@@ -3197,7 +3197,7 @@ sample can pass while an independent interoperability check fails.
 A client can mark an attempt, lose its turn and transmit later. In the
 [paired Linux runs](../tests/server/admission/transmit_time), two clients
 marked a GET before retirement. Linux timestamped each final byte at least
-15.94 and 28.26 ms respectively after the server logged send shutdown.
+15.939 and 28.263 ms respectively after the server logged send shutdown.
 We cannot locate the first byte or establish receipt from those stamps.
 
 The merged build lost 17 replies across five launches. One attempt fell

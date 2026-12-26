@@ -88,8 +88,8 @@ On [the merged build](merged.json) at 6fc4af6, five of 16 launches failed.
 [The summaries](merged.jsonl) matched raw replay byte for byte. Both
 commands exited 1. Sixteen of the 17 lost requests started after the
 send shutdown marker. In launch `3-observed-tx`, client 21 started its
-24th follow-up 1.834 ms after the receive shutdown marker. Its final
-byte's TX interval fell before the send shutdown marker. The checker
+24th follow-up 1.834 ms after the receive shutdown marker. The TX interval for
+its final byte fell before the send shutdown marker. The checker
 reports this case as unresolved against send shutdown. Logging can lag
 the underlying call. It cannot locate peer receipt.
 
