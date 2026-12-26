@@ -65,6 +65,26 @@ class Capture(TestCase):
         with self.assertRaises(ValueError):
             self.replay()
 
+    def test_duplicate_capture(self):
+        with self.assertRaisesRegex(ValueError, "duplicate capture"):
+            run.compare([self.replay(), self.replay()])
+
+    def test_rebuild_drift(self):
+        first = self.replay()
+        # Each capture is internally consistent. Only a comparison can
+        # catch replacing both copies of the consumer between runs.
+        for row in self.rows:
+            row["hashes"]["Probe.dll"] = "d" * 64
+        with self.assertRaisesRegex(ValueError, "builds differ"):
+            run.compare([first, self.replay()])
+
+    def test_independent_measurements(self):
+        first = self.replay()
+        self.rows[0]["observed"]["cpuMs"] += 1
+        with redirect_stdout(StringIO()) as output:
+            run.compare([first, self.replay()])
+        self.assertIn("combined pooled 65536 body {'calls': 1280,", output.getvalue())
+
     def test_lean_rejects_impossible_overlap(self):
         # Bypass verify to exercise Lean's independent arithmetic check.
         row = sample((0, 65536, 0, 1, True))

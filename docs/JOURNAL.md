@@ -3577,3 +3577,19 @@ Both regular reports still exit with failure.
 An independent review also found that a compact record could put a
 retirement after the EOF it explained. Replay now checks that order and
 keeps a terminal empty read out of the count of new requests.
+
+## 333 · Which writes can use a pooled state machine?
+
+We [observed the C# deadline wrapper](../bench/dotnet/write-pool)
+in three paired runs. None of 3,840 three-byte responses registered
+a continuation. A pool cannot save a suspended state machine on those
+writes. With 64 KiB bodies and small socket buffers, 1,910 of 1,920
+pooled writes registered a continuation. Of those, 1,424 used an
+object we had seen before. The unpooled control had zero repeats.
+
+A fresh capture reproduced all three binary hashes. Matching the
+consumer between the two arms of one run would have missed replacing
+it in both arms of the next run. Combined replay checks across runs
+and rejects a duplicated capture too. Lean checks that the counts of
+thread changes and repeated identities can coexist. The measurements
+leave the cost of synchronous completion open.

@@ -155,13 +155,31 @@ def replay(path):
     return rows
 
 
+def compare(captures):
+    """Compare validated, identically ordered launches across fresh builds."""
+    baseline, *rest = captures
+    for index, rows in enumerate(rest, 1):
+        if rows in captures[:index]:
+            raise ValueError("duplicate capture")
+        if any(a["hashes"] != b["hashes"] for a, b in zip(baseline, rows, strict=True)):
+            raise ValueError("builds differ across captures")
+    for pooled in (True, False):
+        for size, kind in ((3, "head"), (65536, "head"), (65536, "body")):
+            group = [r["observed"]["stats"][kind] for rows in captures for r in rows
+                     if r["pooled"] == pooled and r["observed"]["size"] == size]
+            print("combined", "pooled" if pooled else "control", size, kind,
+                  {k: sum(item[k] for item in group) for k in COUNTERS})
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--capture", type=Path)
-    mode.add_argument("--replay", type=Path)
+    mode.add_argument("--replay", type=Path, nargs="+", help="check one capture or compare matching builds")
     args = parser.parse_args()
     if args.capture:
         capture(args.capture)
-    rows = replay(args.capture or args.replay)
-    print("Lean checked", prove(rows), "counter tables")
+    captures = [replay(path) for path in (args.replay or [args.capture])]
+    if len(captures) > 1:
+        compare(captures)
+    print("Lean checked", sum(prove(rows) for rows in captures), "counter tables")
