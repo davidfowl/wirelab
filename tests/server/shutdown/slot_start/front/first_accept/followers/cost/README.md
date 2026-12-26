@@ -129,3 +129,11 @@ and the [yield brackets](../../handoff/replay.py) in the same launch.
 the original strict rule. It assumes the rest of the launch is unchanged.
 The model cannot reorder the queue or predict the cost of a scheduler
 change. Keep the earlier failed simulation and both control builds.
+
+Reviewer independent_wave checked [413a5ed8](https://github.com/davidfowl/wirelab/commit/413a5ed8)
+in a separate archive and independently sorted each block's raw
+receipts. All 48 comparisons agreed. The one additional full-queue
+win was block four of the repeat with a separate reader. In a separate
+arithmetic control, also shortening session-to-receipt time by up to
+20 µs raised the count from one to three. This last control changes
+the fixed-cost assumption and has no measured implementation.

@@ -5013,3 +5013,13 @@ A complete 4 KiB echo allocated about 4,569 bytes on sockets in the
 original and 327 with the shared slot. Mixed CPU moved from 8.3% lower
 to 8.0% higher on repeat. Final RSS rose on the longer run. Keep the
 library unchanged and use the suspension check on future dispatch designs.
+
+## 447 · Is the session handoff the reason receipt is late?
+
+[The startup replay](../tests/server/shutdown/slot_start/front/first_accept/followers/cost/#could-an-earlier-session-change-receipt)
+made the front session start at acceptance while keeping later costs
+and client entry fixed. It changed one of 24 decisions with 128 queued
+GETs and five of 24 with one GET. Removing just the observed yield
+produced the same win counts. The full queue needs an improvement
+beyond this interval for consistent earlier receipt under that assumption.
+Keep the listener unchanged and the seeded simulation failures open.
