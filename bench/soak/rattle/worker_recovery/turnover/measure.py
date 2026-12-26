@@ -23,13 +23,17 @@ PLAN = {f"{framing}_{mode}": (kind, ROUNDS, WATCHDOG)
         for mode in ("keep", "rotate")}
 
 
-@lru_cache(maxsize=1)
-def payloads():
+def payloads(size=run.LARGEST):
+    return _payloads(size)
+
+
+@lru_cache(maxsize=2)
+def _payloads(size):
     # A checksum reset can escape an all-zero benchmark (#257, resident/Fold.lean).
     # Prepare each pattern before starting any server. Change it between waves.
     pattern = run.PATTERN * 2
-    bodies = [pattern[i:i + run.LARGEST] for i in range(1, WAVES + 1)]
-    require(all(len(b) == run.LARGEST for b in bodies), "short pattern")
+    bodies = [pattern[i:i + size] for i in range(1, WAVES + 1)]
+    require(all(len(b) == size for b in bodies), "short pattern")
     sums = [run.checksum(b) for b in bodies]
     require(len(set(sums)) == WAVES and 0 not in sums, "indistinct sums")
     return tuple(zip(bodies, sums, strict=True))
@@ -81,7 +85,7 @@ class Turnover(Cohort):
                 await asyncio.gather(*(p.open() for p in peers))
                 first = [p.writer for p in others]
                 previous = [p.writer for p in uploads]
-                for wave, (self.payload, self.total) in enumerate(payloads()):
+                for wave, (self.payload, self.total) in enumerate(payloads(self.upload_size)):
                     rotate = self.rotate and wave > 0
                     if rotate:
                         await asyncio.gather(*(replace(p) for p in uploads))

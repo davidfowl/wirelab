@@ -1,0 +1,16 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -91,10 +91,11 @@
+     pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields,
+                                budget: Option<&crate::RequestBodyBudget>) -> bool {
+         // Only the fixed-size experiment. Expose a copied prefix, not a grant.
+-        let watch = budget.filter(|_| self.length == Some(4 << 20));
++        let watch = budget.filter(|_| self.length == Some(4 << 20) || self.length == Some(4 << 10));
++        let prefix = if self.length == Some(4 << 10) { (4 << 10) - 1 } else { (4 << 20) - 1 };
+         let mut pending = self.length;
+         while !self.is_complete() {
+-            let waiting = watch.filter(|_| body.len() == (4 << 20) - 1);
++            let waiting = watch.filter(|_| body.len() == prefix);
+             let capacity = body.capacity();
+             if let Some(b) = waiting {
+                 b.shared.slots.fetch_add(capacity, SeqCst);
