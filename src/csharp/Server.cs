@@ -605,7 +605,9 @@ sealed partial class Wire
             5 when method.SequenceEqual("TRACE"u8) => "TRACE",
             _ => Encoding.ASCII.GetString(method)
         };
-        return (verb, Encoding.ASCII.GetString(target), error);
+        // Only the exact root shares a literal. Preserve the complete raw
+        // target for queries, absolute form and every other path.
+        return (verb, target.SequenceEqual("/"u8) ? "/" : Encoding.ASCII.GetString(target), error);
     }
 
     async ValueTask<ReadOnlyMemory<byte>> RequestLine(bool first)

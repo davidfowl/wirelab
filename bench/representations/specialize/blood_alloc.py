@@ -7,6 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from bench.representations.once.blood_alloc import PROBE
+from bench.representations.paths.blood_alloc import path_selection
 
 
 def probe(root, output, specialized):
@@ -19,7 +20,7 @@ def probe(root, output, specialized):
             rows = [f'PathHeader {{ path: "/cold{i}", header: "X-Trace" }}' for i in range(1, size)]
             rows.append('PathHeader { path: "/echo", header: "X-Trace" }')
             setup = 'let paths: Vec<PathHeader> = [' + ', '.join(rows) + ']'
-            plan = 'HeaderSelection { name: "", paths: .Some(paths) }'
+            plan = path_selection(root)
         for case, count, value in [("small", 0, "x"), ("wide", 1, "x" * 4096), ("many", 32, "abcdefghijklmnop")]:
             name = f"{case}_{size}"
             ingest = PROBE.replace("namespace wire", "").replace("fn ingest(", f"fn ingest_{name}(")

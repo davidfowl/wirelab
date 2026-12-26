@@ -43,13 +43,22 @@ pub const SECTION: usize = 64 * 1024;
 // require CRLF everywhere so field boundaries agree with the strict chunk
 // reader (§7.1). See CVE-2022-35256 and CVE-2025-22871 in evidence/LINES.md.
 pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Option<bool> {
+    Some(!matches!(scan_line(reader, out, limit, None)?, Line::Eof))
+}
+
+enum Line { Eof, Empty, Content }
+
+// A contiguous field can be processed before consume invalidates the input.
+// Split fields and callers of line() still own the bytes in out.
+fn scan_line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize,
+                         visit: Option<&mut dyn FnMut(&[u8]) -> Option<()>>) -> Option<Line> {
     out.clear();
     let cap = limit.min(LINE_WIRE).checked_sub(2)?;
     let mut after_cr = false;
     loop {
         let block = reader.fill_buf().ok()?;
         if block.is_empty() {
-            return if out.is_empty() && !after_cr { Some(false) } else { None };
+            return if out.is_empty() && !after_cr { Some(Line::Eof) } else { None };
         }
         let mut used = 0;
         // Validate the contiguous prefix before copying it once. The CR and
@@ -69,9 +78,22 @@ pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Opti
                 _ => { out.extend_from_slice(&block[..data]); return None; }
             }
         }
-        out.extend_from_slice(&block[..data]);
+        if !complete {
+            out.extend_from_slice(&block[..data]);
+            reader.consume(used);
+            continue;
+        }
+        let bytes = if visit.is_some() && out.is_empty() {
+            &block[..data]
+        } else {
+            out.extend_from_slice(&block[..data]);
+            out.as_slice()
+        };
+        let kind = if bytes.is_empty() { Line::Empty } else { Line::Content };
+        let status = match visit { Some(check) => check(bytes), None => Some(()) };
         reader.consume(used);
-        if complete { return Some(true); }
+        status?;
+        return Some(kind);
     }
 }
 
@@ -286,18 +308,17 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
                       see: &mut dyn FnMut(&str, &[u8]) -> Option<()>) -> Option<Vec<(String, Vec<u8>)>> {
     let mut result = Vec::new();
     let mut count = 0;
-    let mut raw = Vec::new();
-    loop {
-        if !line(reader, &mut raw, LINE_WIRE)? {
-            return None;
-        }
+    let mut scratch = Vec::new();
+    let mut short = [0u8; 32];
+    let mut long = Vec::new();
+    let mut accept = |raw: &[u8]| -> Option<()> {
         if raw.len() + 2 > budget {
             *over = true;
             return None;
         }
         budget -= raw.len() + 2;
         if raw.is_empty() {
-            return Some(result);
+            return Some(());
         }
         if count >= MAX_FIELDS {
             *over = true;
@@ -308,8 +329,18 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
             return None;
         }
         count += 1;
-        raw[..colon].make_ascii_lowercase();
-        let key = std::str::from_utf8(&raw[..colon]).ok()?;
+        // Never modify the receive window. Reuse one name buffer per
+        // section and allocate extra space only for an unusually long name.
+        let name = if colon <= short.len() {
+            short[..colon].copy_from_slice(&raw[..colon]);
+            &mut short[..colon]
+        } else {
+            long.clear();
+            long.extend_from_slice(&raw[..colon]);
+            &mut long[..]
+        };
+        name.make_ascii_lowercase();
+        let key = std::str::from_utf8(name).ok()?;
         let value = trim(&raw[colon + 1..]);
         if value.iter().any(|&c| (c < 32 && c != 9) || c == 127) {
             return None;
@@ -328,6 +359,14 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
         };
         if retain || key == "connection" || (connect && key == "host") {
             result.push((key.to_owned(), value.to_vec()));
+        }
+        Some(())
+    };
+    loop {
+        match scan_line(reader, &mut scratch, LINE_WIRE, Some(&mut accept))? {
+            Line::Eof => return None,
+            Line::Empty => return Some(result),
+            Line::Content => {}
         }
     }
 }

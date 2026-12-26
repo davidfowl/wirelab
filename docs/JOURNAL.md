@@ -5360,3 +5360,19 @@ is about 10% lower.
 One of our older checks counted workers by counting uploads in progress.
 It stopped noticing a lost worker, because the uploads no longer needed
 one. Its handler now reads the body itself.
+
+## 471 · Three ways to avoid temporary storage
+
+[The same endpoint consumers](../bench/representations/gains/) now
+exercise three smaller representations
+([#315](https://github.com/davidfowl/wirelab/issues/315)). C# saves a
+24 B string for the exact root. Blood saves a 264 B allocation when
+a single selected field is present. The Rattle compatibility build
+saves 4,122 B per exchange for a contiguous 4 KiB field, even when
+the application needs its value.
+
+The repeat with short alternating bursts lowered CPU in all six pairs
+for a small selected field in Blood and a large one in the Rattle
+compatibility build. Longer separate runs sometimes went the other way.
+The byte savings are more consistent than the timings. Native Rattle
+timing and verification are still open.
