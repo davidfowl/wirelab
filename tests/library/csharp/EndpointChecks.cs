@@ -36,6 +36,7 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         {
             await Mixed(width);
             await Specialized(width);
+            await ProjectedLength(width);
         }
         await BorrowedWrite();
         await Admission();
@@ -100,6 +101,48 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         await Send(plan, "POST /missing" + Host + Expect + One, 404);
         await Send(plan, "POST /missing" + Host + "Content-Length: x\r\n\r\n", 400);
         if (buffered != 1 || budget.Available != 4) throw new InvalidDataException("Dispatch or refund after refusal");
+    }
+
+    static async Task ProjectedLength(int width)
+    {
+        // RFC 9110 §8.6 and tests/library/framing_edges.py. Visibility of
+        // the field must not affect body boundaries or the decision to invite.
+        foreach (bool selected in new[] { false, true })
+        {
+            var field = selected ? EndpointField.Required("Content-Length") : EndpointField.None;
+            string spelling = "", body = "";
+            var plan = new EndpointPlan(new(), [
+                Endpoint.Borrowed("POST", "/", field, req =>
+                {
+                    if (req.SingleValue != (selected ? spelling : null) || !req.Body.SequenceEqual(Encoding.ASCII.GetBytes(body)))
+                        throw new InvalidDataException("Changed projected length or body");
+                    return new HttpResponse(204);
+                }, maxBodyBytes: 5),
+                Endpoint.Buffered("GET", "/", None, Empty)
+            ]);
+            const string head = "POST /" + Host + Expect + "cOnTeNt-LeNgTh: ";
+            foreach (string digits in new[] { "05", "00000005", "000000005", new string('0', 1024) + "5", new string('0', 1024) })
+            {
+                spelling = digits;
+                body = digits.EndsWith('5') ? "abcde" : "";
+                using var peer = new EndpointChecks(head + "\t" + digits + " \t\r\n\r\n" + body + Ping, width);
+                await plan.ServeConnectionAsync(peer);
+                if (body.Length == 0) peer.ExpectStatuses(204, 204);
+                else peer.ExpectStatuses(100, 204, 204);
+            }
+            async Task Refuse(string digits, int status)
+            {
+                using var peer = new EndpointChecks(head + digits + "\r\n\r\n", width);
+                await plan.ServeConnectionAsync(peer);
+                peer.ExpectStatuses(status);
+            }
+            await Refuse("", 400);
+            await Refuse("5\r\nContent-Length: 05", 400);
+            await Refuse("1 0", 400);
+            await Refuse("16777217", 413);
+            await Refuse("100000000", 413);
+            await Refuse("18446744073709551616x", 400);
+        }
     }
 
     static async Task Specialized(int width)
