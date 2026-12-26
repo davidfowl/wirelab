@@ -182,11 +182,12 @@ struct Envelope {
 // until it returns, including while a socket write is blocked.
 type Producer = Box<dyn FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send>;
 
-struct Stream {
-    length: Option<usize>,
-    produce: Producer,
-    // Set only by Response::duplex. Then `produce` is never called.
-    duplex: Option<DuplexProducer>,
+// Non-buffered response alternatives. Only a regular stream owns a
+// segment producer. Static text borrows both its payload and media type.
+enum Content {
+    Stream(Option<usize>, Producer),
+    Duplex(DuplexProducer),
+    StaticText(&'static str),
 }
 
 // spec/DUPLEX-RESPONSE.md. The producer borrows the rest of the upload and
@@ -389,7 +390,7 @@ impl io::Read for Duplex<'_> {
 }
 
 pub struct Response {
-    stream: Option<Stream>,
+    stream: Option<Content>,
     switch: Option<server_handoff::Switch>,
     hints: Option<AfterHints>,
     pub status: usize,
@@ -403,16 +404,16 @@ impl Response {
     fn send(self, mut output: Output<'_>, envelope: Envelope) -> Result<(), ExchangeOutcome> {
         if !envelope.send_body {
             output.write_all(&envelope.head).map_err(|_| output.failure())?;
-        } else if let Some(stream) = self.stream {
+        } else if let Some(Content::Stream(length, produce)) = self.stream {
             output.write_all(&envelope.head).map_err(|_| output.failure())?;
             let mut writer = ResponseBody {
-                output, remaining: stream.length, chunked: !envelope.end.is_empty(), failed: None,
+                output, remaining: length, chunked: !envelope.end.is_empty(), failed: None,
             };
-            let produced = (stream.produce)(&mut writer);
+            let produced = produce(&mut writer);
             writer.complete(produced, &envelope.end)?;
             output = writer.output;
         } else {
-            output.write_parts(&envelope.head, &self.body, &envelope.end).map_err(|_| output.failure())?;
+            output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?;
         }
         // RFC 9112 §9.3. Finish this response before a new read can
         // block. A late or failed flush ends the session even on close.
@@ -427,7 +428,7 @@ impl Response {
     pub fn stream(status: usize, length: Option<usize>,
                   produce: impl FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send + 'static) -> Self {
         let mut response = Self::new(status, Vec::new());
-        response.stream = Some(Stream { length, produce: Box::new(produce), duplex: None });
+        response.stream = Some(Content::Stream(length, Box::new(produce)));
         response
     }
 
@@ -445,11 +446,11 @@ impl Response {
     pub fn duplex(status: usize,
                   produce: impl FnOnce(&mut Duplex<'_>) -> io::Result<()> + Send + 'static) -> Self {
         let mut response = Self::new(status, Vec::new());
-        response.stream = Some(Stream { length: None, produce: Box::new(|_| Ok(())), duplex: Some(Box::new(produce)) });
+        response.stream = Some(Content::Duplex(Box::new(produce)));
         response
     }
 
-    fn is_duplex(&self) -> bool { self.stream.as_ref().is_some_and(|stream| stream.duplex.is_some()) }
+    fn is_duplex(&self) -> bool { matches!(self.stream, Some(Content::Duplex(_))) }
 
     /// Send `link` in a 103 Early Hints (RFC 8297 §2), flush it, then call
     /// `next` for another hint or the final response. Push more Link fields
@@ -486,6 +487,21 @@ impl Response {
         wire.extend_from_slice(b"\r\n");
         if wire.len() > message::SECTION { return None; }
         Some(())
+    }
+
+    /// A fixed, borrowed UTF-8 body with an implicit text/plain Content-Type.
+    /// Like a streaming response, leave the public body vector empty.
+    pub fn static_text(status: usize, text: &'static str) -> Self {
+        let mut response = Self::new(status, Vec::new());
+        response.stream = Some(Content::StaticText(text));
+        response
+    }
+
+    fn payload(&self) -> &[u8] {
+        match &self.stream {
+            Some(Content::StaticText(text)) => text.as_bytes(),
+            _ => &self.body,
+        }
     }
 
     pub fn text(status: usize, text: &str) -> Self {
@@ -529,7 +545,12 @@ impl Response {
     fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool,
                 protocol: Option<&str>) -> Option<Envelope> {
         if self.stream.is_some() && !self.body.is_empty() { return None; }
-        let length = match &self.stream { Some(s) => s.length, None => Some(self.body.len()) };
+        let length = match &self.stream {
+            Some(Content::Stream(length, _)) => *length,
+            Some(Content::Duplex(_)) => None,
+            _ => Some(self.payload().len()),
+        };
+        let static_text = matches!(self.stream, Some(Content::StaticText(_)));
         if length.is_none() && matches!(self.status, 204 | 205 | 304) { return None; }
         let plan = outbound::plan(self.status, length.unwrap_or(0), head_only);
         if plan == 0 { return None; }
@@ -542,7 +563,7 @@ impl Response {
         // writer can add it. Without a protocol there is no valid 426 (#136).
         let required = if self.status == 426 { Some(protocol?) } else { None };
         let slots = outbound::capacity(close || required.is_some(), plan == 3 || (plan == 2 && length.is_some()));
-        if self.headers.len() + chunked as usize + required.is_some() as usize > slots || self.trailers.len() > message::MAX_FIELDS {
+        if self.headers.len() + static_text as usize + chunked as usize + required.is_some() as usize > slots || self.trailers.len() > message::MAX_FIELDS {
             return None;
         }
         let mut head = if self.status == 200 {
@@ -550,6 +571,9 @@ impl Response {
         } else {
             date::start(&format!("{} ", self.status))
         }?.into_bytes();
+        if static_text {
+            Self::append_field(&mut head, "Content-Type", b"text/plain; charset=utf-8", 0)?;
+        }
         self.append_headers(&mut head)?;
         if let Some(protocol) = required {
             Self::append_field(&mut head, "Connection", if close { b"close, Upgrade" } else { b"Upgrade" }, 0)?;
@@ -562,7 +586,7 @@ impl Response {
             let mut names: Vec<&str> = Vec::new();
             let mut declaration = Vec::new();
             if chunked {
-                if !self.body.is_empty() { end.extend_from_slice(b"\r\n"); }
+                if !self.payload().is_empty() { end.extend_from_slice(b"\r\n"); }
                 end.extend_from_slice(b"0\r\n");
             }
             let start = end.len();
@@ -598,7 +622,7 @@ impl Response {
         head.extend_from_slice(b"\r\n");
         if head.len() > message::SECTION { return None; }
         // RFC 9112 §7.1. Empty content has only the final zero chunk.
-        if chunked && !self.body.is_empty() { write!(head, "{:x}\r\n", self.body.len()).ok()?; }
+        if chunked && !self.payload().is_empty() { write!(head, "{:x}\r\n", self.payload().len()).ok()?; }
         Some(Envelope { head, send_body: plan == 3, end })
     }
 }
@@ -944,8 +968,8 @@ impl ServerProtocol {
                 output.write_all(format!("{head}Connection: close\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\n{body}").as_bytes()).ok()?;
                 return output.flush().ok();
             }
-            let mut over = false;
-            let Some(h) = message::read_head_reporting(&mut head, &line, None, supported, &mut over) else {
+            let mut refusal = "400 Bad Request";
+            let Some(h) = message::read_head_reporting(&mut head, &line, None, supported, &mut refusal) else {
                 if worker.is_some_and(|slot| slot.stopping()) {
                     exchange.outcome = ExchangeOutcome::Cancelled;
                     return None;
@@ -954,14 +978,8 @@ impl ServerProtocol {
                     exchange.outcome = failure;
                     return None;
                 }
-                // RFC 6585 §5. Too many fields, or too many bytes of them.
-                if over { return self.reject(reader.get_mut(), "431 Request Header Fields Too Large"); }
-                return self.reject(reader.get_mut(), "400 Bad Request");
+                return self.reject(reader.get_mut(), refusal);
             };
-            let limit = self.options.max_body_bytes;
-            if h.too_large || h.size > limit {
-                return self.reject(reader.get_mut(), "413 Content Too Large");
-            }
             match capability::request_error(h.mode, h.unsupported) {
                 0 => {}
                 501 => return self.reject(reader.get_mut(), "501 Not Implemented"),
@@ -971,6 +989,12 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "417 Expectation Failed");
             }
             let tunnel = h.method == "CONNECT";
+            // The same order as C# and Blood. A length no server of ours can
+            // take was refused when its line arrived.
+            let limit = self.options.max_body_bytes;
+            if h.size > limit && !(tunnel && self.options.tunnel_authority.is_none()) {
+                return self.reject(reader.get_mut(), "413 Content Too Large");
+            }
             let close = h.close || index + 1 == self.options.max_requests;
             let eligible = match self.options.eligible(&h, close) {
                 Ok(value) => value,
@@ -1045,7 +1069,7 @@ impl ServerProtocol {
             // returns itself can keep the upload. HEAD has no content and
             // CONNECT has no reply to stream. Those fall through to a 500.
             if !buffer && !head_only && !tunnel {
-                if let Some(produce) = response.stream.as_mut().and_then(|stream| stream.duplex.take()) {
+                if response.is_duplex() {
                     // The unread upload does not force a close here. The
                     // producer must finish it before the reply can end.
                     let close = close || worker.is_some_and(|slot| slot.stopping());
@@ -1054,6 +1078,7 @@ impl ServerProtocol {
                                                             self.options.upgrade_protocol.as_deref()) else {
                         return self.reject(reader.get_mut(), "500 Internal Server Error");
                     };
+                    let Some(Content::Duplex(produce)) = response.stream else { return None; };
                     if let Err(failure) = self.duplex(&mut input, produce, &envelope, !h.legacy, worker) {
                         exchange.outcome = failure;
                         return None;

@@ -110,7 +110,7 @@ sealed partial class Wire
                         response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
                         throw new InvalidDataException();
                     close |= draining.IsCancellationRequested;
-                    bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, nominated, willing, response.Trailers.Count != 0);
+                    bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, nominated, willing, response.TrailerCount != 0);
                     headStart = SerializeEnvelope(response, close, BodyPlan.Content, chunked: !legacyPeer, offered);
                     allowErrorResponse = false;
                     await DuplexAsync(response, body, headStart, lifetime);
@@ -191,7 +191,7 @@ sealed partial class Wire
                 throw new InvalidDataException();
             // An HTTP/1.0 client cannot read chunks or trailers. A stream of
             // unknown length ends when we close.
-            bool trailers = !legacyPeer && UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);
+            bool trailers = !legacyPeer && UseTrailers(plan, nominated, willing, response.TrailerCount != 0);
             chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
             // RFC 9112 §9.6. Signal closure while the head is still ours.
             // Already committed streams finish under their original framing.
@@ -291,8 +291,8 @@ sealed partial class Wire
     // fields, never framing, trailers, or fields from an earlier section.
     void SerializeHints(HttpResponse response)
     {
-        if (response.StatusCode != 103 || !response.Body.IsEmpty || response.Trailers.Count != 0 ||
-            response.Headers.Count is 0 or > Limits.Fields) throw new InvalidDataException();
+        if (response.StatusCode != 103 || !response.Body.IsEmpty || response.TrailerCount != 0 ||
+            response.HeaderCount is 0 or > Limits.Fields) throw new InvalidDataException();
         output.Append("HTTP/1.1 103 Early Hints\r\n"u8);
         foreach (var (name, value) in response.Headers)
         {
@@ -440,8 +440,8 @@ sealed partial class Wire
         string? required = response.StatusCode == 426
             ? options.UpgradeProtocol ?? throw new InvalidDataException("426 without an upgrade protocol") : null;
         int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);
-        if (response.Headers.Count > slots) throw new InvalidDataException();
-        if (response.Trailers.Count > Limits.Fields) throw new InvalidDataException();
+        if (response.HeaderCount > slots) throw new InvalidDataException();
+        if (response.TrailerCount > Limits.Fields) throw new InvalidDataException();
         if (chunked)
         {
             // Each streaming write owns its own final CRLF. The buffered
@@ -464,10 +464,13 @@ sealed partial class Wire
             output.Append(close ? "Connection: close, Upgrade\r\n"u8 : "Connection: Upgrade\r\n"u8);
             output.Field("Upgrade", required, start);
         }
-        foreach (var (name, value) in response.Headers)
+        if (response.HeaderCount != 0)
         {
-            output.Field(name, value, start);
-            if (ReservedHeaders.Contains(name)) throw new InvalidDataException();
+            foreach (var (name, value) in response.Headers)
+            {
+                output.Field(name, value, start);
+                if (ReservedHeaders.Contains(name)) throw new InvalidDataException();
+            }
         }
         if (chunked)
         {
@@ -479,7 +482,7 @@ sealed partial class Wire
             output.Number(size);
             output.Append("\r\n"u8);
         }
-        if (response.Trailers.Count != 0) SerializeTrailers(response.Trailers, trailers);
+        if (response.TrailerCount != 0) SerializeTrailers(response.Trailers, trailers);
         output.Append("\r\n"u8);
         if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
         // RFC 9112 §7.1. Empty content begins at the staged terminal zero.

@@ -15,8 +15,8 @@ def project(folder):
     out=[]
     # Pin both operands of each gate and both final arguments of the
     # granted call. Status, saved count and deadline are all i64.
-    for name,slots,regs in [('upload','15|20|24','223|224|225|227|228|233|234|236|237|247|248|502|503'),
-                            ('upload_reply','4|6|8|10|11','0|4|5|9|10|11|12|102|103|104|106|135')]:
+    for name,slots,regs in [('upload','15|20|24','197|198|199|201|202|207|208|210|211|221|222|476|477'),
+                            ('upload_reply','4|6|8|10|11','0|4|5|9|10|11|12|76|77|78|80|109')]:
         out.append(name)
         body=bodies[name][1]
         block=None
@@ -33,8 +33,8 @@ def project(folder):
 
 def saved_count(text):
     expected=Path(__file__).with_name('ir').joinpath('count.template').read_text()
-    reset=expected.replace('i64 %r_502, i64 %r_503)','i64 0, i64 %r_503)')
-    reset=re.sub(r'^.*%r_502 = load .*\n','',reset,flags=re.M)
+    reset=expected.replace('i64 %r_476, i64 %r_477)','i64 0, i64 %r_477)')
+    reset=re.sub(r'^.*%r_476 = load .*\n','',reset,flags=re.M)
     if text == expected: return True
     if text == reset: return False
     raise ValueError('Unexpected upload count operand path')

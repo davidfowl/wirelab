@@ -4,6 +4,8 @@ namespace checks
 // descriptor, buffering, framing, publication and decision to allow a send.
 priv struct Script {
     input: Vec<u8>,
+    // Offer nothing to read while no byte has been sent past this count.
+    quiet_at: Option<u64> = .None,
     events: SwitchEvents = SwitchEvents {},
     width: u64,
     fetched: u64 = 0,
@@ -51,6 +53,8 @@ priv fn write_room(s: Script, length: u64) -> u64 {
 
 priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Net {
     fn recv_upto(_fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { std.sys.IoError } {
+        let quiet = std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool { s.quiet_at is .Some(sent) && sent == s.sent })
+        if quiet { fail std.sys.io_of(std.os.EAGAIN, "scripted read") }
         let n = std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
             let left = s.input.len() - s.fetched
             let count = if left < s.width { left } else { s.width }

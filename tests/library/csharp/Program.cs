@@ -31,6 +31,12 @@ if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
     return;
 }
 
+if (args is ["--reuse", var reusePort, var reuseKind])
+{
+    await PipelineChecks.Reuse(int.Parse(reusePort), reuseKind);
+    return;
+}
+
 if (args is ["--pipeline-write"])
 {
     await PipelineWriteChecks.Observe();
@@ -52,6 +58,12 @@ if (args is ["--forward", var forwardPort, var verb, var origin, var path, var f
 if (args is ["--pipeline", var pipelinePort, var pipelineMode])
 {
     await PipelineChecks.Observe(int.Parse(pipelinePort), pipelineMode);
+    return;
+}
+
+if (args is ["listener-stop"])
+{
+    await ListenerStopChecks.Check();
     return;
 }
 

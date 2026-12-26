@@ -5,7 +5,8 @@
 ## Overnight CI
 
 [**Server readiness dashboard**](https://github.com/davidfowl/wirelab/tree/soak-history)
-· [All attempts (CSV)](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv)
+· [Fast checks (CSV)](https://github.com/davidfowl/wirelab/blob/soak-history/checks.csv)
+· [Soak attempts (CSV)](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv)
 · [Recorder status](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml)
 
 The [recorder](dashboard/) keeps validated numeric periods beyond artifact

@@ -25,11 +25,41 @@ static class Live
         }
         if (count != 12) throw new InvalidDataException("incomplete schedules");
         Console.WriteLine($"{count} loopback startup failures and {count} replacement generations passed");
+        if (hold)
+        {
+            // A failed WhenAll construction leaves every slot to join.
+            foreach (bool graceful in new[] { false, true })
+            for (int prior = 0; prior < Slots; prior++)
+                await Check(graceful, "aggregate", Slots, prior, skip)
+                    .WaitAsync(TimeSpan.FromSeconds(15));
+            Console.WriteLine("6 held aggregate failures and 6 replacement generations passed");
+            return;
+        }
+
+        // Publication is the last deterministic point before slots race
+        // with cancellation. Beyond it a worker may already be accepting.
+        foreach (bool graceful in new[] { false, true })
+        {
+            await Check(graceful, "aggregate", Slots, -1, false).WaitAsync(TimeSpan.FromSeconds(15));
+            foreach (bool fail in new[] { false, true })
+            {
+                foreach (string kind in new[] { "invoke", "setup" })
+                for (int index = 0; index < Slots; index++)
+                    await Check(graceful, kind, index, -1, false, stop: true, fail: fail)
+                        .WaitAsync(TimeSpan.FromSeconds(15));
+                await Check(graceful, "aggregate", Slots, -1, false, stop: true, fail: fail)
+                    .WaitAsync(TimeSpan.FromSeconds(15));
+            }
+            await Check(graceful, "publish", Slots, -1, false, stop: true, fail: false)
+                .WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        Console.WriteLine("2 aggregate failures and 30 stop schedules with queued replacements passed");
     }
 
-    static async Task Check(bool graceful, string kind, int index, int held, bool skip)
+    static async Task Check(bool graceful, string kind, int index, int held, bool skip,
+        bool stop = false, bool fail = true)
     {
-        string label = $"graceful={graceful} kind={kind} index={index} held={held}";
+        string label = $"graceful={graceful} kind={kind} index={index} held={held} stop={stop} fail={fail}";
         void Require(bool ok, string detail)
         {
             if (!ok) throw new InvalidDataException($"{label}: {detail}");
@@ -52,13 +82,14 @@ static class Live
             ? HttpServer.ListenGracefullyAsync(listener, options, handle, stop)
             : HttpServer.ListenAsync(listener, options, handle, stop);
 
-        Hooks.Reset(kind, index);
+        using var launching = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        Hooks.Reset(kind, index, stop ? launching : null, fail);
         if (held >= 0) Hooks.Hold(held);
         var failed = Start((_, _) =>
         {
             Interlocked.Increment(ref prior);
             return new(new HttpResponse(500));
-        }, limit.Token);
+        }, launching.Token);
         if (held >= 0)
         {
             try
@@ -72,22 +103,41 @@ static class Live
             }
             finally { Hooks.Release(); }
         }
-        try
+        async Task CheckStop(Task generation)
         {
-            await failed.WaitAsync(limit.Token);
-            throw new InvalidDataException($"{label}: startup unexpectedly succeeded");
+            if (graceful)
+                Require(await ((Task<ShutdownResult>)generation).WaitAsync(limit.Token) == ShutdownResult.Drained,
+                    "listener failed to drain");
+            else
+            {
+                try { await generation.WaitAsync(limit.Token); }
+                catch (OperationCanceledException) when (generation.IsCanceled && !limit.IsCancellationRequested) { }
+                Require(generation.IsCanceled, "listener did not observe stop");
+            }
         }
-        catch (Exception error) when (ReferenceEquals(error, Hooks.Failure)) { }
+
+        if (fail)
+        {
+            try
+            {
+                await failed.WaitAsync(limit.Token);
+                throw new InvalidDataException($"{label}: startup unexpectedly succeeded");
+            }
+            catch (Exception error) when (ReferenceEquals(error, Hooks.Failure)) { }
+        }
+        else await CheckStop(failed);
+        Require(!limit.IsCancellationRequested && launching.IsCancellationRequested == stop, "unexpected stop");
 
         int created = Hooks.Tasks.Count;
-        Require(created == index + (kind == "setup" ? 1 : 0), $"unexpected task count {created}");
+        int expected = fail ? index + (kind == "setup" ? 1 : 0) : Slots;
+        Require(created == expected, $"unexpected task count {created}");
         // Only the deliberately broken build needs cleanup by the host.
         if (skip) await Task.WhenAll(Hooks.Tasks.Take(index)).WaitAsync(limit.Token);
         Require(Hooks.Tasks.All(t => t.IsCompleted), "unjoined slot");
         Require(Hooks.Attempts == 0 && Volatile.Read(ref prior) == 0, "failed generation attempted service");
         Require(listener.Poll(0, SelectMode.SelectRead), "lost backlog");
 
-        // Keep the first token live. Cancelling it here could mask an orphaned accept.
+        // No cleanup cancellation here. It could mask an orphaned accept.
         Hooks.Reset("none", -1);
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
         var serving = Start((request, _) =>
@@ -103,15 +153,7 @@ static class Live
             await stream.ReadAsync(wire, limit.Token) == 0, "expected one replacement response");
 
         stopping.Cancel();
-        if (graceful)
-            Require(await ((Task<ShutdownResult>)serving).WaitAsync(limit.Token) == ShutdownResult.Drained,
-                "replacement failed to drain");
-        else
-        {
-            try { await serving.WaitAsync(limit.Token); }
-            catch (OperationCanceledException) when (serving.IsCanceled && !limit.IsCancellationRequested) { }
-            Require(serving.IsCanceled, "replacement did not observe stop");
-        }
+        await CheckStop(serving);
         Require(Hooks.Tasks.Count == Slots && Hooks.Tasks.All(t => t.IsCompleted), "unjoined replacement");
         Require(prior == 0 && fresh == 1, "wrong handler counts");
         Console.WriteLine($"{label} early={skip} settled={created} attempts=0 handlers={prior} replacementHandlers={fresh}");

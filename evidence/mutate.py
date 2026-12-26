@@ -40,7 +40,7 @@ DLL = "tests/library/csharp/bin/Release/net11.0/Checks.dll"
 CHECKS = ["simulation 500", "chunk-line", "request-line", "span-checks", "server-handoff-lifetime", "schedule 3000", "stream-schedule 3000",
           "exchange-schedule 1000", "field-names", "pipeline", "read-publication", "request-deadline", "async-response",
           "response-writer", "write-lifetime", "body-lifetime", "retirement", "early-hints", "request-body", "producer-close",
-          "client", "close-delimited", "metrics", "body-budget", "response-deadline"]
+          "client", "close-delimited", "listener-stop", "metrics", "body-budget", "response-deadline"]
 # Stage 2. The fast public tests, cheapest first, then the fuzzer. (module arguments, seconds allowed)
 PUBLIC = ["framing_edges", "consumers", "teardown", "legacy", "response_injection", "address_limit", "response_fields",
           "targets", "upgrade_required", "boundaries", "handlers", "early_hints", "response_limits", "chunk_metadata", "startup",
@@ -54,7 +54,7 @@ SOCKET_CHECKS.append(([*FUZZ, "csharp", "--against", "../replies.json"], 120))
 # Stage 3. About two minutes for a fault that survives all of it. First the checks that got a
 # case because of a survivor of stage 2. The idle slot test measures milliseconds and can fail
 # on a busy machine, so it is here and not in stage 2.
-SLOW_CHECKS = [(["dotnet", DLL, "close-delimited"], 60), (["dotnet", DLL, "chunk-line"], 60),
+SLOW_CHECKS = [(["dotnet", DLL, "close-delimited"], 60), (["dotnet", DLL, "listener-stop"], 60), (["dotnet", DLL, "chunk-line"], 60),
                (["python3", "-m", "tests.library.framing_edges", "csharp"], 60),
                (["dotnet", "tests/server/upgrade/bin/Release/net11.0/Upgrade.dll"], 60),
                (["python3", "conformance/suite.py", "conformance/project.json", "--servers-only", ".NET 11"], 600),

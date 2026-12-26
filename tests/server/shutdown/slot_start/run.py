@@ -28,7 +28,8 @@ PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
 def project(root, name, reference=""):
     folder = root / name
     folder.mkdir()
-    shutil.copy(HERE / (name + ".cs.in"), folder / (name + ".cs"))
+    templates = HERE / "front" if name in ("Front", "Wave", "Listener") else HERE
+    shutil.copy(templates / (name + ".cs.in"), folder / (name + ".cs"))
     file = folder / (name + ".csproj")
     file.write_text(PROJECT.format(output="Exe" if reference else "Library", reference=reference))
     return file
@@ -50,14 +51,16 @@ def build(root, name, arm):
             if file.parent != Path("..") or file.suffix != ".cs" or file.name.startswith("Fixture"):
                 raise ValueError("unexpected library source")
             shutil.copy(libdir / file, src)
-    injected = name != "Cost"
-    variant.apply(src / "Server.cs", arm.partition("-")[0], injected)
+    measure_front = name in ("Front", "Listener")
+    injected = name != "Cost" and not measure_front
+    candidate = arm.partition("-")[0]
+    gate = "async" if candidate in ("split", "lift", "wave") else candidate
+    variant.apply(src / "Server.cs", gate, injected)
     if name == "Join":
         # Hold one slot after a failed launch. Replay TLC's skip control
         # by removing the whole wait, leaving the gate itself unchanged.
         name = "Live"
-        changes = [("if (!await ready.Task) return;",
-                    "if (!await ready.Task) { await Hooks.BeforeExit(index); return; }")]
+        changes = [(variant.WAIT, variant.WAIT.replace("return;", "{ await Hooks.BeforeExit(index); return; }"))]
         join = "for (int i = 0; i < launched; i++) await slots[i];"
         if arm.endswith("-skip"):
             changes.append((join, ""))
@@ -68,12 +71,21 @@ def build(root, name, arm):
         # Failure probe only. The token remains live until the snapshot.
         marker = "var idle = new IdleSlots("
         instrument(src / "Server.cs", [(marker, "accepting = Hooks.Cleanup; " + marker)])
+    if candidate != gate or measure_front:
+        from .front.variants import configure
+        configure(src, candidate, measure_front)
+    if name == "Wave":
+        from .front.variants import observe_stop
+        observe_stop(src, arm)
     if injected:
         project(root, "Hooks")
         instrument(src / "Http11/Http11.csproj", [
             ("</Project>", '<ItemGroup><ProjectReference Include="../../../Hooks/Hooks.csproj" /></ItemGroup></Project>')
         ])
     app = project(root, name, '<ItemGroup><ProjectReference Include="../src/csharp/Http11/Http11.csproj" /></ItemGroup>')
+    if name == "Listener" and arm.endswith("-phases"):
+        from .front.variants import phases
+        phases(src, app.with_suffix(".cs"))
     result = subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q", app],
                             cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
     if result.returncode:
@@ -89,23 +101,29 @@ def build(root, name, arm):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("probe", choices=["Live", "Cost", "Start", "Join"])
+    cli.add_argument("probe", choices=["Live", "Cost", "Start", "Join", "Observe"])
     args = cli.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         arms = ARMS[1:] if args.probe in ("Live", "Join") else ARMS
         if args.probe == "Join":
             arms = (*arms, "inline-skip", "async-skip", "inline-skip-one")
-        apps = {a: build(Path(tmp) / a, args.probe, a) for a in arms}
-        order = (*arms, *reversed(arms)) if args.probe == "Cost" else arms
-        for index, arm in enumerate(order):
+        probe = "Cost" if args.probe == "Observe" else args.probe
+        apps = {a: build(Path(tmp) / a, probe, a) for a in arms}
+        observers = ("shared", "dedicated") if args.probe == "Observe" else (None,)
+        order = [(a, o) for o in observers for a in arms]
+        if probe == "Cost":
+            order += order[::-1]
+        for index, (arm, observer) in enumerate(order):
             args_for_app = [arm, "Join"] if args.probe == "Join" else [arm]
+            if observer:
+                args_for_app.append(observer)
             result = subprocess.run(["dotnet", apps[arm], *args_for_app], text=True,
                                     stdout=subprocess.PIPE, timeout=180)
             if result.returncode:
                 print(result.stdout)
                 result.check_returncode()
             for line in result.stdout.splitlines():
-                if args.probe == "Cost":
+                if probe == "Cost":
                     print(json.dumps(dict(run=index, arm=arm, **json.loads(line))), flush=True)
                 else:
                     print(arm, line, flush=True)

@@ -1,0 +1,141 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Http11;
+
+static class Probe
+{
+    const int Warmups = 5, Cycles = 25, Slots = 128;
+    static readonly string[] Columns = ["setup", "pool", "publish", "published", "first", "front",
+        "write", "written", "reply", "last", "returned", "joined"];
+    static readonly byte[] Get = "GET / HTTP/1.1\r\nHost: test\r\n\r\n"u8.ToArray();
+    static readonly byte[] Front = "GET / HTTP/1.1\r\nHost: head\r\n\r\n"u8.ToArray();
+    static readonly byte[] Head = "HTTP/1.1 200 OK\r\nDate: "u8.ToArray();
+    static readonly byte[] End = "\r\nContent-Length: 2\r\n\r\nok"u8.ToArray();
+    static readonly HttpResponse Reply = new(200, "ok"u8.ToArray());
+
+    static async Task Main(string[] args)
+    {
+        if (args.Length != 2 || args[1] is not ("shared" or "dedicated"))
+            throw new ArgumentException("Expected launch variant and observer");
+        if (Stopwatch.Frequency != 1_000_000_000)
+            throw new PlatformNotSupportedException("Need nanosecond ticks");
+        string observer = args[1];
+        using var process = Process.GetCurrentProcess();
+        foreach (int queued in new[] { 1, Slots })
+        {
+            var options = new ServerOptions { MaxConnections = Slots };
+            var samples = new long?[Cycles][];
+            for (int i = 0; i < Cycles; i++) samples[i] = new long?[Columns.Length];
+            var entries = new long[queued];
+            for (int i = 0; i < Warmups; i++) await Cycle(options, entries, observer, samples[0]);
+
+            var cpu = process.TotalProcessorTime;
+            long bytes = GC.GetTotalAllocatedBytes(precise: true);
+            foreach (var sample in samples) await Cycle(options, entries, observer, sample);
+            bytes = GC.GetTotalAllocatedBytes(precise: true) - bytes;
+            cpu = process.TotalProcessorTime - cpu;
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                observer, slots = Slots, queued, warmups = Warmups, cycles = Cycles,
+                processAllocatedBytes = bytes, processCpuMs = cpu.TotalMilliseconds,
+                columns = Columns, samples
+            }));
+        }
+    }
+
+    // As in Cost, timestamp the complete reply before checking its bytes.
+    static long Observe(byte[] wire)
+    {
+        long observed = Stopwatch.GetTimestamp();
+        if (!wire.AsSpan().StartsWith(Head) || !wire.AsSpan().EndsWith(End))
+            throw new InvalidDataException("Unexpected response");
+        return observed;
+    }
+
+    static async Task<long> ReadReply(NetworkStream stream, CancellationToken token)
+    {
+        var wire = new byte[Head.Length + 29 + End.Length];
+        await stream.ReadExactlyAsync(wire, token);
+        return Observe(wire);
+    }
+
+    static Task<long> ObserveOffPool(NetworkStream stream, CancellationToken token)
+    {
+        var armed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        stream.ReadTimeout = 10_000;
+        var reader = Task.Factory.StartNew(() =>
+        {
+            var wire = new byte[Head.Length + 29 + End.Length];
+            armed.SetResult();
+            stream.ReadExactly(wire);
+            return Observe(wire);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        armed.Task.Wait(token);
+        return reader;
+    }
+
+    static async Task Cycle(ServerOptions options, long[] entries, string observer, long?[] sample)
+    {
+        Marks.Reset();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen(256);
+        var address = (IPEndPoint)listener.LocalEndPoint!;
+        var clients = new List<TcpClient>(entries.Length);
+        try
+        {
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var peer = new TcpClient(AddressFamily.InterNetwork);
+                clients.Add(peer);
+                await peer.ConnectAsync(address, limit.Token);
+                await peer.GetStream().WriteAsync(i == 0 ? Front : Get, limit.Token);
+            }
+
+            int calls = 0;
+            long front = 0;
+            ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+            {
+                // Sample before taking a position. Another handler can enter
+                // later and increment first. Compute extrema after join.
+                long stamp = Stopwatch.GetTimestamp();
+                entries[Interlocked.Increment(ref calls) - 1] = stamp;
+                if (request.Authority == "head") front = stamp;
+                return new(Reply);
+            }
+
+            var stream = clients[0].GetStream();
+            var first = observer == "dedicated" ? ObserveOffPool(stream, limit.Token)
+                                                : ReadReply(stream, limit.Token);
+            long start = Stopwatch.GetTimestamp();
+            var serving = HttpServer.ListenGracefullyAsync(listener, options, Handle, stop.Token);
+            long returned = Stopwatch.GetTimestamp();
+            long response = await first;
+            for (int i = 1; i < clients.Count; i++)
+                await ReadReply(clients[i].GetStream(), limit.Token);
+            foreach (var peer in clients) peer.Client.Shutdown(SocketShutdown.Send);
+            stop.Cancel();
+            var result = await serving.WaitAsync(limit.Token);
+            long joined = Stopwatch.GetTimestamp();
+
+            // The client can read a complete response before the server
+            // resumes its write continuation. Neither timestamp orders the other.
+            if (result != ShutdownResult.Drained || calls != entries.Length ||
+                Marks.Setup < start || front < Marks.Setup || Marks.Write < front ||
+                Marks.Written < Marks.Write || response < Marks.Write)
+                throw new InvalidDataException("Incomplete listener cycle");
+            ReadOnlySpan<long> stamps = [Marks.Setup, Marks.Pool, Marks.Publish, Marks.Published,
+                entries.Min(), front, Marks.Write, Marks.Written, response, entries.Max(), returned, joined];
+            for (int i = 0; i < stamps.Length; i++)
+                sample[i] = stamps[i] == 0 ? null : stamps[i] - start;
+        }
+        finally
+        {
+            foreach (var peer in clients) peer.Dispose();
+        }
+    }
+}

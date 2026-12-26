@@ -94,7 +94,7 @@ priv fn read_part(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCur
             if !plain_size(cursor.scratch.view_of()) { return .Failed }
             if n == 0 {
                 // Never expose fields from a partial trailer section.
-                let tail = Incoming { capture: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+                let tail = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
                 cursor.error = fields(Buffered { protocol: "" }, peer, mut rx, mut tail, true, until, .None)?
                 if cursor.error != 0 { return .Failed }
                 cursor.error = 400

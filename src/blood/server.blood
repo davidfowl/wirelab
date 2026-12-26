@@ -48,8 +48,7 @@ priv fn legacy_field(line: [u8]) -> u64 {
 // Whether this line is a Transfer-Encoding field with an empty list element.
 // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
 // empty element is refused. `chunked,` and an extra empty line are
-// known disguises for smuggling, and Go, nginx and h11 refuse them
-// too. Found by the differential fuzzer (#88).
+// known disguises for smuggling. Found by the differential fuzzer (#88).
 priv fn empty_coding(line: [u8]) -> bool {
     let i: u64 = 0
     while i < line.len && line[i] != 58 { i += 1 }
@@ -101,6 +100,38 @@ priv fn overlong_status(seen: [u8]) -> u16 {
     414
 }
 
+// RFC 9110 §11.4. A comma in a credentials value may only separate
+// name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+// lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+// is refused here (#130). The rest of the grammar is not enforced: AWS
+// Signature Version 4 sends unquoted values the grammar forbids.
+priv fn one_credential(line: [u8]) -> bool {
+    let i: u64 = 0
+    while i < line.len && line[i] != 58 { i += 1 }
+    // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+    let state: u64 = 0
+    let quoted = false
+    i += 1
+    while i < line.len {
+        let c = line[i]
+        i += 1
+        if quoted {
+            if c == 92 { i += 1 } else if c == 34 { quoted = false }
+            continue
+        }
+        let blank = c == 32 || c == 9
+        if blank && (state == 1 || state == 3 || state == 4) { continue }
+        if (state == 1 || state == 2) && token(c) { state = 2; continue }
+        if state == 2 && blank { state = 3; continue }
+        if (state == 2 || state == 3) && c == 61 { state = 4; continue }
+        if state != 0 && state != 4 { return false }
+        if state == 4 && (c == 61 || c == 44) { return false }
+        if c == 34 { quoted = true }
+        state = if c == 44 { 1 } else { 0 }
+    }
+    state == 0 && !quoted
+}
+
 // Which once-only request field this line holds, as a bit, or 0.
 priv fn once_bit(line: [u8]) -> u64 {
     let i: u64 = 0
@@ -114,7 +145,12 @@ priv fn once_bit(line: [u8]) -> u64 {
     0
 }
 
-priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn fields(buffered: Buffered, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let policy = Buffered { protocol: buffered.protocol }
+    read_fields(mut policy, peer, mut rx, mut req, trailer, until, slot)?
+}
+
+priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.new()
     let budget: u64 = MAX_SECTION_BYTES
     let legacy = false
@@ -185,6 +221,7 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
                 if once / single % 2 == 1 { return 400 }
                 once += single
             }
+            if (single == 2 || single == 4) && !one_credential(buf.view_of()) { return 400 }
             if single == 1 {
                 for c in buf.view_of() { if c == 44 { return 400 } }
             }
@@ -199,7 +236,7 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
             }
         }
         if count == MAX_FIELDS { return 431 }
-        let err = parse_field(policy, buf.view_of(), mut req, trailer)
+        let err = parse_field(mut policy, buf.view_of(), mut req, trailer)
         if err != 0 { return err }
     }
     431
@@ -256,7 +293,7 @@ priv fn body_earning(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming
                 if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
                 if !write(rx.view_range(0, take)) { return 400 }
                 if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-            } else if req.capture { stage(mut staged, rx.view_range(0, take)) } else if req.route == .Download {
+            } else if req.capture == .Message { stage(mut staged, rx.view_range(0, take)) } else if req.route == .Download {
                 std.sys.Stdio.write_out(rx.view_range(0, take))?
             } else if req.route == .Live {
                 scratch.clear()
