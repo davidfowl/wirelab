@@ -53,3 +53,45 @@ class Counters(unittest.TestCase):
         for sent, count, period in ((11, 7, 0), (2_100_000_010, 8, 1), (3_000_000_000, 1, 0)):
             with self.assertRaisesRegex(ValueError, "before quiet"):
                 quiet_window(10, sent, count, period)
+
+
+class Records(unittest.TestCase):
+    digest = (HERE / "sha256").read_text().strip()
+
+    def test_retained_misses(self):
+        for name in ("records", "review"):
+            results = replay(HERE / name, self.digest)
+            self.assertEqual(sum(r["served"] for r in results.values()), 3888)
+            for (size, _), row in results.items():
+                self.assertEqual(row["misses"], int(size == "small" or row["build"] == "free"))
+                self.assertEqual(row["over"], 0)
+                first, second, third = row["periods"]
+                self.assertLess(first["seen"], second["seen"])
+                self.assertEqual((second["seen"], third["new"]), (64, 0))
+                self.assertGreater(third["quiet"], second["quiet"])
+                self.assertGreater(third["first_upload"], 0)
+
+    def test_false_quiet_history(self):
+        from unittest.mock import patch
+        from .replay import snapshots
+        from ....report import read
+
+        folder = HERE / "records"
+        finish = list(read(folder / "small", "waves.csv"))[2]["finish"]
+        for fault in ("time", "count", "probe"):
+            rows = list(snapshots(folder / "workers.csv"))
+            for i, (key, (outside, sent, received), counters) in enumerate(rows[:9]):
+                # Preserve cumulative probe differences for all later periods.
+                if fault == "count" and key[3] == "probe":
+                    counters = list(counters)
+                    counters[1] += 100
+                if i < 3:
+                    if fault == "time":
+                        sent, received = finish + 1, finish + 2
+                    else:
+                        outside += 100 if fault == "count" else -1
+                rows[i] = key, (outside, sent, received), counters
+            with patch(__package__ + ".replay.snapshots", return_value=iter(rows)):
+                reason = "probe total" if fault == "probe" else "before quiet"
+                with self.assertRaisesRegex(ValueError, reason):
+                    replay(folder, self.digest)
