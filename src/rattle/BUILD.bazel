@@ -34,6 +34,15 @@ rattle_binary(
 
 rattle_binary(
     proofs = [],
+    name = "duplex_progress",
+    proved = True,
+    root = "checks/duplex_progress.rs",
+    srcs = ["checks/duplex_progress.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
     name = "store",
     proved = True,
     root = "examples/store.rs",
