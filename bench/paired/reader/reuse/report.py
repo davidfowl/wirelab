@@ -60,11 +60,14 @@ def validate(row, key):
         data["calls"] = calls
         stages[name] = data
     fill, lines, heads = (stages[name] for name in STAGES)
-    # Every GET starts with a Fill. Only a further Fill inside ReadLineBytes
-    # can suspend it. RequestLine awaits the initial Fill and then the line.
-    if (fill["calls"] < row["replies"] + lines["backed"] or
-            fill["registrations"] < lines["backed"] or
-            not fill["registrations"] >= heads["backed"] >= lines["registrations"]):
+    # A RequestLine can suspend at the initial Fill, LineBytes or both.
+    # Split Fill registrations between initial and nested calls. A backed
+    # ReadLineBytes needs at least one registration from the nested group.
+    nested_calls = fill["calls"] - row["replies"]
+    initial_min = max(heads["backed"] - lines["registrations"], fill["registrations"] - nested_calls)
+    initial_max = min(heads["backed"], row["replies"], fill["registrations"] - lines["backed"])
+    if (nested_calls < lines["backed"] or heads["backed"] < lines["registrations"] or
+            initial_min > initial_max):
         raise ValueError("inconsistent nested reads")
     return stages.items()
 

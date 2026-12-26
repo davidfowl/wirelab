@@ -87,6 +87,30 @@ theorem independent :
 example : count [] [⟨7, 1, 1⟩, ⟨7, 2, 2⟩, ⟨8, 1, 1⟩, ⟨7, 2, 1⟩] =
     ⟨[7, 8], 1, 1⟩ := by decide
 
+-- With one outstanding GET per connection, each request starts with a
+-- Fill. The other Fill calls are inside ReadLineBytes. A suspended head
+-- awaits an initial Fill, a line or both. Aggregate counts cannot tell
+-- which requests saw both. Check if *some* split explains these totals.
+def feasible (requests nested regs lines waits heads : Nat) : Prop :=
+  ∃ initial inner : Nat,
+    initial + inner = regs ∧ initial ≤ requests ∧ inner ≤ nested ∧
+    lines ≤ inner ∧ initial ≤ heads ∧ waits ≤ heads ∧ heads ≤ initial + waits
+
+theorem interval (requests nested regs lines waits heads : Nat) :
+    feasible requests nested regs lines waits heads ↔
+      lines ≤ nested ∧ waits ≤ heads ∧
+      max ((heads : Int) - waits) ((regs : Int) - nested) ≤
+        min (min (heads : Int) requests) ((regs : Int) - lines) := by
+  constructor
+  · rintro ⟨initial, inner, h⟩
+    omega
+  · intro h
+    let initial := max (heads - waits) (regs - nested)
+    refine ⟨initial, regs - initial, ?_⟩
+    unfold initial
+    omega
+
+#print axioms interval
 #print axioms partition
 #print axioms coverage
 #print axioms distinct
