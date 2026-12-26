@@ -5530,3 +5530,14 @@ HTML and 17-page PDF at the time of the assessment. Its source snapshot
 was c1233729. Later entries record further shutdown and memory misses.
 Use the [current criteria](READINESS.md#production-exit-criteria) for
 a release decision. The report adds no scheduled build.
+
+## 481 · Can waiting to grow the upload buffer fix recovery?
+
+[Two temporary Rattle builds](../bench/soak/rattle/worker_recovery/room/eight/refund/parked/window/)
+passed 24 credit trials. On one worker, moving growth into the read
+callback cut parked fixed capacity from 24,576 to 8,192 bytes. With
+four workers and time to attempt a read, both kept 24,576. Across
+eight separate process starts all 2,592 replies passed, but seven
+exceeded 10% quiet growth. The only pass failed on repeat. Keep the
+ordinary collector and leave [#257](https://github.com/davidfowl/wirelab/issues/257)
+open.
