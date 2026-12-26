@@ -59,7 +59,7 @@ priv fn log_idle(sample: IdleSample, index: u64, stage: u64) needs { std.sys.Std
 """
 
 
-def build(work):
+def prepare_runtime(work):
     prepare(work, ROOT)
     lib = work / "src/blood"
     app = work / HELLO / "main.blood"
@@ -90,6 +90,10 @@ def build(work):
         options.logging = mode == 1
         std.sys.Stdio.write_out("policy $ms $mode\n")?
         let .Some(app) = wire.project"""))
+
+
+def build(work):
+    prepare_runtime(work)
     return compile_example(work)
 
 

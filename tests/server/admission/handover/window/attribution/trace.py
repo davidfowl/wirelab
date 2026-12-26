@@ -10,7 +10,7 @@ from ...clock.replay import require
 HERE = Path(__file__).resolve().parent
 
 
-def decisions(samples):
+def decisions(samples, *, program=HERE / "Decision.lean"):
     if not samples:
         return []
     answers = []
@@ -26,7 +26,7 @@ def decisions(samples):
         for offset in range(0, len(samples), 4096):
             batch = samples[offset:offset + 4096]
             args = [str(n) for event in batch for n in event[1:4]]
-            result = subprocess.run([*lean, "--run", HERE / "Decision.lean", *args],
+            result = subprocess.run([*lean, "--run", program, *args],
                                     env=dict(os.environ, LEAN_PATH=tmp), text=True,
                                     capture_output=True, timeout=60)
             require(result.returncode == 0, "invalid decision: " + result.stderr[:200])
@@ -36,10 +36,10 @@ def decisions(samples):
     return answers
 
 
-def check(rows):
+def validate_stages(rows):
     samples, results = [], []
     for row in rows:
-        require(row.get("policy") in ("current", "window") and isinstance(row.get("events"), list),
+        require(row.get("policy") in ("current", "gap", "window") and isinstance(row.get("events"), list),
                 "missing policy or events")
         previous = {}
         counts = dict(samples=len(row["events"]), changed_limit=0, changed_gate=0, first=0,
@@ -63,6 +63,12 @@ def check(rows):
             samples.append(event)
         results.append(counts)
 
+    return samples, results
+
+
+def check(rows):
+    require(all(row.get("policy") in ("current", "window") for row in rows), "invalid policy")
+    samples, results = validate_stages(rows)
     answers = iter(decisions(samples))
     for row, counts in zip(rows, results, strict=True):
         for event in row["events"]:
