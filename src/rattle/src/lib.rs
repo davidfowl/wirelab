@@ -810,7 +810,7 @@ impl ServerProtocol {
                     exchange.outcome = failure;
                     return None;
                 }
-                return self.reject(reader.get_mut(), "400 Bad Request");
+                return self.reject(reader.get_mut(), message::overlong_status(&line));
             }
             if message::unsupported_major(&line) {
                 // RFC 9110 §15.6.6. Say why, as C# and the fixtures do. The

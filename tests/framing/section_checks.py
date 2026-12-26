@@ -59,9 +59,10 @@ def check(port):
                 assert parse_headers(r)['Content-Length']=='3' and r.read(3)==b'ok\n'
             else:
                 # A section past its size or count limit gets 431 (#109).
-                # A start line may also get 414 or 400, a single line 400.
-                over=case in ('head size','head count','trailer size','trailer count')
-                assert line.startswith((b'HTTP/1.1 431 ',) if over else (b'HTTP/1.1 400 ',b'HTTP/1.1 431 ')),(port,case,line)
+                # A request line too long for its target gets 414 (#133). One
+                # field line past the limit, and anything malformed, gets 400.
+                want={'head size':431,'head count':431,'trailer size':431,'trailer count':431,'start width':414}.get(case,400)
+                assert line.startswith(b'HTTP/1.1 %d '%want),(port,case,line)
                 assert head['Connection'].lower()=='close' and head['Content-Length']=='0'
             try:
                 assert r.read(1)==b''

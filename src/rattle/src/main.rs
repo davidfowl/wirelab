@@ -124,7 +124,7 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
                 Some(true) => {}
                 None if head.timed_out => return None,
                 None => {
-                    return crate::date::reject(stream.get_mut(), "400 Bad Request");
+                    return crate::date::reject(stream.get_mut(), message::overlong_status(&line));
                 }
             }
             if attempt == 1 || !line.is_empty() { break; }

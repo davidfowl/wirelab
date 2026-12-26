@@ -458,6 +458,32 @@ sealed partial class Wire
         {
             throw new InvalidDataException("Incomplete request head", ex);
         }
+        catch (InvalidDataException) when (first && lineOverflow)
+        {
+            throw new Rejection(OverlongStatus(splitLine.AsSpan(0, Limits.LineBytes)));
+        }
+    }
+
+    // RFC 9112 §3, spec/START-LINES.md. What a request line over the limit gets,
+    // from the bytes before the limit. 414 when a method and a space came first,
+    // 501 when the method itself never ended, 400 when the line was already
+    // malformed. nginx and Kestrel send 414 for an over-long target too (#133).
+    static int OverlongStatus(ReadOnlySpan<byte> line)
+    {
+        int method = 0;
+        while (method < line.Length && Token((char)line[method])) method++;
+        if (method == line.Length) return 501;
+        if (method == 0 || line[method] != ' ') return 400;
+        var target = line[(method + 1)..];
+        // The limit can fall inside the version of a line that is just too long.
+        int end = target.IndexOf((byte)' ');
+        if (end >= 0)
+        {
+            if (!"HTTP/1."u8.StartsWith(target[(end + 1)..])) return 400;
+            target = target[..end];
+        }
+        foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+        return target.IsEmpty ? 400 : 414;
     }
 
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
@@ -538,8 +564,9 @@ sealed partial class Wire
                         case "upgrade": if (!legacy) negotiation.Upgrade(value, app.UpgradeProtocol); break;
                         case "connection": negotiation.Connection(value); break;
                         // RFC 9110 §8.6 lets a server accept equal lengths in a
-                        // list or on two lines. nginx and Go refuse any repeat, and
-                        // so do we. One value has one reader (#104).
+                        // list or on two lines. nginx refuses any repeat, and so do
+                        // we. Go accepts equal values on two lines and refuses a
+                        // list. One value has one reader (#104).
                         case "content-length":
                             if (length >= 0) throw new InvalidDataException();
                             length = Count(value);
