@@ -5,10 +5,11 @@ if (args is ["check"])
     return 0;
 }
 
-if (args is ["sample"])
+if (args is ["sample", ..])
 {
     using var process = System.Diagnostics.Process.GetCurrentProcess();
-    foreach (string name in new[] { "links", "absolute", "escaped", "long-target" })
+    string[] workloads = args.Length > 1 ? args[1..] : ["links", "absolute", "escaped", "long-target"];
+    foreach (string name in workloads)
     {
         var driver = new ServerBenchmarks { Workload = name };
         driver.Setup();

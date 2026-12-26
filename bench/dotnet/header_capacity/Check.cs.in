@@ -1,0 +1,80 @@
+using System.Text;
+using Http11;
+
+internal static class HeaderChecks
+{
+    public static async Task RunAsync()
+    {
+        int[] counts = [1, 2, 4, 5, 51, 100];
+        var options = new ServerOptions { MaxRequests = 2 };
+        HttpField[] next = [new("host", "next.test"), new("x-order", "next")];
+        int connections = 0;
+        foreach (int count in counts)
+        {
+            // RFC 9110 §5.3. Preserve the order of repeated field lines.
+            var first = new HttpField[count];
+            first[0] = new("host", "first.test");
+            for (int i = 1; i < count; i++) first[i] = new("x-order", $"Item-{i}");
+            string extra = string.Concat(first.Skip(1).Select(f => $"X-Order: {f.Value}\r\n"));
+            var input = Encoding.ASCII.GetBytes($"GET /first HTTP/1.1\r\nHost: first.test\r\n{extra}\r\n" +
+                "GET /next HTTP/1.1\r\nHost: next.test\r\nX-Order: next\r\n\r\n");
+
+            foreach (int fragment in new[] { input.Length, 1 })
+            foreach (bool streaming in new[] { false, true })
+            {
+                using var stream = new PairStream(input, fragment);
+                var saved = new List<HttpRequest>();
+                async ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+                {
+                    var expected = saved.Count == 0 ? first : next;
+                    Check(request, expected);
+                    await Task.Yield();
+                    Check(request, expected);
+                    saved.Add(request);
+                    return new HttpResponse(200);
+                }
+
+                if (streaming)
+                    await HttpServer.ServeConnectionAsync(stream, options, (req, _, token) => Handle(req, token));
+                else
+                    await HttpServer.ServeConnectionAsync(stream, options, Handle);
+                if (saved.Count != 2 || !stream.Complete)
+                    throw new InvalidDataException($"Incomplete pair: {count} fields, width {fragment}, streaming {streaming}");
+                // Both lists must survive the successor and disposal of the connection.
+                Check(saved[0], first);
+                Check(saved[1], next);
+                connections++;
+            }
+        }
+        Console.WriteLine($"Verified {counts.Length} field counts, {connections} connections, {2 * connections} replies");
+    }
+
+    static void Check(HttpRequest request, HttpField[] expected)
+    {
+        if (request.Authority != expected[0].Value || !request.Headers.SequenceEqual(expected))
+            throw new InvalidDataException($"Unexpected fields for {request.Target}");
+    }
+
+    sealed class PairStream(byte[] input, int fragment) : ProbeStream
+    {
+        int offset, replies;
+        public bool Complete => offset == input.Length && replies == 2;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            int count = Math.Min(input.Length - offset, Math.Min(fragment, buffer.Length));
+            input.AsSpan(offset, count).CopyTo(buffer.Span);
+            offset += count;
+            return new(count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!ResponseFields(buffer.Span, ++replies == 2).SequenceEqual("\r\nContent-Length: 0\r\n\r\n"u8))
+                throw new InvalidDataException("Unexpected response framing");
+            return ValueTask.CompletedTask;
+        }
+    }
+}

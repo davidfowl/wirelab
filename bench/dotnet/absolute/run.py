@@ -41,7 +41,8 @@ def build(project):
     return project / "bin/Release/net11.0"
 
 
-def prepare(work):
+def prepare(work, *, checks=HERE / "Check.cs.in", check_type="TargetChecks",
+            filename="Target.cs", transform=candidate):
     shutil.copy(ROOT / "global.json", work)
     lib = work / "src/csharp"
     shutil.copytree(ROOT / "src/csharp", lib, ignore=shutil.ignore_patterns("bin", "obj"))
@@ -51,14 +52,15 @@ def prepare(work):
     shared = work / "bench/csharp"
     shared.mkdir()
     shutil.copy(ROOT / "bench/csharp/Exchange.cs", shared)
-    shutil.copy(HERE / "Check.cs.in", bench / "Check.cs")
+    shutil.copy(checks, bench / "Check.cs")
     source = (HERE.parent / "Program.cs").read_text()
-    (bench / "Program.cs").write_text(change(source, "var reports =", (HERE / "Sample.cs.in").read_text() + "var reports ="))
+    sample = change((HERE / "Sample.cs.in").read_text(), "TargetChecks", check_type)
+    (bench / "Program.cs").write_text(change(source, "var reports =", sample + "var reports ="))
     stock = build(bench)
     span = work / "candidate"
     shutil.copytree(stock, span)
-    target = lib / "Target.cs"
-    target.write_text(candidate(target.read_text()))
+    target = lib / filename
+    target.write_text(transform(target.read_text()))
     changed = build(lib / "Http11")
     for ext in ("dll", "pdb"):
         shutil.copy(changed / f"Http11.{ext}", span)
@@ -69,7 +71,7 @@ def invoke(app, *args, **options):
     return subprocess.run(["dotnet", DRIVER, *args], cwd=app, check=True, timeout=360, **options)
 
 
-def measure(apps, out):
+def measure(apps, out, cases=("links", "absolute", "escaped", "long-target")):
     def sha(file):
         return hashlib.sha256(file.read_bytes()).hexdigest()
 
@@ -85,7 +87,7 @@ def measure(apps, out):
     with (out / "CPU.jsonl").open("x") as log:
         for pair in range(1, 9):
             for key in (("stock", "span") if pair % 2 else ("span", "stock")):
-                result = invoke(apps[key], "sample", text=True, stdout=subprocess.PIPE,
+                result = invoke(apps[key], "sample", *cases, text=True, stdout=subprocess.PIPE,
                                 env=dict(os.environ, DOTNET_TieredCompilation="0"))
                 samples = list(map(json.loads, result.stdout.splitlines()))
                 print(json.dumps(dict(pair=pair, build=key, samples=samples)), file=log, flush=True)
@@ -93,11 +95,11 @@ def measure(apps, out):
     for index, key in enumerate(("stock", "span", "span", "stock"), 1):
         print("BenchmarkDotNet", index, key, flush=True)
         artifacts = apps[key].parent / f"results-{index}"
-        result = invoke(apps[key], "--filter", "*absolute*", "*links*", "*escaped*", "*long-target*",
+        result = invoke(apps[key], "--filter", *(f"*{name}*" for name in cases),
                         "--inProcess", "--warmupCount", "3", "--iterationCount", "5", "--iterationTime", "150",
                         "--exporters", "json", "--artifacts", str(artifacts), text=True, stdout=subprocess.PIPE)
         reports = list((artifacts / "results").glob("*-report-full-compressed.json"))
-        if len(reports) != 1 or len(json.loads(reports[0].read_text())["Benchmarks"]) != 4:
+        if len(reports) != 1 or len(json.loads(reports[0].read_text())["Benchmarks"]) != len(cases):
             raise ValueError(result.stdout[-3000:])
         shutil.copy(reports[0], out / f"{index}-{key}.json")
 
