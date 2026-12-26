@@ -13,6 +13,7 @@ from .....report import require
 from .....resident.measure import SLOTS, WAVES, check_counts
 from .....turnover.measure import PLAN, payloads, prepare
 from .. import counts
+from ..carry import policy
 
 HERE = Path(__file__).parent
 ARMS = ("baseline", *counts.ARMS)
@@ -21,6 +22,11 @@ PLAN_BY_WORK = {f"{kind}_{last}": PLAN[kind + "_keep"]
 ORDER = [(work, arm) for i, work in enumerate(PLAN_BY_WORK)
          for arm in (ARMS if i % 2 == 0 else ARMS[::-1])]
 CREDIT = (1, 7, 6, 7, 8)
+
+
+def schedule(reverse=False, carry=False):
+    for work, arm in reversed(ORDER) if reverse else ORDER:
+        yield work, "last" if carry and arm == "baseline" else arm
 
 
 def scenario(work, start, build, emit):
@@ -74,11 +80,12 @@ def scenario(work, start, build, emit):
     return Overlap, periods, seconds
 
 
-def capture(folder, ordinary, diagnostic, reverse=False):
+def capture(folder, ordinary, diagnostic, reverse=False, *, carry=False):
     require(run.WORKERS == 64 and SLOTS == 8 and WAVES == 3, "changed workload")
     payloads()
     payloads(1)
-    commands = {"baseline": [str(ordinary.resolve())],
+    reference = "last" if carry else "baseline"
+    commands = {reference: [str(ordinary.resolve()), *(["trim"] if carry else [])],
                 **{mode: [str(diagnostic.resolve()), mode] for mode in counts.ARMS}}
     folder.mkdir()
     with (patch.dict(run.SERVERS), patch.object(run, "WORKERS", SLOTS),
@@ -90,10 +97,13 @@ def capture(folder, ordinary, diagnostic, reverse=False):
         for build, command in commands.items():
             run.SERVERS["Rattle"] = command
             hashes[build] = run.require_native()
-            routes.main()
-        require(hashes["baseline"] != hashes["keep"] == hashes["trim"], "build identity")
+            if carry and build == "trim":
+                policy.preflight()
+            else:
+                routes.main()
+        require(hashes[reference] != hashes["keep"] == hashes["trim"], "build identity")
         failed = False
-        for start, (work, build) in enumerate(ORDER[::-1] if reverse else ORDER):
+        for start, (work, build) in enumerate(schedule(reverse, carry)):
             run.SERVERS["Rattle"] = commands[build]
             require(run.require_native() == hashes[build], "binary changed")
             meta = dict(work=work, start=start, build=build, workers=SLOTS)
@@ -125,9 +135,10 @@ def capture(folder, ordinary, diagnostic, reverse=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("ordinary", type=Path)
+    parser.add_argument("ordinary", type=Path, help="ordinary executable or prior refund diagnostic with --carry")
     parser.add_argument("diagnostic", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--reverse", action="store_true")
+    parser.add_argument("--carry", action="store_true", help="compare last-body cleanup with the packed balance")
     args = parser.parse_args()
-    raise SystemExit(capture(args.folder, args.ordinary, args.diagnostic, args.reverse))
+    raise SystemExit(capture(args.folder, args.ordinary, args.diagnostic, args.reverse, carry=args.carry))
