@@ -5068,3 +5068,17 @@ Keep it pending. Lean shows why a decision before a write rules out
 prior delivery, and why even a completed write leaves a later decision
 ambiguous. The traces use shared loopback. The isolated repeat with
 10 ms of real delay each way remains open in #309.
+
+## 451 · Eight workers can serve eight uploads and still miss recovery
+
+[The credit probe](../bench/soak/rattle/worker_recovery/room/eight/)
+needs its own worker. Moving it before the eighth Continue allowed the
+default worker pool to serve 12,960 checked replies across two captures.
+Keep the separate nine-worker check for zero free credit at eight grants.
+
+The ordinary build exceeded 10% quiet growth in 13 of 16 full starts.
+Capping collector growth lowered peaks in 12 pairs and still missed
+quiet growth nine times. Two capped runs ended at 34,276 KiB. Their
+different first readings put them on opposite sides of the growth
+limit. Keep both the cold and absolute limits and leave the server
+unchanged.

@@ -8,11 +8,20 @@ from ..report import read, require
 from .measure import ORDER, PLAN, SLOTS, STREAM, WAVES, check_counts
 
 
-def verify_waves(sample, waves):
+def verify_waves(sample, waves, *, early=False):
     require(len(waves) == WAVES, "missing wave")
     size = 1 if sample["work"] == "tiny" else run.LARGEST
     free = run.BUDGET if sample["build"] == "stream" else 0
+    if early:
+        require(sample["build"] == "baseline" and sample["workers"] == SLOTS, "early probe mode")
+        free = run.LARGEST
     for index, wave in enumerate(waves):
+        if early:
+            require(wave.get("probe_grants") == SLOTS - 1, "probe position")
+            require(0 < wave.get("prefix_ns", 0) < wave.get("credit_ns", 0)
+                    < wave.get("last_grant_ns", 0) < wave["elapsed_ns"], "grant order")
+        else:
+            require("probe_grants" not in wave, "unexpected early probe")
         require(wave["wave"] == index and all(wave[k] == sample[k] for k in ("work", "start", "build", "period")),
                 "wave order")
         require((wave["size"], wave["grants"], wave["echoes"], wave["markers"]) ==

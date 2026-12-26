@@ -9,13 +9,13 @@ from ..resident.replay import verify_waves
 from .measure import CAP, CONTROL, GATED, ORDER, PLAN, SLOTS, WAVES, check_counts
 
 
-def verify_period(sample, waves, idle, hits):
+def verify_period(sample, waves, idle, hits, *, early=False):
     build = sample["build"]
     gated = build in GATED
     # Check identity before projecting the builds onto the resident experiment.
     require(all(w["build"] == build for w in waves), "wave build")
     mode = "held" if gated else "baseline"
-    verify_waves(dict(sample, build=mode), [dict(w, build=mode) for w in waves])
+    verify_waves(dict(sample, build=mode), [dict(w, build=mode) for w in waves], early=early)
     for wave in waves:
         rotate = sample["work"].endswith("_rotate") and wave["wave"] > 0
         require(wave["replaced"] == (SLOTS if rotate else 0), "upload turnover")
