@@ -82,8 +82,8 @@ def read_head(reader, status, *, last_field=None):
     # would silently skip 100, which is one of the observations here.
     line = reader.readline()
     assert line.startswith(b"HTTP/1.1 %d " % status) and line.endswith(b"\r\n"), line
-    if last_field is None:
-        return http.client.parse_headers(reader)
+    # parse_headers also accepts EOF. Require the terminating empty line
+    # even on a response immediately followed by connection close.
     raw = []
     while True:
         field = reader.readline()
@@ -91,7 +91,8 @@ def read_head(reader, status, *, last_field=None):
         raw.append(field)
         if field == b"\r\n":
             break
-    assert raw[-2:] == [last_field, b"\r\n"], raw
+    if last_field is not None:
+        assert raw[-2:] == [last_field, b"\r\n"], raw
     return http.client.parse_headers(io.BytesIO(b"".join(raw)))
 
 

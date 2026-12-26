@@ -51,6 +51,7 @@ class StorePolicy(unittest.TestCase):
     def test_refusal_requires_close_and_absence(self):
         for first, second in ((REJECT + b"x", ABSENT), (REJECT, FOUND),
                               (REJECT.replace(b"close", b"keep-alive"), ABSENT),
+                              (REJECT[:-2], ABSENT), (REJECT, ABSENT[:-2]),
                               (REJECT, ABSENT + b"x")):
             with self.subTest(first=first, second=second), self.assertRaises(AssertionError):
                 exercise("C#", peer(first), peer(second))
