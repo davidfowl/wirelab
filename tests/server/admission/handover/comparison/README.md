@@ -35,7 +35,7 @@ or a partial response. A close after connect can still prevent service.
 | 16 | Go | 1,171 | 0/1,155 | 0/32 | 16 | 16/32 | 37 |
 | 16 | Kestrel | 1,120 | 0/1,104 | 3,009/3,025 | 0 | 16/32 | 47 |
 
-Rattle's two empty reuses occurred in round one with nine clients.
+[Rattle's two empty reuses](https://github.com/davidfowl/wirelab/issues/309) occurred in round one with nine clients.
 Round two had none. One later fresh attempt was unfinished even though
 that client already had a reply on an earlier socket. The driver did
 not locate the two losses inside the server. Outbound scheduling lag
