@@ -37,9 +37,9 @@ if (args is ["--reuse", var reusePort, var reuseKind])
     return;
 }
 
-if (args is ["--hold", var holdPort])
+if (args is ["--hold", var holdPort, var holdKind])
 {
-    await PipelineChecks.Hold(int.Parse(holdPort));
+    await PipelineChecks.Hold(int.Parse(holdPort), holdKind);
     return;
 }
 

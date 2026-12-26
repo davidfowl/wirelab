@@ -196,9 +196,9 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return budget_probe(std.num.parse_u64(args[1]) ?? 0, ports.view_of())
         }
         if args.len() == 1 && args[0] == "--late-reads" { late_reads()?; return 0 }
-        if args.len() == 2 && args[0] == "--hold" {
+        if args.len() == 3 && args[0] == "--hold" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
-            hold_probe(port)?
+            hold_probe(port, args[2] == "pipeline")?
             return 0
         }
         if args.len() == 2 && args[0] == "--fields" {

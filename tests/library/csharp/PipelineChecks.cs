@@ -124,12 +124,16 @@ static class PipelineChecks
     }
 
     // One exchange, then keep the client alive and never dispose it. Only the library can close.
-    public static async Task Hold(int port)
+    public static async Task Hold(int port, string kind)
     {
         var socket = new TcpClient();
         await socket.ConnectAsync("127.0.0.1", port);
         var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}", new() { ExchangeTimeout = TimeSpan.FromSeconds(1) });
-        try { await client.SendAsync(new("GET", "/1")); }
+        try
+        {
+            if (kind == "pipeline") await client.PipelineAsync([new("GET", "/1")], (_, _) => default);
+            else await client.SendAsync(new("GET", "/1"));
+        }
         catch (Exception e) when (e is System.IO.IOException or System.IO.InvalidDataException or OperationCanceledException or TimeoutException) { }
         Console.WriteLine(client.CanSend ? "ready" : "closed");
         await Task.Delay(TimeSpan.FromSeconds(30));

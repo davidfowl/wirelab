@@ -74,11 +74,15 @@ priv fn with_field(name: str, value: str) -> wire.ClientRequest {
 
 // Fields that would break the head are refused before a byte is sent. A sound one then goes out.
 // One exchange, then keep the client alive and never close it. Only the library can close.
-priv fn hold_probe(port: u16) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn hold_probe(port: u16, pipelined: bool) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions { exchange_timeout_ms: 1000 })
     defer { wire.ClientConnection.close(move client) ?? () }
-    let _ = wire.ClientConnection.send(mut client, wire.ClientRequest { method: "GET", target: "/1" }) ?? .None
+    let request = wire.ClientRequest { method: "GET", target: "/1" }
+    if pipelined {
+        let batch: Vec<wire.ClientRequest> = [move request]
+        let _ = wire.ClientConnection.pipeline(mut client, batch, |_reply: wire.Response| -> bool { true }) ?? false
+    } else { let _ = wire.ClientConnection.send(mut client, request) ?? .None }
     std.sys.Stdio.write_out(if wire.ClientConnection.can_send(client) { "ready\n" } else { "closed\n" })?
     std.tasks.sleep(std.time.millis(30000)) ?? ()
 }

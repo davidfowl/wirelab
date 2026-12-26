@@ -13,8 +13,7 @@ from tests.library.clients import STREAMING
 
 SOON = 5  # The adapter waits one second for a reply, then stays alive for 30.
 KEPT = 0.5
-# These clients leave it to their caller to close (#261). The rest of the case still holds for them.
-CALLER_CLOSES = {"blood"}
+KINDS = ("send", "pipeline")
 
 # name, reply, whether the peer ends its side after the reply
 CASES = [
@@ -29,11 +28,11 @@ CASES = [
 ]
 
 
-def exercise(command, reply, ended, reusable, closes):
+def exercise(command, kind, reply, ended, reusable):
     with socket.create_server(("127.0.0.1", 0)) as listener:
         listener.settimeout(TIMEOUT)
         port = listener.getsockname()[1]
-        with subprocess.Popen([*command, "--hold", str(port)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        with subprocess.Popen([*command, "--hold", str(port), kind], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
             try:
                 with listener.accept()[0] as peer:
                     peer.settimeout(TIMEOUT)
@@ -46,7 +45,7 @@ def exercise(command, reply, ended, reusable, closes):
                     said = proc.stdout.readline()
                     assert said == (b"ready\n" if reusable else b"closed\n"), f"the client says {said!r}"
                     assert proc.poll() is None, "the client process ended"
-                    peer.settimeout(SOON if closes else KEPT)
+                    peer.settimeout(KEPT if reusable else SOON)
                     try:
                         end = peer.recv(1)
                     except ConnectionResetError:
@@ -54,20 +53,21 @@ def exercise(command, reply, ended, reusable, closes):
                     except TimeoutError:
                         end = None
                     assert end in (b"", None), f"sent {end!r}"
-                    assert (end == b"") == closes, "left the connection open" if closes else "closed the connection"
+                    assert (end is None) == reusable, "closed the connection" if reusable else "left the connection open"
             finally:
                 proc.kill()
 
 
-def failures(command, closes=True, cases=CASES):
-    """One line for each case that does not hold. A client that closes by itself must not be in CALLER_CLOSES."""
+def failures(command, cases=CASES):
+    """One line for each case that does not hold."""
     found = []
-    for name, reply, ended, reusable, closing in [("stays open after a good reply", OK, False, True, False),
-                                                  *((*case, False, closes) for case in cases)]:
-        try:
-            exercise(command, reply, ended, reusable, closing)
-        except (AssertionError, OSError, subprocess.SubprocessError) as error:
-            found.append(f"{name}: {error or type(error).__name__}")
+    for kind in KINDS:
+        for name, reply, ended, reusable in [("stays open after a good reply", OK, False, True),
+                                             *((*case, False) for case in cases)]:
+            try:
+                exercise(command, kind, reply, ended, reusable)
+            except (AssertionError, OSError, subprocess.SubprocessError) as error:
+                found.append(f"{name}, {kind}: {error or type(error).__name__}")
     return found
 
 
@@ -78,9 +78,9 @@ def main():
     commands = dict(STREAMING, rust=[os.environ.get("RUST_CHECKS", "")])
     failed = False
     for name in sys.argv[1:] or STREAMING:
-        found = failures(commands[name], name not in CALLER_CLOSES)
+        found = failures(commands[name])
         failed |= bool(found)
-        result = f"{len(CASES)} retired connections, " + ("left for the caller to close (#261)" if name in CALLER_CLOSES else "each closed at once")
+        result = f"{len(CASES) * len(KINDS)} retired connections, each closed at once"
         print(name, *found, sep="\n  ") if found else print(name, result, flush=True)
     raise SystemExit(failed)
 

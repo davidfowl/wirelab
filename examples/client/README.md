@@ -187,7 +187,7 @@ let .Some(res) = wire.ClientConnection.send(mut client, req)? else { return 1 }
 std.sys.Stdio.write_out(res.body.view_of())?
 ```
 
-[send](../../src/blood/connection.blood) propagates I/O failures and returns `.None` on rejection. A failed exchange leaves the connection unusable. Use a Tasks provider such as `std.tasks.PoolTasks` for concurrent sends. The shared body reader currently requires the Stdio capability even when the response goes only to memory.
+[send](../../src/blood/connection.blood) propagates I/O failures and returns `.None` on rejection. A failed exchange closes the connection. Still call `close`, which then does nothing. Use a Tasks provider such as `std.tasks.PoolTasks` for concurrent sends. The shared body reader currently requires the Stdio capability even when the response goes only to memory.
 
 ### Stream a request in Blood
 

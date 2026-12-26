@@ -54,11 +54,12 @@ pub fn reuse(port: &str, kind: &str) -> io::Result<()> {
 }
 
 // One exchange, then keep the client alive and never drop it. Only the library can close.
-pub fn hold(port: &str) -> io::Result<()> {
+pub fn hold(port: &str, kind: &str) -> io::Result<()> {
     let authority = format!("127.0.0.1:{port}");
     let options = ClientOptions { read_timeout: Duration::from_secs(1), ..ClientOptions::default() };
     let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, options)?;
-    let _ = client.send(&ClientRequest::new("GET", "/1"));
+    let request = ClientRequest::new("GET", "/1");
+    let _ = if kind == "pipeline" { client.pipeline(&[request], |_| Ok(())) } else { client.send(&request).map(|_| ()) };
     println!("{}", if client.can_send() { "ready" } else { "closed" });
     std::thread::sleep(Duration::from_secs(30));
     drop(client);

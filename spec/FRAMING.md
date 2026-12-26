@@ -96,7 +96,7 @@ Several published bugs came from a server reading a value more generously than i
 
 ### The same rule for responses
 
-Our three clients read `Content-Length` and `Transfer-Encoding` in a response as strictly as our servers read them in a request. They used to take the lenient reading. Since December 2026 each of these ends the exchange with an error, and the connection is not used again. C# and Rattle close it. Blood leaves that to its caller ([#261](https://github.com/davidfowl/wirelab/issues/261)).
+Our three clients read `Content-Length` and `Transfer-Encoding` in a response as strictly as our servers read them in a request. They used to take the lenient reading. Since December 2026 each of these ends the exchange with an error, and the connection is not used again. All three close it.
 
 | Field lines in a response | Answer |
 |---|---|
