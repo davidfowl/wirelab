@@ -17,6 +17,12 @@ returning its buffer. Thus [the slot](../../../../../src/csharp/Server.cs)
 can close before [ReportAsync](../../../../library/csharp/ShutdownProbe.cs)
 prints. Either row still fails the portable test.
 
+**What does result mean?** Here it is the decision at the last check.
+The public task may still be pending after the buffer has been released.
+The [separate publication model](../decision/model/) and
+[live controls](../decision/) distinguish that decision from the time
+the caller can observe completion.
+
 ## Replay
 
 From the repository root with Java and the pinned `TLC_JAR` set, run

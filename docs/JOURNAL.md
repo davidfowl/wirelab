@@ -4591,3 +4591,77 @@ native Rattle and Blood builds. Both compiler counters advanced around
 each resumed read. The latest loaded EOF took 736.3 ms of the original
 1,000 ms. [#235](https://github.com/davidfowl/wirelab/issues/235)
 remains open because the original interruption did not recur.
+
+## 417 · Taking the first socket sooner left the client waiting
+
+A [disposable .NET listener](../tests/server/shutdown/slot_start/front/first_accept/)
+let one worker accept before waking the others. Yielding before the
+handler or retry kept host callbacks off the launcher’s stack. Across
+two series with 128 queued GETs, the front socket arrived earlier in
+14 of 24 comparisons. The interval from acceptance to session entry
+grew in all 24. Only two replies clearly improved.
+
+The reviewer swapped opposite Lean decisions without changing the
+totals. Replay now checks each comparison as well. Keep the shared
+signal and leave [#234](https://github.com/davidfowl/wirelab/issues/234)
+open.
+
+## 418 · A refused PUT left the key absent
+
+The [seven-store replay](../comparison/boundary/#current-store-policy)
+completed 595 cases three times with the same binaries. Kestrel, Go, Node
+and nginx stored all 35 uploads. C#, Blood and native Rattle stored
+34 and refused one valid extension under the local request policy.
+After each 400 and EOF, a fresh GET for that key returned 404 and EOF.
+
+The comparison now requires complete response heads and both close
+decisions. It preserves the historical seven-store result and the
+later six-store run that stopped before Rattle. The native store
+matched its compiler verdict with cached dependencies.
+
+## 419 · A relay can hold the first byte while the origin goes idle
+
+[The relay experiment](../tests/server/admission/prefix_relay/) passed
+nine schedules twice on the three public examples. When the relay held
+the G, the origin closed the idle connection and the relay sent the
+whole second GET once on a fresh connection. When the origin received
+the G, the suffix completed the request on the same connection.
+
+On Blood and Rattle the waiting socket became readable before the relay
+finished delivering the second response in both runs. The client read
+it later. Replay now checks those observations separately. It also
+rejects a Blood trace relabeled as Rattle, which used to pass because
+both examples have eight slots.
+
+## 420 · Returning upload buffers still left quiet memory growing
+
+[Eight fixed uploads](../bench/soak/rattle/worker_recovery/live_buffer/)
+paused one byte short while 20 other clients completed their requests.
+Calling the Rattle allocator after all eight successors finished coincided
+with a 32,800 KiB drop in resident memory in every one of 36 waves.
+During the pause the median drop was 1,666 KiB in the first series and
+774 KiB in the repeat. All 12 starts exceeded the quiet growth limit.
+
+Replay used to accept a first connection timestamp of 1 ns. It now checks
+that setup, traffic and turnover fit inside the sampling interval.
+
+## 421 · Reserving once lowered peak memory in both build orders
+
+[First-byte reservation](../bench/soak/rattle/worker_recovery/live_buffer/first_slice/)
+lowered peak RSS in all 12 pairs of fixed-length Rattle uploads. With
+the buffers still live, one worker released no measurable memory in
+36 calls on the new build. With incremental growth, RSS fell in 32.
+
+After recovery and cleanup the new build ended at 4,868 KiB in all
+four starts. That was still 13.5–14.9% above the first quiet reading.
+CPU improved in five pairs at first and two on repeat. Keep the
+ordinary collector and both memory limits.
+
+## 422 · A complete report can wait in the pipe
+
+[Sixteen .NET stops](../tests/server/shutdown/mixed_clock/decision/affinity/)
+passed, eight while both native compilers advanced. All 32 resumed
+writer reports were already queued at the sample. One took a further
+10.4 ms to observe. The longest gap from the final write check to the
+application observing success came after the compilers exited in each
+series. The original second-writer mismatch remains unexplained.

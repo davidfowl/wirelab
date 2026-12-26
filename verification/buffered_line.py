@@ -1,10 +1,14 @@
-"""Recognize the Release BufferedLength method and translate its rejection branch."""
+"""Check the Release BufferedLength stop assignment and translate its cap branch."""
+CAP_BRANCH = 21
+
+
 def translate(method):
-    # Each group below ends at a branch. Require all guard failures to
-    # return -1 and only a matching second action to return the search index.
+    # Store the search result through argument 2 before any branch. All
+    # guard failures return -1, leaving that first stop available on misses.
     raw = bytes.fromhex(method["bytes"])
     rows = method["rows"]
     operations = """ldarg.0 ldsfld call stloc.0
+        ldarg.2 ldloc.0 stind.i4
         ldloc.0 ldc.i4.0 blt.s
         ldloc.0 ldarg.1 LIMIT
         ldloc.0 ldc.i4.1 add ldarga.s call bge.s
@@ -15,17 +19,17 @@ def translate(method):
     search = "System.Buffers.SearchValues`1[System.Byte]"
     item = span + "::Byte& get_Item(Int32)"
     step = "LineTable::Int32 Step(Int32, Int32)"
-    targets = {14: [70], 18: [70], 30: [70], 48: [70], 68: [72]}
+    targets = {17: [73], CAP_BRANCH: [73], 33: [73], 51: [73], 71: [75]}
     symbols = {1: f"Wire::{search} LineStops",
                6: f"System.MemoryExtensions::Int32 IndexOfAny[Byte]({span}, {search})",
-               25: span + "::Int32 get_Length()", 35: item, 42: step, 55: item, 62: step}
-    if len(raw) != 74 or len(rows) != len(operations):
+               28: span + "::Int32 get_Length()", 38: item, 45: step, 58: item, 65: step}
+    if len(raw) != 77 or len(rows) != len(operations):
         raise ValueError("Changed buffered line method size")
     branch = None
     for row, expected in zip(rows, operations):
         pc = row["start"]
         if expected == "LIMIT":
-            if pc != 18 or row["name"] not in ("bgt.s", "bge.s"):
+            if pc != CAP_BRANCH or row["name"] not in ("bgt.s", "bge.s"):
                 raise ValueError("Unrecognized cap guard")
             branch = expected = row["name"]
         if (row["name"] != expected or row["targets"] != targets.get(pc, []) or

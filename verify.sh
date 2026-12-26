@@ -20,6 +20,8 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
 }
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
+python -m unittest bench.csharp.runtime_async.test_report
+python -m bench.csharp.runtime_async.report
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -39,6 +41,9 @@ python -m unittest tests.server.shutdown.reader_clock.grace.test_replay
 python -m unittest tests.server.shutdown.reader_clock.reports.test_socket tests.server.shutdown.reader_clock.reports.test_replay
 lean -DwarningAsError=true tests/server/shutdown/reader_clock/grace/Grace.lean
 python -u -m tests.server.shutdown.mixed_clock.model.check
+python -m unittest tests.server.shutdown.mixed_clock.placement.test_replay tests.server.shutdown.mixed_clock.decision.test_replay
+lean -DwarningAsError=true tests/server/shutdown/mixed_clock/placement/Isolation.lean
+python -u -m tests.server.shutdown.mixed_clock.decision.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
 lean -DwarningAsError=true tests/server/shutdown/slot_start/front/groups/Groups.lean
@@ -250,6 +255,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.duplex_progress.rattle_checks src/rattle/bazel-bin/duplex_progress
   python -u tests/server/duplex_progress/model/check.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   dotnet build verification/inspect -c Release
+  python -B -m bench.csharp.runtime_async.check
   python -u verification/duplex_response.py
   python -u tests/models/duplex_response.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   python -u evidence/check-body-budget.py

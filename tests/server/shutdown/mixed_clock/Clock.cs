@@ -34,6 +34,16 @@ public static class MixedClock
         writer.Returning = Stopwatch.GetTimestamp();
     }
 
+    // #235. Force the same first unexpected line after a full third
+    // reply, whether Check runs before or after cancellation.
+    public static async Task WaitForFirst(CancellationToken token)
+    {
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = token.Register(() => cancelled.TrySetResult());
+        await cancelled.Task;
+        await first.Task;
+    }
+
     public static async Task Report(int id, bool written)
     {
         var writer = writers[id - 1];
@@ -43,7 +53,7 @@ public static class MixedClock
         // "third-check" leaves 2 alone so reader 3 can resume, and holds
         // the paused writer's report until the cancelled write 3 reports.
         // The writer 2 controls order both competing reports behind 3.
-        if (Hold == "last") { if (id == 3) await first.Task; }
+        if (Hold is "last" or "third-before" or "third-after") { if (id == 3) await first.Task; }
         else if (Hold == "third-check") { if (id == 1) await third.Task; }
         else if (Hold != "none" && id != 3) await third.Task;
         writer.Printing = Stopwatch.GetTimestamp();

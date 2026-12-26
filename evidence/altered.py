@@ -43,8 +43,9 @@ CHECKS = {
 }
 CS, BLOOD, RATTLE = "src/csharp/", "src/blood/", "src/rattle/src/"
 CS_SERVER = CS + "Server.cs"
-CS_COUNT = "length = selected ? Count(value) : Count(FieldValue(raw.Span, name.Length));"
-CS_TEXT = "(selected ? value : Encoding.Latin1.GetString(FieldValue(raw.Span, name.Length)))"
+CS_LENGTH_BYTES = r'raw.Span[(name.Length + 1)..].Trim(" \t"u8)'
+CS_COUNT = f"length = selected ? Count(value) : Count({CS_LENGTH_BYTES});"
+CS_TEXT = f"(selected ? value : Encoding.Latin1.GetString({CS_LENGTH_BYTES}))"
 
 # rule removed: {language: (file, original text, altered text)}
 EDITS = {
