@@ -39,6 +39,7 @@ lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
 python -u -m tests.server.shutdown.slot_start.model
 python -u -m tests.server.shutdown.slot_start.front.model.check
 python -m unittest tests.server.shutdown.slot_start.front.test_report tests.server.shutdown.slot_start.front.test_placement
+python -m unittest tests.server.shutdown.slot_start.front.cold.test_replay
 python -m unittest tests.server.admission.startup.test_run
 python -u -m tests.server.admission.startup.run --replay tests/server/admission/startup/gated.jsonl
 python -u -m tests.server.admission.startup.model
