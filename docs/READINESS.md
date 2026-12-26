@@ -64,15 +64,20 @@ now distinguish those outcomes, even if reports arrive out of order.
 A release run needs the same client evidence under ordinary traffic
 on the original connections, with no induced delays or retries.
 
-**How far can we scale the connection count?** The [four-CPU
-comparison](../bench/scale/) kept 1,000 connections open with only
-four requests in flight. Four nginx workers used 9 MiB after the last
-request, Rattle used 56 MiB, C# used 85 MiB and Kestrel used 112 MiB.
-The Blood runtime [allows at most 190 workers on four CPUs](../src/blood/README.md#how-many-workers-can-i-ask-for),
-and each connection occupies one. A 1,000-connection deployment on
-that machine would need a different design or more processes. These
-one-second trials used raised slot counts. They leave sustained
-traffic and slow readers open.
+**What do 1,000 open connections tell us?** The [four-CPU
+comparison](../bench/scale/) kept four requests in flight at a time.
+It measured the cost of holding many mostly quiet connections. With
+1,000 clients actively waiting for replies, much more work can pile up.
+
+| Server | What the measurement establishes | What a deployment still needs |
+| --- | --- | --- |
+| Native Rattle | Moving quiet peers to [one epoll set](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) cut memory from 56.1 to 1.6 MB in the matched follow-up. | Eight slow requests can still occupy all eight workers. Check progress with busy workers [#291](https://github.com/davidfowl/wirelab/issues/291) and repeat the earlier burst recovery checks on this design [#257](https://github.com/davidfowl/wirelab/issues/257). |
+| Blood | The [four-CPU limit](../src/blood/README.md#how-many-workers-can-i-ask-for) is 190 workers. Each connection still needs one. | A single listener cannot serve this workload on those CPUs. Verify [quiet connection handling](https://github.com/davidfowl/wirelab/issues/270) and check returning clients at capacity. |
+| C# | The earlier scale run measured 85 MiB, beside 112 MiB for Kestrel and 9 MiB for four nginx workers. In a [separate retention test](../bench/csharp/idle_buffers/), the occupied heap fell from 19.39 to 2.22 MiB after close and collection. The process still accounted for 71.65 MiB of proportional memory. | Follow the process until it returns to budget, repeat the burst and check CPU on the same build [#296](https://github.com/davidfowl/wirelab/issues/296). The smaller experimental response buffer saved 7.57 MiB of occupied heap at 1,000 peers. Its CPU cost remains uncertain. |
+
+A release run must set the connection and worker limits in advance,
+measure the last client's wait as well as the average, and count every
+missing reply. A reconnect cannot recover a reply on the original socket.
 
 **What improved under contention?** In the [C# handover experiment](../tests/server/admission/handover/),
 160 clients competed for 128 slots. Announcing closure on the last
