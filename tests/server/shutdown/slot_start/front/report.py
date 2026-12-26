@@ -51,8 +51,11 @@ def checked(rows, plan):
 
 def report(rows, plan):
     groups = list(checked(rows, plan))
-    print("run arm reader queued | median us to pool, publish, published, first, front, write, written, reply,"
-          " last | p95 reply, last | CPU ms/cycle, bytes/cycle")
+    clients = sum(t["reply"] < t["written"] for _, times in groups for t in times)
+    early = sum(t["first"] < t["published"] for row, times in groups if row["arm"] != "stock" for t in times)
+    print("client before write continuation", clients, "| handler before publication returned", early)
+    print("run arm reader queued | median us to setup, pool, publish, published, first, front, write, written, reply,"
+          " last | median paired reply minus written | p95 reply, last | CPU ms/cycle, bytes/cycle")
     for row, times in groups:
         def us(key, tail=False):
             if times[0][key] is None:
@@ -62,7 +65,9 @@ def report(rows, plan):
             return round(value / 1000, 1)
 
         print(row["run"], row["arm"], row["observer"], row["queued"],
-              *(us(k) for k in COLUMNS[1:10]), us("reply", True), us("last", True),
+              *(us(k) for k in COLUMNS[:10]),
+              round(median(t["reply"] - t["written"] for t in times) / 1000, 1),
+              us("reply", True), us("last", True),
               round(row["processCpuMs"] / len(times), 3), round(row["processAllocatedBytes"] / len(times)))
 
 

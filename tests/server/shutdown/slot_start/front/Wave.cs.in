@@ -22,14 +22,13 @@ foreach (bool graceful in new[] { false, true })
     if (!stop.IsCancellationRequested || Hooks.Tasks.Count != count)
         throw new InvalidDataException("stop missed the publication point");
     await Hooks.Tasks[0].WaitAsync(limit.Token);
-    bool missing = WaveLog.Groups.Skip(1).Any(g => !g.Task.IsCompleted);
     // Later groups can still be propagating. Only the next decision must be
     // visible immediately when the first worker completes.
     if (count > 1 && WaveLog.Groups[1].Task.IsCompleted == altered)
         throw new InvalidDataException("unexpected second group decision");
     if (altered && count > 1)
     {
-        if (!missing || listener.IsCompleted || Hooks.Tasks.Skip(1).Any(t => t.IsCompleted))
+        if (listener.IsCompleted || Hooks.Tasks.Skip(1).Any(t => t.IsCompleted))
             throw new InvalidDataException("missing stranded worker");
         foreach (var gate in WaveLog.Groups.Skip(1))
             gate.SetResult(false); // test cleanup only, after observation
@@ -41,5 +40,14 @@ foreach (bool graceful in new[] { false, true })
     if (Hooks.Attempts != 0 || Hooks.Tasks.Any(t => !t.IsCompletedSuccessfully) ||
         WaveLog.Groups.Any(g => !g.Task.IsCompletedSuccessfully))
         throw new InvalidDataException("unexpected accept or incomplete cleanup");
+    // A completed Task<bool> may still contain the wrong decision.
+    // Only the deliberate stopFirst control needs the false cleanup above.
+    for (int group = 0; group < WaveLog.Groups.Length; group++)
+        if (await WaveLog.Groups[group].Task != (group == 0 || !altered))
+        {
+            Console.Error.WriteLine($"wrong group decision at slots={count} group={group}");
+            return 2;
+        }
     Console.WriteLine($"slots={count} graceful={graceful} stranded={altered && count > 1}");
 }
+return 0;

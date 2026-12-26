@@ -12,10 +12,18 @@ from .variants import configure
 
 
 def stop(work):
-    for arm in ("wave", "wave-stopFirst"):
+    for arm in ("wave", "wave-stopFirst", "wave-falseLast"):
         binary = build(work / arm, "Wave", arm)
         print("Wave", arm, flush=True)
-        subprocess.run(["dotnet", binary, arm], check=True, timeout=180)
+        command = ["dotnet", binary, arm]
+        if arm != "wave-falseLast":
+            subprocess.run(command, check=True, timeout=180)
+            continue
+        result = subprocess.run(command, capture_output=True, text=True, timeout=180)
+        if (result.returncode != 2 or len(result.stdout.splitlines()) != 2
+                or result.stderr.strip() != "wrong group decision at slots=2 group=1"):
+            raise RuntimeError("expected refusal at the last group of two slots")
+        print("Caught", result.stderr.strip())
 
 
 def launch(work):

@@ -77,13 +77,16 @@ def configure(src, arm, measure):
 
 
 def observe_stop(src, arm):
-    if arm not in ("wave", "wave-stopFirst"):
+    if arm not in ("wave", "wave-stopFirst", "wave-falseLast"):
         raise ValueError("expected grouped launch")
     marker = "var ready = groups[0];"
     changes = [(marker, marker + " WaveLog.Groups = groups;")]
     if arm == "wave-stopFirst":
         lead = "if (System.Numerics.BitOperations.IsPow2(index + 1)"
         changes.append((lead, "if (accepting.IsCancellationRequested) return; " + lead))
+    elif arm == "wave-falseLast":
+        changes.append(("groups[group + 1].SetResult(true);",
+                        "groups[group + 1].SetResult(group + 2 < groups.Length);"))
     instrument(src / "Server.cs", changes)
     with (src / "Server.cs").open("a") as output:
         output.write("""

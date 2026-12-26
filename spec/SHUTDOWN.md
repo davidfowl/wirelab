@@ -62,6 +62,22 @@ a worker that happens to finish from a caller that waits for it.
 trace for any pool size. [TLC](../tests/server/shutdown/slot_start/Startup.tla)
 checks interleavings before publication for up to three slots.
 
+### What if permitting workers takes several steps?
+
+A worker responsible for waking the next group must finish that duty
+before it can leave on stop. [A two-slot model](../tests/server/shutdown/slot_start/front/model/)
+shows the first worker exiting on cancellation with the second still
+waiting for permission. The [compiled control](../tests/server/shutdown/slot_start/front/Wave.cs.in)
+checks that the second decision is present and has the right value when
+the first worker exits. Waiting only for zero accepts misses this error.
+
+The shipping C# launcher signals one shared decision. The [grouped
+experiment](../tests/server/shutdown/slot_start/front/) did not consistently
+reduce the first reply delay. The observer measures permission, handler
+entry, transport write and client read separately. The first handler may
+run while the launcher is still signalling, and the full response can reach
+the client before the server resumes from the write.
+
 ### What does joining a thread actually guarantee?
 
 During a native run we saw three workers launch before a fourth stack reservation failed. Two workers called `exit(0)`. Then the host entered `exit_group(1)` before we observed the third worker's exit. Explicit joins still allowed that ordering. Rattle's [join implementation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/lang/rust/thread.rt#L65-L78) waits for [thread-local cleanup](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/ending.rt#L24-L32). Its [scoped callback](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/scoped.rt#L275-L296) signals completion before returning to the runtime. In our model `Exit` ends the callback. Linux can still be retiring the task.

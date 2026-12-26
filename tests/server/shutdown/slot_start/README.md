@@ -283,6 +283,10 @@ gate because the old loop can give two generations access to the same
 backlog after a setup failure. The inline gate also protects the
 backlog, but permits a synchronous handler to run on the launch stack.
 
+[Follow the first reply through the write](front/) for the #234
+comparison of three private alternatives, the two CPU placements and a
+cancellation schedule that stranded a worker in an altered build.
+
 ## Run the slot startup checks from the repository root
 
 Use the pinned .NET and Lean tools, Java and the TLC jar checked by
