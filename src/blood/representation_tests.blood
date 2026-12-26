@@ -40,3 +40,89 @@ test "a reply field that the client acts on is stored once" {
     assert std.bytes.eq(msg.request.headers[1].name.view_of(), b"connection")
     assert std.bytes.eq(msg.request.headers[1].value.view_of(), b"close")
 }
+
+@derive(Copy)
+priv struct ProjectionTest {}
+
+impl ProjectedHandler for ProjectionTest {
+    fn handle(_app: ProjectionTest, req: ProjectedRequest, mut res: Response) {
+        if req.selected.len() == 2 && req.selected.value(0).len == 0 &&
+            std.bytes.eq(req.selected.value(1), b"two") &&
+            std.bytes.eq(req.authority, b"example.org") && req.trailers.len == 1 {
+            res.text = "ok"
+        }
+    }
+}
+
+test "message projection selects occurrences and keeps authority and trailers separate" {
+    assert project(ProjectionTest {}, .Some("")) is .None
+    assert project(ProjectionTest {}, .Some("not a token")) is .None
+    let picked = project(ProjectionTest {}, .Some("X-Trace"))
+    assert picked is .Some(_)
+    if picked is .Some(app) {
+        let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+        let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        assert start_line(policy, b"GET http://example.org/ HTTP/1.1", mut msg) == 0
+        assert parse_field(mut policy, b"Host: alternate", mut msg, false) == 0
+        assert parse_field(mut policy, b"x-TrAcE:", mut msg, false) == 0
+        assert parse_field(mut policy, b"X-Other: ignored", mut msg, false) == 0
+        assert parse_field(mut policy, b"X-Trace: two", mut msg, false) == 0
+        assert parse_field(mut policy, b"x-trace: tail", mut msg, true) == 0
+        msg.request.authority = std.mem.replace<std.bytes.Bytes>(mut msg.host, std.bytes.Bytes.new())
+        one_authority(mut msg.request)
+        let res = Response {}
+        Handler.handle(app, msg.request, mut res)
+        assert res.text == "ok"
+    }
+}
+
+test "message projection without headers still interprets framing" {
+    let .Some(app) = project(ProjectionTest {}, .None) else { assert false; return }
+    let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert parse_field(mut policy, b"Content-Length: 7", mut msg, false) == 0
+    assert msg.sized && msg.length == 7 && msg.request.headers.len() == 0
+    assert parse_field(mut policy, b"Content-Length: 8", mut msg, false) == 400
+    assert parse_field(mut policy, b"Host: example.org", mut msg, true) == 400
+}
+
+test "message text shares body validation and HEAD suppression" {
+    provide { std.sys.Host } {
+        let res = Response { text: "hello" }
+        let tx = std.bytes.Bytes.with_capacity(1024)
+        let tail = std.bytes.Bytes.new()
+        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Buffered
+        assert std.bytes.eq(tx.view_range(tx.len() - 5, tx.len()), b"hello")
+        let total = tx.len()
+        assert encode_response(mut tx, mut tail, res, true, false, false, false, "") is .Buffered
+        assert tx.len() + 5 == total
+        res.status = 204
+        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Invalid
+        res.status = 200
+        res.body.push_str("second")
+        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Invalid
+    }
+}
+
+test "message projection borrows an identical path and keeps absolute form authority" {
+    let .Some(app) = project(ProjectionTest {}, .Some("hOsT")) else { assert false; return }
+    let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+    let origin = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(policy, b"GET /route HTTP/1.1", mut origin) == 0
+    assert origin.request.path.len() == 0
+    assert std.bytes.eq(projected_path(origin.request), b"/route")
+    let query = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(policy, b"GET /route?a=b HTTP/1.1", mut query) == 0
+    assert std.bytes.eq(projected_path(query.request), b"/route")
+    let full = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(Buffered { protocol: "" }, b"GET /route HTTP/1.1", mut full) == 0
+    assert std.bytes.eq(full.request.path.view_of(), b"/route")
+    let absolute = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(policy, b"GET http://example.org?x HTTP/1.1", mut absolute) == 0
+    assert std.bytes.eq(projected_path(absolute.request), b"/")
+    assert parse_field(mut policy, b"Host: alternate", mut absolute, false) == 0
+    absolute.request.authority = std.mem.replace<std.bytes.Bytes>(mut absolute.host, std.bytes.Bytes.new())
+    one_authority(mut absolute.request)
+    let values = SelectedValues { fields: absolute.request.headers.view_of() }
+    assert values.len() == 1 && std.bytes.eq(values.value(0), b"example.org")
+}

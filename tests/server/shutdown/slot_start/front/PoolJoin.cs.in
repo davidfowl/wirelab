@@ -1,0 +1,23 @@
+// An incomplete pooled ValueTask has exactly one consumer. All slots are
+// already live, so awaiting in index order serializes observation only.
+internal static class PoolJoin
+{
+    internal static async Task Drain(ValueTask[] workers, int count, bool rollback)
+    {
+        Exception? failure = null;
+        for (int i = 0; i < count; i++)
+        {
+            try { await workers[i]; }
+            catch (Exception ex)
+            {
+                // As with WhenAll, a fault takes precedence over cancellation.
+                // Ties follow registration order, regardless of completion time.
+                if (failure is null || (failure is OperationCanceledException && ex is not OperationCanceledException))
+                    failure = ex;
+            }
+        }
+        // The launcher rethrows its original setup failure after rollback.
+        if (!rollback && failure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+}

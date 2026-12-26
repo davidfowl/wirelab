@@ -207,7 +207,6 @@
   "cases": [
    "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET http://contoso.com/\", \"contoso.com:4000\")",
    "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET http://contoso.com/\", \"not-contoso.com\")",
-   "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET https://contoso.com:443/\", \"contoso.com:5000\")",
    "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET http://contoso.com:80/\", \"contoso.com:5000\")"
   ]
  },
@@ -344,17 +343,32 @@
   ]
  },
  {
-  "sort": "gap",
-  "what": "A percent-encoded NUL (`%00`) in the path is accepted",
-  "why": "Open: [#229](https://github.com/davidfowl/wirelab/issues/229). [RFC 3986 \u00a77.3](https://www.rfc-editor.org/rfc/rfc3986#section-7.3) suggests refusing it.",
+  "sort": "rule",
+  "what": "An `https` target gets 421",
+  "why": "Our listener has no TLS, so it does not answer for an `https` origin. [The rule](../../spec/TARGETS.md#what-does-an-https-target-get) follows [RFC 9110 \u00a77.4](https://www.rfc-editor.org/rfc/rfc9110#section-7.4).",
   "cases": [
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%00%84 HTTP/1.1\\r\\n\") [adapted: head completed]",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%85%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%00%82%86 HTTP/1.1\\r\\n\") [adapted: head completed]",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%00%82 HTTP/1.1\\r\\n\") [adapted: head completed]",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%82%00 HTTP/1.1\\r\\n\") [adapted: head completed]"
+   "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET https://contoso.com:443/\", \"contoso.com:5000\")",
+   "HttpParserTests.ParsesRequestLine(\"GET https://host HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET https://host/ HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET https://host/abs/path HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET https://host/abs/path/ HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET https://host:22/abs/path HTTP/1.1\\r\\n\")",
+   "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"https://differenthost/abs/path\")",
+   "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"https://localhost/\")",
+   "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"https://localhost/abs/path\")",
+   "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"https://localhost:22/abs/path\")",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET https://localhost/\", \"localhost\")",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET https://localhost:443/\", \"localhost\")",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET https://localhost:443/\", \"localhost:443\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`%00` in a query gets 400",
+  "why": "[Refused anywhere in a target](../../spec/TARGETS.md). [RFC 3986 \u00a77.3](https://www.rfc-editor.org/rfc/rfc3986#section-7.3) warns about it.",
+  "cases": [
+   "HttpParserTests.ParsesRequestLine(\"GET /?%00 HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET /?arg=%00 HTTP/1.1\\r\\n\")"
   ]
  },
  {
@@ -371,15 +385,8 @@
  {
   "sort": "test",
   "what": "The test sends a request line, or the start of a chunk size, and no more. Kestrel answers at the first bad byte. Ours answer when the line or the head is complete",
-  "why": "Eight are request lines, and each has a copy with the head completed.",
+  "why": "These two stop before we have a whole line to judge.",
   "cases": [
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00 HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00%00 HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%00%84 HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%85%00 HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%00%82%86 HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%00%82 HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%82%00 HTTP/1.1\\r\\n\")",
    "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"HTTP/1.2\")",
    "ChunkedRequestTests.InvalidLengthResultsIn400 [adapted: Host]"
   ]
@@ -390,21 +397,6 @@
   "why": "We do not speak HTTP/2.",
   "cases": [
    "BadHttpRequestTests.BadRequestForHttp2"
-  ]
- },
- {
-  "sort": "servers",
-  "what": "Rattle sends nothing when a bad target or `Content-Length` arrives and the head never ends. C# and Blood refuse at once",
-  "why": "Open: [#230](https://github.com/davidfowl/wirelab/issues/230). We sent the ten distinct lines again with the head completed, and all three gave the same answer.",
-  "cases": [
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET ? HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET %2F HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"GET %00 HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM ? HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM %2F HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM %00 HTTP/1.1\\r\\n\")",
-   "BadHttpRequestTests.RejectsIncorrectMethods(\"GET *\")",
-   "BadHttpRequestTests.RejectsIncorrectMethods(\"GET www.host.com\")"
   ]
  }
 ]

@@ -3900,13 +3900,56 @@ The [per-slot startup experiment](../tests/server/shutdown/slot_start/front/SIGN
 
 A clean shutdown hid a wrong decision in an altered build. The last worker saw rejection while the others saw success followed by stop. Every worker exited. [TLC](../tests/server/shutdown/slot_start/front/model/Fanout.tla) caught this only after we required agreement. Independent review then removed the stop guard and the checks still passed. The model now checks each attempt after stop. The compiled regression counts calls even when the cancelled accept yields no socket. [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
 
-## 373 · Can a client say goodbye?
+## 373 · Did every busy client finish and every shared charge return?
+
+The [manual check](../tests/server/admission/qualification/README.md) keeps client
+pauses separate from worker decisions. Replaying whole requests still fails
+six C# and three Blood launches. Four have no worker trace to explain the loss.
+
+In a separate eight-byte experiment, two queued connections took over on
+different hosts. Stopping one listener and finishing the survivors returned
+all eight bytes on .NET 11, Blood and Rattle source compatibility. Lean
+matched seven balances. TLC showed how a signed sum can still balance
+when nine bytes are live. These checks leave [#4](https://github.com/davidfowl/wirelab/issues/4)
+open.
+
+## 374 · Which library did Lean check?
+
+Two [shutdown measurements](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md)
+had different .NET adapter hashes. In a [controlled rebuild](../evidence/dotnet_build)
+the checkout path alone changed all four DLLs and symbol files. Mapping
+the paths made all 21 outputs identical. A one-byte change to the greeting
+still changed the example. We cannot attribute the historical mismatch
+without its binaries.
+
+Both builds passed the public server suite. Checking the saved library then
+failed before Lean ran. The overlong-line filter had moved the request-line
+await. The extractor now checks the new exception regions and verifies that
+the filter excludes EOF. The same three Lean modules passed on the tested
+library. This links specific checks to the served bytes. [#11](https://github.com/davidfowl/wirelab/issues/11)
+still needs a complete candidate build and independent review.
+
+## 375 · Can a reusable worker be observed twice?
+
+The [pooled worker experiment](../tests/server/shutdown/slot_start/front/POOL.md)
+made the first handler clearly faster in only one of twelve full-queue
+comparisons. At one queued request and 128 slots it allocated 13–17 KiB
+more per cycle. Keep the current C# listener.
+
+[Lean](../tests/server/shutdown/slot_start/front/model/PoolJoin.lean)
+proved exactly one consumption per registered index in the model. Counting
+completed awaits in C# still misses a status check after a worker has been
+returned to the pool. Following independent review, the compiled test
+checks those accesses as well. It caught all three altered joins.
+[#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
+
+## 376 · Can a client say goodbye?
 
 Our clients own the `Connection` field, so a caller could not send `Connection: close` and the server waited for its idle limit ([#226](https://github.com/davidfowl/wirelab/issues/226)). Each request now has a close option. The library writes the field, reads the final response, ends the connection and refuses another send, even if the response says `keep-alive`.
 
 A pipeline takes the option on its last request only. The [test](../tests/library/client_close.py) uses a peer that never closes first, because a peer that closes would hide a client that does not. Fourteen altered builds fail it.
 
-## 374 · What if the wait before a retry fails?
+## 377 · What if the wait before a retry fails?
 
 A C# connection slot that cannot accept waits a moment and tries again. The wait is a timer from the host's clock, and nothing caught an error from it. The slot ended and the listener went on with one fewer ([#240](https://github.com/davidfowl/wirelab/issues/240)). The watch that frees idle connections had the same gap. We found the first by reading, and the second by looking for more of the same.
 

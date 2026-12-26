@@ -16,7 +16,7 @@ pub fn Response.early_hints(mut res: Response, link: str) {
 // The local profile permits only Link. Its semantics belong to the app.
 priv fn encode_hints(mut tx: std.bytes.Bytes, res: Response) -> bool {
     if res.status != 103 || res.stream is .Some(_) || res.handoff is .Some(_)
-        || res.body.len() != 0 || res.trailers.len() != 0
+        || res.body.len() != 0 || res.text.len != 0 || res.trailers.len() != 0
         || res.headers.len() == 0 || res.headers.len() > MAX_FIELDS { return false }
     tx.clear()
     tx.push_str("HTTP/1.1 103 Early Hints\r\n")
