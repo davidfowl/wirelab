@@ -29,6 +29,16 @@ a builder. The hybrid and runtime builds have the same instructions in
 all 11 methods we compared. So the gap between those two rows below is
 noise, and the rows are a control for each other.
 
+**It schedules some continuations differently.** This only shows when the
+caller has a `SynchronizationContext`. Take a gate completed with
+`RunContinuationsAsynchronously`. A method that awaits its `Task` property
+now reaches the context through the thread pool, one step later. A method
+that awaits a stored task is posted directly, as before. The
+[startup gate](../../../src/csharp/Server.cs) now awaits a stored task.
+Our seeded listener schedules found this. With the property they failed
+on the first seed. The pooling builders also posted each inner await to
+the context. Those posts are gone, in this build and in the unpooled one.
+
 ## The first run separated the two changes
 
 The [original experiment](https://github.com/davidfowl/wirelab/issues/283)
