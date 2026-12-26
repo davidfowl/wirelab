@@ -137,7 +137,7 @@ EDITS = {
     "answer 400 for too many field lines": {
         "csharp": (CS_SERVER, "if (count >= Limits.Fields) throw new Rejection(431);", "if (count >= Limits.Fields) throw new InvalidDataException();"),
         "blood": (BLOOD + "server.blood", "        if count == MAX_FIELDS { return 431 }\n", "        if count == MAX_FIELDS { return 400 }\n"),
-        "rattle": (RATTLE + "message.rs", "        if result.len() >= MAX_FIELDS {\n            *over = true;\n", "        if result.len() >= MAX_FIELDS {\n"),
+        "rattle": (RATTLE + "message.rs", "        if count >= MAX_FIELDS {\n            *over = true;\n", "        if count >= MAX_FIELDS {\n"),
     },
     "answer 400 for a field section past 64 KiB": {
         "csharp": (CS_SERVER, "if (budget < 0) throw new Rejection(431);", "if (budget < 0) throw new InvalidDataException();"),
@@ -218,8 +218,8 @@ EDITS = {
                   "        if trailer { budget = MAX_SECTION_BYTES }\n"
                   "        if buf.len()+2 > budget { return 431 }\n"),
         "rattle": (RATTLE + "message.rs",
-                   "fields(reader, SECTION, over)?",
-                   "fields(reader, usize::MAX, over)?"),
+                   "fields(reader, SECTION, over, None, false,",
+                   "fields(reader, usize::MAX, over, None, false,"),
     },
     "put no limit on the number of trailer lines": {
         "csharp": (CS + "Trailers.cs", "            if (pending.Count>=Http11.Limits.Fields) throw new Rejection(431);\n", ""),
@@ -228,8 +228,8 @@ EDITS = {
                   "    for line_number in 0..1000000 {\n"
                   "        let count = if trailer { 0 } else { line_number }\n"),
         "rattle": (RATTLE + "message.rs",
-                   "        if result.len() >= MAX_FIELDS {\n",
-                   "        if false && result.len() >= MAX_FIELDS {\n"),
+                   "        if count >= MAX_FIELDS {\n",
+                   "        if false && count >= MAX_FIELDS {\n"),
     },
     "skip a chunk extension without reading it": {
         "csharp": (CS_SERVER, "            if (servingRequest)\n",

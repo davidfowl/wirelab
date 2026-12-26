@@ -15,6 +15,7 @@ internal abstract class ServerApplication
 {
     public virtual string? TunnelAuthority => null;
     public virtual string? UpgradeProtocol => null;
+    public HeaderProjection? Projection { get; init; }
     public virtual bool CaptureHeaders => false;
     public virtual void ObserveHeader(string name, string value) { }
     public virtual BodyHandling Prepare(in RequestHead head) => BodyHandling.Buffer;

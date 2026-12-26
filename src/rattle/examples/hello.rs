@@ -1,6 +1,6 @@
-use http11::{Request, Response, Server, ServerOptions};
+use http11::{HeaderSelection, SelectedRequest, Response, Server, ServerOptions};
 
-fn handle(request: Request) -> Response {
+fn handle(request: SelectedRequest<'_>) -> Response {
     match (request.method.as_str(), request.path()) {
         ("GET" | "HEAD", "/") => Response::static_text(200, "Hello World!"),
         ("POST", "/echo") => {
@@ -24,5 +24,5 @@ fn main() -> std::io::Result<()> {
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected an address limit"))?;
     }
     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
-    server.serve(handle)
+    server.serve_selected(&HeaderSelection::none(), handle)
 }

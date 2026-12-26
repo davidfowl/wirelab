@@ -25,7 +25,7 @@ def callers(session):
     first, retry, field = sites(READ)
     initial, replacement, header = sites(f'{AWAITER}::{MEMORY} GetResult()')
     parse, = sites(f'Wire::System.ValueTuple`3[System.String,System.String,System.Int32] ParseRequestLine({SPAN})')
-    decode, = sites(f'Wire::System.ValueTuple`2[System.String,System.String] Field({SPAN})')
+    decode, = sites(f'Wire::System.ValueTuple`2[System.String,System.String] Field(Http11.HeaderProjection, Boolean ByRef, {SPAN})')
     if not (outer['TryOffset'] <= first - 2 < initial < retry < replacement
             < parse < field < header < decode < outer['FilterOffset']):
         raise ValueError('unexpected request head call order')
@@ -103,7 +103,25 @@ def admission(session):
     return list(bytes.fromhex(session['bytes'])[entry:store['end']])
 
 
+def projection_names(source):
+    """Keep every request protocol switch arm independent of app selection.
+
+    This source guard complements the compiled call checks. Fail closed if
+    either spelling changes so a new arm cannot silently become optional.
+    """
+    classifier = source.split('static string? ProtocolName(', 1)[1].split('};', 1)[0]
+    entries = re.findall(r'(\d+) when Ascii\.EqualsIgnoreCase\(name, "([^"]+)"u8\) => "([^"]+)"', classifier)
+    switch = source.split('switch (name)', 1)[1].split('var headers = capture', 1)[0]
+    arms = re.findall(r'case "([^"]+)":', switch)
+    if (not entries or classifier.count('=>') != len(entries) + 2
+            or switch.count('case ') != len(arms)
+            or sorted(arms) != sorted(name for _, name, _ in entries)
+            or any(int(width) != len(name) or name != key for width, name, key in entries)):
+        raise ValueError('Header projection and protocol dispatch disagree')
+
+
 def extract(inspect,dll,target):
+    projection_names((Path(__file__).resolve().parents[1] / 'src/csharp/Server.cs').read_text())
     def read(*args):
         return json.loads(subprocess.check_output(['dotnet',str(inspect),*args,str(dll)]))
     session=read()
