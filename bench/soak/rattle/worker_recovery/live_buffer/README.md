@@ -51,10 +51,9 @@ In the first series, start 2 ended its first quiet period at 10,356 KiB
 and its third at 17,668 KiB. Start 1 rose from 43,156 to 50,712 KiB.
 Similar absolute growth costs a much larger percentage from the lower
 starting point. Keep both the relative limit and the absolute peak plan.
-A useful next comparison would hold this last-byte schedule fixed and
-change how the collector grows the vector. Smaller temporary allocations
-made before reaching final capacity could contribute to the remaining
-growth. The present probe cannot measure their lifetimes.
+The [paired follow-up](first_slice/) changes only how the collector
+grows a fixed-length vector. It tests the contribution of intermediate
+allocations without identifying individual pages.
 
 | Start | Release | Final quiet KiB | Growth % | Peak KiB | Active server CPU µs per success | Longest GET dispatch ms | Worst GET p99 ms |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |

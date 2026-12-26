@@ -42,3 +42,10 @@ class Paired(unittest.TestCase):
             self.assertEqual(compare.capture(Path(work) / "trial", compare.POLICIES, BUILDS), 1)
         self.assertEqual(calls, [(name, i) for i in range(6)
                                  for name in (("reserve", "grow") if i % 2 else ("grow", "reserve"))])
+
+    def test_both_archives(self):
+        for folder in ("records", "review"):
+            results = compare.compare(HERE / folder, BUILDS)
+            for rows in results.values():
+                self.assertEqual(sum(r["served"] for r in rows), 1944)
+                self.assertTrue(any(r["misses"] for r in rows))

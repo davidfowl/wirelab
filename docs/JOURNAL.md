@@ -4644,3 +4644,15 @@ During the pause the median drop was 1,666 KiB in the first series and
 
 Replay used to accept a first connection timestamp of 1 ns. It now checks
 that setup, traffic and turnover fit inside the sampling interval.
+
+## 421 · Reserving once lowered peak memory in both build orders
+
+[First-byte reservation](../bench/soak/rattle/worker_recovery/live_buffer/first_slice/)
+lowered peak RSS in all 12 pairs of fixed-length Rattle uploads. With
+the buffers still live, one worker released no measurable memory in
+36 calls on the new build. With incremental growth, RSS fell in 32.
+
+After recovery and cleanup the new build ended at 4,868 KiB in all
+four starts. That was still 13.5–14.9% above the first quiet reading.
+CPU improved in five pairs at first and two on repeat. Keep the
+ordinary collector and both memory limits.
