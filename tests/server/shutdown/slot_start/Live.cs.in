@@ -1,0 +1,96 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Http11;
+
+static class Live
+{
+    const int Slots = 3;
+
+    static async Task Main()
+    {
+        foreach (bool graceful in new[] { false, true })
+        foreach (string kind in new[] { "invoke", "setup" })
+        for (int index = 0; index < Slots; index++)
+            await Check(graceful, kind, index).WaitAsync(TimeSpan.FromSeconds(15));
+        Console.WriteLine("12 loopback startup failures and 12 replacement generations passed");
+    }
+
+    static async Task Check(bool graceful, string kind, int index)
+    {
+        string label = $"graceful={graceful} kind={kind} index={index}";
+        void Require(bool ok, string detail)
+        {
+            if (!ok) throw new InvalidDataException($"{label}: {detail}");
+        }
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen(4);
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        await client.ConnectAsync((IPEndPoint)listener.LocalEndPoint!, limit.Token);
+        using var stream = client.GetStream();
+        await stream.WriteAsync("GET /queued HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"u8.ToArray(), limit.Token);
+        client.Client.Shutdown(SocketShutdown.Send);
+        Require(listener.Poll(0, SelectMode.SelectRead), "no queued connection");
+
+        var options = new ServerOptions { MaxConnections = Slots };
+        int prior = 0, fresh = 0;
+        Task Start(RequestHandler handle, CancellationToken stop) => graceful
+            ? HttpServer.ListenGracefullyAsync(listener, options, handle, stop)
+            : HttpServer.ListenAsync(listener, options, handle, stop);
+
+        Hooks.Reset(kind, index);
+        var failed = Start((_, _) =>
+        {
+            Interlocked.Increment(ref prior);
+            return new(new HttpResponse(500));
+        }, limit.Token);
+        try
+        {
+            await failed.WaitAsync(limit.Token);
+            throw new InvalidDataException($"{label}: startup unexpectedly succeeded");
+        }
+        catch (Exception error) when (ReferenceEquals(error, Hooks.Failure)) { }
+
+        int created = Hooks.Tasks.Count;
+        Require(created == index + (kind == "setup" ? 1 : 0), $"unexpected task count {created}");
+        Require(Hooks.Tasks.All(t => t.IsCompleted), "unjoined slot");
+        Require(Hooks.Attempts == 0 && Volatile.Read(ref prior) == 0, "failed generation attempted service");
+        Require(listener.Poll(0, SelectMode.SelectRead), "lost backlog");
+
+        // Keep the first token live. Cancelling it here could mask an orphaned accept.
+        Hooks.Reset("none", -1);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        var serving = Start((request, _) =>
+        {
+            Interlocked.Increment(ref fresh);
+            Require(request.Method == "GET" && request.Target == "/queued", "wrong request");
+            return new(new HttpResponse(200, "fresh"u8.ToArray()));
+        }, stopping.Token);
+
+        using var reply = new MemoryStream();
+        await stream.CopyToAsync(reply, limit.Token);
+        string wire = Encoding.ASCII.GetString(reply.ToArray());
+        const string prefix = "HTTP/1.1 200 OK\r\nDate: ";
+        const string suffix = "\r\nConnection: close\r\nContent-Length: 5\r\n\r\nfresh";
+        Require(wire.Length == prefix.Length + 29 + suffix.Length &&
+            wire.StartsWith(prefix, StringComparison.Ordinal) &&
+            wire.EndsWith(suffix, StringComparison.Ordinal), "expected one replacement response");
+
+        stopping.Cancel();
+        if (graceful)
+            Require(await ((Task<ShutdownResult>)serving).WaitAsync(limit.Token) == ShutdownResult.Drained,
+                "replacement failed to drain");
+        else
+        {
+            try { await serving.WaitAsync(limit.Token); }
+            catch (OperationCanceledException) when (serving.IsCanceled && !limit.IsCancellationRequested) { }
+            Require(serving.IsCanceled, "replacement did not observe stop");
+        }
+        Require(Hooks.Tasks.Count == Slots && Hooks.Tasks.All(t => t.IsCompleted), "unjoined replacement");
+        Require(prior == 0 && fresh == 1, "wrong handler counts");
+        Console.WriteLine($"{label} joined={created} attempts=0 handlers={prior} replacementHandlers={fresh}");
+    }
+}

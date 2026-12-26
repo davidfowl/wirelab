@@ -1,0 +1,138 @@
+# Who owns a queued GET when a slot fails to start?
+
+[Issue #231](https://github.com/davidfowl/wirelab/issues/231) checks
+the C# part of [the startup rule](../../../../spec/SHUTDOWN.md#when-is-a-listener-ready).
+A TCP handshake can complete before all workers exist. A host that lends
+its socket needs to know whether the failed generation can still accept
+connections when a replacement starts.
+
+**A synchronous launch exception and a faulted task behave differently.**
+In disposable .NET 11 builds the current loop returned the exception
+before earlier accepts ended in one case. In the other it waited for the
+rest of the pool. Both experimental gates prevented admission during
+setup. Neither change ships here. The timing tradeoff remains open.
+
+## Two failure points
+
+[Start](Start.cs.in) starts a real loopback listener with three slots
+and no arrivals. A separate token replaces the accept token solely to
+release outstanding test accepts after the observation. The test does
+not wait for a timeout to infer that tasks are pending. It checks the
+listener task, slot tasks and count of calls into AcceptAsync.
+
+| Injected exception | Current launch loop | Both gated variants |
+|---|---|---|
+| Before slot invocation at zero-based index i | Original error returned with i earlier accepts pending | i earlier tasks settled, original error returned |
+| Inside the async method just before idle registration | Faulted task returned, remaining slots launched, aggregate pending with two accepts | Failed task observed immediately, earlier tasks settled, original error returned |
+
+Each row ran at indices 0, 1 and 2, with ordinary and graceful entry
+points. Across three builds this gives 36 checks. The test always
+releases any remaining workers and observes the original error.
+The stock outcomes are expected controls and fail the proposed
+all-or-nothing ownership rule.
+
+[Live](Live.cs.in) tests both gates with the original stop tokens. It
+queues a complete GET before startup on a borrowed socket. In each of
+24 failures the caller observed the injected exception object, all
+created tasks had completed and no accept or handler ran. With the
+first token still live, a replacement on the same socket served the
+queued request exactly once, sent a complete reply and stopped. A
+settled task at observation time alone cannot establish that the caller
+awaited it. The [instrumentation](Hooks.cs.in) injects exceptions at
+specific statements. It does not force actual OS or CLR resource failure.
+
+## Implementation and model
+
+The [variant](variant.py) uses one shared TaskCompletionSource per
+listener launch. Each slot registers its idle state and awaits the
+decision once, outside the connection loop. Successful setup cannot
+complete that task. The caller observes any already completed fault
+before launching the next slot. It constructs the aggregate wait
+before publishing true. On failure it publishes false, awaits the
+earlier slots and rethrows. Inline permits synchronous continuations.
+Async requests RunContinuationsAsynchronously. The library has no new
+per-request check in either experiment.
+
+[Lean](Gate.lean) checks arbitrary successful prefixes followed by each
+failure and an arbitrary remaining plan. No accept appears in that
+failure trace. The earlier slots are joined in order before the original
+error escapes. The ungated traces distinguish the two exception paths.
+
+[TLC](Startup.tla) explores competing slot exits, joins and inheritance
+of one queued GET. Pool sizes 1, 2 and 3 produced 12, 25 and 50 distinct
+states respectively (15, 30 and 65 generated). No invariant violation,
+deadlock or progress failure occurred. Weak fairness on Next excludes
+permanent stuttering in the finite startup protocol. After service the
+model permits stuttering. The premature accept control violates Committed
+after Launch then Accept. Skipping joins violates Drained after Launch,
+Fail, Publish and Rethrow. [The runner](model.py) checks both traces.
+
+These models assume functioning task and gate primitives, eventual
+resumption, no error while releasing the gate, and earlier slots that
+return normally on false. They do not verify the compiler, scheduling
+under resource exhaustion, actual socket teardown, an application that
+blocks synchronously or cancellation racing startup. Blood task creation
+and native Rattle worker startup require separate evidence.
+
+## Build boundary
+
+Each probe is a separate console project that references the temporary
+[Http11 project](../../../../src/csharp/Http11/Http11.csproj). The runner
+copies only its explicitly listed C# sources. The CLI and fixture routes
+are absent. Only fault builds reference a separate Hooks assembly.
+The [cost probe](Cost.cs.in) runs without these hooks. The repository's
+[binary and routing check](../../../library/separation.py) separately
+compares the standalone fixture and ordinary consumer.
+
+## Startup cost on 5a8eb65
+
+Each capture runs stock, inline and async, then reverses that order.
+Each process tests 3 and 128 slots with zero, one and a full queue of
+GETs, with 5 warmups and 25 measured cycles per group. The table gives
+the range across the two process medians in each capture, in microseconds
+at 128 slots. The last two columns give the range of process averages
+per full cycle across both captures.
+
+| Launch | One GET | One GET repeat | Full | Full repeat | CPU ms | Managed MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Stock | 84–100 | 89–91 | 241–838 | 174–182 | 36.8–99.0 | 3.07–3.08 |
+| Inline | 190–216 | 233–247 | 273–346 | 376–441 | 30.0–38.9 | 3.07–3.08 |
+| Async | 180–207 | 271–286 | 1129–1217 | 292–449 | 34.0–95.1 | 3.07–3.09 |
+
+Latency runs from calling ListenGracefullyAsync until the first queued
+client reads its full reply. That read is armed before startup. Another
+client may finish first. The probe checks the reply after timestamping.
+The last handler in the full group witnesses all slots having accepted
+because clients stay connected until every reply arrives. A handler can
+run before the listener call returns, so return time cannot measure
+readiness. Join time includes client half-close and graceful stop.
+
+The single-client delay repeated. Full-queue results varied substantially
+on a shared build host. CPU and allocations include loopback clients,
+setup and teardown. In empty runs a stop can precede gated accepts,
+so lower allocations there can reflect less work. These results do
+not establish steady-state throughput or a preferred implementation.
+The first capture staged the source directory and built only the
+library project and probe. The repeat staged only library inputs and
+the probe. Both use the same library source list.
+
+## Run the slot startup checks from the repository root
+
+Use the pinned .NET and Lean tools, Java and the TLC jar checked by
+[model.py](model.py). Set TLC_JAR if necessary. Allow local sockets.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=2
+d=tests/server/shutdown/slot_start
+m=tests.server.shutdown.slot_start
+lean -DwarningAsError=true "$d/Gate.lean"
+python -B -m "$m.model"
+python -B -m "$m.run" Start
+python -B -m "$m.run" Live
+python -B -m "$m.report"
+python -B -m "$m.report" "$d/repeat.jsonl"
+out=$(mktemp -d)
+python -B -m "$m.run" Cost >"$out/cost.jsonl"
+python -B -m "$m.report" "$out/cost.jsonl"
+```

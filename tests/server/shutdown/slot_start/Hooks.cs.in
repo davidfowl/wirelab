@@ -1,0 +1,24 @@
+// Separate observer assembly referenced only by fault-injection builds.
+public static class Hooks
+{
+    public static readonly List<Task> Tasks = [];
+    public static int Attempts;
+    public static CancellationToken Cleanup;
+    public static Exception Failure { get; private set; } = new InvalidOperationException();
+    static string kind = "none";
+    static int index;
+
+    public static void Reset(string point, int slot)
+    {
+        Tasks.Clear();
+        Attempts = 0;
+        Failure = new InvalidOperationException($"injected {point} {slot}");
+        kind = point;
+        index = slot;
+    }
+
+    public static void Fail(string point, int slot)
+    {
+        if (point == kind && slot == index) throw Failure;
+    }
+}
