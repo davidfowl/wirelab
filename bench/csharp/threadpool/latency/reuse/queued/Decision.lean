@@ -58,8 +58,43 @@ theorem expired (e : Events) (elapsed base earned : Nat) (h : base + earned ≤ 
 
 -- A host abort can still occur between the token sample and app entry.
 example : ∃ (e : Events) (entry : Nat),
-    e.admission < e.drain ∧ e.drain < e.tokenCheck ∧
-    allows e .unarmed = true ∧ e.tokenCheck < e.abort ∧ e.abort < entry := by
-  exact ⟨⟨1, 2, 3, 4, 6, 6⟩, 5, by decide⟩
+    e.admission < e.tokenCheck ∧ entry < e.drain ∧
+    allows e (.timed 0 80000000 10000000) = true ∧ e.tokenCheck < e.abort ∧ e.abort < entry := by
+  exact ⟨⟨1, 6, 3, 4, 6, 6⟩, 5, by decide⟩
 
 end QueuedDispatch
+
+open QueuedDispatch
+
+-- Bind the permission theorem to observed callback counts. Event 1 admits
+-- the request, 2 starts drain if requested, 3 is the worker's token sample
+-- and 4 is the late-abort hook. No timer callback runs in an elapsed case.
+def observation (action : String) (length ticks : Nat) : Option Bool := do
+  let openHost : Events := ⟨1, 6, 3, 6, 6, 6⟩
+  let events ← match action with
+    | "abort" => some {openHost with abort := 2}
+    | "drain" => some {openHost with drain := 2}
+    | "expire" => some {openHost with drain := 2, graceExpired := 3}
+    | "late" => some {openHost with abort := 4}
+    | "elapsed" => some openHost
+    | _ => none
+  let clock := if length = 0 then BodyClock.unarmed
+    else BodyClock.timed ticks 80000000 (length / 65536 * 10000000)
+  return allows events clock
+
+-- The Python replay checks the full schedule, controls, credit, wire and
+-- outcome. Feed only rows with both guards to the unmodified Lean rule.
+def main (args : List String) : IO Unit := do
+  let [path] := args | throw (IO.userError "expected queue.csv")
+  let mut count := 0
+  for row in (← IO.FS.lines path) do
+    if !row.startsWith "guarded," then continue
+    let [_, action, size, ticks, _, _, _, calls, _, _, _, _] := row.splitOn ","
+      | throw (IO.userError "bad row")
+    let some allowed := do observation action (← size.toNat?) (← ticks.toNat?)
+      | throw (IO.userError "invalid schedule")
+    if calls != (if allowed then "1" else "0") then
+      throw (IO.userError s!"handler entry disagrees with model for {action}, {size} bytes at {ticks} ticks")
+    count := count + 1
+  if count != 10 then throw (IO.userError "expected ten guarded observations")
+  IO.println "Lean matched all ten guarded callback counts."

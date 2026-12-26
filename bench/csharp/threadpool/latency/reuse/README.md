@@ -60,6 +60,11 @@ What if the write throws? The [exception and shutdown checks](exits/)
 found that a disconnect could put the producer’s catch block back on
 the inline loop. The successful-return check never ran on that path.
 
+The [queued dispatch test](queued/) paused a real worker before the
+handler. A removed cancellation check changed whether the application
+ran, even with the same EOF and final metric. The build guarding both
+writer exits showed no consistent p99 gain on prompt streaming replies.
+
 ## What does reuse cost?
 
 The early yield uses Task.Yield. The alternative puts one private

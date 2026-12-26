@@ -3,6 +3,7 @@ guarded,abort,65536,0,0,0,65536,0,0,Cancelled,Aborted,empty
 guarded,expire,65536,0,0,0,65536,0,0,Cancelled,TimedOut,empty
 guarded,drain,65536,0,0,0,65536,1,0,Completed,Drained,ok
 guarded,late,65536,0,0,0,65536,1,1,Cancelled,Aborted,empty
+guarded,elapsed,0,80000000,65536,65536,65536,1,0,Completed,Drained,ok
 guarded,elapsed,65535,80000000,1,1,65536,0,0,BodyTimeout,Drained,empty
 guarded,elapsed,65536,80000000,0,0,65536,1,0,Completed,Drained,ok
 guarded,elapsed,65536,89999999,0,0,65536,1,0,Completed,Drained,ok
@@ -12,6 +13,7 @@ no-token,abort,65536,0,0,0,65536,1,1,Cancelled,Aborted,empty
 no-token,expire,65536,0,0,0,65536,1,1,Cancelled,TimedOut,empty
 no-token,drain,65536,0,0,0,65536,1,0,Completed,Drained,ok
 no-token,late,65536,0,0,0,65536,1,1,Cancelled,Aborted,empty
+no-token,elapsed,0,80000000,65536,65536,65536,1,0,Completed,Drained,ok
 no-token,elapsed,65535,80000000,1,1,65536,0,0,BodyTimeout,Drained,empty
 no-token,elapsed,65536,80000000,0,0,65536,1,0,Completed,Drained,ok
 no-token,elapsed,65536,89999999,0,0,65536,1,0,Completed,Drained,ok
@@ -21,6 +23,7 @@ no-clock,abort,65536,0,0,0,65536,0,0,Cancelled,Aborted,empty
 no-clock,expire,65536,0,0,0,65536,0,0,Cancelled,TimedOut,empty
 no-clock,drain,65536,0,0,0,65536,1,0,Completed,Drained,ok
 no-clock,late,65536,0,0,0,65536,1,1,Cancelled,Aborted,empty
+no-clock,elapsed,0,80000000,65536,65536,65536,1,0,Completed,Drained,ok
 no-clock,elapsed,65535,80000000,1,1,65536,1,0,Completed,Drained,ok
 no-clock,elapsed,65536,80000000,0,0,65536,1,0,Completed,Drained,ok
 no-clock,elapsed,65536,89999999,0,0,65536,1,0,Completed,Drained,ok

@@ -18,7 +18,7 @@ def cases():
     for version in VERSIONS:
         for action in ("abort", "expire", "drain", "late"):
             yield version, action, CAPACITY, 0
-        for size, ticks in ((65535, 8 * SECOND), (65536, 8 * SECOND),
+        for size, ticks in ((0, 8 * SECOND), (65535, 8 * SECOND), (65536, 8 * SECOND),
                             (65536, 9 * SECOND - 1), (65536, 9 * SECOND), (65536, 9 * SECOND + 1)):
             yield version, "elapsed", size, ticks
 
@@ -31,7 +31,7 @@ def expected(version, action, size, ticks):
         result = "TimedOut" if action == "expire" else "Aborted"
         return *credit, calls, calls, "Cancelled", result, "empty"
     limit = (8 + size // 65536) * SECOND
-    if action == "elapsed" and ticks >= limit and version != "no-clock":
+    if action == "elapsed" and size > 0 and ticks >= limit and version != "no-clock":
         return *credit, 0, 0, "BodyTimeout", "Drained", "empty"
     return *credit, 1, 0, "Completed", "Drained", "ok"
 
