@@ -28,7 +28,7 @@ PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
 def project(root, name, reference=""):
     folder = root / name
     folder.mkdir()
-    templates = HERE / "front" if name in ("Front", "Wave") else HERE
+    templates = HERE / "front" if name in ("Front", "Wave", "Listener", "Fanout") else HERE
     shutil.copy(templates / (name + ".cs.in"), folder / (name + ".cs"))
     file = folder / (name + ".csproj")
     file.write_text(PROJECT.format(output="Exe" if reference else "Library", reference=reference))
@@ -51,9 +51,10 @@ def build(root, name, arm):
             if file.parent != Path("..") or file.suffix != ".cs" or file.name.startswith("Fixture"):
                 raise ValueError("unexpected library source")
             shutil.copy(libdir / file, src)
-    injected = name not in ("Cost", "Front")
+    measure_front = name in ("Front", "Listener")
+    injected = name != "Cost" and not measure_front
     candidate = arm.partition("-")[0]
-    gate = "async" if candidate in ("split", "lift", "wave") else candidate
+    gate = "async" if candidate in ("split", "lift", "wave", "signal") else candidate
     variant.apply(src / "Server.cs", gate, injected)
     if name == "Join":
         # Hold one slot after a failed launch. Replay TLC's skip control
@@ -70,9 +71,9 @@ def build(root, name, arm):
         # Failure probe only. The token remains live until the snapshot.
         marker = "var idle = new IdleSlots("
         instrument(src / "Server.cs", [(marker, "accepting = Hooks.Cleanup; " + marker)])
-    if candidate != gate or name == "Front":
+    if candidate != gate or measure_front:
         from .front.variants import configure
-        configure(src, candidate, name == "Front")
+        configure(src, candidate, measure_front)
     if name == "Wave":
         from .front.variants import observe_stop
         observe_stop(src, arm)
@@ -82,6 +83,13 @@ def build(root, name, arm):
             ("</Project>", '<ItemGroup><ProjectReference Include="../../../Hooks/Hooks.csproj" /></ItemGroup></Project>')
         ])
     app = project(root, name, '<ItemGroup><ProjectReference Include="../src/csharp/Http11/Http11.csproj" /></ItemGroup>')
+    if name == "Fanout":
+        from .front.variants import observe_signal
+        observe_signal(src, candidate)
+        shutil.copy(ROOT / "tests/library/csharp/ScheduleContext.cs", app.parent)
+    if name == "Listener" and arm.endswith("-phases"):
+        from .front.variants import phases
+        phases(src, app.with_suffix(".cs"))
     result = subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q", app],
                             cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
     if result.returncode:

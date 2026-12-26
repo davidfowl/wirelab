@@ -3882,7 +3882,25 @@ Send `GET ? HTTP/1.1` and nothing more. C# and Blood answered 400 at once. Rattl
 
 The same test found that Rattle put its faults in a different order. A body over the limit with an unknown expectation got 413 from Rattle and 417 from the others. The order is now the same and written down. All three also refuse [an encoded NUL](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) in a target.
 
-## 370 · What if the wait before a retry fails?
+## 370 · Did the first socket take longer to accept?
+
+[Separating the client and listener](../tests/server/shutdown/slot_start/front/PLACEMENT.md) made a startup tradeoff measurable. With 128 GETs queued, the shipping C# gate reached the front handler later than the previous loop in 12 of 12 groups and the last handler earlier in 11. Comparing two runs of the identical shipping binary put eight of the twelve client observations inside the range we considered inconclusive.
+
+A second repeat followed the worker that served the first queued request. It reached AcceptAsync later in every full-queue group. The accept duration itself was longer in only two. Optimize registration and dispatch while preserving ownership of the borrowed backlog. [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
+
+## 371 · Which checks actually ran?
+
+The [readiness dashboard](https://github.com/davidfowl/wirelab/tree/soak-history#fast-checks) now distinguishes the latest fast attempt from the last result for each step. In the [retry control](../bench/soak/dashboard/test_fast.py), the second workflow passed but skipped Lean. Its earlier failure remained visible with the original revision. A missing or renamed step supplies no evidence.
+
+[#241](https://github.com/davidfowl/wirelab/issues/241) replays job metadata without rerunning builds. The first two jobs took 86 and 83 seconds including setup. Rattle still uses rustc for these checks. The Lean and TLC results apply to shared admission models. The release decision stays open.
+
+## 372 · What did the worker hear before stop?
+
+The [per-slot startup experiment](../tests/server/shutdown/slot_start/front/SIGNAL.md) failed its performance test. In twelve full-queue groups it never clearly improved front handler entry and delayed the last handler in six. The C# listener keeps the shared decision.
+
+A clean shutdown hid a wrong decision in an altered build. The last worker saw rejection while the others saw success followed by stop. Every worker exited. [TLC](../tests/server/shutdown/slot_start/front/model/Fanout.tla) caught this only after we required agreement. Independent review then removed the stop guard and the checks still passed. The model now checks each attempt after stop. The compiled regression counts calls even when the cancelled accept yields no socket. [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
+
+## 373 · What if the wait before a retry fails?
 
 A C# connection slot that cannot accept waits a moment and tries again. The wait is a timer from the host's clock, and nothing caught an error from it. The slot ended and the listener went on with one fewer ([#240](https://github.com/davidfowl/wirelab/issues/240)). The watch that frees idle connections had the same gap. We found the first by reading, and the second by looking for more of the same.
 

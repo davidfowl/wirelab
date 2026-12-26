@@ -64,7 +64,7 @@ def extract(dll, pull):
     method = list(raw[call + 1:call + 5])
 
     # Follow the normal return only. Pump leaves the protected EOF region.
-    result = "::Int32 GetResult()" if pull else "::Trailer[] GetResult()"
+    result = "::Int32 GetResult()" if pull else "::Http11.HttpField[] GetResult()"
     [end] = [r["end"] for pc, r in rows.items() if pc > start and (r["symbol"] or "").endswith(result)]
     if rows[end]["name"] != ("stloc.3" if pull else "stloc.s"):
         raise ValueError("Expected a saved read result")
