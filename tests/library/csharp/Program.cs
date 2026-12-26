@@ -102,6 +102,12 @@ if (args is ["body-budget"])
     return;
 }
 
+if (args is ["--body-budget", var capacity, .. var ports])
+{
+    await BodyBudgetProbe.Run(long.Parse(capacity), Array.ConvertAll(ports, int.Parse));
+    return;
+}
+
 if (args is ["producer-close"])
 {
     await ProducerCloseChecks.Check();

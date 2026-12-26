@@ -3,8 +3,8 @@
 The probe takes a capacity and six ports. The first four share the budget: a
 listener that can stop, a listener, and two hosts that accept for themselves.
 The last two are listeners with four bytes of their own. The largest request
-is three bytes, so a chunked upload reserves three. Native Rattle chooses
-streaming before reading the request and uses one additional shared port."""
+is three bytes, so a chunked upload reserves three. .NET and native Rattle
+choose streaming for a whole listener and use one additional shared port."""
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import queue
@@ -15,6 +15,7 @@ import threading
 import time
 
 ADAPTERS = {
+    ".NET 11": ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--body-budget"],
     "Blood": ["tests/library/blood/checks", "--body-budget"],
     "Native Rattle": ["src/rattle/bazel-bin/handler_checks", "--body-budget"],
 }
@@ -244,5 +245,5 @@ def check(command, *, separate_stream=False):
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ADAPTERS:
-        check(ADAPTERS[name], separate_stream=name == "Native Rattle")
+        check(ADAPTERS[name], separate_stream=name in (".NET 11", "Native Rattle"))
         print(f"{name}: 9 shared body budget checks passed")
