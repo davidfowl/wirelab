@@ -1,0 +1,117 @@
+"""Separate worker clock bounds, scheduler charges and client observations."""
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+import subprocess
+
+from .. import replay as parent
+from ....replay import classify
+from ..replay import ordered, require
+from .capture import DELAYS, FIELDS, POINTS
+
+HERE = Path(__file__).parent
+
+
+def interval(first, last, start, end, reset, cases):
+    duration = end - start
+    if first["worker"] != last["worker"]:
+        require(not reset, "thread changed inside reset")
+        return dict(wall=duration, cpu=None)
+    delta, charged, wait = (last[k] - first[k] for k in ("cpu", "charged", "wait"))
+    require(0 <= delta <= last["end"] - first["begin"], "impossible CPU interval")
+    if reset:
+        # Samples surround the reset. Some of their CPU can be outside it.
+        pad = start - first["begin"] + last["end"] - end
+        bounds = max(0, delta - pad), min(duration, delta)
+    else:
+        # Samples are inside the check-to-reset gap. Some CPU can be missed.
+        pad = first["end"] - start + end - last["begin"]
+        bounds = delta, min(duration, delta + pad)
+    cases.append(((int(not reset), duration, pad, delta), bounds))
+    return dict(wall=duration, cpu=bounds, charged=charged, wait=wait)
+
+
+def check(row, cases):
+    visits = defaultdict(list)
+    require(row["runtime"].keys() == {"2", "3"}, "wrong writers")
+    results = {}
+    for key in ("2", "3"):
+        trace = row["runtime"][key]
+        d = row["decision" if key == "2" else "third"]
+        t = row["completion"][key]
+        require(trace.keys() == set(POINTS), "missing sample")
+        for name in POINTS:
+            s = trace[name]
+            require(s.keys() == set(FIELDS) and all(type(v) is int and v >= 0 for v in s.values()),
+                    "invalid clock fields")
+            if not (d["checked"] if name == "check" else d["passed"]):
+                require(not any(s.values()), "sample on skipped path")
+                continue
+            require(s["worker"] > 0, "missing thread token")
+            ordered(s["begin"], s["end"])
+            visits[s["worker"]].append(s)
+        a, b, c = (trace[name] for name in POINTS)
+        if d["checked"]:
+            ordered(d["checked"], a["begin"], a["end"], t["clearing"])
+        if not d["passed"]:
+            continue
+        start, end = t["resetStart"], t["resetEnd"]
+        ordered(a["end"], b["begin"], b["end"], start, end, c["begin"], c["end"], t["clearing"])
+        results[key] = (interval(a, b, d["checked"], start, False, cases),
+                        interval(b, c, start, end, True, cases))
+    for samples in visits.values():
+        samples.sort(key=lambda s: s["begin"])
+        for a, b in zip(samples, samples[1:]):
+            ordered(a["end"], b["begin"])
+            require(all(a[k] <= b[k] for k in ("cpu", "charged", "wait", "slices")),
+                    "thread counter reversed")
+            require(b["cpu"] - a["cpu"] <= b["end"] - a["begin"], "impossible thread CPU")
+    return results
+
+
+def replay(data, controls=False):
+    if controls:
+        rows = data
+        require([r["delay"] for r in rows] == ["none"] * 5 + list(DELAYS), "control order")
+        parent.replay(rows[:5], forced=True)
+        for row in rows[5:]:
+            require(row["hold"] == "none" and classify(row) == "passed", "delay control failed")
+            parent.check(row)
+    else:
+        rows = data[:-1]
+        require(all(r["delay"] == "none" for r in rows), "forced native trial")
+        parent.replay(data)
+    cases = []
+    results = [check(row, cases) for row in rows]
+    output = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", HERE / "Worker.lean",
+                                      *(",".join(map(str, args)) for args, _ in cases)],
+                                     text=True, timeout=60)
+    require(output.splitlines() == [f"{lo} {hi}" for _, (lo, hi) in cases], "Lean CPU bounds")
+    return results
+
+
+def show(rows, results):
+    def fmt(part):
+        if part["cpu"] is None:
+            return f"{part['wall']/1e6:.3f} changed thread"
+        return " ".join(f"{n/1e6:.3f}" for n in (part["wall"], *part["cpu"], part["wait"], part["charged"]))
+
+    print("stop phase writer | before and inside reset (wall, CPU low/high, wait, charge ms) | client wait ms")
+    for i, (row, pairs) in enumerate(zip(rows, results), 1):
+        for key, pair in pairs.items():
+            wait = "-"
+            if key in row.get("client", {}):
+                a, b = row["client"][key]
+                wait = f"{(b[2]-a[2])/1e6:.3f}"
+            print(i, row.get("phase", row["delay"] if row["hold"] == "none" else row["hold"]),
+                  key, fmt(pair[0]), "|", fmt(pair[1]), "|", wait)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--controls", action="store_true")
+    args = parser.parse_args()
+    data = list(map(json.loads, args.archive.read_text().splitlines()))
+    show(data, replay(data, args.controls))
