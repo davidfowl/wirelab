@@ -5125,7 +5125,131 @@ This calculation holds later costs and client scheduling fixed.
 Measure the reader and transport separately before changing startup.
 Keep the gate and the earlier last-handler regressions.
 
-## 455 · The C# library now uses .NET runtime async
+## 455 · The first quiet seconds cost more
+
+[After warming 100 sockets](../bench/scale/idle/), we kept those
+same connections open across three two-second windows. CPU use fell
+from the first window to the third in ten of ten .NET process starts.
+C# went from a median of 145.3 to 3.8 CPU ms/s. Kestrel went from
+338.6 to 13.3. The first reading alone overstates later cost.
+We have not attributed that change to a runtime component.
+
+The wider comparison checked 530,000 GETs on their original sockets.
+At 10,000 connections, one C# peer waited 7.35 seconds between its
+warm reply and its next write despite a two-second common pause.
+Lean proves that the shared interval only gives a lower bound.
+Blood could run the 100-client trials but its worker limit excluded
+the two larger sizes. Keep process PSS separate from kernel socket
+memory and the RSS recovery gate.
+
+## 456 · Can one worker return memory after a burst?
+
+[Two native Rattle comparisons](../bench/soak/rattle/worker_recovery/room/eight/refund/)
+checked 12,960 replies. Both settings returned all credit in 360 waves.
+With capped collection, one cleanup at the final full refund lowered
+final RSS in 16 of 16 pairs. All 16 passed the memory limits. Without
+cleanup ten missed quiet growth. Server CPU per reply rose 4% in the
+first series and 31% on repeat. No one-byte upload triggered cleanup.
+
+Counting calls alone accepts cleanup by the first worker. Checking the
+old balance from the atomic refund distinguishes the last worker. A new
+charge can still arrive before cleanup runs. Compare overlapping arrivals
+and the ordinary server before changing the allocator policy.
+
+## 457 · How could every upload pass while the store served old data?
+
+A length check accepts an earlier value of the same size. [Lean](../bench/scale/requests/Fresh.lean)
+shows that changing the first byte on each PUT distinguishes the values
+in one run. The driver checks the entire GET on the same connection.
+It rejected a stale body and a stale final byte in controlled tests.
+
+[All 4,050 pairs](../bench/scale/requests/) matched. One client owned
+the key, so this leaves competing requests open. C# and Blood used
+more CPU for a fresh connection and GET than both four-worker nginx
+controls in every round. The two controls themselves disagreed on
+short GETs by more than a factor of two at the median. Keep the
+individual rounds and separate client setup from the wait through EOF.
+
+## 458 · A closed socket can still hold up shutdown
+
+[Tracing the paused .NET write](../tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/stop/exit/)
+reproduced two late stops. Delaying cancellation left the transport
+pending past two seconds. Delaying slot release let the socket close
+at 1,018 ms but held the slot until 2,234 ms. Both timed out again on
+independent review. A separate control series failed its CPU clock
+bound by 1,373 ns. Keep that failure.
+
+All eight unforced stops passed. The slowest came after compilation.
+A diagnostic callback spent 230 ms before its first task sample.
+Measure the observer's effect before assigning this delay to the
+ordinary server. The original writer 2 mismatch remains open.
+
+## 459 · How late was the reader?
+
+[Two .NET startup comparisons](../tests/server/shutdown/slot_start/front/first_accept/followers/reader/)
+kept the full request and reply checks. In one full queue the listener
+resumed from its write at 0.449 ms. The client entered its receive at
+10.054 ms. The gap cannot be assigned to the server's write.
+
+Using scheduler execution plus runnable wait exceeded the enclosing
+interval in 604 of 900 paired full queues. Reading thread CPU directly
+made all 900 sums fit. Under additive accounting, some runnable delay
+had to fall between write start and receipt in 141 of 450 shared
+launches and two of 450 separate launches. The candidate improved
+complete front replies in zero of 24 full-queue comparisons across
+both series. Keep the shared gate.
+
+## 460 · When is a server warm?
+
+After 20,000 GETs, the [C# tiered JIT thread](../bench/csharp/cpu/)
+still used a median 52.61 µs per request. Two windows later it used
+0.80 µs. Pool worker CPU fell in only three of the five processes.
+
+The original comparison also replaced about 400 C# connections
+per 40,000 GETs, about 40 for nginx and none for Go. Asking all three
+to close after 100 exchanges put the counts between 398 and 402.
+[Lean](../bench/csharp/cpu/Lifetime.lean) explains why resetting the
+counter after warmup can leave a difference of up to three.
+
+C# used more CPU than both references in every first window. In the
+third it used less than Go in four rounds and less than nginx in two.
+Keep early traffic, later traffic and replacement counts separate.
+
+## 461 · What if the wall clock goes backward?
+
+A [Date cache](../bench/dotnet/date/) that refreshed only when time
+advanced passed 1,600 status lines. A one-tick reversal across midnight
+caught it serving tomorrow's date. Testing the encoded bytes against the
+sampled instant added a requirement that a syntax check could never see.
+
+Equal-second reuse passed that check. Lean proved the model under a
+coherent cache assumption. The compiled writer reader still rejected
+the changed method, and the small GET showed no consistent CPU saving.
+Keep formatting directly into the response buffer. The experiment also
+repaired the shared 426 test by configuring an upgrade protocol.
+
+## 462 · Can the shutdown observer delay cancellation?
+
+A [1,200 ms pause in a task sample](../tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/stop/exit/observer/)
+made four .NET stops time out. Inside the deadline callback the pause
+delayed forwarding to writer 1. After the host joined the reports,
+the listener had already returned at 1,143 and 1,245 ms.
+
+All 16 unforced stops passed around native compiler work. The earlier
+230 ms before the first sample did not recur. Keep the original writer
+2 mismatch and the 2,787.8 ms timeout open under #235.
+
+## 463 · Was the reader already waiting?
+
+[Waiting for the front receive](../tests/server/shutdown/slot_start/front/first_accept/followers/reader/wait/)
+before launching the .NET listener removed 45 late receive entries
+in 450 shared-CPU launches with 128 queued GETs. The candidate
+accepted earlier in eight of twelve comparisons. Complete front
+replies improved in two and regressed in two. Client CPU also rose
+with the helper. Keep the current gate and the original reader order
+as a control.
+
+## 464 · The C# library now uses .NET runtime async
 
 [Eight rounds](../bench/csharp/runtime_async/) on a quiet host put the
 server's CPU per GET 5 to 15% below the generated state machines, with

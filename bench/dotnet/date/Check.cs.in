@@ -1,0 +1,50 @@
+internal static class DateChecks
+{
+    delegate void Copy(DateTime now, Span<byte> destination);
+
+    public static async Task RunAsync()
+    {
+        await PrefixChecks.RunAsync();
+        if (Environment.GetEnvironmentVariable("WIRELAB_DATE_CHECK") != "1") return;
+
+        var helper = typeof(HttpServer).Assembly.GetType("Wire+ResponseBuffer", true)!
+            .GetMethod("CopyDate", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var copy = helper.CreateDelegate<Copy>();
+        var leap = new DateTime(2024, 2, 29, 23, 59, 59, DateTimeKind.Utc);
+        var minimum = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
+        // Start on a fresh thread. The status tests may have populated
+        // the caller's cache from the actual clock.
+        await Task.Factory.StartNew(() =>
+        {
+            Check(minimum, "empty");
+            Check(leap, "leap day");
+            Check(leap.AddTicks(TimeSpan.TicksPerSecond - 1), "same second");
+            Check(leap.AddSeconds(1), "midnight");
+            Check(leap.AddSeconds(1).AddTicks(-1), "rollback");
+            Check(DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc), "maximum");
+        }, TaskCreationOptions.LongRunning);
+
+        // Synchronous calls share no borrowed destination. Give each
+        // dedicated worker its own repeated, disjoint sequence of dates.
+        using var ready = new Barrier(4);
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(index => Task.Factory.StartNew(() =>
+        {
+            ready.SignalAndWait();
+            var start = leap.AddYears(index * 4);
+            for (int i = 0; i < 4096; i++)
+                Check(start.AddTicks((i % 137) * (TimeSpan.TicksPerSecond / 2)), "thread");
+        }, TaskCreationOptions.LongRunning)));
+        Console.WriteLine("Verified 6 UTC boundaries and 16384 simultaneous-worker samples");
+
+        void Check(DateTime stamp, string label)
+        {
+            Span<byte> bytes = stackalloc byte[31];
+            bytes.Fill(0xff);
+            copy(stamp, bytes[1..30]);
+            string expected = stamp.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            if (bytes[0] != 0xff || bytes[30] != 0xff ||
+                !bytes[1..30].SequenceEqual(Encoding.ASCII.GetBytes(expected)))
+                throw new InvalidDataException("Wrong Date at " + label);
+        }
+    }
+}

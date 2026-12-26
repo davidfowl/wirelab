@@ -3,7 +3,7 @@
 ## Fast checks on main
 
 [Fast server and admission checks](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml)
-runs two kinds of checks in **one five-minute Linux job**. A timeout is
+runs three kinds of checks in **one five-minute Linux job**. A timeout is
 a failed check. The [workflow](../.github/workflows/fast-checks.yml)
 skips Markdown-only pushes and feature branches. A manual run on main
 selects the whole fast set. No scheduled jobs, traffic benchmarks or
@@ -25,6 +25,10 @@ compiler bootstraps are part of this workflow.
    Work. It catches stale grants, early refunds and leaks. Dropping Accounting
    hides a leak. The admission profile exercises the actual handlers.
    These models do not prove that the builds implement every transition.
+3. [Soak recorder tests](../bench/soak/dashboard/) run every time. They
+   fail when the soak workload changed without
+   [a review](../bench/soak/dashboard/record.py), before the recorder
+   stops publishing results.
 
 The [selector](../scripts/ci/plan.py) compares with the last successful
 push run. A newer push cancels an older one and includes its outstanding

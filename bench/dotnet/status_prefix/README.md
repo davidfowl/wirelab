@@ -40,6 +40,13 @@ fields for empty responses and a close on the second reply. This checks
 serialization given a handler's choice. It does not establish when that
 status is appropriate for an application.
 
+The [Date experiment](../date/) exposed an outdated assumption in
+this check. Since [#136](../../../spec/HANDOFF.md#what-does-a-426-say),
+a listener without an upgrade protocol converts a handler's 426 to
+500. We now configure `example/1` and require a 426 with both Upgrade
+and Connection fields. The second response also has to signal close.
+The original measurements below used 200 and are unchanged.
+
 ### Can the check identify a mistake?
 
 The first check threw from `WriteAsync` when we changed `OK` to `Ok`.

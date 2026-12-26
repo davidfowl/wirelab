@@ -1,4 +1,4 @@
-// client PORT CONNECTIONS WAVES. Keep one goroutine per warmed socket.
+// client PORT CONNECTIONS WAVES [WARMERS]. Keep one goroutine per warmed socket.
 // The parent samples the server at ready and done, then sends EOF to release.
 package main
 
@@ -25,6 +25,8 @@ type peer struct {
 type timing [3]int64 // write start, write return, checked reply
 
 type result struct {
+	origin   time.Time
+	Gap      []int64    `json:"gap_ns,omitempty"`
 	Wall     int64      `json:"wall_ns"`
 	Released []int64    `json:"released_ns"`
 	Waves    [][]timing `json:"waves"`
@@ -143,6 +145,7 @@ func measure(peers []peer, request []byte, waves int) (result, error) {
 		}
 	}
 	data.Wall = time.Since(origin).Nanoseconds()
+	data.origin = origin
 	return data, nil
 }
 
@@ -163,9 +166,54 @@ func control(input *bufio.Reader, want string) error {
 	}
 }
 
+// Warm each index once. A failing worker stops new assignments and we
+// join the in-flight dials before closing any sockets.
+func warm(n, limit int, one func(int) error) error {
+	var group sync.WaitGroup
+	var mu sync.Mutex
+	var next int
+	var failure error
+	worker := func() {
+		for {
+			mu.Lock()
+			if next == n || failure != nil {
+				mu.Unlock()
+				return
+			}
+			i := next
+			next++
+			mu.Unlock()
+			if err := one(i); err != nil {
+				mu.Lock()
+				if failure == nil {
+					failure = fmt.Errorf("warm peer %d: %w", i+1, err)
+				}
+				mu.Unlock()
+				return
+			}
+		}
+	}
+	for range min(limit, n) - 1 {
+		group.Go(worker)
+	}
+	worker()
+	group.Wait()
+	return failure
+}
+
+// The clocks have different origins but use the same monotonic timebase.
+// Keep index order even when connections warm in a different order.
+func (data *result) gaps(start time.Time, checked []int64) {
+	offset := data.origin.Sub(start).Nanoseconds()
+	data.Gap = make([]int64, len(checked))
+	for i, finish := range checked {
+		data.Gap[i] = offset + data.Waves[0][i][0] - finish
+	}
+}
+
 func run(args []string, in io.Reader, out io.Writer) error {
-	if len(args) != 3 {
-		return fmt.Errorf("usage: client PORT CONNECTIONS WAVES")
+	if len(args) != 3 && len(args) != 4 {
+		return fmt.Errorf("usage: client PORT CONNECTIONS WAVES [WARMERS]")
 	}
 	port, err := strconv.ParseUint(args[0], 10, 16)
 	if err != nil || port == 0 {
@@ -182,24 +230,42 @@ func run(args []string, in io.Reader, out io.Writer) error {
 
 	address := "127.0.0.1:" + args[0]
 	request := []byte("GET /stored-body HTTP/1.1\r\nHost: " + address + "\r\n\r\n")
-	peers := make([]peer, 0, n)
+	limit := 1
+	var checked []int64
+	if len(args) == 4 {
+		limit, err = strconv.Atoi(args[3])
+		if err != nil || limit < 1 || limit > 64 {
+			return fmt.Errorf("warmers must be in 1..64")
+		}
+		checked = make([]int64, n)
+	}
+	peers := make([]peer, n)
 	defer func() {
 		for _, p := range peers {
-			p.Close()
+			if p.Conn != nil {
+				p.Close()
+			}
 		}
 	}()
 	start := time.Now()
 	dialer := net.Dialer{Deadline: start.Add(timeout)}
-	for i := range n {
+	err = warm(n, limit, func(i int) error {
 		conn, err := dialer.Dial("tcp4", address)
 		if err != nil {
-			return fmt.Errorf("dial peer %d: %w", i+1, err)
+			return err
 		}
-		p := peer{conn, bufio.NewReader(conn)}
-		peers = append(peers, p)
-		if err := p.exchange(request, start, dialer.Deadline, &timing{}); err != nil {
-			return fmt.Errorf("warm peer %d: %w", i+1, err)
+		peers[i] = peer{conn, bufio.NewReader(conn)}
+		var sample timing
+		if err := peers[i].exchange(request, start, dialer.Deadline, &sample); err != nil {
+			return err
 		}
+		if checked != nil {
+			checked[i] = sample[2]
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	input := bufio.NewReader(in)
 	if _, err := fmt.Fprintln(out, "ready"); err != nil {
@@ -214,6 +280,9 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	}
 	if _, err := fmt.Fprintln(out, "done"); err != nil {
 		return err
+	}
+	if checked != nil {
+		data.gaps(start, checked)
 	}
 	if err := json.NewEncoder(out).Encode(data); err != nil {
 		return err

@@ -12,6 +12,7 @@ from ..long_run.measure import Snapshot, recorder
 from ..report import require
 from ..resident.measure import SLOTS, check_counts
 from ..turnover.measure import PLAN, payloads, prepare
+from .eight.refund import counts
 
 # Tiny uses the same chunk framing and full grant, with a one-byte payload.
 WORK = dict(PLAN, tiny=PLAN["chunks_keep"])
@@ -40,19 +41,22 @@ def default_workers(plan):
     return Eight, periods, seconds
 
 
-def schedule(paired, *, eight=False):
+def schedule(paired, *, eight=False, refund=False):
+    require(not refund or (eight and not paired), "refund requires one eight-worker binary")
     order = ORDER
     if eight:
         pairs = [(work, SLOTS) for work in WORK]
         order = pairs + pairs[::-1]
     for i, (work, workers) in enumerate(order):
         builds = ("baseline", "bounded") if paired else ("baseline",)
-        # Invert binary order for the second visit to each workload.
+        if refund:
+            builds = counts.ARMS
+        # Invert comparison order for the second visit to each workload.
         for build in builds if i % 2 == 0 else reversed(builds):
             yield work, workers, build
 
 
-def capture(folder, binary, bounded=None, *, eight=False):
+def capture(folder, binary, bounded=None, *, eight=False, refund=False):
     require(run.WORKERS == COUNTS[0], "changed baseline")
     payloads()
     payloads(1)
@@ -60,6 +64,10 @@ def capture(folder, binary, bounded=None, *, eight=False):
     binaries = {"baseline": binary}
     if bounded:
         binaries["bounded"] = bounded
+    order = list(schedule(bounded is not None, eight=eight, refund=refund))
+    commands = {key: [str(path.absolute())] for key, path in binaries.items()}
+    if refund:
+        commands = {mode: [str(binary.absolute()), mode] for mode in counts.ARMS}
     folder.mkdir()
     with (patch.dict(run.SERVERS),
           (folder / "attempts.csv").open("x") as attempts,
@@ -67,15 +75,15 @@ def capture(folder, binary, bounded=None, *, eight=False):
           (folder / "waves.csv").open("x") as waves):
         attempt, sample, wave = map(recorder, (attempts, samples, waves))
         hashes = {}
-        for build, path in binaries.items():
-            run.SERVERS["Rattle"] = [str(path.absolute())]
+        for build, command in commands.items():
+            run.SERVERS["Rattle"] = command
             hashes[build] = run.require_native()
             with patch.object(run, "WORKERS", SLOTS if eight else run.WORKERS):
                 routes.main()
-        require(len(set(hashes.values())) == len(hashes), "identical binaries")
-        for start, (work, workers, build) in enumerate(schedule(bounded is not None, eight=eight)):
+        require(len(set(hashes.values())) == len(binaries), "unexpected number of distinct binaries")
+        for start, (work, workers, build) in enumerate(order):
             with patch.object(run, "WORKERS", workers):
-                run.SERVERS["Rattle"] = [str(binaries[build].absolute())]
+                run.SERVERS["Rattle"] = commands[build]
                 digest = hashes[build]
                 require(run.require_native() == digest, "binary changed")
                 meta = dict(work=work, build=build, start=start, workers=workers)
@@ -87,8 +95,13 @@ def capture(folder, binary, bounded=None, *, eight=False):
                 observer = Snapshot()
                 rows = []
 
+                counters = {}
+                if refund:
+                    def settle(port, pid):
+                        counters.update(asyncio.run(counts.totals(port)))
+
                 def record(row):
-                    saved = dict(**meta, **row, **observer.quiet())
+                    saved = dict(**meta, **row, **observer.quiet(), **counters)
                     sample(saved)
                     rows.append(saved)
 
@@ -103,6 +116,8 @@ def capture(folder, binary, bounded=None, *, eight=False):
                              over_peak=int(over), quiet_over=int(quiet_over)))
                 print(start, work, workers, build, misses, "sampled peak over", over,
                       "quiet rollup over", quiet_over, flush=True)
+                if refund:
+                    counts.check(rows, build, work)
                 failed |= bool(misses) or over or quiet_over
     return int(failed)
 
@@ -113,5 +128,7 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--bounded", type=Path)
     parser.add_argument("--eight", action="store_true", help="probe before the eighth grant on eight workers")
+    parser.add_argument("--refund", action="store_true", help="compare keep and trim on one diagnostic")
     args = parser.parse_args()
-    raise SystemExit(capture(args.folder, args.binary, args.bounded, eight=args.eight))
+    raise SystemExit(capture(args.folder, args.binary, args.bounded,
+                             eight=args.eight or args.refund, refund=args.refund))

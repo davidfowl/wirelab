@@ -1,0 +1,21 @@
+--- main.go
++++ matched.go
+@@ -20,0 +21 @@
++	used   int
+@@ -37 +38 @@
+-	return &conn{peer, bufio.NewReaderSize(peer, 64<<10)}
++	return &conn{0, peer, bufio.NewReaderSize(peer, 64<<10)}
+@@ -82,0 +84 @@
++	closeRequest := append(append([]byte{}, request[:len(request)-2]...), "Connection: close\r\n\r\n"...)
+@@ -96 +98,10 @@
+-				keep := exchange(c, request, want, buffer)
++				c.used++
++				last := c.used == 100
++				req := request
++				if last {
++					req = closeRequest
++				}
++				keep := exchange(c, req, want, buffer)
++				if last == keep {
++					panic("expected exactly 100 GETs per connection")
++				}
