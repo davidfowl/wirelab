@@ -13,7 +13,23 @@ to the server. An **open check** still needs evidence for a specific build.
 | --- | --- | --- |
 | C# on .NET 11 | [151 of 460 shutdowns](../tests/server/shutdown/mixed_clock/CONTENTION.md) missed under varying CPU contention. 77 finished late, 71 readers got partial bodies and 3 saw reports in a different order. No trace showed an early end within the one-second grace period. | [#235](https://github.com/davidfowl/wirelab/issues/235) needs a trace for the original second writer. Later partial replies involved writer three. Correlate client reads, worker writes, cancellation and report delivery on the same connection. Repeat the original schedule under the declared CPU limit. |
 | Blood | [Three of eight saved launches](../tests/server/admission/qualification/) missed the busy-client target. A later [hosted run](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed eight of eight, including 2,624 replies and eight waiting clients. | [#4](https://github.com/davidfowl/wirelab/issues/4) requires each existing client to receive 41 checked replies and the waiter to finish. Trace client wakeup and send separately from server selection and retirement. Reproduce under the intended workload. |
-| Native Rattle | [Two short mixed runs](../bench/soak/rattle/retention/) grew quiet RSS by 37.1% and 19.9% against 10%. The first exceeded its peak allowance by 6,564 KiB. Both returned every byte of upload credit. | [27 diagnostic rounds](../bench/soak/rattle/retention/LIVE.md) isolated live handler bytes. [#257](https://github.com/davidfowl/wirelab/issues/257) needs recovery without a worker barrier. [#9](https://github.com/davidfowl/wirelab/issues/9) requires peak and recovery budgets to hold under sustained load on the ordinary build. |
+| Native Rattle | [All 14 ordinary starts](../bench/soak/rattle/worker_recovery/allocation/) exceeded 10% quiet memory growth. Both mixed starts exceeded their peak allowance. Reserving the full charge on first data still missed growth in 7 of 14 starts. | [#257](https://github.com/davidfowl/wirelab/issues/257) needs repeatable recovery with ordinary handlers. Keep cold starts and compare identical request counts. [#9](https://github.com/davidfowl/wirelab/issues/9) requires the selected build to meet the same limits under sustained load. |
+
+**Can a server keep serving requests and still fail recovery?** In
+[12 native Rattle periods](../bench/soak/rattle/worker_recovery/allocation/extra/),
+eight paused uploads held all 32 MiB of credit. Twenty other clients
+each got two replies. Eight further uploads were refused as expected.
+The admitted uploads finished, each connection handled another GET
+and all credit returned. This tests progress and reuse under pressure.
+
+The [mixed traffic](../bench/soak/rattle/worker_recovery/allocation/#results-by-start)
+showed why release also depends on process memory. The ordinary build
+exceeded startup plus 64 MiB by 4,468 and 6,208 KiB. An experimental
+change stayed under both peaks but finished fewer requests in both
+comparisons and missed quiet growth once. The request counts depend
+on scheduling. Keep the [earlier misses](../bench/soak/rattle/retention/)
+and [live handler measurements](../bench/soak/rattle/retention/LIVE.md)
+with the new runs. None establishes a leak or a sustained memory bound.
 
 **Can a passing server clock still leave the client waiting?** In one
 [.NET shutdown](../tests/server/shutdown/mixed_clock/OUTCOMES.md),

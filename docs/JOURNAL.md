@@ -4255,3 +4255,23 @@ different questions.
 Now one does. Of 250 small faults in the [response writer](../src/csharp/Application.cs), 24 survived at first. Sixteen of those were missing tests. Among them were a 204 sent with content, a connection kept open after a refused CONNECT, and a reply that left after its deadline. A new [set of checks](../tests/library/csharp/ResponseEdgeChecks.cs) holds each of these at its exact value, and the server passed all of them at once.
 
 [Eight faults](../evidence/mutation/application-survivors.csv) still survive, and all eight behave the same as the real server. That finishes the request path of the C# server. The client and the switch code have [not been tried](../evidence/MUTATION.md#not-done).
+
+## 399 · Did the server get its memory back?
+
+Eight uploads got permission to use all 32 MiB. We sent a byte on
+each connection and waited. Twenty other clients finished two GETs
+each before the uploads resumed. All eight checksums matched, and
+each upload connection served another request. Both native Rattle
+builds returned every byte of credit in all 80 periods.
+
+Yet [21 of 28 process starts](../bench/soak/rattle/worker_recovery/allocation/)
+missed the quiet memory target. Asking for the full charge on first
+data lowered all eight full-upload peaks. It also turned an eight-byte
+vector into a 4 MiB vector for a one-byte chunked request. Both mixed
+runs completed fewer requests with the change. Keep it experimental.
+
+[Lean](../bench/soak/rattle/worker_recovery/allocation/First.lean)
+can establish when the model asks for storage and that the bytes
+survive every split. The admission counter tells us whether a new
+request can start. To find out what memory the process still holds,
+we need a third observation from the operating system.
