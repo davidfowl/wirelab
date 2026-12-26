@@ -76,7 +76,7 @@ from held or released within one process, then divide by the number of
 active peers. The baseline is the median across both original runs over
 the four rounds. Savings are the median within-round difference between
 the mean of the two originals and each trial. The paired original gap
-and zero-dispatch heap growth were zero. After completion all builds
+and zero-dispatch heap growth were zero. After nonzero runs all builds
 still had 517,768 B above ready per process, or 509,552 B for chunked.
 The released difference between builds was zero. That residual includes
 runtime state and can include returned buffers. Forced collections can
@@ -89,7 +89,7 @@ collections. Run each build once per case and size in a fixed order.
 [PoolMeter](PoolMeter.cs) records shared byte rentals of 8 KiB or more
 and requires balanced returns. A first trial using the single-connection
 meter failed at 2,048 chunked requests. Each of those three final runs
-recorded one repeated event ID and size among 6,144 simultaneous rentals.
+recorded one repeated buffer ID and size among 6,144 simultaneous rentals.
 The meter tracks multiplicities. Matching event keys alone cannot
 establish object identity.
 
