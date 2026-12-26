@@ -23,6 +23,13 @@ class ColdStart(TestCase):
                     for middle, tail in (direct, prepared):
                         self.assertLessEqual(middle, tail)
 
+    def test_duplicate_measurement_with_new_index(self):
+        for side in ("prep", "target"):
+            rows = archive()
+            rows[1][side] = rows[0][side]
+            with self.subTest(side), self.assertRaisesRegex(ValueError, "duplicate listener"):
+                list(checked(rows))
+
     def test_missing_or_reordered_trials(self):
         data = archive()
         for broken in (data[:-1], data + data[:1], data[1:] + data[:1], data[:5] + data):

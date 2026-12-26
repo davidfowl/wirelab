@@ -1,5 +1,9 @@
 # Where did the first queued reply spend its time?
 
+[Fresh processes](cold/) · One private GET moved work ahead of the first
+client. Across 24 comparisons it always shortened the client wait and
+never clearly reduced total time from process launch to first reply.
+
 **Keep the current C# gate.** None of the three experiments reduced front
 latency consistently across both orders and readers. The [earlier delay](../#repeat-without-other-project-jobs)
 remains open in [#234](https://github.com/davidfowl/wirelab/issues/234).

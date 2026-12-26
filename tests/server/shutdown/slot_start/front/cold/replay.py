@@ -39,6 +39,15 @@ def check_listener(t, count):
 
 def checked(rows):
     hashes = None
+    seen = set()
+
+    def unique(t, count):
+        check_listener(t, count)
+        clocks = tuple(sorted(t.items()))
+        if clocks in seen:
+            raise ValueError("duplicate listener measurement")
+        seen.add(clocks)
+
     for point, row in zip(order(), rows, strict=True):
         _, _, arm, queued, _ = point
         if (tuple(row["point"]) != point or
@@ -55,11 +64,11 @@ def checked(rows):
         if any(type(row[k]) is not int or row[k] <= 0 for k in resources) or row["peak"] < row["rss"]:
             raise ValueError("invalid process totals")
         t = row["target"]
-        check_listener(t, queued)
+        unique(t, queued)
         if arm == "prepare":
             if row["prep"] is None:
                 raise ValueError("missing warmup")
-            check_listener(row["prep"], 1)
+            unique(row["prep"], 1)
             if t["offer"] < row["prep"]["closed"]:
                 raise ValueError("warmup still active")
         elif row["prep"] is not None:

@@ -4372,3 +4372,23 @@ matters. Across 47 incomplete prefixes of one chunked request, buffered
 echo sent a 400 and closed. Duplex echo had already sent its final
 status, so it closed without a terminating chunk. The complete message
 allowed the next request in both cases.
+
+## 406 · Whose startup time did we improve?
+
+The [listener comparison](../tests/server/shutdown/slot_start/front/)
+had five warmups. What would the first client of a new .NET process
+actually experience? We ran the [same public library](../tests/server/shutdown/slot_start/front/cold/)
+in 540 fresh processes. One group served a private GET before offering
+the target socket. The others went straight to work.
+
+With 128 queued requests and a separate reader, a client sending the
+first GET waited 5.63 ms instead of 99.78 ms at the median. A supervisor
+timing from process launch waited 205.85 ms instead of 171.48 ms for
+that same reply. The old generation would need to cover preparation
+for clients to see the benefit. Keep both clocks in the rollout test.
+
+The review changed what counts as a trial. Copying an observation
+under the next trial number used to pass replay. Now each listener
+needs its own set of timestamps, including the warmup. All original
+samples survived that check. The startup proof still concerns ownership
+of the backlog. It sets no time limit on the first reply.
