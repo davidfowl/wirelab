@@ -97,6 +97,27 @@ producer ignoring a callback error from either side after a full upload.
 Each requires exactly one application failure, no late write and no
 terminal chunk. The earlier EOF check requires rejection instead.
 
+### Does cancellation reach the other operation?
+
+Run `python -m tests.server.duplex_progress.rattle_controls` for three
+disposable rustc builds. These checks change the TCP shutdown call in
+the shared library. Only a 500 on the observer connection in place of
+the expected 204 counts as the intended failure.
+
+| Directions interrupted | Upload ends early | Writer returns an error |
+| --- | --- | --- |
+| Both | Rejected | Application failure |
+| Read only | Writer still pending at observer deadline | Application failure |
+| Write only | Rejected | Reader still pending at observer deadline |
+
+These controls check observations within three seconds. A 500 records
+a missing outcome by that point. It cannot distinguish a stuck thread
+from a late one. The signal in the writer-error adapter precedes the
+read call, so a scheduler can also let cancellation win before the
+reader enters the kernel. A missed control stays a test failure.
+The native binary is checked separately on both success and failure
+paths. Neither altered build has a Rattle verdict.
+
 ## Why did the original C# producer miss the last check?
 
 At [efbe8af](https://github.com/davidfowl/wirelab/commit/efbe8affd2ba6cfe5e678ddf040f990cec6b19a8)
