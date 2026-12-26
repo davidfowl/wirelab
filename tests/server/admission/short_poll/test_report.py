@@ -1,0 +1,132 @@
+"""Offline controls. The #210 fixture supplies synthetic inputs for this policy."""
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest import TestCase
+
+from ..batch_limit.test_report import capture
+from . import report
+
+
+class Report(TestCase):
+    def setUp(self):
+        self.data = capture("idle")
+        self.data["short"] = self.data.pop("single")
+        self.row = self.data["short"]["launches"][1]
+        for arm in self.data.values():
+            for row in arm["launches"]:
+                for waiter in row["waiters"]:
+                    waiter["replied"] = waiter["respond"]
+        self.output = StringIO()
+
+    def replay(self):
+        with redirect_stdout(self.output):
+            report.replay("idle", self.data)
+
+    def insert_poll(self, when):
+        self.row["poll_ns"].insert(1, when)
+        self.row["polls"] += 1
+
+    def test_jitter_and_empty_scan(self):
+        polls = self.row["poll_ns"]
+        self.insert_poll(polls[0] + 9_900_000)
+        self.replay()
+        self.assertEqual(report.gaps(self.row)[:2],
+                         [(9_900_000, True), (polls[2] - polls[1], False)])
+        self.assertIn("short 1-idle-16", self.output.getvalue())
+
+    def test_missing_claim_unknown(self):
+        row = self.row
+        row["claims"] = [c for c in row["claims"] if c["poll"] != row["poll_ns"][0]]
+        from ..batch_limit.idle import missing
+        row["missing"] = missing(row)
+        with self.assertRaisesRegex(SystemExit, "incomplete"):
+            self.replay()
+        self.assertIsNone(report.gaps(row)[0][1])
+        self.assertIn("short 1-idle-16", self.output.getvalue())
+
+    def test_duplicate_poll(self):
+        self.row["poll_ns"].insert(1, self.row["poll_ns"][0])
+        with self.assertRaisesRegex(ValueError, "duplicate poll"):
+            self.replay()
+
+    def test_interleaved_decision(self):
+        first = min(self.row["claims"], key=lambda c: c["poll"])
+        self.insert_poll(first["decision_ns"] - 1)
+        with self.assertRaisesRegex(ValueError, "previous decision"):
+            self.replay()
+
+    def test_two_claims_on_one_poll(self):
+        polls = self.row["poll_ns"]
+        removed = polls.pop(1)
+        self.row["polls"] -= 1
+        next(c for c in self.row["claims"] if c["poll"] == removed)["poll"] = polls[0]
+        with self.assertRaisesRegex(ValueError, "budget"):
+            self.replay()
+
+    def test_floor(self):
+        claim = self.row["claims"][0]
+        for age in (100, 99):
+            claim["stamp"] = claim["observed"] = claim["scan"] - age
+            claim["mark"] = claim["stamp"] * report.batch.MS
+            if age == 100:
+                self.replay()
+            else:
+                with self.assertRaisesRegex(ValueError, "early retirement"):
+                    self.replay()
+
+    def test_wrong_arm(self):
+        self.data["single"] = self.data.pop("short")
+        with self.assertRaises(ValueError):
+            self.replay()
+
+    def test_completion(self):
+        waiter = self.row["waiters"][0]
+        waiter["replied"] = waiter["received"] + 1
+        self.replay()
+        for bad in (None, waiter["respond"] - 1, self.row["end_ns"] + 1):
+            waiter["replied"] = bad
+            with self.assertRaisesRegex(ValueError, "completion"):
+                self.replay()
+
+
+class Capture(TestCase):
+    """Check the saved measurements without setting targets for new runs."""
+
+    def test_idle_results(self):
+        import json
+        from pathlib import Path
+        from statistics import median
+        from ..first_claim.test_run import checkpoints
+
+        data = json.loads(Path(__file__).with_name("idle.json").read_text())
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(SystemExit, "incomplete"):
+            report.replay("idle", data)
+        late = [(arm, row["name"], stages) for arm, info in data.items()
+                for row in info["launches"] for stages in report.late_stages(row)]
+        self.assertEqual(late, [("stock", "4-idle-1", [83.455, 390.214, 1055.666, 1061.623])])
+        gaps = []
+        for row in data["short"]["launches"]:
+            expected = [(i, i, i) for i in range(1, row["count"] + 1)]
+            self.assertEqual(list(checkpoints(row)), expected)
+            gaps.extend(ns for ns, success in report.gaps(row) if success)
+        self.assertEqual((len(gaps), min(gaps), median(gaps), max(gaps)),
+                         (60, 10448879, 12594038, 32199434))
+
+    def test_terminal_claim(self):
+        import json
+        from pathlib import Path
+        from . import terminal
+
+        here = Path(__file__).parent
+        data = json.loads((here / "busy.json").read_text())
+        item, = json.loads((here / "terminal.json").read_text())
+        self.assertEqual((item["arm"], item["launch"], item["index"]), ("short", "4-active-threads", 2))
+        self.assertEqual(terminal.check(data, item), 331)
+        with self.assertRaises(ValueError):
+            terminal.check(data, dict(item, replies=item["replies"][:1] * 41))
+        for name in ("respond", "cancelled", "close"):
+            with self.assertRaises(ValueError):
+                terminal.check(data, dict(item, events=[e for e in item["events"] if e[3] != name]))
+        item["replies"].pop()
+        with self.assertRaisesRegex(ValueError, "final reply"):
+            terminal.check(data, item)
