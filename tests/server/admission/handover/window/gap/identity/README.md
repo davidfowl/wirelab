@@ -107,6 +107,40 @@ connect completion. The timestamp regression exercises both the
 permitted preemption and the impossible admission. The model excludes
 retries, cancellation, multiple waiters and transport failures.
 
+## Do we see the same difference in mixed traffic?
+
+[The longer runs](cost.jsonl) use the same two ordinary binaries as
+the socket tests. Each listener serves 16 clients on eight slots. A
+client waits 30 ms after each response, with a 5% chance of waiting
+100–400 ms instead. Each seed fixes the requested pauses per client.
+It cannot fix when the operating system wakes that client.
+
+Each client must complete 320 GETs within the same 60 s process
+budget. We retain [the crowded checks](../../../check.py) for lost
+requests, unexpected EOF and the 100 ms minimum service interval.
+The CPU columns report microseconds per checked reply. The p99 columns
+measure milliseconds from connect start for fresh sockets and send
+start for reuse. Peak resident memory is in KiB.
+
+| Seed | Rule | Seconds | Replies/s | Server CPU | Client CPU | Fresh p99 | Reuse p99 | Peak RSS | Reconnects |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | Current | 23.73 | 215.7 | 154.5 | 517.0 | 230.07 | 8.52 | 2,264 | 1,016 |
+| 1 | Candidate | 23.24 | 220.3 | 143.7 | 460.2 | 250.30 | 4.52 | 2,268 | 1,008 |
+| 2 | Candidate | 22.89 | 223.6 | 137.2 | 433.9 | 240.47 | 3.90 | 2,260 | 1,011 |
+| 2 | Current | 23.34 | 219.3 | 143.5 | 434.1 | 282.21 | 5.29 | 2,272 | 982 |
+
+All 20,480 replies passed, with 4,017 reconnects after announced closes.
+The candidate used 7.0% and 4.4% less server CPU per reply in these
+pairs. Fresh p99 went up by 20.23 ms in one pair and down by 41.74 ms
+in the other. Seed and order changed together. The shared CPU also ran
+the client, whose CPU cost exceeded the server's in all four processes.
+Two pairs give no reliable speed ranking. RSS includes the whole process
+and cannot tell us how many bytes were allocated per request.
+
+Each binary ran for under 24 seconds at a time. This workload never
+schedules a pause above 400 ms and never directly checks the forced
+550 ms case. Its clean results leave the controlled reuse losses open.
+
 ## Reproduce
 
 Linux x86-64, Blood 0.0.19, Lean 4.19.0 and Python 3.12.14. The builds
@@ -131,6 +165,7 @@ python -B -m "$p.build" "$work" gap
 python -B -m "$p.capture" "$work" > "$work/identity.jsonl"
 python -B -m "$p.capture" "$work" --shifted > "$work/shifted.jsonl"
 python -B -m "$p.replay" "$work"
+python -B -m "$p.cost" "$work" > "$work/cost.jsonl"
 ```
 
 Run the two captures separately. Both exited 1 on the original runs
