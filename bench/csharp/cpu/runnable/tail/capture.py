@@ -16,7 +16,7 @@ def order():
             yield number, senders
 
 
-def launch(work, cpus, senders, binary="load"):
+def launch(work, cpus, senders, binary="load", pair=join):
     with TemporaryDirectory() as temp:
         client_log, server_log = (Path(temp) / name for name in ("client", "server"))
         app = work / "server/publish/Probe.dll"
@@ -35,7 +35,7 @@ def launch(work, cpus, senders, binary="load"):
             sample(server, WARM + WINDOWS * MEASURE + PEERS)
             server.stdin.close()
         with client_log.open() as requests, server_log.open() as replies:
-            return join(requests, replies)
+            return pair(requests, replies)
 
 
 def capture(work, path):
