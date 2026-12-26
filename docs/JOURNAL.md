@@ -4149,3 +4149,129 @@ With 160 clients on 128 slots and 10 ms of delay each way, the C# listener [lost
 A reply can carry the warning that an idle close cannot. A full listener with a client waiting now puts `Connection: close` on the next finished reply and gives up that slot ([#264](https://github.com/davidfowl/wirelab/issues/264)). The same runs lost none, and the longest wait fell from 2.2 s to 1.0 s. The median wait rose, because clients now take turns.
 
 Three socket tests had assumed that a full server never ends a working connection. One is our portable pressure profile, which other servers can run. It passed twice before we noticed that it was running an old build of the store. It now accepts a close that was announced while someone waits, and still fails a silent one.
+
+## 393 · Can a body be free and still count against the limit?
+
+Yes. With the [experimental Rattle handler](../bench/soak/rattle/worker_recovery/pool/),
+the application borrows a request. The server can take the vector back
+when the callback returns. It still owes the client a response. In three
+native runs we paused after 16 KiB of a 16 MiB reply. A separate connection
+saw the 4 MiB vector in the pool and the full charge on the ledger.
+The next marker showed full credit again. Adding these counts would
+count the same reservation twice.
+
+[Lean and TLC](../bench/soak/rattle/worker_recovery/pool/MODEL.md) separate
+the two lifetimes. Removing the idle cap left three vectors where two
+were allowed. Refunding at callback return broke the credit invariant.
+Neither model tells us how many pages remain resident.
+
+The pool build missed memory targets on four of twelve starts. The
+ordinary build missed on ten. Full uploads improved, but tiny chunked
+uploads still exceeded the growth threshold even with short replies.
+The patch stays outside the public library.
+
+[Eight additional starts](../bench/soak/rattle/worker_recovery/pool/#does-the-small-body-miss-require-a-buffer-checkout)
+kept the grants and connection schedule fixed. Even an empty chunked
+body, which never takes a vector, reproduced the growth miss. The largest
+resident reading in this follow-up was 5,044 KiB. Worker activity remains
+a hypothesis to measure.
+
+## 394 · Can a server pass by using memory sooner?
+
+[Yes, in the native Rattle comparison](../bench/soak/rattle/worker_recovery/workers/).
+We sent the same 130 credit queries over either two or 130 connections before
+repeating identical traffic. One ordinary process ended at 5,024 KiB
+and failed the growth limit. Its partner ended at 5,028 KiB and passed.
+The difference was how much memory was already resident after wave one.
+All four pairs changed verdict. Keep startup, the first quiet reading
+and the absolute peak when comparing runs.
+
+We counted workers to test whether the increase required a new worker
+to handle its first request. Lean checked how to combine the observations
+without counting a worker twice. In both instrumented mixed runs all 64
+regular workers handled traffic in the first wave. With no new worker
+in the second wave, quiet memory still rose 22.1% and 19.0%. The counters
+can rule out that explanation as a requirement for growth. They cannot
+tell us which allocations kept pages resident.
+
+## 395 · What can four megabytes of zeroes hide?
+
+[Eight uploads on the same connections](../bench/soak/rattle/worker_recovery/resident/)
+let us separate live handler data from memory left after replies.
+When eight handlers released 32 MiB of bodies, RSS never fell between
+the two observations in 36 waves. The other clients also did work
+between those readings. With no barrier, the largest increase from
+wave one to wave three was 6,156 KiB. No connection had changed.
+
+We rewrote the checksum handler using Rattle’s public streaming reader.
+Full-upload peaks fell 86–89%. One-byte uploads cost more CPU and memory.
+All streaming starts still missed the 10% quiet growth limit after we
+closed and reopened connections. The streaming handler skips the buffered
+reservation and cannot stand in for an application that keeps the body.
+
+The timed 4 MiB upload uses zeroes. A [deliberate reset on each read](../bench/soak/rattle/worker_recovery/resident/#which-mistake-did-the-benchmark-miss)
+passed that case. Lean gave us a two-byte example. Send 1 and 2 in
+separate chunks. The correct result is 31 × 1 + 2. The altered native
+adapter returned 2. We kept the original timing input for comparisons
+and added nonuniform uploads and exact successor checks.
+
+## 396 · Do eight grants mean eight bodies overlap?
+
+[The native comparison](../bench/soak/rattle/worker_recovery/turnover/)
+gave all eight clients permission to upload before the first body
+byte arrived. One request could finish and return its buffer before
+another needed storage. With two idle slots, 67 of 72 waves showed
+this kind of reuse. When all eight callbacks waited for each other,
+none did. The number of grants was the same.
+
+TLC found a three-client trace that refutes the assumption of full
+overlap. Lean proved the hit rule under the missing ordering condition
+and a separate bound for arbitrary orders. A socket test confirmed
+three concurrent grants, one reuse and two idle buffers.
+
+The pool lowered the observed peak in all 16 comparisons. It raised
+CPU per success in six. All eight starts with forced overlap passed
+quiet growth. Three of eight under normal scheduling missed. The
+next comparison needs an identical borrowing handler with zero idle
+slots to separate the effect of preallocation from the effect of reuse.
+
+## 397 · Did the pool deserve the credit?
+
+[The control](../bench/soak/rattle/worker_recovery/turnover/#did-reuse-itself-reduce-the-peak)
+kept the borrowing handler and the allocation strategy. We changed
+one number, the idle limit. The two-slot pool reused half of the
+576 requested vectors. It reduced peak RSS in zero of eight pairs
+against the zero-slot build. Four peaks tied. CPU per success split
+evenly. Both builds missed quiet growth five times.
+
+The first comparison was accurate about the two builds. It could
+not tell us which change mattered. Keep the simpler public API
+while we test allocation timing separately. The proof that a pool
+stays bounded and the measurement of whether it helps answer
+different questions.
+
+## 398 · Does any test hold the C# response writer to its exact limits?
+
+Now one does. Of 250 small faults in the [response writer](../src/csharp/Application.cs), 24 survived at first. Sixteen of those were missing tests. Among them were a 204 sent with content, a connection kept open after a refused CONNECT, and a reply that left after its deadline. A new [set of checks](../tests/library/csharp/ResponseEdgeChecks.cs) holds each of these at its exact value, and the server passed all of them at once.
+
+[Eight faults](../evidence/mutation/application-survivors.csv) still survive, and all eight behave the same as the real server. That finishes the request path of the C# server. The client and the switch code have [not been tried](../evidence/MUTATION.md#not-done).
+
+## 399 · Did the server get its memory back?
+
+Eight uploads got permission to use all 32 MiB. We sent a byte on
+each connection and waited. Twenty other clients finished two GETs
+each before the uploads resumed. All eight checksums matched, and
+each upload connection served another request. Both native Rattle
+builds returned every byte of credit in all 80 periods.
+
+Yet [21 of 28 process starts](../bench/soak/rattle/worker_recovery/allocation/)
+missed the quiet memory target. Asking for the full charge on first
+data lowered all eight full-upload peaks. It also turned an eight-byte
+vector into a 4 MiB vector for a one-byte chunked request. Both mixed
+runs completed fewer requests with the change. Keep it experimental.
+
+[Lean](../bench/soak/rattle/worker_recovery/allocation/First.lean)
+can establish when the model asks for storage and that the bytes
+survive every split. The admission counter tells us whether a new
+request can start. To find out what memory the process still holds,
+we need a third observation from the operating system.

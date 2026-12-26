@@ -41,7 +41,7 @@ DLL = "tests/library/csharp/bin/Release/net11.0/Checks.dll"
 CHECKS = ["simulation 500", "chunk-line", "request-line", "span-checks", "server-handoff-lifetime", "schedule 3000", "stream-schedule 3000",
           "exchange-schedule 1000", "field-names", "pipeline", "read-publication", "request-deadline", "async-response",
           "response-writer", "write-lifetime", "body-lifetime", "retirement", "early-hints", "request-body", "producer-close",
-          "client", "close-delimited", "listener-stop", "metrics", "body-budget", "response-deadline"]
+          "client", "close-delimited", "listener-stop", "response-edges", "metrics", "body-budget", "response-deadline"]
 # Stage 2. The fast public tests, cheapest first, then the fuzzer. (module arguments, seconds allowed)
 PUBLIC = ["framing_edges", "consumers", "teardown", "legacy", "response_injection", "address_limit", "response_fields",
           "targets", "upgrade_required", "boundaries", "handlers", "early_hints", "response_limits", "chunk_metadata", "startup",

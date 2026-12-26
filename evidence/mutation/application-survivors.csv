@@ -1,0 +1,9 @@
+line,column,fault,tried,verdict,why,source
+182,0,statement removed,2 stages,same behaviour,The next write checks the same deadline before it sends anything,deadline.Check();
+264,25,0 to 1,2 stages,same behaviour,The suffix is never one byte long. With no suffix this writes nothing,"if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);"
+281,46,< to <=,2 stages,same behaviour,With two equal limits both give the same deadline,"bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);"
+291,0,statement removed,2 stages,same behaviour,The step that calls the producer checks the deadline first,deadline.Check();
+323,40,0 to 1,2 stages,same behaviour,"One byte too many passes here, and the check of the whole section refuses it","output.Field(""Link"", value, 0);"
+334,31,<= to <,2 stages,same behaviour,The body goes out in a second write. The bytes are the same,return !chunked && size <= free ? BodyWrite.Combined : BodyWrite.Separate;
+360,44,- to +,2 stages,same behaviour,"A name one or two bytes too long passes here, and then no value is short enough",name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+408,21,< to <=,2 stages,same behaviour,The extra search runs over nothing and ends the loop,while (offset < index)
