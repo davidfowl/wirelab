@@ -3340,3 +3340,15 @@ distinction in both the earlier tests and the model.
 All 3,908 selected server cases passed. Two buffered busy clients lost
 replies, including one in an isolated repeat. Neither connection has a
 worker trace. Both losses remain in the record.
+
+## 317 · Two bytes can cost another rental
+
+[Generated .NET chunks](../bench/dotnet/chunk_reserve) reserve space
+for CRLF before calling the writer. At 65,529 and 65,530 bytes this
+saved 512 KiB of rentals over eight writes. Held capacity stayed the
+same. Reserving both bytes for fixed writes as well doubled the space
+held at 65,536. The fixed control caught it.
+
+At 1 KiB both timing medians rose again. Four of eight pairs slowed
+on both clocks. The wider run lost a busy reply after a 31.23 ms pause.
+An isolated repeat passed. The idle decision time remains unknown.

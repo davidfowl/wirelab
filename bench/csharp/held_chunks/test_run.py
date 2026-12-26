@@ -11,6 +11,22 @@ from bench.csharp.held_chunks import run
 
 
 class Observation(unittest.TestCase):
+    def test_revert(self):
+        source = run.ROOT / "src/csharp"
+        with self.assertRaisesRegex(ValueError, "private library"):
+            run.revert(source)
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp)
+            for name in ("HttpResponseBody.cs", "ResponseBuffer.cs"):
+                shutil.copyfile(source / name, lib / name)
+            run.revert(lib)
+            self.assertIn("buffer.Fill(length, writer);", (lib / "HttpResponseBody.cs").read_text())
+            buffer = (lib / "ResponseBuffer.cs").read_text()
+            self.assertIn("Fill(int length, ResponseBodyWriter writer)", buffer)
+            self.assertIn("Span<byte> destination = Reserve(length);", buffer)
+            with self.assertRaisesRegex(ValueError, "Expected 1 occurrences"):
+                run.revert(lib)
+
     def test_merged_capture(self):
         fixture = run.HERE / "fixture"
         original = json.loads((fixture / "builds.json").read_text())

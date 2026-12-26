@@ -1,0 +1,15 @@
+{
+  "cpu": 2,
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "builds": {
+    "aligned": {
+      "Http11.Benchmarks.dll": "a5b9410ea3b59ce6cb91ac0105b12435913f147824c3c06a211978c8ba25e9dc",
+      "Http11.dll": "9544983da54f199ad3f21275bd78cda82702f1ab163c033b15b50bf4caa8d4e9"
+    },
+    "stock": {
+      "Http11.Benchmarks.dll": "a5b9410ea3b59ce6cb91ac0105b12435913f147824c3c06a211978c8ba25e9dc",
+      "Http11.dll": "97f363967aaa2d868ed777ba0c786bf9ac6f09aca9701ebc448818cdb822b734"
+    }
+  },
+  "sdk": "11.0.101"
+}

@@ -28,17 +28,41 @@ The cancellation and completion runs gave identical storage counts.
 | 65,531 | 1,024 | 0 | 1,024 | 1,024 |
 
 [The generated path](../../../src/csharp/HttpResponseBody.cs) writes
-the size line, fills the payload and appends CRLF. At the middle two
+the size line, fills the payload and appends CRLF. In the former writer at the middle two
 sizes, [Reserve](../../../src/csharp/ResponseBuffer.cs) rents 64 KiB for
 the size line plus payload. Appending the final CRLF forces a larger
 rental and copies that prefix. At 65,531 the payload already forces
 the larger rental.
 
-In a temporary build the payload reservation also makes room for the
+In the aligned build the payload reservation also makes room for the
 last CRLF. The writer still sees exactly the requested span. This saves
 512 KiB of rental traffic at the two middle sizes. **No held capacity
 was saved.** The experiment does not measure allocation rate, CPU, process
-RSS or kernel memory. The production library is unchanged.
+RSS or kernel memory. The original #178 comparison used a private change.
+
+## Production reservation (#190)
+
+At [ae7e0a9](https://github.com/davidfowl/http11/commit/ae7e0a9c9a7494a5781ff7d3a6614e1c80e1bdcd)
+the aligned build uses the production library. The runner reconstructs
+the former writer in the disposable stock copy. [These builds](production/builds.json)
+produced the same CSVs and early-return failure as the original experiment.
+See [timing and allocation measurements](../../dotnet/chunk_reserve) for the
+separate synchronously completing workload.
+
+```sh
+source env.sh
+python bench/csharp/held_chunks/run.py --replay bench/csharp/held_chunks/production
+python -m bench.csharp.held_chunks.controls
+```
+
+The direct producer check exercises three bytes and two lengths where
+adding the final CRLF would overflow a signed 32-bit integer. Reviewer `review139`
+noted that neither reaches the separate addition of the prefix. At
+`int.MaxValue - 11` the payload and final CRLF fit, but the eight hex
+digits and first CRLF take the total one byte over. All three lengths fail before the payload callback, a large rental or a transport
+write. The size line can still use a small buffer. A separate build omits
+the slice limiting the callback to the payload. Its three-byte generator
+sees five bytes and the check rejects it.
 
 Two controls separate framing from caller storage.
 
@@ -110,3 +134,19 @@ power-of-two pool buckets. ArrayPool may supply a larger block. The model
 does not verify the compiled allocator, runtime cancellation scheduling
 or transport. This experiment isolates storage during suspension. See
 [occupancy](../../occupancy) for separate TCP queue and progress measurements.
+
+Reviewer replay151 independently rebuilt ae7e0a9 in a separate checkout.
+Both builds passed the 96-reply setup, the seven harness tests passed and
+the 48 waves reproduced the original CSVs. The reviewer found that always
+reserving two extra bytes for fixed writes escaped the four original
+sizes. Run `python -m bench.csharp.held_chunks.fixed` to see the difference
+at 65,536 bytes. Eight fixed writes held 512 KiB in production and 1 MiB
+with the unconditional reservation. Both treatments returned all leases
+and had eight successors on success and zero on cancellation. This extra
+case is a runtime observation outside the four-size Lean proof.
+
+Reviewer `review139` independently reproduced both replays and the
+65,536-byte fixed control at c6d2884. Changing the prefix addition to
+throw a different exception on overflow passed the two original
+extreme lengths. The new one-byte-over case detects it. The private
+control still guards the addition before any large rental.

@@ -25,6 +25,19 @@ def change(path, old, new, count=1):
     path.write_text(source.replace(old, new, 1))
 
 
+def revert(lib: Path):
+    """Reconstruct the pre-alignment writer in a disposable src/csharp copy."""
+    if lib.resolve() == (ROOT / "src/csharp").resolve():
+        raise ValueError("Expected a private library copy")
+    change(lib / "HttpResponseBody.cs", "buffer.Fill(length, writer, chunked);",
+           "buffer.Fill(length, writer);")
+    path = lib / "ResponseBuffer.cs"
+    change(path, "Fill(int length, ResponseBodyWriter writer, bool chunked)",
+           "Fill(int length, ResponseBodyWriter writer)")
+    change(path, "Span<byte> destination = Reserve(checked(length + (chunked ? 2 : 0)))[..length];",
+           "Span<byte> destination = Reserve(length);")
+
+
 def capture(work, mode, folder):
     shutil.copy(ROOT / "global.json", work)
     lib = work / "src/csharp"
@@ -35,14 +48,10 @@ def capture(work, mode, folder):
                """var operation = deadline.WriteAsync(destination, buffer.Written);
                     buffer.Dispose();
                     await operation;""", 2)
-    elif mode == "aligned":
-        change(lib / "HttpResponseBody.cs", "buffer.Fill(length, writer);",
-               "buffer.Fill(length, writer, chunked);")
-        path = lib / "ResponseBuffer.cs"
-        change(path, "Fill(int length, ResponseBodyWriter writer)",
-               "Fill(int length, ResponseBodyWriter writer, bool chunked)")
-        change(path, "Span<byte> destination = Reserve(length);",
-               "Span<byte> destination = Reserve(checked(length + (chunked ? 2 : 0)))[..length];")
+    elif mode == "stock":
+        revert(lib)
+    elif mode != "aligned":
+        raise ValueError(f"Unknown mode {mode}")
     app = work / "bench/csharp"
     app.mkdir(parents=True)
     shutil.copy(HERE.parent / "AllocationProbe.csproj", app)

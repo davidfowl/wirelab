@@ -134,7 +134,7 @@ public sealed class HttpResponseBody
                 }
                 if (writer != null)
                 {
-                    buffer.Fill(length, writer);
+                    buffer.Fill(length, writer, chunked);
                     if (chunked) buffer.Append("\r\n"u8);
                     sending = true;
                     await deadline.WriteAsync(destination, buffer.Written);
