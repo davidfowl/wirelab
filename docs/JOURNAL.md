@@ -3164,3 +3164,16 @@ in both short comparisons. Across eight fresh pairs it was slower on
 both CPU and elapsed time zero times with tiering and three times without.
 Even the unchanged success path moved substantially on this shared host.
 We shipped for allocation savings. The small-response CPU question stays open.
+
+## 304 · Does a smaller path allocation justify a change?
+
+One [absolute URI](../bench/dotnet/absolute) cost 888 managed bytes per
+GET. Keeping the path and query together as a span until the final
+substring reduced that to 824. Retained requests kept their original
+target, authority, path and query across a yield and a successor.
+
+CPU and elapsed medians increased for all four inputs. Even the three
+origin-form workloads with identical allocations used the new slicing
+code. They cannot tell us how much of the timing difference came from
+the shared host. We kept this change in the experiment. A useful next
+comparison keeps the original queryless path and repeats one binary.

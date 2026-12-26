@@ -27,7 +27,7 @@ Both arms use [one driver](results/builds.json) and swap the Release library. A 
 | Escaped path | 2,432 / 3.887 | 2,432 / 4.739 | 2,432 / 5.810 | 2,432 / 4.322 |
 | Long target | 8,832 / 4.678 | 8,832 / 7.679 | 8,832 / 10.554 | 8,832 / 10.091 |
 
-The [process comparison](results/CPU.jsonl) disabled tiering and alternated the first arm across eight pairs. Each process ran all four cases in the same order with 4,096 warmup requests and 16,384 measured requests per case. The [sampler](Sample.cs.in) measures process CPU, elapsed time and current-thread allocations around synchronous exchanges. Changes are paired medians relative to stock. Positive values mean the candidate took longer.
+The [process comparison](results/CPU.jsonl) disabled tiering and alternated the first arm across eight pairs. Each process ran all four cases in the same order with a 64-request setup check, 4,096 warmup requests and 16,384 measured requests per case. The [sampler](Sample.cs.in) measures process CPU, elapsed time and current-thread allocations around synchronous exchanges. Changes are paired medians relative to stock. Positive values mean the candidate took longer.
 
 | Workload | CPU | Elapsed | Slower on both | Thread bytes stock → span |
 |---|---:|---:|---:|---:|
@@ -37,6 +37,8 @@ The [process comparison](results/CPU.jsonl) disabled tiering and alternated the 
 | Long target | +17.1% | +17.0% | 5/8 | 8,831.88 → 8,831.88 |
 
 Median process peak working set moved from 69.82 to 69.93 MiB including startup. No row reached the [earlier threshold](../field-names) of seven slower pairs on both metrics and both increases above 5%. All four medians moved against the change. Repeat with less contention and an identical-binary control before a production decision. The other three workloads exercise the same code with an offset of zero. They control for allocation and can still see real CPU changes. No sockets, tail latency or speed ranking here. The target decisions under #134 and #135 remain separate.
+
+Reviewer `observer_review` independently recomputed all 16 BenchmarkDotNet cells and the paired results from the raw files at [1f20f6a](https://github.com/davidfowl/http11/commit/1f20f6a). A follow-up should preserve the queryless origin-form fast path and compare the baseline with an identical copy.
 
 ## Replay
 
