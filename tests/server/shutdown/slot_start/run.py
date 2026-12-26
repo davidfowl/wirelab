@@ -29,6 +29,8 @@ def project(root, name, reference=""):
     folder = root / name
     folder.mkdir()
     templates = HERE / "front" if name in ("Front", "Wave", "Listener", "Fanout") else HERE
+    if name == "Groups":
+        templates = HERE / "front/groups"
     shutil.copy(templates / (name + ".cs.in"), folder / (name + ".cs"))
     file = folder / (name + ".csproj")
     file.write_text(PROJECT.format(output="Exe" if reference else "Library", reference=reference))
@@ -54,7 +56,7 @@ def build(root, name, arm):
     measure_front = name in ("Front", "Listener")
     injected = name != "Cost" and not measure_front
     candidate = arm.partition("-")[0]
-    gate = "async" if candidate in ("split", "lift", "wave", "signal", "pool") else candidate
+    gate = "async" if candidate in ("split", "lift", "wave", "signal", "pool", "groups") else candidate
     variant.apply(src / "Server.cs", gate, injected)
     if name == "Join":
         # Hold one slot after a failed launch. Replay TLC's skip control
@@ -83,6 +85,9 @@ def build(root, name, arm):
             ("</Project>", '<ItemGroup><ProjectReference Include="../../../Hooks/Hooks.csproj" /></ItemGroup></Project>')
         ])
     app = project(root, name, '<ItemGroup><ProjectReference Include="../src/csharp/Http11/Http11.csproj" /></ItemGroup>')
+    if name == "Groups":
+        from .front.groups.check import observe
+        observe(src, app)
     if name == "Fanout":
         from .front.variants import observe_signal
         observe_signal(src, candidate)

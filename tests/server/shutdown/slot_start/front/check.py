@@ -77,12 +77,13 @@ def listeners(work, candidate="wave"):
             ('"new Task[settings.MaxConnections]", "new Task[settings.MaxConnections + 1]"',
              '"new ValueTask[settings.MaxConnections]", "new ValueTask[settings.MaxConnections + 1]"')
         ])
-    if candidate == "signal":
+    if candidate in ("signal", "groups"):
         # Move the existing observation hook to the same point immediately
         # before the first decision. Check the same schedules and predicates.
+        release = "Publish(true);" if candidate == "groups" else "idle.Publish(launched, true);"
         instrument(work / "tests/server/admission/startup/run.py", [
             ('("ready.SetResult(true);", "SlotTrace.Publish(); ready.SetResult(true);")',
-             '("idle.Publish(launched, true);", "SlotTrace.Publish(); idle.Publish(launched, true);")')
+             f'("{release}", "SlotTrace.Publish(); {release}")')
         ])
     for command in (["tests/server/simulation/listener.py"],
                     ["-m", "tests.server.admission.startup.run", "--live"],
@@ -93,12 +94,18 @@ def listeners(work, candidate="wave"):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--groups", action="store_true", help="check launcher-owned groups of eight")
     mode.add_argument("--lift", action="store_true", help="check explicit worker arguments")
     mode.add_argument("--signal", action="store_true", help="check the per-slot gate")
     mode.add_argument("--fanout", action="store_true", help="only check decisions during publication")
     mode.add_argument("--stop", action="store_true", help="only replay the stopFirst counterexample")
     args = cli.parse_args()
     with TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=2) as pool:
+        if args.groups:
+            jobs = [pool.submit(f, Path(tmp), "groups") for f in (launch, listeners)]
+            for job in jobs:
+                job.result()
+            sys.exit(0)
         if args.lift:
             fanout(Path(tmp), ("lift",))
             launch(Path(tmp), "lift")
