@@ -1,0 +1,10 @@
+{
+  "cpu": 2,
+  "sdk": "11.0.101",
+  "runtime": [
+    "Microsoft.AspNetCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.AspNetCore.App]",
+    "Microsoft.NETCore.App 11.0.1 [/workspace/.tools/dotnet11/shared/Microsoft.NETCore.App]"
+  ],
+  "tiering": 0,
+  "processors": 2
+}
