@@ -21,6 +21,7 @@ class Publication(unittest.TestCase):
             stop.instrument_stop(server.parent)
             source = server.read_text()
         self.assertEqual(source.count("var launch = ready.Task;"), 1)
+        self.assertEqual(source.count("ready.Task"), 1)
         self.assertEqual(source.count("bool decision = await (index == 0 ? first.Task : launch);"), 1)
         self.assertEqual(source.count("StopProbe.Decisions[index] = decision;"), 1)
 

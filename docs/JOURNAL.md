@@ -5432,3 +5432,18 @@ allocated about 720 bytes instead of 384. Paired CPU rose 5.3% and
 p99 rose 8.3% against the defaults. A later write can still resume
 on a socket thread. We left the library unchanged and kept
 [#295](https://github.com/davidfowl/wirelab/issues/295) open.
+
+## 475 · Does the cancellation probe still run?
+
+The [startup experiment](../tests/server/shutdown/slot_start/front/first_accept/followers/)
+for [#234](https://github.com/davidfowl/wirelab/issues/234) stopped
+before compilation after the runtime async change. Its hook still
+looked for a property read. The listener now stores the launch task
+before workers await it. The probe now records the result of that await.
+
+Two checkouts distinguished all twelve cases. Ordinary and graceful
+stop at 2 and 128 slots each exposed the false decision and the missing
+broadcast. The missing broadcast stranded followers until the probe
+released them for cleanup. This restores a cancellation check on the
+experimental launch path. The shipping gate stays in place and the
+first queued reply still needs a measured improvement.

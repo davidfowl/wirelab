@@ -43,6 +43,14 @@ ordinary and graceful stop must distinguish success, a false follower
 decision and an omitted broadcast. Only the first accept may start.
 All slots must join, including after the probe releases stranded followers.
 
+At `d3eb6b40` all twelve outcomes matched on .NET SDK 11.0.101.
+Reviewer `native_build` reproduced all twelve and the eight release
+tests in a separate tree. A second read of `ready.Task` inserted just
+before the await escaped the first source check. We now require a
+single property read in this generated listener. This textual check
+can miss an alias. The stop cases exercise cancellation and cleanup.
+They cannot establish continuation placement or a latency improvement.
+
 ## Did the head start help?
 
 **Keep the shared gate.** With 128 queued GETs, worker zero resumed
