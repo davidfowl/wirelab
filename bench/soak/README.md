@@ -2,6 +2,36 @@
 
 # Does the server give everything back?
 
+## Overnight CI
+
+[The nightly workflow](../../.github/workflows/nightly-soak.yml) requests
+a run at 03:17 UTC daily on `main`. It also accepts manual dispatch on
+`main`. It does not run on pushes or pull requests. Keep sustained
+workloads out of interactive agent turns. For a quick check use
+`python3 -B -m unittest bench.soak.test_nightly`. That replays CSV
+rows with a mock driver and opens no listeners.
+
+Each server has an independent Linux job with the pinned compiler or SDK.
+Both call the existing [soak function](run.py) with 20 periods of 30
+seconds and the same recovery checks. A failure in either lane fails
+the workflow and leaves the other lane running. No retry replaces a
+failure. The traffic step has a 20-minute timeout within a 35-minute job.
+
+Inspect the run status and the CSV artifact for each server. Artifact
+names include the commit and attempt number. For 14 days the CSV retains
+the completed periods, including those before a failure if the upload
+step could run. The job status also covers checks after the final period,
+such as clean shutdown. Missing or partial results cannot pass. No raw
+request or response data is uploaded.
+
+This is a loopback regression check on shared CI. The harness has no
+native Rattle adapter. It cannot establish relative speed or qualify
+production. [#9](https://github.com/davidfowl/wirelab/issues/9) still
+needs a dedicated load generator, deployment budgets and sustained
+per-connection progress evidence.
+
+## Workload
+
 `run.py` sends a mix of traffic to one server process for 30 seconds, disconnects every client and looks at what the server still holds. It does this 20 times without restarting the server.
 
 | Lanes | What they do |

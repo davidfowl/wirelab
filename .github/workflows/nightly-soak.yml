@@ -1,0 +1,84 @@
+name: Nightly HTTP soak
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-soak
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: csharp
+            server: 'C#'
+          - id: blood
+            server: Blood
+    name: Mixed traffic (${{ matrix.server }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check reporting without starting a server
+        run: python3 -B -m unittest bench.soak.test_nightly
+
+      - name: Build the .NET 11 adapter
+        if: matrix.id == 'csharp'
+        shell: bash
+        run: |
+          scripts/setup-dotnet.sh
+          source env.sh
+          dotnet build bench/soak/csharp -c Release
+          sha256sum bench/soak/csharp/bin/Release/net11.0/{Probe,Http11}.dll
+
+      - name: Build the Blood adapter
+        if: matrix.id == 'blood'
+        shell: bash
+        run: |
+          # Same installer and compiler version as scripts/setup-toolchains.sh.
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld-19
+          mkdir -p ../.tools/bin
+          for name in clang clang++ ld.lld lld; do
+            ln -s "$(command -v "$name-19")" "../.tools/bin/$name"
+          done
+          source env.sh
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/anomalyco/blood/8eb8b12dfec345785a57ccead25703619f39a0df/tools/install/install.sh
+          echo "efcfc001edd1fe2ca77705a0efbed7b780ce7efc7516ed6d64ec13699e1c6fc3  $RUNNER_TEMP/install.sh" | sha256sum -c -
+          sh "$RUNNER_TEMP/install.sh" --version 0.0.19 --no-default
+          compiler="$HOME/.blood/toolchains/v0.0.19/blood"
+          echo "64eca06fd298496edcc7b99600f6f7dbee20939b64cfa46b2c255155e76c573d  $compiler" | sha256sum -c -
+          (cd bench/soak/blood && "$compiler" build -o soak)
+          sha256sum bench/soak/blood/soak
+
+      - name: Run 20 mixed periods and check recovery
+        id: traffic
+        timeout-minutes: 20
+        shell: bash
+        env:
+          SERVER: ${{ matrix.server }}
+        run: |
+          source env.sh
+          python3 -u -m bench.soak.nightly "$SERVER" "$RUNNER_TEMP/periods.csv"
+
+      - name: Retain completed periods even on failure
+        if: always() && steps.traffic.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: soak-${{ matrix.id }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/periods.csv
+          if-no-files-found: error
+          retention-days: 14

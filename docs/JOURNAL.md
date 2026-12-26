@@ -3691,3 +3691,9 @@ In [#216](https://github.com/davidfowl/wirelab/issues/216) eight connections exh
 The [experiment](../bench/csharp/joint_leases/) reproduced the same 56 snapshots after the writer changed in #215. Of 112 admission attempts, 80 got an exact echo and 32 got a refusal before 100 Continue. Three altered builds exposed independent budgets, early refunds and early array returns.
 
 [Lean](../bench/csharp/joint_leases/Joint.lean) checked the aggregate balances. It also showed that two different writes can release the same number of bytes and yield identical counters. The live observer checks the stream and array identities. Total process memory remains outside this experiment.
+
+## 342 · Run the mixed workload overnight
+
+[#221](https://github.com/davidfowl/wirelab/issues/221) schedules [the existing soak](../bench/soak/) daily at 03:17 UTC. Blood and .NET get separate jobs. Each keeps the same 20 periods of 30 seconds and recovery limits. A missed limit fails its job. Completed periods are flushed as they arrive so an interrupted run can still leave useful evidence.
+
+Both adapters built locally. Six offline checks exercised the reporting path, including a simulated miss and an interruption. The first hosted run remains unverified. Shared loopback results cannot separate generator scheduling from server progress. Native Rattle still needs an adapter and [#9](https://github.com/davidfowl/wirelab/issues/9) remains open.
