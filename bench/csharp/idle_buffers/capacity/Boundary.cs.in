@@ -1,0 +1,105 @@
+using System.Buffers.Text;
+using System.Text;
+using Http11;
+
+static class Boundary
+{
+    // Count writes at the Stream API. The transport can reuse a buffer as
+    // soon as WriteAsync completes, so take the snapshot inside the call.
+    sealed class Peer(byte[] input, ReadOnlyMemory<byte> body) : Stream
+    {
+        int cursor;
+        public readonly Queue<(byte[] Bytes, bool Original)> Writes = new();
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            int count = Math.Min(buffer.Length, input.Length - cursor);
+            input.AsMemory(cursor, count).CopyTo(buffer);
+            cursor += count;
+            return new(count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            Writes.Enqueue((buffer.ToArray(), buffer.Equals(body)));
+            return ValueTask.CompletedTask;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override void Flush() { }
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    const string Prefix = "HTTP/1.1 200 OK\r\nDate: ";
+    const int DateLength = 29;
+    static string Tail(int size, bool close) =>
+        (close ? "\r\nConnection: close\r\n" : "\r\n") + $"Content-Length: {size}\r\n\r\n";
+
+    static void Verify(Peer peer, ReadOnlySpan<byte> body, bool close, bool separate)
+    {
+        var (bytes, original) = peer.Writes.Dequeue();
+        ReadOnlySpan<byte> reply = bytes;
+        var tail = Encoding.ASCII.GetBytes(Tail(body.Length, close));
+        if (original || !reply.StartsWith("HTTP/1.1 200 OK\r\nDate: "u8) ||
+            !Utf8Parser.TryParse(reply[Prefix.Length..], out DateTimeOffset _, out int n, 'R') ||
+            n != DateLength || !reply[(Prefix.Length + n)..].StartsWith(tail))
+            throw new InvalidDataException("Wrong status, Date, close or length");
+        reply = reply[(Prefix.Length + n + tail.Length)..];
+        if (separate)
+        {
+            var next = peer.Writes.Dequeue();
+            if (!reply.IsEmpty || !next.Original) throw new InvalidDataException("Expected original body slice");
+            reply = next.Bytes;
+        }
+        if (!reply.SequenceEqual(body)) throw new InvalidDataException("Wrong response bytes");
+    }
+
+    public static async Task Check()
+    {
+        const int capacity = 8192;
+        int exact = capacity - Prefix.Length - DateLength - Tail(1000, true).Length;
+        foreach (int size in new[] { 3, 1024, exact, exact + 1, 65536 })
+        foreach (bool reuse in new[] { false, true })
+        foreach (bool generate in new[] { false, true })
+        {
+            const string warm = "GET /warm HTTP/1.1\r\nHost: a\r\n\r\n";
+            const string last = "GET /last HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+            var bytes = new byte[size + 2];
+            for (int i = 0; i < bytes.Length; i++) bytes[i] = (byte)(i % 251);
+            ReadOnlyMemory<byte> body = bytes.AsMemory(1, size);
+            using var peer = new Peer(Encoding.ASCII.GetBytes((reuse ? warm : "") + last + warm), body);
+            int calls = 0, fills = 0;
+            int Fill(Span<byte> destination)
+            {
+                fills++;
+                if (destination.Length != size) throw new InvalidDataException("Wrong destination length");
+                body.Span.CopyTo(destination);
+                return size;
+            }
+
+            await HttpServer.ServeConnectionAsync(peer, new ServerOptions(), (request, _) =>
+            {
+                calls++;
+                return ValueTask.FromResult(request.Path == "/warm" ? new HttpResponse(200, "abc"u8.ToArray())
+                    : generate ? HttpResponse.Write(size, Fill) : new HttpResponse(200, body));
+            });
+
+            bool separate = !generate && size > exact;
+            int expected = (reuse ? 2 : 1) + (separate ? 1 : 0);
+            if (calls != (reuse ? 2 : 1) || fills != (generate ? 1 : 0) || peer.Writes.Count != expected)
+                throw new InvalidDataException($"size={size}, reuse={reuse}, generate={generate}: " +
+                    $"expected {expected} writes, got {peer.Writes.Count}, handlers={calls}, fills={fills}");
+            if (reuse) Verify(peer, "abc"u8, false, false);
+            Verify(peer, body.Span, true, separate);
+        }
+    }
+}

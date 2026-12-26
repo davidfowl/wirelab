@@ -1,0 +1,39 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime;
+using Http11;
+
+if (args is ["check"])
+{
+    await Boundary.Check();
+    return;
+}
+
+if (!GCSettings.IsServerGC) throw new InvalidOperationException("Expected server GC");
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+using var stop = new CancellationTokenSource();
+var metrics = new ServerMetrics();
+var options = new ServerOptions { MaxConnections = 1024, Metrics = metrics };
+var bytes = new byte[int.Parse(args[0])];
+for (int i = 0; i < bytes.Length; i++) bytes[i] = (byte)i;
+var response = new HttpResponse(200, bytes);
+var serving = HttpServer.ListenGracefullyAsync(listener.Server, options, Handle, stop.Token);
+Console.WriteLine(((IPEndPoint)listener.LocalEndpoint).Port);
+
+while (Console.ReadLine() is string count)
+{
+    long expected = long.Parse(count);
+    if (!SpinWait.SpinUntil(() => metrics[ExchangeOutcome.Completed] >= expected, TimeSpan.FromSeconds(2))
+        || metrics[ExchangeOutcome.Completed] != expected || serving.IsCompleted)
+        throw new InvalidOperationException("Incomplete exchanges");
+    foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+        if (outcome != ExchangeOutcome.Completed && metrics[outcome] != 0)
+            throw new InvalidOperationException(outcome.ToString());
+    Console.WriteLine($"{GC.GetTotalAllocatedBytes(true)} {GC.CollectionCount(0)} {GC.CollectionCount(2)}");
+}
+stop.Cancel();
+if (await serving != ShutdownResult.Drained) throw new InvalidOperationException("Drain failed");
+
+ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken cancellation) =>
+    ValueTask.FromResult(response);
