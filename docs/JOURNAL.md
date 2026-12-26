@@ -4234,3 +4234,18 @@ CPU per success in six. All eight starts with forced overlap passed
 quiet growth. Three of eight under normal scheduling missed. The
 next comparison needs an identical borrowing handler with zero idle
 slots to separate the effect of preallocation from the effect of reuse.
+
+## 397 · Did the pool deserve the credit?
+
+[The control](../bench/soak/rattle/worker_recovery/turnover/#did-reuse-itself-reduce-the-peak)
+kept the borrowing handler and the allocation strategy. We changed
+one number, the idle limit. The two-slot pool reused half of the
+576 requested vectors. It reduced peak RSS in zero of eight pairs
+against the zero-slot build. Four peaks tied. CPU per success split
+evenly. Both builds missed quiet growth five times.
+
+The first comparison was accurate about the two builds. It could
+not tell us which change mattered. Keep the simpler public API
+while we test allocation timing separately. The proof that a pool
+stays bounded and the measurement of whether it helps answer
+different questions.
