@@ -1,0 +1,8 @@
+// Included only in the private Http11 library. Each process runs one
+// listener at a time. Read the marks only after all workers have joined.
+public static class Marks
+{
+    public static long Setup, Pool, Publish, Published, Write, Written;
+
+    public static void Reset() => Setup = Pool = Publish = Published = Write = Written = 0;
+}

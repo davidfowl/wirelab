@@ -28,7 +28,8 @@ PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
 def project(root, name, reference=""):
     folder = root / name
     folder.mkdir()
-    shutil.copy(HERE / (name + ".cs.in"), folder / (name + ".cs"))
+    templates = HERE / "front" if name in ("Front", "Wave") else HERE
+    shutil.copy(templates / (name + ".cs.in"), folder / (name + ".cs"))
     file = folder / (name + ".csproj")
     file.write_text(PROJECT.format(output="Exe" if reference else "Library", reference=reference))
     return file
@@ -50,8 +51,10 @@ def build(root, name, arm):
             if file.parent != Path("..") or file.suffix != ".cs" or file.name.startswith("Fixture"):
                 raise ValueError("unexpected library source")
             shutil.copy(libdir / file, src)
-    injected = name != "Cost"
-    variant.apply(src / "Server.cs", arm.partition("-")[0], injected)
+    injected = name not in ("Cost", "Front")
+    candidate = arm.partition("-")[0]
+    gate = "async" if candidate in ("split", "lift", "wave") else candidate
+    variant.apply(src / "Server.cs", gate, injected)
     if name == "Join":
         # Hold one slot after a failed launch. Replay TLC's skip control
         # by removing the whole wait, leaving the gate itself unchanged.
@@ -67,6 +70,12 @@ def build(root, name, arm):
         # Failure probe only. The token remains live until the snapshot.
         marker = "var idle = new IdleSlots("
         instrument(src / "Server.cs", [(marker, "accepting = Hooks.Cleanup; " + marker)])
+    if candidate != gate or name == "Front":
+        from .front.variants import configure
+        configure(src, candidate, name == "Front")
+    if name == "Wave":
+        from .front.variants import observe_stop
+        observe_stop(src, arm)
     if injected:
         project(root, "Hooks")
         instrument(src / "Http11/Http11.csproj", [

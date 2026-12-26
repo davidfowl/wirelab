@@ -1,0 +1,45 @@
+using Http11;
+using System.Net;
+using System.Net.Sockets;
+
+// TLC stopFirst. After the leader exits no other worker can signal group 1.
+// Observe that state directly. A timeout cannot count as catching the fault.
+bool altered = args.Single() == "wave-stopFirst";
+foreach (int count in new[] { 1, 2, 3, 4, 7, 8, 9, 128 })
+foreach (bool graceful in new[] { false, true })
+{
+    using var stop = new CancellationTokenSource();
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+    socket.Listen(4);
+    var options = new ServerOptions { MaxConnections = count };
+    Hooks.Reset("publish", count, stop, fail: false);
+    RequestHandler handler = (_, _) => throw new InvalidOperationException("unexpected request");
+    Task listener = graceful
+        ? HttpServer.ListenGracefullyAsync(socket, options, handler, stop.Token)
+        : HttpServer.ListenAsync(socket, options, handler, stop.Token);
+    if (!stop.IsCancellationRequested || Hooks.Tasks.Count != count)
+        throw new InvalidDataException("stop missed the publication point");
+    await Hooks.Tasks[0].WaitAsync(limit.Token);
+    bool missing = WaveLog.Groups.Skip(1).Any(g => !g.Task.IsCompleted);
+    // Later groups can still be propagating. Only the next decision must be
+    // visible immediately when the first worker completes.
+    if (count > 1 && WaveLog.Groups[1].Task.IsCompleted == altered)
+        throw new InvalidDataException("unexpected second group decision");
+    if (altered && count > 1)
+    {
+        if (!missing || listener.IsCompleted || Hooks.Tasks.Skip(1).Any(t => t.IsCompleted))
+            throw new InvalidDataException("missing stranded worker");
+        foreach (var gate in WaveLog.Groups.Skip(1))
+            gate.SetResult(false); // test cleanup only, after observation
+    }
+    try { await listener.WaitAsync(limit.Token); }
+    catch (OperationCanceledException) when (!graceful && listener.IsCanceled) { }
+    if (graceful ? await (Task<ShutdownResult>)listener != ShutdownResult.Drained : !listener.IsCanceled)
+        throw new InvalidDataException("unexpected stop outcome");
+    if (Hooks.Attempts != 0 || Hooks.Tasks.Any(t => !t.IsCompletedSuccessfully) ||
+        WaveLog.Groups.Any(g => !g.Task.IsCompletedSuccessfully))
+        throw new InvalidDataException("unexpected accept or incomplete cleanup");
+    Console.WriteLine($"slots={count} graceful={graceful} stranded={altered && count > 1}");
+}
