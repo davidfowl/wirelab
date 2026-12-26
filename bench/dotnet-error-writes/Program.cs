@@ -44,7 +44,7 @@ return reports.Sum(s => s.Reports.Length) != ErrorWrites.Cases.Length ||
 [MemoryDiagnoser]
 public class ErrorWrites
 {
-    public static string[] Cases => ["success", "handler", "hints", "staged", "rejection", "get505", "head505"];
+    public static string[] Cases => Exchange.Cases;
 
     [ParamsSource(nameof(Cases))]
     public string Scenario { get; set; } = null!;
