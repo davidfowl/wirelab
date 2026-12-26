@@ -2,9 +2,9 @@
 
 With eight TCP clients splitting a GET inside Host, the .NET 11
 `RequestLine` method reused a previously seen state machine box on
-**99.4% of its object-backed calls** in both captures. One layer deeper,
-`ReadLineBytes` reused a box on **38.4% and 33.5%** of its object-backed
-calls. No object repeated in any of the three methods when we removed
+**99.4% of its object-backed calls** in all four captures. One layer
+deeper, `ReadLineBytes` reused a box on **33.5% to 41.3%** of its
+object-backed calls. No object repeated in any of the three methods when we removed
 their pooling attributes in a private build.
 
 [First traces](first/waves.jsonl.gz) · [Repeat traces](repeat/waves.jsonl.gz) · [First hashes](first/builds.json) · [Repeat hashes](repeat/builds.json)
@@ -14,7 +14,7 @@ their pooling attributes in a private build.
 Four fresh processes per row and capture. Each process ran eight waves
 of 64 GETs per lane, one outstanding per connection. The split arm makes
 two writes with a requested 1 ms delay after Ho. TCP can combine writes.
-Every request has three lines including the final empty line.
+Every request has three lines including the final empty line. Reuse is (backed − distinct) / backed.
 
 | Pooled, eight lanes | Calls | With box | Distinct | Registrations | Changed thread | Reused on another caller |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -27,9 +27,19 @@ Every request has three lines including the final empty line.
 | Repeat, split, Fill | 32,727 | 32,517 | 193 | 32,481 | 17,352 | 17,193 |
 | Repeat, split, ReadLineBytes | 49,152 | 16,325 | 10,850 | 16,324 | 13,811 | 4,314 |
 | Repeat, split, RequestLine | 49,152 | 32,480 | 184 | 32,465 | 17,331 | 17,178 |
+| Merged, split, Fill | 32,453 | 32,129 | 199 | 32,095 | 17,674 | 17,530 |
+| Merged, split, ReadLineBytes | 49,152 | 16,024 | 10,064 | 16,024 | 10,813 | 3,903 |
+| Merged, split, RequestLine | 49,152 | 32,095 | 192 | 32,084 | 17,661 | 17,523 |
+| Reflection, split, Fill | 32,441 | 32,159 | 192 | 32,132 | 19,459 | 19,321 |
+| Reflection, split, ReadLineBytes | 49,152 | 16,020 | 9,399 | 16,013 | 10,611 | 4,268 |
+| Reflection, split, RequestLine | 49,152 | 32,125 | 179 | 32,118 | 19,440 | 19,313 |
 
-The one-lane split arm saw 86.5% and 88.2% reuse in ReadLineBytes. The
-first read goes through Fill before RequestLine calls ReadLineBytes.
+On [the merged server](merged/builds.json) at 5c2e576 the
+[third capture](merged/waves.jsonl.gz) measured 37.2% reuse in the
+eight-lane split line reader. The [fourth capture](reflection/waves.jsonl.gz)
+used [read-only reflection](reflection/builds.json) at 7b95e00 and measured
+41.3%. With one lane the four percentages were 86.5, 88.2, 88.9 and 87.0.
+The first read goes through Fill before RequestLine calls ReadLineBytes.
 Reading a partial field can require another Fill inside ReadLineBytes.
 [The earlier controlled transport](../README.md) measures bytes saved
 with a fixed schedule. These TCP observations cannot explain the cause
@@ -55,8 +65,10 @@ of a missed reuse or the small-response CPU gap in #5.
 [The probe](ReaderProbe.cs.in) uses a private .NET 11 field, forwards
 each await once, keeps strong references and takes a lock. This changes
 scheduling, JIT code and memory retention. Clients share the process.
-Tiered compilation is off, as in the paired harness. The compiler bootstrap
-ran concurrently. No allocation, throughput or production latency
+The first three captures used a private field accessor. Current builds
+use reflection on a boxed copy with unsafe blocks disabled. Copying the
+ValueTask for observation introduces additional allocations. Tiered
+compilation is off. Other builds ran concurrently. No allocation, throughput or production latency
 comparison follows from these builds.
 
 ## Reproduce #181
@@ -66,16 +78,18 @@ source env.sh
 pkg=bench.paired.reader.reuse
 d=bench/paired/reader/reuse
 python -m unittest "$pkg.test_report"
-python -m "$pkg.run" --replay "$d/first"
-python -m "$pkg.run" --replay "$d/repeat"
+for run in first repeat merged reflection
+do
+    python -m "$pkg.run" --replay "$d/$run"
+done
 python tools/netns.py python -m "$pkg.run" --keep "$(mktemp -d)/new"
 ```
 
 This host denied namespaces, so the driver used ephemeral loopback ports
 without the launcher. The [driver](Driver.cs.in) checks all 73,728 replies
 and 1,152 connections per capture, including EOF at the request quota and
-graceful shutdown. Both suites used identical hashes for each corresponding
-binary. Each launch starts a new process. The pooled build ran first in
+graceful shutdown. The first two captures have matching hashes for each
+corresponding binary. Each launch starts a new process. The pooled build ran first in
 pairs one and four, second in pairs two and three.
 
 [Replay](report.py) recomputes counts from each tuple of box ID, caller
@@ -89,3 +103,19 @@ Reviewer replay151 reproduced the first capture analysis at 86ee355 and
 matched all four hashes in fresh split trials. Removing three Fill calls
 still passed the original isolated counts. Replay now checks that the
 initial reads plus the nested line suspensions fit within the Fill count.
+
+Reviewer observer_review independently checked all four captures. Replay
+accepted an extra Fill registration in a 512-request launch with 438
+backed RequestLine calls. Adding a nested Fill to the altered counts
+initially hid the error. But no ReadLineBytes call had a backing object,
+so none could have registered a continuation.
+
+The [interval theorem](Reuse.lean) checks whether some split between
+initial and nested registrations satisfies the aggregate constraints.
+Each backed line requires at least one nested registration and can use
+at most 15. The initial read supplies at least one byte of the 16-byte
+request line, and both other lines are shorter. Every suspended head
+awaited an initial Fill, a line or both. The test also rejects removing
+a necessary line registration. These bounds depend on this exact GET
+and one outstanding request per connection. They cannot recover the
+actual parent of each read.
