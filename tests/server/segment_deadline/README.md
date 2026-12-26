@@ -1,0 +1,58 @@
+[Blood streaming responses](../../../src/blood/README.md) / [#188](https://github.com/davidfowl/http11/issues/188)
+
+# What does a late write tell the producer?
+
+The transport can accept all of `abc` while the callback is waiting. If the final send completes at the deadline, Blood now returns **false** from the producer's write. A later write, even an empty one, also fails. The producer cannot restore the connection by returning true.
+
+At [dece19b](https://github.com/davidfowl/http11/blob/dece19b/src/blood/response_stream.blood) the writer checked time before sending. The exchange checked again after the producer returned. Those checks stopped a successor but let the producer observe success in between. All 26 prior response schedules passed on that code. The first added fixed-length case failed at the assertion inside the producer.
+
+## What changed?
+
+[write_segment](../../../src/blood/response_stream.blood) leaves failure set until a nonempty transfer has passed its final clock and task-cancellation samples. Only then does it debit a declared length and report success. Empty writes still check admission and do no I/O. A stop after the last sample can go unseen until a later operation. An uncooperative callback can still block progress.
+
+The absolute write budget is local policy. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) determines how a recipient recognizes completion. A peer can see the complete fixed-length message even when the producer observes failure. A chunked message without the last chunk is incomplete under [§§7.1 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-8). Never retry on the assumption that false means zero bytes were delivered.
+
+## Ten new schedules
+
+[The scripted transport](../../library/blood/window.blood) accepts both vectors in full. The [test clock](../../library/blood/response_writes.blood) charges a millisecond per accepted byte. A second GET already waits in the input buffer. Each row runs once with a fixed length of three and once with unknown length. The last segment byte arrives at 78 ms for fixed length and at 92 ms for chunked framing, including the final CRLF of the data chunk.
+
+| Deadline or stop | Producer sees | Fixed length | Chunked |
+|---|---|---|---|
+| Completion minus one tick | false | ResponseTimeout | ResponseTimeout, no last chunk |
+| Exactly at completion | false | ResponseTimeout | ResponseTimeout, no last chunk |
+| Completion plus one tick | true | Both requests complete | Last chunk sent, timeout before flush |
+| Whole message plus ten ticks | true | Both requests complete | Both requests complete |
+| Cancel task after byte acceptance, before send returns | false | Cancelled | Cancelled, no last chunk |
+
+All rows check the exact output, callback count, flush count and exchange outcomes. Both cancellation schedules hold a real scoped task in the simulated send. The first test fixture left its flag set during cleanup and timed out after 30 seconds. The corrected hold clears itself before returning the accepted count so cleanup can read with cancellation masked.
+
+## Which mistakes can escape?
+
+[Lean](Segment.lean) specifies admission independently of wire encoding. It checks success and failure, fixed-length accounting, sticky failure across arbitrary further writes, and the equality case that a final-only check misses. Time is monotone and shared, writes are sequential and a successful transfer includes framing.
+
+[The extractor](proof.py) reads pre-optimization Blood IR for the checks executable. It requires the [control flow](guard.template) from the last transfer call through the two refusal returns, the optional debit and success return. It checks the same clock and cancellation functions as at entry. For all five definitions including live and scripted clocks it decodes the unsigned comparison. Given successful entry and transport of a nonempty segment, Lean checks the resulting decision against the independent rule. Changing unsigned greater-or-equal to greater breaks the theorem. The structural check also rejects a bypass, reversed cancellation branch, swapped operands, zero debit or false success result.
+
+The extractor trusts the compiler's export, representation, field offsets, clock and cancellation operations and the translation of those branches. It does not establish that every path reaches the send, that earlier code preserved the remaining length, or that optimization and native execution preserve the IR. [The separate fit check](../../../evidence/check-stream-length.py) covers the initial comparison.
+
+Reviewer `replay151` reproduced the deadline failure on a strict-greater build at [37f07d9](https://github.com/davidfowl/http11/commit/37f07d9). Omitting the cancellation check still passed 34 cases. The added cancellation schedules catch that change. The reviewer independently reproduced all 36 at [99d60fe](https://github.com/davidfowl/http11/commit/99d60fe) and found a changed success return escaped the initial IR check. The template now includes that return. A debit before the final send still lies outside this check. Once the writer fails, the producer cannot directly inspect its private remaining count.
+
+## Reproduce
+
+Run from the repository root. [The mutation test](mutation.py) builds private copies and requires all 26 original checks to pass before the changed builds fail at the producer assertion. A build error, timeout or unrelated assertion does not count.
+
+```sh
+source env.sh
+(cd tests/library/blood && blood check && blood lint && blood build -o checks)
+tests/library/blood/checks --response-writes
+tests/library/blood/checks --late-reads
+python -m tests.library.outcomes Blood
+lean tests/server/segment_deadline/Segment.lean
+python -m tests.server.segment_deadline.proof
+python -m tests.server.segment_deadline.mutation
+python evidence/check-blood-repeat.py --install
+python conformance/suite.py conformance/project.json --servers-only Blood
+```
+
+On this Linux host both independent wire builds produced SHA-256 `bc2349ff9c21e200376e6a3c87d4c21b7d356e8a4487e89a1ae5fb1fcdc8d6e6`. The 48 policy answers matched Lean. All 3,908 selected server cases, 54 outcome schedules and 36 late-read schedules passed. The server-only command excludes duplex. The separate [Blood duplex checks](../duplex/blood) and their completion mutation passed.
+
+The separate `python -m tests.library.idle_slots blood` run lost client 3's follow-up 39 to EOF. Verification to send took 96.96 ms, attempt to EOF took 14.60 ms and send attempts were 160.56 ms apart. The unchanged repeat passed with a longest pause of 98.95 ms. This GET uses the buffered example. There is no worker trace for that failure. Keep the original thresholds and the open progress question in [#4](https://github.com/davidfowl/http11/issues/4).

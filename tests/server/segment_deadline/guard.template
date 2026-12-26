@@ -52,3 +52,51 @@ bb_49:
   %r_89 = select i1 true, i8 0, i8 0
   br label %bb_50
 bb_50:
+  %r_91 = select i1 true, i8 0, i8 0
+  %gep_f_59 = getelementptr inbounds i8, ptr %arg_1, i64 32
+  call void @llvm.memcpy.p0.p0.i64(ptr nonnull align 8 %areg_92, ptr nonnull align 8 %gep_f_59, i64 16, i1 false)
+  call void @llvm.lifetime.start.p0(i64 16, ptr OPTION)
+  call void @llvm.memcpy.p0.p0.i64(ptr nonnull align 8 OPTION, ptr nonnull align 8 %areg_92, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr nonnull align 8 %areg_93, ptr nonnull align 8 OPTION, i64 16, i1 false)
+  call void @llvm.lifetime.end.p0(i64 16, ptr OPTION)
+  PRESENT = load i8, ptr %areg_93, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  switch i8 PRESENT, label %bb_54 [
+    i8 1, label %bb_53
+  ]
+bb_51:
+  br label %bb_55
+bb_52:
+  %r_96 = load i64, ptr LEFT, align 8
+  %ovp_60 = call { i64, i1 } @llvm.usub.with.overflow.i64(i64 %r_96, i64 %arg_2_len)
+  %ovb_60 = extractvalue { i64, i1 } %ovp_60, 1
+  br i1 %ovb_60, label %ov_trap_60, label %ov_ok_60, !prof !0
+ov_trap_60:
+  call void @__blood_trap_integer_overflow(ptr @.site_.fn_SITE) #1
+  unreachable
+ov_ok_60:
+  %r_97 = extractvalue { i64, i1 } %ovp_60, 0
+  store { i64, i64 } zeroinitializer, ptr %areg_98, align 8
+  store i8 1, ptr %areg_98, align 1
+  %mef_61 = getelementptr inbounds i8, ptr %areg_98, i64 8
+  store i64 %r_97, ptr %mef_61, align 8
+  %gep_f_62 = getelementptr inbounds i8, ptr %arg_1, i64 32
+  call void @llvm.memcpy.p0.p0.i64(ptr nonnull align 8 %gep_f_62, ptr nonnull align 8 %areg_98, i64 16, i1 false)
+  br label %bb_55
+bb_53:
+  %eef_63 = getelementptr inbounds i8, ptr %areg_93, i64 8
+  VALUE = load i64, ptr %eef_63, align 8
+  store i64 VALUE, ptr LEFT, align 8
+  br label %bb_52
+bb_54:
+  br label %bb_51
+bb_55:
+  %r_101 = select i1 true, i8 0, i8 0
+  %gep_f_64 = getelementptr inbounds i8, ptr %arg_1, i64 57
+  %bz8_65 = zext i1 false to i8
+  store i8 %bz8_65, ptr %gep_f_64, align 1
+  store i8 0, ptr %areg_127, align 1
+  %mef_66 = getelementptr inbounds i8, ptr %areg_127, i64 8
+  %bz8_67 = zext i1 true to i8
+  store i8 %bz8_67, ptr %mef_66, align 1
+  ret void
+}
