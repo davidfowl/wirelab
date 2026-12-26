@@ -4665,3 +4665,20 @@ writer reports were already queued at the sample. One took a further
 10.4 ms to observe. The longest gap from the final write check to the
 application observing success came after the compilers exited in each
 series. The original second-writer mismatch remains unexplained.
+
+## 423 · Blood can hand back the queue and finish a partial GET
+
+A worker waiting for an accept needs a different wake from a worker
+waiting for the rest of a request. In [eight paired handovers](../tests/server/shutdown/handover/blood/)
+the replacement answered a queued GET before the first client finished
+its head. Direct stop left that client without a reply in every pair.
+With preparation the old server answered exactly once in every pair.
+A reviewer interrupted both waits in a disposable native build and
+the first reply disappeared again.
+
+The [accept model](../tests/server/shutdown/handover/blood/model/)
+also caught a worker registering too late to receive the last wake.
+The model assumes the poller retains a wake until the worker waits.
+Separate [full-listener trials](../tests/server/shutdown/handover/blood/admission.csv)
+lost reused GETs on both builds without any shutdown. Keep
+[#300](https://github.com/davidfowl/wirelab/issues/300) open.
