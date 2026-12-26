@@ -3,7 +3,7 @@ import json
 import unittest
 
 from .capture import HERE
-from .report import render, round_leads
+from .report import check_pair, render, round_leads
 from . import test_capture
 
 
@@ -81,3 +81,16 @@ class History(unittest.TestCase):
         self.runfile.write_text(json.dumps(record))
         with self.assertRaisesRegex(ValueError, "invalid cgroup"):
             render(self.root)
+
+    def test_matched_loads(self):
+        self.capture.run_capture(test_capture.COMPLETE)
+        one = self.capture.manifest() | dict(requests=256, warmup=256)
+        four = one | dict(lanes=4, host=one["host"] | {"cpu_after": None})
+        check_pair(one, four)
+        for key, value in (("source", "b" * 40), ("status", "failed"), ("lanes", 1),
+                           ("warmup", 512), ("requests", 512), ("trials", 2),
+                           ("servers", one["servers"][::-1]),
+                           ("binaries", one["binaries"] | {"Blood": "b" * 64}),
+                           ("host", one["host"] | {"quota": "10000 100000"})):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check_pair(one, four | {key: value})

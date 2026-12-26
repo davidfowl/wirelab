@@ -42,6 +42,25 @@ For example, at four clients Blood had the lowest p99 in three rounds, yet Rattl
 * A failed run keeps the partial CSV, reason and nonempty stderr. An interrupted process can leave a running manifest. Neither contributes to the medians. Preserve those attempts and choose a new name for the retry.
 * The [reader](samples.py) recomputes rates, process CPU and memory from the counters. It checks the complete rotating roster and workload in addition to checking latency ordering. The lower bound on the time represented by the two percentile ranks must fit inside the combined lane time. This cannot reconstruct the latency distribution.
 
+## Comparing loads
+
+Use `--pair` to check a one-client and a four-client capture together.
+Both must be complete and match on source revision, artifact hashes,
+server order, trial count, warmup and measured requests. Host settings
+must also agree, apart from the observed CPU counters. Matching inputs
+cannot guarantee equal load on the machine.
+
+New captures include the first CPU model reported by Linux, when available.
+The driver samples `cpu.stat` before and after a run. It looks up the
+process's cgroup v2 path under `/sys/fs/cgroup` and reads `cpu.max` there.
+A missing counter set means unknown. Older captures lack these snapshots.
+
+The delta covers the whole group, including server startup, warmup,
+validation, client scheduling and other work. Throttled time can add up
+across multiple CPUs. It cannot tell us how long an individual request
+waited or which server was throttled. Even zero local throttling leaves
+other sources of contention, including limits higher up the hierarchy.
+
 ## Add a run
 
 Use a clean checkout on Linux with Python 3.11 or later. Build the [application stores](../../comparison/boundary#reproduce-the-run) and confirm the intended binaries. Leave the ports free. Use `python -m bench.history.capture` for persisted comparisons. Run from the repository root with a new lowercase ID for each attempt.
@@ -63,7 +82,7 @@ Refresh the two derived files after the capture, including after failures. The s
 
 ```sh
 python -m bench.history.report --write
-python -m bench.history.report --base origin/main
+python -m bench.history.report --base origin/main --pair "$id-store-1" "$id-store-4"
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report bench.test_library
 ```
 

@@ -160,6 +160,22 @@ def render(root=HERE):
     return {"RESULTS.md": "\n".join(lines + details), "summary.csv": output.getvalue()}
 
 
+def check_pair(one, four):
+    """Check comparable inputs. Contention can still differ during each run."""
+    for lanes, record in ((1, one), (4, four)):
+        if record.get("status") != "complete" or record["lanes"] != lanes:
+            raise ValueError(f"expected a complete {lanes}-client capture")
+    for key in ("source", "binaries", "servers", "warmup", "requests", "trials"):
+        if one[key] != four[key]:
+            raise ValueError(f"different {key} across loads")
+    # Only the observed counters should vary in the host descriptor.
+    def settings(record):
+        return {k: v for k, v in record["host"].items() if k not in ("cpu_before", "cpu_after")}
+
+    if settings(one) != settings(four):
+        raise ValueError("different host settings across loads")
+
+
 def check_base(base):
     # Deliberately exclude generated tables. A new run may only add files.
     ref = text("git", "rev-parse", "--verify", "--end-of-options", base + "^{commit}")
@@ -173,10 +189,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="refresh the two derived views")
     parser.add_argument("--base", help="reject edits or deletion of raw history since this Git revision")
+    parser.add_argument("--pair", nargs=2, metavar=("ONE", "FOUR"),
+                        help="require matching inputs for two capture IDs at one and four clients")
     args = parser.parse_args()
     if args.base:
         check_base(args.base)
-    for filename, data in render().items():
+    views = render()
+    if args.pair:
+        captures = {name: row for name, row, _, _ in records(HERE) if "binaries" in row}
+        if not all(name in captures for name in args.pair):
+            parser.error("use two capture IDs with build manifests")
+        check_pair(*(captures[name] for name in args.pair))
+    for filename, data in views.items():
         path = HERE / filename
         if args.write:
             path.write_text(data)
