@@ -31,6 +31,12 @@ def response(size):
     raise ValueError(size)
 
 
+def hold(peer, on):
+    """Keep partial segments back, so that what is written while held arrives together."""
+    if hasattr(socket, "TCP_CORK"):
+        peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_CORK, on)
+
+
 def request(peer):
     data = b""
     while not data.endswith(b"\r\n\r\n"):
@@ -49,7 +55,9 @@ def together(listener, command, size):
     with client, listener.accept()[0] as peer:
         peer.settimeout(10)
         assert request(peer).startswith(b"GET /1 ")
+        hold(peer, 1)
         peer.sendall(first + EXTRA)
+        hold(peer, 0)
         # The client must close without another request. A reset is a close too.
         try:
             second = request(peer)
