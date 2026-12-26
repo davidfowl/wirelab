@@ -63,7 +63,7 @@ for the additional deployment evidence.
 
 A second run compared the last thread-per-connection build with the new one, eight rounds each. With 1,000 open connections it went from 54,039 to 75,494 requests per second, from 23.0 to 10.1 µs and from 56.1 to 1.6 MB. With four connections it went from 83,100 to 88,011, which is close to a tie.
 
-These connections rest for some milliseconds between requests and then send whole ones. A slow upload or a slow reader still holds one of the 8 workers. nginx has no such limit, and this benchmark does not show it.
+These connections rest for some milliseconds between requests and then send whole ones. A slow reader still holds one of the 8 workers. nginx has no such limit, and this benchmark does not show it.
 
 ## All servers, before that change
 

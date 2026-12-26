@@ -10,7 +10,7 @@ from bench.library import exchange
 from ..build import build_probe
 from ..capacity.run import child, send
 from ..run import TIMEOUT, answer
-from .build import READ, WAIT
+from .build import CLEANUP, READ, WAIT
 from .check import GET, BODY
 
 HERE = Path(__file__).resolve().parent
@@ -22,7 +22,7 @@ GIVE = ".Return(input, clearArray: true);"
 
 
 def build(work, kind):
-    changes = []
+    changes = [] if kind == "stock" else [CLEANUP]
 
     def edit(old, new):
         changes.append(("Wire.cs", old, new))

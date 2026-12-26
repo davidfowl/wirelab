@@ -1,39 +1,78 @@
 //! The application may stop at a prefix. Only the parser can certify the end.
-use crate::{message, phase::{Phase, BODY_RATE_BYTES}, policy::Mode, Fields, TimedRead};
+use crate::{message, phase::{Phase, BODY_RATE_BYTES}, policy::Mode, room::Intake, Fields, TimedRead};
 use std::net::TcpStream;
 use std::io::{self, BufRead, Read};
+
+// The capacity of the reader's buffer. A read this large goes past it.
+const DIRECT_BYTES: usize = 8192;
+
+/// Where a body comes from. A phase waits for a slow peer. An intake (room.rs)
+/// can give the worker back instead.
+pub(super) trait Source: BufRead {
+    fn extend(&mut self, seconds: u64);
+    /// Around each chunk line and trailer section.
+    fn open(&mut self) -> io::Result<()> { Ok(()) }
+    fn close(&mut self) {}
+    /// Read content. Past the reader's buffer, if that is empty.
+    fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize>;
+}
+
+impl<T: TimedRead> Source for Phase<'_, T> {
+    fn extend(&mut self, seconds: u64) { Phase::extend(self, seconds); }
+    fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.input(&mut |reader| reader.read(dst)) }
+}
+
+impl<T: TimedRead> Source for Intake<'_, T> {
+    fn extend(&mut self, seconds: u64) { Intake::extend(self, seconds); }
+    fn open(&mut self) -> io::Result<()> { Intake::open(self) }
+    fn close(&mut self) { Intake::close(self); }
+    fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.input(&mut |reader| reader.read(dst)) }
+}
+
+/// How far a body has been read. Holds nothing of the connection.
+pub(super) struct Cursor {
+    length: Option<usize>,
+    left: usize,
+    // Body content received so far.
+    earned: u64,
+    // A duplex reply shares one deadline between both directions. It is
+    // fixed at the transfer, so the rest of the upload earns nothing.
+    frozen: bool,
+    chunks: message::Chunks,
+    // The last chunk has come. Only trailers follow.
+    ending: bool,
+    trailers: Option<Fields>,
+    failed: bool,
+}
+
+/// A body whose worker has left, with the bytes of an unfinished line.
+pub(super) struct Paused {
+    pub(super) cursor: Cursor,
+    pub(super) partial: Vec<u8>,
+}
 
 /// Decoded input borrowed for the handler call. In streaming handlers
 /// Request.body and Request.trailers stay empty. Use this reader for both.
 pub struct RequestBody<'a, T = TcpStream> {
     source: Phase<'a, T>,
-    length: Option<usize>,
-    left: usize,
-    // Body content received so far.
-    received: u64,
-    // A duplex reply shares one deadline between both directions. It is
-    // fixed at the transfer, so the rest of the upload earns nothing.
-    frozen: bool,
-    chunks: message::Chunks,
-    trailers: Option<Fields>,
-    failed: bool,
+    cursor: Cursor,
 }
 
-impl<'a, T: TimedRead> RequestBody<'a, T> {
-    pub(super) fn new(source: Phase<'a, T>, head: &message::Head, limit: usize) -> Self {
+impl Cursor {
+    pub(super) fn new(head: &message::Head, limit: usize) -> Self {
         let length = if head.mode == Mode::Chunks { None } else { Some(head.size) };
         let mut chunks = message::Chunks::new(limit);
         chunks.plain = true;
-        Self { source, length, left: length.unwrap_or(0), received: 0, frozen: false, chunks,
+        Self { length, left: length.unwrap_or(0), earned: 0, frozen: false, chunks, ending: false,
             trailers: if length == Some(0) { Some(Vec::new()) } else { None }, failed: false }
     }
 
-    pub fn content_length(&self) -> Option<usize> { self.length }
-    pub fn is_complete(&self) -> bool { self.trailers.is_some() }
-    pub fn trailers(&self) -> Option<&Fields> { self.trailers.as_ref() }
+    pub(super) fn is_complete(&self) -> bool { self.trailers.is_some() }
 
-    pub(super) fn read_failure(&self) -> Option<crate::ExchangeOutcome> {
-        self.source.read_failure(crate::ExchangeOutcome::BodyTimeout)
+    /// The worker left before this step took anything. The next may retry.
+    pub(super) fn pause(mut self, partial: Vec<u8>) -> Paused {
+        self.failed = false;
+        Paused { cursor: self, partial }
     }
 
     pub(super) fn failure(&self) -> Option<&'static str> {
@@ -45,27 +84,32 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
 
     // Set the failure latch before reading. An error can consume a partial
     // line. Retrying from that position cannot restore the original framing.
-    fn step(&mut self, limit: usize, accept: impl FnOnce(&[u8])) -> io::Result<usize> {
+    fn step<S: Source>(&mut self, source: &mut S, limit: usize, accept: impl FnOnce(&[u8])) -> io::Result<usize> {
         if self.failed { return Err(io::ErrorKind::InvalidData.into()); }
         if self.is_complete() || limit == 0 { return Ok(0); }
         self.failed = true;
         if self.left == 0 {
-            self.left = self.chunks.next(&mut self.source).ok_or(io::ErrorKind::InvalidData)?;
-            if self.left == 0 {
-                let fields = message::read_trailers(&mut self.source, &mut self.chunks.over_fields).ok_or(io::ErrorKind::InvalidData)?;
+            if !self.ending {
+                source.open()?;
+                self.left = self.chunks.next(source).ok_or(io::ErrorKind::InvalidData)?;
+                source.close();
+                self.ending = self.left == 0;
+            }
+            if self.ending {
+                source.open()?;
+                let fields = message::read_trailers(source, &mut self.chunks.over_fields).ok_or(io::ErrorKind::InvalidData)?;
+                source.close();
                 self.trailers = Some(fields);
                 self.failed = false;
                 return Ok(0);
             }
         }
-        let bytes = self.source.fill_buf()?;
+        let bytes = source.fill_buf()?;
         let n = bytes.len().min(self.left).min(limit);
         if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
         accept(&bytes[..n]);
-        self.source.consume(n);
-        self.earn(n);
-        self.left -= n;
-        if self.left == 0 && self.length.is_some() { self.trailers = Some(Vec::new()); }
+        source.consume(n);
+        self.received(source, n);
         self.failed = false;
         Ok(n)
     }
@@ -73,11 +117,72 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
     // #101. Every 64 KiB of content moves the deadline one second, so an
     // honest slow upload can finish and a trickle gains nothing. A declared
     // length, chunk framing and trailers earn nothing.
-    fn earn(&mut self, count: usize) {
-        let before = self.received / BODY_RATE_BYTES;
-        self.received = self.received.saturating_add(count as u64);
-        let steps = self.received / BODY_RATE_BYTES - before;
-        if steps != 0 && !self.frozen { self.source.extend(steps); }
+    fn earn<S: Source>(&mut self, source: &mut S, count: usize) {
+        let before = self.earned / BODY_RATE_BYTES;
+        self.earned = self.earned.saturating_add(count as u64);
+        let steps = self.earned / BODY_RATE_BYTES - before;
+        if steps != 0 && !self.frozen { source.extend(steps); }
+    }
+
+    /// Read a whole body. Returns false on a fault, or if the worker must
+    /// leave a slow peer. The source knows which.
+    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>) -> bool {
+        // Ask for twice what came last. A slow peer costs no large clearing.
+        let mut window = DIRECT_BYTES;
+        while !self.is_complete() {
+            let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES {
+                self.step_direct(source, window, body)
+            } else {
+                self.step(source, usize::MAX, |part| body.extend_from_slice(part))
+            };
+            let Ok(count) = taken else { return false; };
+            window = (count * 2).clamp(DIRECT_BYTES, 8 * DIRECT_BYTES);
+        }
+        true
+    }
+
+    // Content of a large body, without a copy through the reader's buffer.
+    fn step_direct<S: Source>(&mut self, source: &mut S, window: usize, body: &mut Vec<u8>) -> io::Result<usize> {
+        if self.failed { return Err(io::ErrorKind::InvalidData.into()); }
+        self.failed = true;
+        let start = body.len();
+        body.resize(start + window.min(self.left), 0);
+        let taken = source.direct(&mut body[start..]);
+        body.truncate(start + taken.as_ref().map_or(0, |count| *count));
+        let n = taken?;
+        if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+        self.received(source, n);
+        self.failed = false;
+        Ok(n)
+    }
+
+    fn received<S: Source>(&mut self, source: &mut S, count: usize) {
+        self.earn(source, count);
+        self.left -= count;
+        if self.left == 0 && self.length.is_some() { self.trailers = Some(Vec::new()); }
+    }
+
+    pub(super) fn swap_trailers(&mut self, trailers: &mut Fields) {
+        if let Some(fields) = &mut self.trailers { std::mem::swap(fields, trailers); }
+    }
+}
+
+impl<'a, T: TimedRead> RequestBody<'a, T> {
+    pub(super) fn new(source: Phase<'a, T>, cursor: Cursor) -> Self { Self { source, cursor } }
+    pub(super) fn parts(self) -> (Phase<'a, T>, Cursor) { (self.source, self.cursor) }
+
+    fn step(&mut self, limit: usize, accept: impl FnOnce(&[u8])) -> io::Result<usize> {
+        self.cursor.step(&mut self.source, limit, accept)
+    }
+
+    pub(super) fn failure(&self) -> Option<&'static str> { self.cursor.failure() }
+
+    pub fn content_length(&self) -> Option<usize> { self.cursor.length }
+    pub fn is_complete(&self) -> bool { self.cursor.is_complete() }
+    pub fn trailers(&self) -> Option<&Fields> { self.cursor.trailers.as_ref() }
+
+    pub(super) fn read_failure(&self) -> Option<crate::ExchangeOutcome> {
+        self.source.read_failure(crate::ExchangeOutcome::BodyTimeout)
     }
 
     /// Validate and discard unread bytes under the body deadline. Drained
@@ -85,14 +190,6 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
     pub fn drain(&mut self) -> io::Result<()> {
         while !self.is_complete() { self.step(usize::MAX, |_| {})?; }
         Ok(())
-    }
-
-    pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields) -> bool {
-        while !self.is_complete() {
-            if self.step(usize::MAX, |part| body.extend_from_slice(part)).is_err() { return false; }
-        }
-        if let Some(fields) = &mut self.trailers { std::mem::swap(fields, trailers); }
-        true
     }
 }
 
@@ -113,15 +210,15 @@ pub(super) trait Upload {
 impl<T: crate::ServerTransport> Upload for RequestBody<'_, T> {
     fn pull(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.read(dst) }
     fn finish(&mut self) -> io::Result<()> { self.drain() }
-    fn length(&self) -> Option<usize> { self.length }
+    fn length(&self) -> Option<usize> { self.cursor.length }
     fn ended(&self) -> bool { self.is_complete() }
-    fn fields(&self) -> Option<&Fields> { self.trailers.as_ref() }
-    fn broken(&self) -> bool { self.failed }
+    fn fields(&self) -> Option<&Fields> { self.cursor.trailers.as_ref() }
+    fn broken(&self) -> bool { self.cursor.failed }
 
     // A deadline or a transport error, else a request the parser refused.
     // EOF inside the body is a truncated request (RFC 9112 §8).
     fn fault(&self, late: crate::ExchangeOutcome) -> Option<crate::ExchangeOutcome> {
-        if !self.failed { return None; }
+        if !self.cursor.failed { return None; }
         Some(self.source.read_failure(late).unwrap_or(crate::ExchangeOutcome::Rejected))
     }
 
@@ -129,7 +226,7 @@ impl<T: crate::ServerTransport> Upload for RequestBody<'_, T> {
 
     fn share_deadline(&mut self, write: std::time::Duration) -> (crate::phase::Budget, bool) {
         // The deadline here includes any time the upload has earned (#101).
-        self.frozen = true;
+        self.cursor.frozen = true;
         self.source.share_deadline(write)
     }
 }

@@ -16,7 +16,7 @@ const PROBE: Duration = Duration::from_millis(100);
 const LONG: Duration = Duration::from_secs(10);
 
 fn room() -> (Room, std::net::TcpListener) {
-    let rules = Rules { connections: 1, header_timeout: LONG, drain_timeout: PROBE, retry_delay: PROBE };
+    let rules = Rules { connections: 1, header_timeout: LONG, body_timeout: LONG, drain_timeout: PROBE, retry_delay: PROBE };
     (Room::new(rules).unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap())
 }
 
@@ -81,7 +81,7 @@ fn check(steps: &[Step], end: End) {
         let result = server.session(&mut reader, true, super::Capture::Full, &mut |req, _, _, _| {
             calls.push(format!("{} {}", req.method, req.path()));
             Some(Response::text(200, "ok"))
-        }, None, Some((&room.script(&queue, 1, None), &|_| false)));
+        }, None, Some((&room.script(&queue, 1, None), &|_, _| false)));
 
         let peer = reader.into_inner();
         let wire = std::str::from_utf8(&peer.wire).unwrap();

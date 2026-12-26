@@ -12,7 +12,7 @@ import sys
 from bench.library import memory, process_clock
 from ..run import answer
 
-CANDIDATES = ("grow", "wait")
+CANDIDATES = ("grow", "wait", "adaptive")
 
 
 def builds(candidate):

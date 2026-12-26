@@ -99,7 +99,12 @@ def live(binary, buffered):
     if len(lines) != 1:
         raise AssertionError(f"{flag}: expected a single phase observation")
     tag, operation, errno, limit, elapsed, remaining = lines[0].split(",")
-    if (tag, operation, int(errno)) != ("phase", "read", 11):
+    if buffered:
+        # The connection waited without a worker (#291). The one that ends it
+        # finds the deadline passed and does not read.
+        if (tag, operation, int(errno)) != ("phase", "before", 0):
+            raise AssertionError(f"{flag}: expected no read after the deadline")
+    elif (tag, operation, int(errno)) != ("phase", "read", 11):
         raise AssertionError(f"{flag}: expected Linux EAGAIN from the stalled read")
     if int(limit) != NANOS or int(elapsed) < NANOS or int(remaining) != 0:
         raise AssertionError(f"{flag}: inconsistent deadline sample")

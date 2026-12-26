@@ -5325,3 +5325,38 @@ Independent review found a grant could lose the bit and the next full
 return would restore it. A tiny intervening upload exposes that mistake.
 Lean checks the projected updates. TLC retains fair overlap that never
 restores all credit. Neither result promises eventual reclamation.
+
+## 469 · Can a smaller reader improve p99?
+
+[Starting at 512 bytes](../bench/csharp/idle_buffers/input/adaptive/)
+cut proportional memory in all 24 runtime-async comparisons. Median
+paired p99 fell 24.1% for steady 1 KiB replies and rose 15.5% for
+three-byte replies. On bursts of 1,000 senders it fell 36.0% and
+34.2% in opposite orders. The clients also started writing earlier.
+Keep the current reader. A faster load generator can look like a
+faster server on the completion clock.
+
+The [alternative that returns the array while idle](../bench/csharp/idle_buffers/input/cleanup/)
+needed an independent disposal rule. A failed replacement rent left
+two other arrays leased. The corrected experiment returns each once
+even if disposal runs twice.
+
+## 470 · A slow request needs no thread either
+
+Eight clients that sent half a request could still occupy all eight
+Rattle workers. Now such a connection waits like a quiet one and [takes
+its bytes along](../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow)
+([#291](https://github.com/davidfowl/wirelab/issues/291)). With 160
+unfinished requests on 8 workers a new client is served within 50 ms.
+
+The first version made 1 MiB uploads 20% more expensive. It asked the
+kernel whether bytes were there before each 8 KiB read, and it gave the
+worker back at every short gap. Now a known answer replaces the timeout
+call, content earns a short wait, and large bodies skip the 8 KiB
+buffer. With four or eight clients they cost 17% to 20% less CPU than
+before the change. With 32 clients the CPU is the same and throughput
+is about 10% lower.
+
+One of our older checks counted workers by counting uploads in progress.
+It stopped noticing a lost worker, because the uploads no longer needed
+one. Its handler now reads the body itself.

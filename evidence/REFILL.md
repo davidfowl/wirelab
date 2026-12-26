@@ -16,8 +16,8 @@ The last two rows are changes to decoded instructions only. For each altered rea
 ## How the executable reaches Lean
 
 1. The [driver](check-refill.py) audits the Bazel actions and rebuilds the library and `hello` twice with the same native dependencies. The original must match the published executable and its verdict byte for byte. Only the post-read condition changes in the other build. Both must pass Rattle's theorem and verdict stages.
-2. The [extractor](../verification/refill.py) finds one direct call from each `RequestBody::step` to its `Phase::fill_buf`. The generic reader calls `BufReader::fill_buf`. The socket specialization calls `_read` directly. The extractor follows forward branches, forks on unknown comparisons and records which observation supplied each tested value. Both observations must use the same budget inside the phase.
-3. For each original reader, the symbolic paths reduce to two distinct traces. There were eight paths in the first build and twelve with the [idle probe](#can-a-short-receive-extend-the-head-deadline). Lean requires both traces and disallows any others. These are branch combinations, some of which may be infeasible.
+2. Every read of a request goes through `Phase::input`, with a callback that takes the bytes. The [extractor](../verification/refill.py) finds both compiled bodies, one for the socket and one for any transport. It also lists each server function that reads a connection and stops if one is not such a callback. The drain after the last reply and an upgraded connection are the two exceptions. It then executes each body symbolically, forks on unknown comparisons and records which observation supplied each tested value. Both observations must use the phase's budget, and the callback must get the phase's own buffer.
+3. For each original reader, the symbolic paths reduce to two distinct traces. The socket has 12 paths and the generic body 36. Lean requires both traces and disallows any others. These are branch combinations, some of which may be infeasible.
 
 ```text
 observe 1 → 1 live → refill → observe 2 → 2 live    → return Ok
@@ -37,17 +37,12 @@ needs to tell those apart. Recording a nonempty read before the post-read
 clock sample changed the instructions even though it left the deadline rule
 alone. The original extractor stopped at a bitwise OR.
 
-The [decoder](../verification/refill.py) treats the value of that flag as
-unknown. In the generic reader it discards the result of the OR and its
-condition flags. In the socket reader it recognizes the four instructions
-that update the flag and discards the affected registers and flags. It still
-checks the destination of each store. In this build the phase permits single
-byte writes at offsets 0, 40, 41 and 42. The budget occupies bytes 16 through
-39. A control that moves a timeout write to byte 39 must fail extraction.
-A second control changes the socket flag update to overwrite the return
-register and must also fail. These controls check the decoder. The Lean
-theorem still concerns publication after a refill. It makes no claim about
-the outcome counters.
+The [extractor](../verification/refill.py) treats the value of that flag as
+unknown, like anything else it cannot follow. It still checks the destination
+of each store. The phase permits single byte writes to its six flags. The
+budget occupies bytes 16 through 39. A control that moves a timeout write to
+byte 39 must fail extraction. The Lean theorem concerns publication after a
+refill. It makes no claim about the outcome counters.
 
 ## Reproduce
 
