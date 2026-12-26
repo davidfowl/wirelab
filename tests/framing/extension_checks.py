@@ -67,6 +67,14 @@ def servers():
                     splits+=1
             print(port,count[1],'plain size lines retained payload and next response,',count[0],'extensions refused and closed,',splits,'split schedules')
 
+def client(listener,cmd,ext,last,ok):
+    """Send one response with this extension and a second one behind it."""
+    with process(cmd,['GET','GET']) as p,peer(listener) as (s,r):
+        request(r,'GET',1)
+        request(r,'GET',2)
+        s.sendall(OK+TE+body(ext,last)+EMPTY)
+        result(p,b'200 3\na\0b204 0\n' if ok else b'',0 if ok else 1)
+
 def clients():
     with socket.create_server(ADDR) as listener:
         listener.settimeout(6)
@@ -74,12 +82,7 @@ def clients():
             n=0
             for last in (False,True):
                 for ext in SAMPLES+[COMPLEX]:
-                    ok=bool(GRAMMAR.fullmatch(ext))
-                    with process(cmd,['GET','GET']) as p,peer(listener) as (s,r):
-                        request(r,'GET',1)
-                        request(r,'GET',2)
-                        s.sendall(OK+TE+body(ext,last)+EMPTY)
-                        result(p,b'200 3\na\0b204 0\n' if ok else b'',0 if ok else 1)
+                    client(listener,cmd,ext,last,bool(GRAMMAR.fullmatch(ext)))
                     n+=1
             print(cmd,n,'response extension decisions with staged output and exact following 204')
 

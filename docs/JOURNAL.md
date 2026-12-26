@@ -5619,3 +5619,13 @@ server recorded producer completion. The server can resume after the
 last byte has reached the client.
 We used the start of the body write for the nested timing
 and proved bounds on the overlap separately.
+
+## 487 · Can a control outlive the behavior it tests?
+
+Yes. [One control](../evidence/check-ext.py) lets a chunk size line end
+inside an open quote and checks that only the changed reader accepts it.
+It ran against the servers. Once they refused every chunk extension, no
+request could show the difference, and the control failed on `main`.
+It now runs the clients, which still read extensions in a response.
+Only the changed C#, Blood and Rattle clients accept the open quote,
+and Lean still rejects the changed C# table (#311).
