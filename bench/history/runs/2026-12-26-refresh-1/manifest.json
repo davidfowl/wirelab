@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "status": "complete",
+  "started": "2026-12-26T01:56:02+00:00",
+  "source": "c9c125ffb9c6accdf367bc50809ac8ed4d8b90b4",
+  "note": "Shared Linux loopback. Rebuilt C# and Kestrel on .NET 11 and Blood 0.0.19 (#5e13f0cd). Reused the native Rattle #131 store and cached dependencies after checking all 60 source inputs and verdict. Same Go, Node and nginx binaries as 154b661. No dedicated CPUs. Validated store GETs only.",
+  "host": {
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "system": "Linux",
+    "kernel": "6.18.64",
+    "arch": "x86_64",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "quota": "400000 100000",
+    "processors": null,
+    "python": "3.12.14",
+    "sdk": "11.0.101",
+    "runtimes": [
+      "Microsoft.AspNetCore.App 11.0.1",
+      "Microsoft.NETCore.App 11.0.1"
+    ],
+    "go": "go1.27.5",
+    "node": "v24.22.3",
+    "nginx": "nginx version: nginx/1.31.12",
+    "cpu_before": {
+      "nr_periods": 2199381,
+      "nr_throttled": 520177,
+      "throttled_usec": 38461503922
+    },
+    "cpu_after": {
+      "nr_periods": 2200571,
+      "nr_throttled": 520177,
+      "throttled_usec": 38461503922
+    }
+  },
+  "binaries": {
+    "Store.dll": "775e2b6aa008bfe9dd8e8aac44e8b77727e19780c16409c52a8157299bf301f9",
+    "Http11.dll": "1fe401a805a3a758a8647c576047bb60ab4c77792593448c470e40190ac2c594",
+    "Blood": "f4b103647e6c471233cea5bda6e61864fb721a3392e4a9622c0f6bdb29c43e51",
+    "Rattle": "51e25ca87dcb4308bc00019b04513d5830071e38224a82fe7519d274333777b4",
+    "verdict": "51e25ca87dcb4308bc00019b04513d5830071e38224a82fe7519d274333777b4",
+    "Origin.dll": "327b41d1060de0217f377c61540aeb2f2c665e33c85af662b1b625ffa159a5df",
+    "Go": "db9190acfcfa30b046a4b76d3dff69e309d9a288ac52fe8833d7b1fa5a8e8cc3",
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "Node": "acbe4b8d9153b841ed0697cbfc4f93e767386620edb745ab9358306c0a6f31aa",
+    "origin.mjs": "24af6a42c845b915373f79595295539837227b5135478c098bc3eda52d5300ad"
+  },
+  "servers": [
+    "Kestrel",
+    "Go",
+    "Node",
+    "nginx",
+    "C#",
+    "Blood",
+    "Rattle"
+  ],
+  "lanes": 1,
+  "trials": 7,
+  "warmup": 2048,
+  "requests": 8192,
+  "command": [
+    "python",
+    "-m",
+    "bench.library",
+    "--lanes",
+    "1",
+    "--trials",
+    "7",
+    "--rounds",
+    "128",
+    "--warmup",
+    "32",
+    "--go-origin",
+    "/workspace/scratch/upgrade67/origin",
+    "--nginx",
+    "/workspace/scratch/progress.rWC5LK/nginx-reset/objs/nginx"
+  ],
+  "exit": 0,
+  "sha256": "0787127641dd46b32ee178425dfe9c83164c395c2746cd0530ec196fa622e138",
+  "finished": "2026-12-26T01:58:02+00:00"
+}

@@ -53,14 +53,17 @@ def records(root):
         yield record["name"], record, "../" + record["path"], "legacy.json"
     runs = root / "runs"
     if runs.exists():
-        for folder in sorted(runs.iterdir()):
+        captures = []
+        for folder in runs.iterdir():
             if not folder.is_dir():
                 continue
             manifest = folder / "manifest.json"
             record = json.loads(manifest.read_text())
             validate(record)
             base = "runs/" + folder.name + "/"
-            yield folder.name, record, base + "trials.csv", base + "manifest.json"
+            captures.append((folder.name, record, base + "trials.csv", base + "manifest.json"))
+        # Capture IDs are user-chosen. Order by UTC start, even across different prefixes.
+        yield from sorted(captures, key=lambda row: (row[1]["started"], row[0]))
 
 
 def summary(rows):

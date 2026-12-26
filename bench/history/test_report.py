@@ -94,3 +94,14 @@ class History(unittest.TestCase):
                            ("host", one["host"] | {"quota": "10000 100000"})):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 check_pair(one, four | {key: value})
+
+    def test_run_ids_do_not_reorder_history(self):
+        self.capture.run_capture(test_capture.COMPLETE)
+        second = self.root / "runs/alphabetically-first"
+        second.mkdir()
+        original = self.capture.manifest()
+        later = original | dict(started="2100-01-01T00:00:00+00:00", finished="2100-01-01T00:00:01+00:00")
+        (second / "manifest.json").write_text(json.dumps(later))
+        (second / "trials.csv").write_bytes(test_capture.COMPLETE)
+        text = render(self.root)["RESULTS.md"]
+        self.assertLess(text.index("## same-id"), text.index("## alphabetically-first"))
