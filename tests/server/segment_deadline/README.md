@@ -86,3 +86,18 @@ fairness of the worker and assumes the producer returns. Stuttering
 without fairness fails. No retries, transport errors or other concurrent
 writes are modelled. This is a hand mapping to the two guard pairs.
 The IR check and ten schedules above cover the writer separately.
+
+### Integration replay
+
+At [8d5e3cb](https://github.com/davidfowl/http11/commit/8d5e3cb) reviewer
+`review139` independently reproduced the 36 response-write cases,
+Lean and all eight TLC results. Both fresh wire builds here produced
+`3b26a644779dfb03a8dc23687d96d25db3e50c3b00e4c092775d96f665d0141c`.
+Their 52-file manifest was
+`d33c05f4289e365d65390e6bddc92bf82cab0f02be611ff8897fb9cae00835c6`.
+The wire digest differs from the earlier one despite unchanged Blood
+sources. We have no explanation for the binary difference across hosts.
+All 48 policy answers agreed with Lean. The first conformance invocation
+lacked the example and store executables. After those builds finished,
+all 3,908 selected cases passed. The idle run's longest busy-client
+pause was 52.79 ms. That does not resolve the earlier loss.
