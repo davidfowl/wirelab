@@ -4656,3 +4656,12 @@ After recovery and cleanup the new build ended at 4,868 KiB in all
 four starts. That was still 13.5–14.9% above the first quiet reading.
 CPU improved in five pairs at first and two on repeat. Keep the
 ordinary collector and both memory limits.
+
+## 422 · A complete report can wait in the pipe
+
+[Sixteen .NET stops](../tests/server/shutdown/mixed_clock/decision/affinity/)
+passed, eight while both native compilers advanced. All 32 resumed
+writer reports were already queued at the sample. One took a further
+10.4 ms to observe. The longest gap from the final write check to the
+application observing success came after the compilers exited in each
+series. The original second-writer mismatch remains unexplained.
