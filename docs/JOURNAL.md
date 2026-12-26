@@ -5214,3 +5214,15 @@ counter after warmup can leave a difference of up to three.
 C# used more CPU than both references in every first window. In the
 third it used less than Go in four rounds and less than nginx in two.
 Keep early traffic, later traffic and replacement counts separate.
+
+## 461 · When does the last upload matter?
+
+[Seven full uploads and one byte](../bench/soak/rattle/worker_recovery/room/eight/refund/overlap/)
+returned all 32 MiB in 216 native Rattle waves. With the capped
+diagnostic, finishing the one-byte upload last skipped cleanup every
+time. Finishing a full upload last lowered final quiet RSS in four
+of four pairs against cleanup disabled and raised CPU in three.
+
+Two fixed starts both passed the 10% check at 1,524 and 26,120 KiB.
+Keep absolute readings beside growth. The ordinary server missed
+growth on seven of eight starts. Keep #257 open.

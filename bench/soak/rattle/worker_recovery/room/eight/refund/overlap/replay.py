@@ -47,7 +47,7 @@ def counters(rows, cases):
         trim = row["build"] == "trim"
         require(row["trim"] == int(trim), "wrong cleanup mode")
         tiny_last = row["work"].endswith("_tiny")
-        full_total = tiny_total = last_total = 0
+        full_total = tiny_total = last_total = extra_min = 0
         for i in range(SLOTS):
             n, size, slots, refunds, last, calls = (
                 row[f"{k}_{i}"] - previous[f"{k}_{i}"] for k in counts.FIELDS)
@@ -56,16 +56,22 @@ def counters(rows, cases):
             require(n == refunds and 0 <= full <= n and not remainder, "worker body count")
             require(slots == full * run.LARGEST + 8 * tiny, "worker capacities")
             require(tiny <= WAVES and full <= 2 * (WAVES - tiny), "worker occupancy")
+            # A worker waiting for the tiny body misses both grants.
+            # Otherwise it can take one batch slot and one extra per wave.
+            batch_slots = WAVES - tiny
             if tiny_last:
+                extra_min += max(0, full - batch_slots)
                 require(last == tiny, "wrong tiny final refund")
             else:
-                require(0 <= last <= min(WAVES - tiny, full), "ineligible final refund")
+                require(full - last <= batch_slots, "too many batch slots")
+                require(0 <= last <= min(batch_slots, full), "ineligible final refund")
             require(calls == (last if trim and not tiny_last else 0), "wrong release count")
             cases.append((f"{n},{size},{slots}", f"{full} {tiny}"))
             full_total += full
             tiny_total += tiny
             last_total += last
         require((full_total, tiny_total, last_total) == (7 * WAVES, WAVES, WAVES), "period totals")
+        require(extra_min <= WAVES, "too many extra uploads")
         previous = row
 
 
