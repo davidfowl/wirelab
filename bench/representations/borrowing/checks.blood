@@ -1,0 +1,90 @@
+namespace wire
+
+priv fn unexpected_op() -> std.sys.IoError { std.sys.io_of(std.os.ENOTSUP, "unexpected network operation") }
+
+// The prefix is already in rx. The only permitted receive supplies the
+// remainder, including the full successor, in one call. No host sockets.
+priv layer SplitRead(state: std.sync.Shared<std.sync.Mutex<std.bytes.Bytes>>): std.sys.Net {
+    fn recv_upto(_fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex<std.bytes.Bytes, u64>(state, |mut tail: std.bytes.Bytes| -> u64 {
+            let n = tail.len()
+            assert n > 0 && n <= limit
+            into.push_bytes(tail.view_of())
+            tail.clear()
+            n
+        })
+    }
+
+    // The rest of std.sys.Net is unavailable to this reader.
+    fn send_vectored2(_fd: std.os.Fd, _head: [u8], _body: [u8]) -> u64 fails { std.sys.IoError } { fail unexpected_op() }
+    fn connect(_addr: std.sys.SocketAddr, _timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } { fail unexpected_op() }
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } { let _ = std.os.into_raw(move fd); assert false }
+    fn set_nonblocking(_fd: std.os.Fd, _on: bool) { assert false }
+    fn native_fd(_fd: std.os.Fd) -> Option<std.sys.NativeSocketFd> { assert false; .None }
+    fn try_sendfile_os(_fd: std.os.Fd, _file: std.sys.NativeFileFd, _offset: u64, _len: u64) -> Option<u64> { assert false; .None }
+    fn socket(_family: std.sys.IpFamily, _kind: std.sys.SockKind) -> std.os.Fd fails { std.sys.IoError } { fail unexpected_op() }
+    fn listen(_addr: std.sys.SocketAddr, _options: std.sys.ListenOptions) -> std.os.Fd fails { std.sys.IoError } { fail unexpected_op() }
+    fn accept(_fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { fail unexpected_op() }
+    fn accept_nonblocking(_fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { fail unexpected_op() }
+    fn connect_start(_addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } { fail unexpected_op() }
+    fn connect_finish(_fd: std.os.Fd) fails { std.sys.IoError } { fail unexpected_op() }
+    fn local_port(_fd: std.os.Fd) -> u16 fails { std.sys.IoError } { fail unexpected_op() }
+    fn send(_fd: std.os.Fd, _data: [u8]) fails { std.sys.IoError } { fail unexpected_op() }
+    fn send_from(_fd: std.os.Fd, _tx: std.bytes.Bytes, _from: u64) -> u64 fails { std.sys.IoError } { fail unexpected_op() }
+    fn readable(_fd: std.os.Fd) -> u64 fails { std.sys.IoError } { fail unexpected_op() }
+    fn shutdown_write(_fd: std.os.Fd) { assert false }
+    fn bind(_fd: std.os.Fd, _addr: std.sys.SocketAddr) fails { std.sys.IoError } { fail unexpected_op() }
+    fn send_to(_fd: std.os.Fd, _addr: std.sys.SocketAddr, _data: [u8]) -> u64 fails { std.sys.IoError } { fail unexpected_op() }
+    fn recv_from(_fd: std.os.Fd, mut _into: std.bytes.Bytes, _max: u64) -> std.sys.DatagramInfo fails { std.sys.IoError } { fail unexpected_op() }
+}
+
+test "borrowed fields preserve selected values, body and buffered successor across splits" {
+    provide { std.sys.Host } {
+        let .Some(app) = project_paths(ProjectionTest {}, [PathHeader { path: "/echo", header: "X-Trace" }]) else { assert false; return }
+        let selection = Handler.projection(app)
+        let packet = std.bytes.Bytes.new()
+        packet.push_str("POST /echo HTTP/1.1\r\nHost: example.org\r\nContent-Length: 3\r\nX-Tr")
+        let name = packet.len()
+        packet.push_str("ace: o")
+        let value = packet.len()
+        packet.push_str("ne\r")
+        let cr = packet.len()
+        packet.push_str("\nx-trace: two\r\nX-Pad: ")
+        let wide = packet.len() + 2048
+        for _i in 0..4096 { packet.push_byte(120) }
+        packet.push_str("\r\n\r")
+        let end = packet.len()
+        packet.push_str("\nabc")
+        let successor = b"GET / HTTP/1.1\r\nHost: example.org\r\nX-Trace: one\r\nx-trace: two\r\n\r\n"
+        packet.push_bytes(successor)
+        let peer = std.os.from_raw(-1)
+        defer { let _ = std.os.into_raw(move peer) }
+        for cut in [name, value, cr, wide, end, packet.len()] {
+            let rx = std.bytes.Bytes.new()
+            rx.push_bytes(packet.view_range(0, cut))
+            let tail = std.bytes.Bytes.new()
+            tail.push_bytes(packet.view_range(cut, packet.len()))
+            let state = std.sync.Shared.new_mutex<std.bytes.Bytes>(move tail)
+            defer std.sync.Shared.release_mutex<std.bytes.Bytes>(state)
+            provide { SplitRead(state) } {
+                let policy = Buffered { protocol: "", selection }
+                let first = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+                assert (read_fields(mut policy, peer, mut rx, mut first, false, deadline(5000), .None) ?? 500) == 0
+                assert first.sized && first.length == 3
+                assert std.bytes.eq(rx.view_of(), packet.view_range(end+1, packet.len()))
+                let body = std.bytes.Bytes.new()
+                assert (body_in(peer, mut rx, mut first, mut body, 0) ?? 500) == 0
+                assert std.bytes.eq(body.view_of(), b"abc") && std.bytes.eq(rx.view_of(), successor)
+                let next = Buffered { protocol: "", selection }
+                let second = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+                assert (read_fields(mut next, peer, mut rx, mut second, false, 0, .None) ?? 500) == 0
+                assert second.request.headers.len() == 0 && rx.len() == 0
+                // Reuse the buffer before observing the first message's owned data.
+                for _i in 0..256 { rx.push_byte(120) }
+                let values = SelectedValues { fields: first.request.headers.view_of() }
+                assert values.len() == 2 && std.bytes.eq(values.value(0), b"one") && std.bytes.eq(values.value(1), b"two")
+                assert std.bytes.eq(first.host.view_of(), b"example.org")
+            }
+        }
+    }
+}

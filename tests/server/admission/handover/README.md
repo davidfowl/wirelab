@@ -7,6 +7,12 @@ such a connection was lost. Now a finished reply says `Connection: close` and gi
 [#268](https://github.com/davidfowl/wirelab/issues/268),
 [policy](../../../../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first)).
 
+**The loss count still depends on scheduling.** In a [later Blood
+repeat](clock/) with 16 clients on one CPU, three reused GETs got no
+reply and five clients noticed EOF before sending. All eight workers
+released their slots before the clients woke. The zeroes below describe
+only the runs shown.
+
 Each client sends a GET, reads the reply, pauses 30 ms and repeats. One pause
 in twenty lasts 100 to 400 ms. Clients honour `Connection: close` and look for
 EOF before they send. We count a request as lost if its connection ends before

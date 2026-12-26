@@ -1,0 +1,56 @@
+--- a/src/blood/server.blood
++++ b/src/blood/server.blood
+@@ -12,0 +13,10 @@
++    let (status, width) = scan_line(peer, mut rx, until, cap, slot)?
++    if status == 0 {
++        dst.push_bytes(rx.view_range(0, width))
++        rx.consume(width+2)
++    }
++    status
++}
++
++// Leave the checked prefix in rx until the consumer finishes.
++priv fn scan_line(peer: std.os.Fd, mut rx: std.bytes.Bytes, until: u64, cap: u64, slot: Option<view HeadWait>) -> (u16, u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+@@ -19,3 +29 @@
+-                dst.push_bytes(rx.view_range(0, i-1))
+-                rx.consume(i+1)
+-                return 0
++                return (0, i-1)
+@@ -24 +32 @@
+-            else if action != 1 || i >= cap { return 400 }
++            else if action != 1 || i >= cap { return (400, 0) }
+@@ -28,2 +36,2 @@
+-            if i == 0 && rx.len() == 0 { return 1 }
+-            return 400
++            if i == 0 && rx.len() == 0 { return (1, 0) }
++            return (400, 0)
+@@ -192,4 +200,8 @@
+-        if bounded_line(peer, mut rx, mut buf, until, MAX_LINE_BYTES, slot)? != 0 { return 400 }
+-        if buf.len()+2 > budget { return 431 }
+-        budget -= buf.len()+2
+-        if buf.len() == 0 {
++        let (status, width) = scan_line(peer, mut rx, until, MAX_LINE_BYTES, slot)?
++        if status != 0 { return 400 }
++        // All exits, including a skipped legacy field, advance past this CRLF.
++        defer { rx.consume(width+2) }
++        let field = rx.view_range(0, width)
++        if width+2 > budget { return 431 }
++        budget -= width+2
++        if width == 0 {
+@@ -219,2 +231,2 @@
+-            if empty_coding(buf.view_of()) { return 400 }
+-            let single = once_bit(buf.view_of())
++            if empty_coding(field) { return 400 }
++            let single = once_bit(field)
+@@ -225 +237 @@
+-            if (single == 2 || single == 4) && !one_credential(buf.view_of()) { return 400 }
++            if (single == 2 || single == 4) && !one_credential(field) { return 400 }
+@@ -227 +239 @@
+-                for c in buf.view_of() { if c == 44 { return 400 } }
++                for c in field { if c == 44 { return 400 } }
+@@ -234 +246 @@
+-                let kind = legacy_field(buf.view_of())
++                let kind = legacy_field(field)
+@@ -240 +252 @@
+-        let err = parse_field(mut policy, buf.view_of(), mut req, trailer)
++        let err = parse_field(mut policy, field, mut req, trailer)
