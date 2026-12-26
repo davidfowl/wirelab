@@ -54,13 +54,39 @@ Both are model-level mutations. See [the native checks](NATIVE.md) for the later
 
 ## Local regression evidence
 
-Run `./verify.sh compat`. [Eight cases per service](../tests/framing/coding_checks.py)
-compare status codes. Every service accepts mixed case, rejects duplicate
-chunked and returns 501 for a single field containing gzip then chunked.
-Blood returns 400 for the equivalent two-field case and the quoted parameter
-case, where the other adapters return 501. This is a compatibility gap.
-Each error case checks the server signals closure and reaches EOF without a client close request. This samples mandatory
-shutdown. Run `python -m tests.framing.coding_checks` after the build for the [focused results](coding-close.log). [Dialect tests](../src/rattle/compat_tests.rs) exercise response
+The [eight wire cases](../tests/framing/coding_checks.py) distinguish an
+unsupported coding (RFC 9112 §6.1) from a local restriction on field lines.
+All three fixtures should accept mixed case and reject duplicate chunked.
+Each error must signal closure and reach EOF without a client close request.
+
+| Transfer-Encoding input | Kestrel middleware | Blood comparison | Rattle wire |
+| --- | ---: | ---: | ---: |
+| One field containing `gzip, chunked` | 501 | 501 | 501 |
+| Two fields, `gzip` then `chunked` | 501 | 400 | 400 |
+| One field containing `ext;x="a,b", chunked` | 501 | 400 | 501 |
+
+The [Rattle request reader](../src/rattle/src/message.rs) refuses a second
+field before calling `coding.push` again (#88). The Lean grouping theorem
+assumes those tokens reached the scanner. It cannot establish which field
+lines the reader accepts. The comparison fixtures do not exercise the public
+C# or Blood listeners.
+
+At [577bcd8](https://github.com/davidfowl/wirelab/commit/577bcd8),
+reviewer `root` on `wirelab-callback-outcomes` reproduced the old
+split-field mismatch and [reported full interop passing](https://github.com/davidfowl/wirelab/issues/139)
+with the changed expectation. The reviewer rebuilt Kestrel and Blood
+and checked 60 source hashes and the verdict bytes for a cached native
+Rattle executable. No production parser changed.
+
+Flipping one expected 400 or 501 at a time in synthetic replies failed
+all nine cells above. A peer waiting for the final chunk and sending a
+nonempty error body still passed. This test sends the entire request up
+front. The separate [transfer checks](../tests/framing/transfer_checks.py)
+withhold the body on direct servers.
+
+After building, run `RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.framing.coding_checks`
+for native Rattle. The [older compatibility run](coding-close.log) predates
+the single-field policy. [Dialect tests](../src/rattle/compat_tests.rs) exercise response
 classification over multiple buffer capacities. [Blood tests](../comparison/blood-http/coding_tests.blood)
 exercise all ten transitions independently of the package parser.
 

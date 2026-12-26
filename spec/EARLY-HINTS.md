@@ -108,7 +108,9 @@ The first version of this check ran before Blood had that rule and showed Blood 
 
 [check-rattle-hints.py](../evidence/check-rattle-hints.py) builds the library and host with rustc, runs the test, then changes one rule at a time. The test caught all six changes: sending hints to HTTP/1.0, not counting a hint dropped for HTTP/1.0, writing a Link value without checking it, accepting any field name, removing the count limit, and giving the final response a new write budget. These builds have no native verdict. The native build passes the same test unaltered.
 
-Not covered for Rattle: there is no Lean model of the Rattle hint loop and no virtual clock. The budget case uses real waits of 400 ms against a 600 ms budget. A partial hint write is not injected. Only a failed flush is.
+The [Rattle loop model](../tests/server/hints/rattle_model/) proves that counting remaining slots gives the same decisions as counting spent slots for any finite list of hints. For validated limits from 1 through 16, the preceding 100 and callbacks together fit the limit. The runner checks six decisions in the loop and four source fragments behind the assumptions. The native compiler and transport remain outside the proof.
+
+Rattle still lacks a virtual clock for this test. The budget case uses real waits of 400 ms against a 600 ms budget. A partial hint write is not injected. Only a failed flush is.
 
 ```sh
 source env.sh
@@ -117,4 +119,5 @@ source env.sh
 dotnet build tests/library/csharp -c Release
 python -m tests.library.early_hints csharp blood rattle
 python evidence/check-rattle-hints.py
+python -m tests.server.hints.rattle_model.run
 ```

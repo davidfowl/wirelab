@@ -3559,3 +3559,105 @@ replay found that zero reported eligible peers used to pass.
 All 167,936 busy-client replies arrived, but the watcher selected only
 one peer across both policies. This gives us little evidence about
 avoiding the earlier losses. We kept the current budget.
+
+## 332 · The client started sending before a worker could retire it
+
+In [one Blood run](../tests/server/admission/blood_transmit), the next
+GET started 68 ms after the previous one. Linux timestamped its final
+byte at least 129 ms after the earlier start. Even if the idle clock
+began at that earlier start, the 100 ms minimum rules out selection
+before the next attempt. Selection between attempt and transmission
+still fits. No worker log tells us which instant mattered.
+
+Lean now checks both possibilities against all four unlogged losses.
+In two other losses a worker log places the last empty receive before
+the next attempt. The six failures left 117 later requests unattempted.
+Both regular reports still exit with failure.
+
+An independent review also found that a compact record could put a
+retirement after the EOF it explained. Replay now checks that order and
+keeps a terminal empty read out of the count of new requests.
+
+## 333 · Which writes can use a pooled state machine?
+
+We [observed the C# deadline wrapper](../bench/dotnet/write-pool)
+in three paired runs. None of 3,840 three-byte responses registered
+a continuation. A pool cannot save a suspended state machine on those
+writes. With 64 KiB bodies and small socket buffers, 1,910 of 1,920
+pooled writes registered a continuation. Of those, 1,424 used an
+object we had seen before. The unpooled control had zero repeats.
+
+A fresh capture reproduced all three binary hashes. Matching the
+consumer between the two arms of one run would have missed replacing
+it in both arms of the next run. Combined replay checks across runs
+and rejects a duplicated capture too. Lean checks that the counts of
+thread changes and repeated identities can coexist. The measurements
+leave the cost of synchronous completion open.
+
+## 334 · Same exception, wrong write status
+
+We [changed the .NET experiment](../bench/dotnet/write_completion)
+to turn a delayed cancellation into a fault while preserving the
+exception. The previous contract check passed on that build. It
+sampled status while the operation was pending, and the eventual
+exception matched. After consuming the result we could no longer
+safely inspect the pooled object.
+
+Now a completion signal lets the test check status just before
+consumption. The altered build failed. Both original variants passed.
+Lean checks why an early sample can miss this distinction and what
+the signal must guarantee.
+
+The shortcut saved no managed bytes in the in-memory runs. The
+identical-build comparison crossed the CPU and wall threshold for
+one client reading 64 KiB. We kept the existing writer.
+
+## 335 · Two field lines can change the answer
+
+[The comparison fixtures](../evidence/CODINGS.md#local-regression-evidence)
+all return 501 for one field containing gzip then chunked. Rattle refuses
+a second field earlier, with 400. The previous expectation stopped the
+interop run there. A quoted comma in one field still gets 501 on Rattle.
+
+An independent native replay passed with the corrected expectations.
+The reviewer checked the cached executable against its verdict. The
+token theorem assumes the scanner receives the codings. It cannot decide
+which fields a reader passes on. No parser changed.
+
+## 336 · Two groups can each share the wrong budget
+
+We ran [one shared upload workload](../tests/server/admission/budget_adapter)
+on C#, Blood and native Rattle. Each passed all nine checks, including
+400 uploads across two listeners and two hosted connections. The 18
+dedicated C# checks passed too.
+
+In a temporary .NET adapter we gave the two listeners one counter and
+the two hosts another. Both pairs passed in isolation. Then a listener
+granted two of four bytes. A host granted a further three. It should
+have refused before sending 100 Continue.
+
+Lean shows why the mixed pair completes the check if each endpoint
+always uses one counter and every grant charges it correctly. The
+469-state admission model already assumes a common counter. It can
+check interleavings under that assumption and still miss a host
+wiring the library to a different one.
+
+## 337 · When does a flush finish?
+
+[Issue #217](https://github.com/davidfowl/wirelab/issues/217) asks when the next callback may run after a 103 Early Hints response. The [controlled C# transport](../tests/server/hints/commit/) can suspend either write or either flush before serving a pipelined successor. Across 80 schedules the order of calls looked correct every time, even when a changed writer discarded the flush task.
+
+[Lean](../tests/server/hints/commit/Commit.lean) checked completions too. The unchanged server passed all 16 schedules. Starting the flush early and dropping the flush wait each failed 12 of 16. Making each change only on the second hint failed 8 of 16 and distinguished the two sets of suspension bits. A fully synchronous test would have missed every change.
+
+The prefix theorem covers each callback in any accepted trace. The observer checks two hints with synchronous final writes. It depends on faithful event recording and cannot establish client receipt or correct scheduling on real sockets.
+
+## 338 · How many hints fit after a 100?
+
+[The Rattle loop proof](../tests/server/hints/rattle_model) counts slots
+in two directions. Both give the same trace for finite lists. A grant
+and the callbacks together fit the validated limit. At zero, natural
+subtraction would hide the problem. A separate example shows why the
+positive limit matters.
+
+The original source check missed four changes outside the loop. It now
+checks the corresponding assumptions. Resetting the budget in the final
+writer still passes this proof. The compatibility test catches it.

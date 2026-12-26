@@ -464,11 +464,19 @@ Each round exercises stopped, slow and resumed TCP readers in all three clients,
 
 ## One request body budget for several C# servers
 
+Build `tests/library/csharp` in Release mode. Run
+`python -m tests.library.body_budget ".NET 11"` for the same nine
+[multi-port checks](../server/admission/budget_adapter/) as Blood and
+native Rattle. The [C# adapter](csharp/BodyBudgetProbe.cs) gives two
+listeners, two hosts and a streaming listener the same budget. Two more
+listeners keep separate counters. The dedicated suite below also covers
+ownership after callbacks outlive their deadlines.
+
 Run `python evidence/check-body-budget.py`. The [checks](csharp/BodyBudgetChecks.cs) give one four-byte budget to two listeners, two hosted connections and one of each. A two-byte upload on the first server must make a chunked upload on the second fail with 503. A bodyless request and another two-byte upload must still pass. The charge must return after a reply, an abort and a listener that gives up on a stuck upload. Then 400 uploads compete for seven bytes across four listeners, while the handlers count the bytes they hold themselves. A handler and a response producer each ignore their deadline while holding a three-byte body. The peer sees the connection end, the budget must stay charged until the code returns, and a bodyless request must still pass.
 
 The last eight checks force both orders of completion. In six, the host cancels the exchange while a handler or response producer still holds the upload. The application reads the body again, then returns, faults or observes cancellation. The balance must go from one byte to four exactly when that task finishes. No new response bytes may appear. In two more, the producer returns first and the transport pauses the terminal chunk. The exchange still owns the reservation until the write succeeds or observes cancellation.
 
-Six altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice, forget a running handler, forget a running producer and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
+Seven altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice, forget a running handler, forget a running Early Hints continuation, forget a running producer and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
 
 ## One request body budget for several Blood servers
 
@@ -476,9 +484,9 @@ Build the Blood test program, then run `python -m tests.library.body_budget Bloo
 
 ## Running the same checks on native Rattle
 
-Build `:handler_checks` and run `python -m tests.library.body_budget "Native Rattle"`. The [Rattle adapter](../../src/rattle/checks/body_budget.rs) adds a seventh port for streaming, which Rattle chooses when the listener starts. It shares the same budget. Run `python -m tests.library.body_budget` to exercise both libraries.
+Build `:handler_checks` and run `python -m tests.library.body_budget "Native Rattle"`. The [Rattle adapter](../../src/rattle/checks/body_budget.rs) adds a seventh port for streaming, which Rattle chooses when the listener starts. It shares the same budget. Run `python -m tests.library.body_budget` to exercise all three libraries.
 
-Both adapters start a second group with a shared seven-byte budget. Two three-byte uploads on one listener must receive 100 Continue, exceeding the configured private limit of four. With one byte free, a hosted two-byte upload must receive 503 while a three-byte streaming upload still completes. Both stalled requests then abort and all seven bytes must return.
+All three adapters start a second group with a shared seven-byte budget. Two three-byte uploads on one listener must receive 100 Continue, exceeding the configured private limit of four. With one byte free, a hosted two-byte upload must receive 503 while a three-byte streaming upload still completes. Both stalled requests then abort and all seven bytes must return.
 
 One three-byte upload must raise the peak of bytes held by handlers from zero to three. After 400 competing uploads, the reported peak must be between three and seven. The server reserves capacity before a handler receives any bytes, so the driver checks reservations separately.
 
