@@ -210,6 +210,8 @@ public sealed class HttpResponseBody
             // The head has already reached the transport. Never write a new status.
             // A deadline that already expired is the cause, not its consequence.
             const string message = "Response producer failed after commitment";
+            if (input == null) throw wire.CallbackFailure(deadline, message, error);
+            // Duplex retains its shared upload and response failure policy.
             throw deadline.Token.IsCancellationRequested ? new IOException(message, error) : new ApplicationFailure(message, error);
         }
         finally

@@ -170,6 +170,11 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close
+  # #193. Hold timer delivery across the callback and its pending I/O.
+  dotnet build tests/server/late_throws -c Release
+  dotnet tests/server/late_throws/bin/Release/net11.0/Probe.dll | python tests/server/late_throws/proof.py /dev/stdin
+  dotnet run --project tests/server/late_throws/drain -c Release
+  python tests/server/late_throws/model.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll early-hints
   python -u -m tests.library.early_hints
   python -u evidence/check-early-hints.py
