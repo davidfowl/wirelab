@@ -5214,3 +5214,16 @@ counter after warmup can leave a difference of up to three.
 C# used more CPU than both references in every first window. In the
 third it used less than Go in four rounds and less than nginx in two.
 Keep early traffic, later traffic and replacement counts separate.
+
+## 461 · What if the wall clock goes backward?
+
+A [Date cache](../bench/dotnet/date/) that refreshed only when time
+advanced passed 1,600 status lines. A one-tick reversal across midnight
+caught it serving tomorrow's date. Testing the encoded bytes against the
+sampled instant added a requirement that a syntax check could never see.
+
+Equal-second reuse passed that check. Lean proved the model under a
+coherent cache assumption. The compiled writer reader still rejected
+the changed method, and the small GET showed no consistent CPU saving.
+Keep formatting directly into the response buffer. The experiment also
+repaired the shared 426 test by configuring an upgrade protocol.
