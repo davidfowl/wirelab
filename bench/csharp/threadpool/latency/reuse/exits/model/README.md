@@ -8,7 +8,7 @@ That code then waits synchronously or asynchronously for release.
 
 Two GETs on other connections need the same loop. Once the producer
 pauses, either GET can finish first. The model releases the producer
-only after both finish. The [pressure harness](../../pressure/) uses
+only after both finish. The [exception harness](../run.py) uses
 eight GETs and can release the producer through stdin after a deadline.
 This model deliberately removes that escape to check progress before
 recovery. Its deadlock represents a dependency cycle during the pause.

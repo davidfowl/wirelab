@@ -5501,3 +5501,24 @@ passed. Quiet RSS grew 26.5–63.8% over the four starts. Only one peak
 exceeded the smaller plan, by 76 KiB. Keep the 10% threshold. To explain
 the retained pages we still need to identify which workers allocate
 and release each buffer as requests suspend and resume.
+
+## 479 · Where does a producer catch a failed write?
+
+[One earlier experiment](../bench/csharp/threadpool/latency/reuse/)
+checked the thread after a successful write. What happens if the
+peer disconnects while the write is suspended? In the
+[exception experiment](../bench/csharp/threadpool/latency/reuse/exits/),
+that check never ran. With a single inline socket thread, blocking
+in the catch held up all eight independent GETs. The default runtime
+served all eight. A disposable inline build that also checked before
+rethrowing served all eight in both runs.
+
+TLC allowed the same stall after application cancellation. All 24
+observed cancellations resumed on workers. We kept that trace in the
+model and recorded the limit on what the experiment established.
+
+The server also kept the exchange open when graceful stop arrived
+during the pause. After release each disconnect counted once as a
+transport failure and each application cancellation once as an
+application failure. Neither became a successful response or a host
+cancellation. The shipping defaults remain unchanged.
