@@ -1,11 +1,18 @@
-"""Build the four Rattle trials from this checkout, with no proof verdict."""
+"""Build the four historical Rattle trials, with no proof verdict.
+
+The public e358916 library predates the listener changes and the contiguous
+field optimization. All timing and capacity consumers use that exact source
+tree and the patches in this checkout. Shallow clones may need to fetch the
+commit first. This script only reads local Git objects.
+"""
 import argparse
-from functools import partial
+from functools import cache, partial
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
 from bench.representations.fragments.build import LARGE, TEXT
 from bench.representations.lifetime.rattle.build import compile_rust
@@ -14,6 +21,8 @@ from bench.representations.paths import build as paths
 
 STUDIES = Path(__file__).resolve().parents[1]
 ROOT = STUDIES.parents[1]
+REVISION = "e3589160e3c623fb9b7dd0a1c0a51f0aab2fd14b"
+TREE = "2c0851c81bbc78a507887684344bdd3794a7a2be"
 CHANGES = {
     "storage": {"message.rs"},
     "classification": {"lib.rs", "message.rs"},
@@ -22,15 +31,66 @@ CHANGES = {
 }
 
 
+@cache
+def historical_sources():
+    def git(*args):
+        return subprocess.check_output(["git", "--no-replace-objects", *args], cwd=ROOT,
+                                       env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
+
+    try:
+        tree = git("rev-parse", "--verify", REVISION + ":src/rattle/src").decode().strip()
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f"fetch the public Rattle baseline {REVISION} before building") from error
+    if tree != TREE:
+        raise ValueError("unexpected Rattle source tree")
+    files = {}
+    for entry in git("ls-tree", "-rz", TREE).split(b"\0")[:-1]:
+        record, name = entry.decode("ascii").split("\t")
+        mode, kind, oid = record.split()
+        if (mode, kind) != ("100644", "blob") or not re.fullmatch(r"(?:\w+/)*\w+\.rs", name):
+            raise ValueError(f"unexpected Rattle entry: {name}")
+        files[name] = git("cat-file", "blob", oid)
+    if "lib.rs" not in files:
+        raise ValueError("missing Rattle library")
+    return files
+
+
+def install_sources(work):
+    # paths.build supplies a temporary sibling of the checkout. Compatibility
+    # builds use an empty system temporary directory. Never edit a checkout.
+    work = work.absolute()
+    src = work / "src/rattle/src"
+    if (work.parent not in (ROOT.parent, Path(gettempdir())) or work == ROOT or
+            not work.is_dir() or not work.name.startswith("tmp") or (work / ".git").exists() or
+            (work / "current-source").exists() or src.resolve() != src):
+        raise ValueError("expected a disposable Rattle build directory")
+    files = historical_sources()
+    if src.exists():
+        # Move the copied tree aside so even new modules cannot leak into a trial.
+        src.rename(work / "current-source")
+    for name, data in files.items():
+        target = src / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as file:
+            file.write(data)
+    return files
+
+
+def apply_patch(work, patch):
+    # A temporary tree under another Git checkout can silently skip patches.
+    subprocess.run(["git", "apply", patch], check=True, cwd=work,
+                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(work.parent)))
+
+
 def configure(work, trial, *, study):
+    baseline = install_sources(work)
     src = work / "src/rattle"
     if trial:
         patch = STUDIES / study / "rattle/trial.patch"
-        # A temporary tree under another Git checkout can silently skip patches.
-        subprocess.run(["git", "apply", patch], check=True, cwd=work,
-                       env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(work.parent)))
-        changed = {path.name for path in (src / "src").glob("*.rs")
-                   if path.read_bytes() != (ROOT / path.relative_to(work)).read_bytes()}
+        apply_patch(work, patch)
+        actual = {str(path.relative_to(src / "src")): path.read_bytes()
+                  for path in (src / "src").rglob("*.rs")}
+        changed = {name for name in actual.keys() | baseline.keys() if actual.get(name) != baseline.get(name)}
         if changed != CHANGES[study]:
             raise ValueError(f"unexpected {study} changes: {sorted(changed)}")
 
@@ -50,7 +110,6 @@ def compatibility(dest, trial, prepare):
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         src = work / "src/rattle"
-        shutil.copytree(ROOT / "src/rattle/src", src / "src")
         prepare(work, trial)
         lib = src / "libhttp11.rlib"
         compile_rust(src, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", lib)

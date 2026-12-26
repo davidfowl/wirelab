@@ -13,7 +13,19 @@ Blood experiments cannot determine which Rattle trials can build.
 
 ## Compare like with like
 
-Build from a clean public revision. Apply each existing Rattle patch in
+For the historical matrix, [build.py](build.py) reads the public Rattle
+library from [e358916](https://github.com/davidfowl/wirelab/commit/e3589160e3c623fb9b7dd0a1c0a51f0aab2fd14b).
+Its src/rattle/src tree is identical to the one in the dc6f22f
+measurement checkout. A shallow clone may need
+`git fetch --no-tags origin e3589160e3c623fb9b7dd0a1c0a51f0aab2fd14b`.
+The builder checks that tree before staging it in a disposable directory.
+This keeps #291's worker changes and #315's contiguous reader out of
+both arms. #316 tracks the newer shipping reader. These comparisons
+cannot establish how that reader performs in combination with #291.
+Use the patches from this study checkout, including the two context
+updates described below.
+
+Apply each existing Rattle patch in
 its own temporary tree. Verify the affected source files and generate
 the same route declarations as the original experiment. Storage,
 classification and lifetime share a byte-identical baseline. Fragments

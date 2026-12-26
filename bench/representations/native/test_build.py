@@ -51,8 +51,35 @@ class BuildTests(unittest.TestCase):
 
     def test_silent_patch_skip(self):
         shutil.copytree(build.ROOT / "src/rattle/src", self.work / "src/rattle/src")
-        with patch.object(build.subprocess, "run"), self.assertRaisesRegex(ValueError, "unexpected storage"):
+        with patch.object(build, "apply_patch") as apply, self.assertRaisesRegex(ValueError, "unexpected storage"):
             build.configure(self.work, True, study="storage")
+        apply.assert_called_once()
+
+    def test_historical_baseline(self):
+        src = self.work / "src/rattle/src"
+        src.mkdir(parents=True)
+        (src / "future.rs").write_text("newer module")
+        (src / "message.rs").write_text("newer field reader")
+        build.configure(self.work, False, study="storage")
+        self.assertFalse((src / "future.rs").exists())
+        self.assertNotIn("fn scan_line(", (src / "message.rs").read_text())
+        self.assertTrue((src / "shutdown/linux.rs").is_file())
+        self.assertEqual({str(p.relative_to(src)): p.read_bytes() for p in src.rglob("*.rs")},
+                         build.historical_sources())
+
+    def test_scratch_only(self):
+        with patch.object(build, "ROOT", self.work), self.assertRaisesRegex(ValueError, "disposable"):
+            build.install_sources(self.work)
+        elsewhere = self.work / "other"
+        elsewhere.mkdir()
+        (self.work / "src").symlink_to(elsewhere)
+        with self.assertRaisesRegex(ValueError, "disposable"):
+            build.install_sources(self.work)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_tree_mismatch(self):
+        with patch.object(build, "TREE", "unexpected"), self.assertRaisesRegex(ValueError, "source tree"):
+            build.historical_sources.__wrapped__()
 
     def test_stale_output(self):
         self.output.mkdir()
