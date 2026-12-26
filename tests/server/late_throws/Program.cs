@@ -26,9 +26,9 @@ static async Task<bool> Probe(string kind, string error, string completion, stri
         "connect" => "CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n",
         _ => "GET / HTTP/1.1\r\nHost: example.org\r\nConnection: Upgrade\r\nUpgrade: chat\r\n\r\n"
     };
-    using var peer = new Peer(request + "GET /next HTTP/1.1\r\nHost: example.org\r\n\r\n");
     using var host = new CancellationTokenSource();
     var clock = new ManualClock { HoldTimers = timer == "held" };
+    using var peer = new Peer(request + "GET /next HTTP/1.1\r\nHost: example.org\r\n\r\n", clock);
     var metrics = new ServerMetrics();
     var limit = TimeSpan.FromMilliseconds(100);
     var options = new ServerOptions
@@ -42,7 +42,10 @@ static async Task<bool> Probe(string kind, string error, string completion, stri
     ValueTask Fail(CancellationToken token)
     {
         callbacks++;
-        clock.Advance(limit + TimeSpan.FromTicks(offset));
+        // The callback owns only the balance of the original deadline.
+        var spent = TimeSpan.FromMilliseconds(kind == "producer" ? 20 : 40);
+        if (clock.Elapsed != spent) throw new InvalidDataException("Wrong pre-callback budget");
+        clock.Advance(limit - spent + TimeSpan.FromTicks(offset));
         fired = token.IsCancellationRequested;
         if (cancel) host.Cancel();
         cancelled = token.IsCancellationRequested;
@@ -85,8 +88,21 @@ static async Task<bool> Probe(string kind, string error, string completion, stri
     return observed == expected;
 }
 
-sealed class Peer(string input) : TestConnection(Encoding.ASCII.GetBytes(input))
+sealed class Peer(string input, ManualClock clock) : TestConnection(Encoding.ASCII.GetBytes(input))
 {
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+    {
+        clock.Advance(TimeSpan.FromMilliseconds(20));
+        return base.WriteAsync(buffer, token);
+    }
+
+    public override Task FlushAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        clock.Advance(TimeSpan.FromMilliseconds(20));
+        return Task.CompletedTask;
+    }
+
     public bool OnlyHead(string kind)
     {
         var bytes = output.WrittenSpan;

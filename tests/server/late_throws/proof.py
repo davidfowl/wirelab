@@ -27,7 +27,7 @@ def statements(rows):
         kind, _, _, timer, offset, cancel, token, outcome = row
         if token not in ("0", "1") or outcome not in OUTCOMES:
             raise ValueError(f"Unknown observation at row {i}: {row}")
-        # The manual clock starts at zero and advances once. Both throw
+        # The clock starts at zero before the head. Both throw
         # forms fail before yielding control to any later clock advance.
         flags = " ".join(str(b).lower() for b in (timer == "fired", cancel == "1", token == "1"))
         yield (f"-- CSV row {i}: {','.join(row)}\n"
