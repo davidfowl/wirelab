@@ -4609,7 +4609,7 @@ open.
 ## 418 · A refused PUT left the key absent
 
 The [seven-store replay](../comparison/boundary/#current-store-policy)
-completed 595 cases twice with the same binaries. Kestrel, Go, Node
+completed 595 cases three times with the same binaries. Kestrel, Go, Node
 and nginx stored all 35 uploads. C#, Blood and native Rattle stored
 34 and refused one valid extension under the local request policy.
 After each 400 and EOF, a fresh GET for that key returned 404 and EOF.
