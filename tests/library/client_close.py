@@ -28,9 +28,13 @@ KINDS = {
 
 
 def exactly(peer, size):
+    """Up to this many bytes. Fewer if the client ends its side or falls silent."""
     data = b""
-    while len(data) < size and (more := peer.recv(size - len(data))):
-        data += more
+    try:
+        while len(data) < size and (more := peer.recv(size - len(data))):
+            data += more
+    except TimeoutError:
+        pass
     return data
 
 
