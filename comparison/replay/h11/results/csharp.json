@@ -1,0 +1,2683 @@
+{
+ "suite": "h11",
+ "server": "csharp",
+ "command": [
+  "dotnet",
+  "examples/csharp/bin/Release/net11.0/Example.dll",
+  "18096"
+ ],
+ "port": 18096,
+ "cases": "comparison/replay/h11/cases.json",
+ "commit": "733053f39720e40edafa186af21bd798bdca513a",
+ "date": "2026-12-26 05:47 UTC",
+ "timeout": 5.0,
+ "idle": 1.0,
+ "restarts": 0,
+ "totals": {
+  "agree": 53,
+  "differ": 8,
+  "unknown": 2
+ },
+ "results": [
+  {
+   "name": "test_io.py::test_readers_simple (GET /a)",
+   "kind": "other",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L36-L44",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 404 "
+    ],
+    "statuses": [
+     404
+    ],
+    "status": 404,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 142,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "note": "The reader returns a Request event for this plain request, also when it arrives one byte at a time. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_readers_unusual (\"HEAD /foo HTTP/1.0\\r\\nSome: header\\...\")",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L158-L167",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 404 "
+    ],
+    "statuses": [
+     404
+    ],
+    "status": 404,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 133,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "note": "An HTTP/1.0 request. The reader returns a Request event. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_readers_unusual (\"HEAD /foo HTTP/1.0\\r\\n\\r\\n\")",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L170-L174",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 404 "
+    ],
+    "statuses": [
+     404
+    ],
+    "status": 404,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 133,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "note": "An HTTP/1.0 request with no header fields. The reader returns a Request event. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_readers_unusual (\"HEAD /foo HTTP/1.1\\r\\nHost: example...\")",
+   "kind": "headers",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L264-L285",
+   "verdict": "differ",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": true,
+     "verdict": "differ"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "note": "Obsolete line folding: header values continued on lines that start with a space or a tab. The reader joins them and returns a Request event. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_readers_unusual (\"HEAD /foo HTTP/1.1\\r\\n  folded: lin...\")",
+   "kind": "headers",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L287-L292",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "The first header line starts with spaces. The reader raises. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_readers_unusual (\"HEAD /foo HTTP/1.1\\r\\nfoo  : line\\r...\")",
+   "kind": "headers",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L294-L299",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "Spaces between a field name and the colon. The reader raises. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_readers_unusual (\"HEAD /foo HTTP/1.1\\r\\nfoo\\t: line\\r...\")",
+   "kind": "headers",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L300-L305",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "A tab between a field name and the colon. The reader raises. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_readers_unusual (\"HEAD /foo HTTP/1.1\\r\\n: line\\r\\n\\r\\n\")",
+   "kind": "headers",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L312-L313",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "An empty field name. The reader raises. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_reject_garbage_after_response_line",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L533-L538",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "Text after the version on the request line. The reader raises. (The test's name says response, but it reads a request.) h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_reject_garbage_in_header_line",
+   "kind": "headers",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L542-L547",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "A NUL in a header value. The reader raises. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_allow_some_garbage_in_cookies",
+   "kind": "headers",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L561-L575",
+   "verdict": "differ",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": true,
+     "verdict": "differ"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "note": "The byte 0x01 in a header value. The reader accepts it, for compatibility. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_reject_non_vchar_in_path (0x00)",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L550-L556",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "The byte 0x00 in the request target. The reader raises. The test builds the four inputs in a loop. This script builds them the same way. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_reject_non_vchar_in_path (0x20)",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L550-L556",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "The byte 0x20 in the request target. The reader raises. The test builds the four inputs in a loop. This script builds them the same way. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_reject_non_vchar_in_path (0x7f)",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L550-L556",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "The byte 0x7f in the request target. The reader raises. The test builds the four inputs in a loop. This script builds them the same way. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_reject_non_vchar_in_path (0xee)",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L550-L556",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "note": "The byte 0xee in the request target. The reader raises. The test builds the four inputs in a loop. This script builds them the same way. h11's test calls its request reader on these bytes. h11's Connection uses the same reader. A server built on h11 chooses the reply, usually 400, so no status is recorded."
+   }
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 405 (\"0\\r\\n\\r\\n\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L405",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 75,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "A last chunk alone. The reader ends the message. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 407 (\"0\\r\\nSome: header\\r\\n\\r\\n\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L407-L411",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 75,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "A last chunk and a trailer field. The reader ends the message and keeps the trailer. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 413 (\"5\\r\\n01234\\r\\n10\\r\\n01234...\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L413-L423",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 97,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Two chunks, a last chunk and a trailer field. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 425 (\"5\\r\\n01234\\r\\n10\\r\\n01234...\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L425-L429",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 97,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Two chunks and a last chunk. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 432 (\"aA\\r\\nxxxxxxxxxxxxxxxxxxx...\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L432-L436",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 247,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "A chunk size in mixed-case hex (aA). h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 441 (\"9999999999999999999999999...\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L441",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 413 "
+    ],
+    "statuses": [
+     413
+    ],
+    "status": 413,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "A chunk size of 100 digits. The reader refuses a size of more than 20 hex digits. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 444 (\"10\\u0000\\r\\nxxx\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L444",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "A NUL after the chunk size. The reader raises. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 447 (\"5; hello=there\\r\\nxxxxx\\r...\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L447-L454",
+   "verdict": "differ",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": true,
+     "verdict": "differ"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Chunk extensions on both chunks. The reader skips them. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 456 (\"5   \\t \\r\\n01234\\r\\n0\\r\\n...\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L456-L460",
+   "verdict": "differ",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": true,
+     "verdict": "differ"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Spaces and a tab after the chunk size. The reader accepts them. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 469 (\"3\\r\\nxxx__1a\\r\\n\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L469",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Chunk data followed by two bytes that are not CRLF. The reader raises. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 472 (\"3\\r\\nxxx\\r_1a\\r\\n\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L472",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Chunk data followed by CR and a byte that is not LF. The reader raises. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_io.py::test_ChunkedReader line 473 (\"3\\r\\nxxx_\\n1a\\r\\n\")",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L473",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Chunk data followed by a byte that is not CR, then LF. The reader raises. h11's Connection uses the same reader for a chunked request body."
+   },
+   "adapted": "h11's test gives its chunked body reader only the body. Here it follows POST /echo HTTP/1.1, Host: example.com and Transfer-Encoding: chunked"
+  },
+  {
+   "name": "test_connection.py::test_chunk_boundaries",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L202-L238",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 1,
+     "ours": 1,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 404 "
+    ],
+    "statuses": [
+     404
+    ],
+    "status": 404,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 123,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 1,
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused"
+    ],
+    "note": "A chunked request fed in eight pieces. h11 returns the Request, each piece of data and EndOfMessage. The pieces are sent here as one write. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_server_talking_to_http10_client (GET)",
+   "kind": "persistence",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L257-L291",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "closes": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 1,
+     "ours": 1,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    },
+    "connection": {
+     "upstream": [
+      "close"
+     ],
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 148,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 1,
+    "closes": true,
+    "connection": [
+     "close"
+    ],
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused",
+     "closes"
+    ],
+    "note": "An HTTP/1.0 request with no Host. h11 returns the Request and EndOfMessage, and the client's state is MUST_CLOSE. The reply h11 then writes carries Connection: close. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_server_talking_to_http10_client (POST with Content-Length)",
+   "kind": "persistence",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L257-L291",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "closes": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 1,
+     "ours": 1,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 404 "
+    ],
+    "statuses": [
+     404
+    ],
+    "status": 404,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 142,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 1,
+    "closes": true,
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused",
+     "closes"
+    ],
+    "note": "An HTTP/1.0 POST with a body of 10 bytes, fed in two pieces. h11 returns the Request, the data and EndOfMessage, and the client's state is MUST_CLOSE. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_max_incomplete_event_size_countermeasure (endless header)",
+   "kind": "limits",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L413-L486",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "note": "A header value that never ends. With the default limit of 16 KiB on an incomplete event h11 raises RemoteProtocolError. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   },
+   "adapted": "the test feeds 1024 bytes of 'a' in a loop until h11 raises. Here 64 KiB are sent and then nothing"
+  },
+  {
+   "name": "test_connection.py::test_pipelining",
+   "kind": "persistence",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L522-L591",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 3,
+     "ours": 3,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 404 ",
+     "HTTP/1.1 404 ",
+     "HTTP/1.1 404 "
+    ],
+    "statuses": [
+     404,
+     404,
+     404
+    ],
+    "status": 404,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 3,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 369,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 3,
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused"
+    ],
+    "note": "Three requests in one write, two of them GET with a body. h11 returns them one at a time as the application answers each. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_pipelined_close",
+   "kind": "persistence",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L826-L865",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 2,
+     "ours": 2,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 404 ",
+     "HTTP/1.1 404 "
+    ],
+    "statuses": [
+     404,
+     404
+    ],
+    "status": 404,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 2,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 246,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 2,
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused"
+    ],
+    "note": "Two requests and then the end of the stream. h11 returns both, then ConnectionClosed, and the application can still answer both. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_errors (gibberish)",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L904-L971",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    },
+    "closes": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "closes": true,
+    "inferred": [
+     "closes"
+    ],
+    "note": "Not a request line. h11 raises RemoteProtocolError. The test then sends a 400 by hand, to which h11 adds Connection: close. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_connection_drop",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L981-L987",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "note": "The stream ends inside the request line. h11 raises RemoteProtocolError. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_empty_request",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L998-L1002",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [],
+    "statuses": [],
+    "status": null,
+    "version": null,
+    "connection": null,
+    "interim": [],
+    "served": 0,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 0,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "note": "An empty line where a request line should be. h11 raises RemoteProtocolError. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_early_detection_of_invalid_request (\"\\u0000\")",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1014-L1027",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "note": "The single byte 0x00. h11 raises RemoteProtocolError before it has seen a line ending. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_early_detection_of_invalid_request (\" \")",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1014-L1027",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [],
+    "statuses": [],
+    "status": null,
+    "version": null,
+    "connection": null,
+    "interim": [],
+    "served": 0,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 0,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "note": "The single byte 0x20. h11 raises RemoteProtocolError before it has seen a line ending. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_early_detection_of_invalid_request (\"\\u0016\\u0003\\u0001\\u0000\\u00a5\")",
+   "kind": "request-line",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1014-L1027",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "note": "The start of a TLS ClientHello. h11 raises RemoteProtocolError before it has seen a line ending. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_HEAD_framing_headers (GET HTTP/1.1)",
+   "kind": "other",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1050-L1089",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 1,
+     "ours": 1,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 129,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 1,
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused"
+    ],
+    "note": "h11 returns a Request and EndOfMessage. The test is about the reply's framing fields, which h11 picks the same way for GET and HEAD. The test builds the request from a method and a version. This script builds it the same way. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_HEAD_framing_headers (GET HTTP/1.0)",
+   "kind": "other",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1050-L1089",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 1,
+     "ours": 1,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 148,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 1,
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused"
+    ],
+    "note": "h11 returns a Request and EndOfMessage. The test is about the reply's framing fields, which h11 picks the same way for GET and HEAD. The test builds the request from a method and a version. This script builds it the same way. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_HEAD_framing_headers (HEAD HTTP/1.1)",
+   "kind": "other",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1050-L1089",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 1,
+     "ours": 1,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 117,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 1,
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused"
+    ],
+    "note": "h11 returns a Request and EndOfMessage. The test is about the reply's framing fields, which h11 picks the same way for GET and HEAD. The test builds the request from a method and a version. This script builds it the same way. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_HEAD_framing_headers (HEAD HTTP/1.0)",
+   "kind": "other",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1050-L1089",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    },
+    "served": {
+     "upstream": 1,
+     "ours": 1,
+     "verdict": "agree"
+    },
+    "refused": {
+     "upstream": 0,
+     "ours": 0,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 136,
+    "rejected": false
+   },
+   "upstream": {
+    "rejected": false,
+    "served": 1,
+    "refused": 0,
+    "inferred": [
+     "served",
+     "refused"
+    ],
+    "note": "h11 returns a Request and EndOfMessage. The test is about the reply's framing fields, which h11 picks the same way for GET and HEAD. The test builds the request from a method and a version. This script builds it the same way. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_special_exceptions_for_lost_connection_in_message_body (Content-Length)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1092-L1120",
+   "verdict": "unknown",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "unknown",
+     "why": "the upstream handler saw a body error"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "bodyError": true,
+    "note": "The stream ends after 5 of 100 body bytes. h11 has returned the Request and the data, and now raises RemoteProtocolError. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_connection.py::test_special_exceptions_for_lost_connection_in_message_body (chunked)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1092-L1120",
+   "verdict": "unknown",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "unknown",
+     "why": "the upstream handler saw a body error"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "rejected": true,
+    "bodyError": true,
+    "note": "The stream ends inside a chunk. h11 has returned the Request and the data, and now raises RemoteProtocolError. h11's test feeds these bytes to a server-side Connection. h11 writes no reply by itself: the application does."
+   }
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: 1)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L56",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 76,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 accepts this Content-Length and keeps one value. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com and a body of 1 byte so that the request is whole"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: asdf)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L59-L60",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 raises for this Content-Length. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: 1x)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L61-L62",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 raises for this Content-Length. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: 1, Content-Length: 2)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L63-L64",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 raises for this Content-Length. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: 0, Content-Length: 0)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L65-L67",
+   "verdict": "differ",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": true,
+     "verdict": "differ"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 accepts this Content-Length and keeps one value. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: 0 , 0)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L68",
+   "verdict": "differ",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": true,
+     "verdict": "differ"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 accepts this Content-Length and keeps one value. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: 1, Content-Length: 1, Content-Length: 2)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L71-L74",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 raises for this Content-Length. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: 1 , 1,2)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L75-L76",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 raises for this Content-Length. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Content-Length: 1111...)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L77-L78",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 413 "
+    ],
+    "statuses": [
+     413
+    ],
+    "status": 413,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 raises for this Content-Length. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Transfer-Encoding: chunked)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L81",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 75,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 accepts this Transfer-Encoding and keeps one value. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com and an empty chunked body (0 CRLF CRLF) so that the request is whole"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Transfer-Encoding: cHuNkEd)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L84",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 75,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "h11 accepts this Transfer-Encoding and keeps one value. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com and an empty chunked body (0 CRLF CRLF) so that the request is whole"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Transfer-Encoding: gzip)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L87-L88",
+   "verdict": "differ",
+   "fields": {
+    "status": {
+     "upstream": 501,
+     "ours": 400,
+     "verdict": "differ"
+    },
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected",
+     "status"
+    ],
+    "status": 501,
+    "note": "A transfer coding other than chunked. h11 raises with error_status_hint 501, the status it suggests to the application. h11 sends nothing by itself. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_headers.py::test_normalize_and_validate (Transfer-Encoding: chunked, Transfer-Encoding: gzip)",
+   "kind": "framing",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L90-L93",
+   "verdict": "differ",
+   "fields": {
+    "status": {
+     "upstream": 501,
+     "ours": 400,
+     "verdict": "differ"
+    },
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected",
+     "status"
+    ],
+    "status": 501,
+    "note": "A transfer coding other than chunked. h11 raises with error_status_hint 501, the status it suggests to the application. h11 sends nothing by itself. The shared code is https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L171-L205, reached from https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_readers.py#L86-L88."
+   },
+   "adapted": "h11's test calls normalize_and_validate on a list of header pairs. h11 runs the same function on the headers it reads from the wire. Here the pairs are written out as a POST /echo request with Host: example.com"
+  },
+  {
+   "name": "test_events.py::test_events (HTTP/1.1 without Host)",
+   "kind": "host",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_events.py#L16-L123",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "An HTTP/1.1 request with no Host. h11 raises. The check is in the Request event (https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_events.py#L107-L119), which h11's reader builds for every request it reads."
+   },
+   "adapted": "h11's test builds a Request event from a method, a target, a header list and a version. Here the same request is written out as bytes"
+  },
+  {
+   "name": "test_events.py::test_events (HTTP/1.0 without Host)",
+   "kind": "host",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_events.py#L16-L123",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": true,
+    "reset": false,
+    "bytes": 148,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "An HTTP/1.0 request with no Host. h11 accepts it. The check is in the Request event (https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_events.py#L107-L119), which h11's reader builds for every request it reads."
+   },
+   "adapted": "h11's test builds a Request event from a method, a target, a header list and a version. Here the same request is written out as bytes"
+  },
+  {
+   "name": "test_events.py::test_events (hOSt)",
+   "kind": "host",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_events.py#L16-L123",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": false,
+     "ours": false,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 200 OK"
+    ],
+    "statuses": [
+     200
+    ],
+    "status": 200,
+    "version": "HTTP/1.1",
+    "connection": [],
+    "interim": [],
+    "served": 1,
+    "refused": 0,
+    "closes": false,
+    "reset": false,
+    "bytes": 129,
+    "rejected": false
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": false,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "A Host field name in mixed case. h11 accepts it. The check is in the Request event (https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_events.py#L107-L119), which h11's reader builds for every request it reads."
+   },
+   "adapted": "h11's test builds a Request event from a method, a target, a header list and a version. Here the same request is written out as bytes"
+  },
+  {
+   "name": "test_events.py::test_events (two Host, HTTP/1.1)",
+   "kind": "host",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_events.py#L16-L123",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Two Host lines with the same value. h11 raises. The check is in the Request event (https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_events.py#L107-L119), which h11's reader builds for every request it reads."
+   },
+   "adapted": "h11's test builds a Request event from a method, a target, a header list and a version. Here the same request is written out as bytes"
+  },
+  {
+   "name": "test_events.py::test_events (two Host, HTTP/1.0)",
+   "kind": "host",
+   "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_events.py#L16-L123",
+   "verdict": "agree",
+   "fields": {
+    "rejected": {
+     "upstream": true,
+     "ours": true,
+     "verdict": "agree"
+    }
+   },
+   "ours": {
+    "lines": [
+     "HTTP/1.1 400 "
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
+    "interim": [],
+    "served": 1,
+    "refused": 1,
+    "closes": true,
+    "reset": false,
+    "bytes": 92,
+    "rejected": true
+   },
+   "upstream": {
+    "level": "parser",
+    "rejected": true,
+    "inferred": [
+     "rejected"
+    ],
+    "note": "Two Host lines with the same value, on HTTP/1.0. h11 raises. The check is in the Request event (https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_events.py#L107-L119), which h11's reader builds for every request it reads."
+   },
+   "adapted": "h11's test builds a Request event from a method, a target, a header list and a version. Here the same request is written out as bytes"
+  }
+ ]
+}

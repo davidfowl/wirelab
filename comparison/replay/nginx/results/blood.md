@@ -1,6 +1,6 @@
 # nginx cases replayed against blood
 
-Run on 2026-12-25 17:53 UTC at commit `49cc964fde2fbd5d24d337c81865e0182ed1b8d0` with `examples/blood/hello 18097`.
+Run on 2026-12-26 05:50 UTC at commit `733053f39720e40edafa186af21bd798bdca513a` with `examples/blood/hello 18097`.
 
 383 cases: 263 agree, 114 differ, 6 unknown. A differ is a difference to explain, not yet a bug.
 
