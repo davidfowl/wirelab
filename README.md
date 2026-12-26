@@ -2,7 +2,7 @@
 
 [Latest soak](https://github.com/davidfowl/wirelab/actions/runs/51909024818/attempts/1) · 2026-12-26T06:25:59Z · workflow_dispatch · [`02bb13d4`](https://github.com/davidfowl/wirelab/commit/02bb13d407719d31c5aa0847eb1236f6fa4a8176) · attempt 1 · workflow **success**
 
-[Dashboard](https://github.com/davidfowl/wirelab/tree/soak-history) · [All attempts](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv) · [CI runs](https://github.com/davidfowl/wirelab/actions/workflows/nightly-soak.yml) · [Recording status](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml) · [Limits and method](https://github.com/davidfowl/wirelab/tree/main/bench/soak)
+[Dashboard](https://github.com/davidfowl/wirelab/tree/soak-history) · [Soak history](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv) · [Soak runs](https://github.com/davidfowl/wirelab/actions/workflows/nightly-soak.yml) · [Recording status](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml) · [Limits and method](https://github.com/davidfowl/wirelab/tree/main/bench/soak)
 
 ## Latest recovery check
 
@@ -14,12 +14,28 @@
 
 Each job runs 20 × 30 s on loopback. A pass requires all checks including shutdown. Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth above 10% fail the check. Missing evidence cannot pass.
 
+## Fast checks
+
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/51928514086/attempts/1) · 2026-12-26T09:30:47Z · [`eb8d8eb9`](https://github.com/davidfowl/wirelab/commit/eb8d8eb9a162c186cc782726f2543e00e7601fc9) · workflow **success** · job 105 s
+
+| Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
+|---|---|---:|---|---|
+| C# · .NET 11 | **SUCCESS** | 13 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51928514086/attempts/1) · 2026-12-26 09:30 UTC | [`eb8d8eb9`](https://github.com/davidfowl/wirelab/commit/eb8d8eb9a162c186cc782726f2543e00e7601fc9) |
+| Blood · native | **SUCCESS** | 48 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51928514086/attempts/1) · 2026-12-26 09:30 UTC | [`eb8d8eb9`](https://github.com/davidfowl/wirelab/commit/eb8d8eb9a162c186cc782726f2543e00e7601fc9) |
+| Rattle · rustc compatibility | **SUCCESS** | 11 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51928514086/attempts/1) · 2026-12-26 09:30 UTC | [`eb8d8eb9`](https://github.com/davidfowl/wirelab/commit/eb8d8eb9a162c186cc782726f2543e00e7601fc9) |
+| Lean · body credit | **SUCCESS** | 5 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51928514086/attempts/1) · 2026-12-26 09:30 UTC | [`eb8d8eb9`](https://github.com/davidfowl/wirelab/commit/eb8d8eb9a162c186cc782726f2543e00e7601fc9) |
+| TLC · admission | **SUCCESS** | 9 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51928514086/attempts/1) · 2026-12-26 09:30 UTC | [`eb8d8eb9`](https://github.com/davidfowl/wirelab/commit/eb8d8eb9a162c186cc782726f2543e00e7601fc9) |
+
+[All fast results](https://github.com/davidfowl/wirelab/blob/soak-history/checks.csv) · [Workflow runs](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml) · [Scope](https://github.com/davidfowl/wirelab/blob/main/docs/guide.md#fast-checks-on-main)
+
+Skipped and missing checks provide no new evidence. The Rattle check uses rustc only. Lean and TLC check shared models. None of these checks grants release approval.
+
 ## Production readiness
 
 **All seven criteria remain open for each server.** The table lists the evidence
 still needed for one build and deployment. It is a maintained snapshot of the
 [release checklist](https://github.com/davidfowl/wirelab/blob/main/docs/READINESS.md#production-exit-criteria).
-Follow the linked trackers for individual checks. CI updates the soak measurements and trends automatically.
+Follow the linked trackers for individual checks. CI updates fast check results and soak trends automatically.
 
 | Criterion | C# · .NET 11 | Blood | Native Rattle |
 |---|---|---|---|
@@ -57,7 +73,7 @@ Changes since the previous pass use chart order (rate, p99, peak, growth in perc
 
 ![Blood recovery trends](blood.svg)
 
-## Recent attempts
+## Recent soak attempts
 
 [Download full history](https://github.com/davidfowl/wirelab/raw/refs/heads/soak-history/history.csv) · [All numeric samples](runs/)
 
