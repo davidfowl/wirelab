@@ -7,7 +7,7 @@ import sys
 from tests.server.admission.probe import ROOT, instrument
 
 
-def build(work: Path):
+def build(work: Path, *, instrument_copy=None):
     library = work / "src/csharp"
     app = work / "tests/library/csharp"
     app.mkdir(parents=True)
@@ -44,6 +44,8 @@ await ShutdownProbe.Run(int.Parse(args[1]), int.Parse(args[2]), null);
          "await MixedClock.Report(id - '0', pending.IsCompletedSuccessfully);"),
         ('Console.WriteLine($"stopped {result}', 'MixedClock.Dump();\n        Console.WriteLine($"stopped {result}'),
     ])
+    if instrument_copy is not None:
+        instrument_copy(library, app)
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
                    cwd=app, check=True, timeout=300, stdout=sys.stderr)
     return app / "bin/Release/net11.0/Checks.dll"

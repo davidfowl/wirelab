@@ -41,6 +41,9 @@ python -m unittest tests.server.shutdown.reader_clock.grace.test_replay
 python -m unittest tests.server.shutdown.reader_clock.reports.test_socket tests.server.shutdown.reader_clock.reports.test_replay
 lean -DwarningAsError=true tests/server/shutdown/reader_clock/grace/Grace.lean
 python -u -m tests.server.shutdown.mixed_clock.model.check
+python -m unittest tests.server.shutdown.mixed_clock.placement.test_replay tests.server.shutdown.mixed_clock.decision.test_replay
+lean -DwarningAsError=true tests/server/shutdown/mixed_clock/placement/Isolation.lean
+python -u -m tests.server.shutdown.mixed_clock.decision.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
 lean -DwarningAsError=true tests/server/shutdown/slot_start/front/groups/Groups.lean

@@ -1,0 +1,114 @@
+"""Observe the final .NET deadline check, public task and first report separately."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+from time import monotonic_ns
+from unittest.mock import patch
+
+from ..capture import trial, record, shutdown
+from ..probe import build, instrument
+
+HERE = Path(__file__).parent
+HOLDS = ("none", "check", "commit", "report", "lease")
+FIELDS = ("checking", "checked", "passed", "start", "end", "status", "final",
+          "released", "acknowledged", "receipt")
+
+
+def instrument_copy(library, app):
+    shutil.copy(HERE / "Decision.cs", library / "Http11")
+    instrument(library / "Server.cs", [
+        ("deadline.Token.Register(() =>\n                Volatile.Write(ref MixedClock.CancelCallback, Stopwatch.GetTimestamp()));",
+         """deadline.Token.Register(() => {
+                Volatile.Write(ref MixedClock.CancelCallback, Stopwatch.GetTimestamp());
+                Decision.Sample();
+            });"""),
+    ])
+    instrument(app / "ShutdownProbe.cs", [
+        ("var report = ReportAsync(pending, id);", """if (id == '2') Decision.Track(pending);
+                        var report = ReportAsync(pending, id);"""),
+        ("MixedClock.Dump();", "Decision.Dump();\n        MixedClock.Dump();"),
+    ])
+    instrument(library / "Http11/Clock.cs", [
+        ("await cancelled.Task;", "await cancelled.Task;\n            await Decision.Sampled;"),
+    ])
+    # Preserve the actual Check call. A failing transport skips this site.
+    instrument(library / "HttpResponseBody.cs", [
+        ("""        Check();
+    }
+}""", """        if (bytes.Length == 16 * 1024 * 1024 && bytes.Span[0] == (byte)'2')
+        {
+            Decision.Enter();
+            bool passed = false;
+            try
+            {
+                Check();
+                passed = true;
+            }
+            finally { Decision.Leave(passed); }
+            if (MixedClock.Hold == "commit") await Decision.Sampled;
+        }
+        else Check();
+    }
+}"""),
+        ("bool success = false, sending = false;", """bool success = false, sending = false;
+        bool delayTask = false;"""),
+        ("buffer.Fill(length, writer, chunked);", """buffer.Fill(length, writer, chunked);
+                    delayTask = MixedClock.Hold == "lease" && length == 16 * 1024 * 1024 &&
+                        buffer.Written.Span[0] == (byte)'2';"""),
+        ("""        }
+    }
+
+    internal async ValueTask ProduceAsync""", """        }
+        if (delayTask) await Decision.AfterRelease();
+    }
+
+    internal async ValueTask ProduceAsync"""),
+    ])
+
+
+def observe(app, mode):
+    with TemporaryDirectory() as root:
+        path = Path(root) / "decision"
+        control = shutdown.control_line
+        received = None
+
+        def acknowledge(proc, expected, **kwargs):
+            nonlocal received
+            line = control(proc, expected, **kwargs)
+            if mode == "lease" and expected == "written 2":
+                received = monotonic_ns()
+                path.with_suffix(".ack").touch(exist_ok=False)
+            return line
+
+        with (patch.dict(os.environ, DECISION_TRACE=str(path)),
+              patch.object(shutdown, "control_line", acknowledge)):
+            row = trial(app, mode)
+        if received is not None:
+            row["received"] = received
+        if path.exists():
+            row["decision"] = record(path.read_text(), "decision", FIELDS)
+        return row
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("--blocks", type=int, default=1)
+    parser.add_argument("--ordinary", action="store_true", help="no induced holds")
+    args = parser.parse_args()
+    if args.blocks < 1 or os.getenv("DOTNET_PROCESSOR_COUNT") != "2":
+        parser.error("use positive blocks and DOTNET_PROCESSOR_COUNT=2")
+    modes = ("none",) if args.ordinary else HOLDS
+    rows = []
+    for block in range(args.blocks):
+        for mode in modes if block % 2 == 0 else reversed(modes):
+            row = observe(args.app, mode)
+            print(json.dumps(row, separators=(",", ":")), flush=True)
+            rows.append(row)
+    if args.ordinary:
+        raise SystemExit(int(any("error" in row["verdict"] for row in rows)))
+    from .replay import controls
+    controls(rows)
