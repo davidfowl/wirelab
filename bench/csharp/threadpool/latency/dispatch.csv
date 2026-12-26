@@ -1,0 +1,13 @@
+runtime,phase,wait,probes,window_ms,complete,pending,thread,pool,observed_ms,recovery_ms,cpu_ns,rss_kib
+default,handler,async,8,2000,8,0,7,1,2010.24,101.346,25069063,38320
+default,handler,sync,8,2000,8,0,9,1,2007.705,28.376,22128031,38084
+default,producer,async,8,2000,8,0,7,1,2008.393,65.194,30017934,38324
+default,producer,sync,8,2000,8,0,5,1,2001.633,28.17,23719548,38132
+nospin,handler,async,8,2000,8,0,7,1,2008.24,147.344,30186281,38276
+nospin,handler,sync,8,2000,8,0,5,1,2001.302,10.044,21138922,38224
+nospin,producer,async,8,2000,8,0,5,1,2006.809,68.546,36365063,38280
+nospin,producer,sync,8,2000,8,0,5,1,2002.421,54.686,41115106,38156
+inline,handler,async,8,2000,8,0,4,0,2000.913,11.777,72213992,38136
+inline,handler,sync,8,2000,0,8,4,0,2003.69,49.865,5261775,36888
+inline,producer,async,8,2000,8,0,4,0,2000.561,17.82,60556990,38436
+inline,producer,sync,8,2000,0,8,4,0,2002.203,5.236,1939718,37036

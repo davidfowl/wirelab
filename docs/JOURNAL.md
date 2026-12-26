@@ -5393,3 +5393,57 @@ fc62fa15 build passed all 1,296 replies but missed quiet growth on three
 of four starts. One fixed start peaked 1,248 KiB above the smaller
 plan. The two chunked starts ended 4 KiB apart and disagreed on
 growth. Keep #257 open and follow the grant across a worker change.
+
+## 473 · Where did the slow GETs spend their time?
+
+The 512-byte C# reader moved p99 down 15.2% in one instrumented
+comparison and up 21.4% in the next. We kept the stock reader and
+[matched the timings](../bench/csharp/idle_buffers/input/adaptive/latency/)
+of each GET on both ends. Across the two series, 720,000 timed GETs
+and 468,000 warmup and follow-up requests passed.
+
+The server can resume after the client already has its answer. Including
+that continuation made 3,059 server spans longer than their exchanges
+in the first series. Stopping at write submission gives a nested span.
+A Lean proof bounds both remaining intervals assuming a constant clock
+offset. Two deliberate client pauses checked the measurement.
+
+In 14 of 18 launches in the second series, over half the slowest 1%'s
+total time passed between starting the client write and observing the
+first read. That leaves scheduling on both sides and the socket in
+scope. We still need to separate those costs before crediting a change
+to the server.
+
+## 474 · Can a callback handoff keep the socket thread free?
+
+The [C# scheduling comparison](../bench/csharp/threadpool/latency/)
+held the reader fixed on 1,000 connections and ran four senders.
+One inline socket thread reduced paired p99 by 69.4% in the first
+series and 61.1% in a repeat. One first-series round was 120.7%
+slower. The interval before the first observed read narrowed in the
+instrumented runs, although only four of eight inline upper bounds
+beat both default lower bounds. Lean checked how the common clock
+offset affects p99 on each side of the server.
+
+Then one blocking callback stopped all eight unrelated GETs until
+release. A disposable build yielded at buffered handler and producer
+entry. All eight now completed during each wait, but the tiny GET
+allocated about 720 bytes instead of 384. Paired CPU rose 5.3% and
+p99 rose 8.3% against the defaults. A later write can still resume
+on a socket thread. We left the library unchanged and kept
+[#295](https://github.com/davidfowl/wirelab/issues/295) open.
+
+## 475 · Does the cancellation probe still run?
+
+The [startup experiment](../tests/server/shutdown/slot_start/front/first_accept/followers/)
+for [#234](https://github.com/davidfowl/wirelab/issues/234) stopped
+before compilation after the runtime async change. Its hook still
+looked for a property read. The listener now stores the launch task
+before workers await it. The probe now records the result of that await.
+
+Two checkouts distinguished all twelve cases. Ordinary and graceful
+stop at 2 and 128 slots each exposed the false decision and the missing
+broadcast. The missing broadcast stranded followers until the probe
+released them for cleanup. This restores a cancellation check on the
+experimental launch path. The shipping gate stays in place and the
+first queued reply still needs a measured improvement.

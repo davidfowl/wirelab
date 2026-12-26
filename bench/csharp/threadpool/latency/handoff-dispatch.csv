@@ -1,0 +1,5 @@
+runtime,phase,wait,probes,window_ms,complete,pending,thread,pool,observed_ms,recovery_ms,cpu_ns,rss_kib
+handoff,handler,async,8,2000,8,0,9,1,2000.428,7.818,62466815,38548
+handoff,handler,sync,8,2000,8,0,5,1,2004.583,43.671,35425464,38364
+handoff,producer,async,8,2000,8,0,5,1,2000.701,21.394,28020511,38416
+handoff,producer,sync,8,2000,8,0,7,1,2001.154,10.814,17204515,38304
