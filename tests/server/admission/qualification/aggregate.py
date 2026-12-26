@@ -66,6 +66,7 @@ OWNERS = [[], [0, 1, 2, 3], [1, 2, 3], [1, 2, 3], [1, 2, 3], [1, 3], [1], [], []
 def validate(name, rows):
     if len(rows) != len(STAGES):
         raise ValueError("missing barrier")
+    peak = 0
     for row, (stage, free, queues, peers), owners in zip(rows, STAGES, OWNERS, strict=True):
         if row["accepted"] != owners or len(owners) != peers:
             raise ValueError(f"{stage} accepted peers")
@@ -74,8 +75,9 @@ def validate(name, rows):
         expected = rows[0]["sockets"] + peers - int(stage not in ("ready", "queued"))
         if row["sockets"] != expected or not 0 < row["sockets"] <= row["fds"] <= LIMIT:
             raise ValueError(f"{stage} descriptor balance")
-        if not 0 < row["rss_kib"] <= row["peak_kib"] <= RSS_MIB[name] * 1024:
+        if row["peak_kib"] < peak or not 0 < row["rss_kib"] <= row["peak_kib"] <= RSS_MIB[name] * 1024:
             raise ValueError(f"{stage} RSS")
+        peak = row["peak_kib"]
 
 
 def schedule(servers, rows):

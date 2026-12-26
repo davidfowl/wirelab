@@ -15,7 +15,8 @@ class Aggregate(unittest.TestCase):
     def test_faults(self):
         for i, field, value in ((2, "free", 4), (3, "free", 0), (3, "queues", [1, 0]),
                                 (5, "accepted", [1, 2]), (6, "fds", 513),
-                                (7, "sockets", 6), (8, "peak_kib", 48 * 1024 + 1)):
+                                (7, "sockets", 6), (7, "peak_kib", 8192),
+                                (8, "peak_kib", 48 * 1024 + 1)):
             with self.subTest(i=i, field=field), self.assertRaises(ValueError):
                 rows = self.rows.copy()
                 rows[i] = dict(rows[i], **{field: value})
