@@ -77,6 +77,8 @@ All three hosts returned a second 200 around eight seconds. Both rounds saw Ratt
 
 ## One short receive before poll
 
+**Since [#270](https://github.com/davidfowl/wirelab/issues/270)** the public listener no longer polls after the short receive. The worker gives the connection back and [an epoll set waits for the balance](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). The rest of this section describes the version before. The deadline is the same.
+
 The [second candidate](../../src/rattle/src/phase.rs) keeps the first read cheap for a prompt client. With a head budget over 100 ms, the worker arms one receive for at most 100 ms, further limited by the remaining time. A successful read still checks the original deadline. On a receive timeout (Linux EAGAIN) or interruption, the worker consults the same clock, polls for the remaining time and arms a normal timed read on readiness. A timeout-setup failure, EOF or terminal read error ends the attempt. Buffered bytes skip the wait. A budget of 100 ms or less goes directly to poll.
 
 The native hello at `f2028de` (`2d5cf8143c4231ee`) ran alongside Blood `7150588eec6d1bb4` and .NET 11 Example `22796ec9d639dbb3` with Http11 `c20f84c39b59642e` on loopback ports 18296–18298. Linux x86-64 with four CPUs of quota, concurrent builds. These are [observed EOF times](../../bench/idle_fin/results/timing.jsonl) relative to the estimated limit. The clocks at the client and the server start at different events.
@@ -91,7 +93,7 @@ The first native server replay reported `shutdown.olderFixed.finish` as inconclu
 
 An independent checkout matched all 60 native input hashes and both the hello and handler binaries to their verdicts. A split POST at 8.002 and 8.083 seconds followed by a pipelined GET returned two complete 200 responses. Another client sent only the first byte after six seconds and saw EOF at 10.038 seconds. The first byte did not buy ten more seconds.
 
-The [handler check](head_timeline.py) uses a 300 ms deadline in each of two server modes. On a silent peer the socket timer expired and the next polls requested 197 and 165 ms. The server shut down output at 301.9 and 301.3 ms after accept. Injecting a delay into a successful read gave a 200 at 150 ms and a header timeout at 450 ms. This separates a receive cap from a head deadline. All 22 schedules and both idle preflights passed on native handler `4259cee002431a51`. The [compiled call-site check](../../verification/head_refill.py) found one shared reader in the two modes with 12 symbolic paths and two distinct refill traces.
+The [handler check](head_timeline.py) uses a 300 ms deadline in each of two server modes. On a silent peer the socket timer expired and the next polls requested 197 and 165 ms. The server shut down output at 301.9 and 301.3 ms after accept. Injecting a delay into a successful read gave a 200 at 150 ms and a header timeout at 450 ms. This separates a receive cap from a head deadline. All 22 schedules and both idle preflights passed on native handler `4259cee002431a51`. The [compiled call-site check](https://github.com/davidfowl/wirelab/blob/0855ab3/verification/head_refill.py) found one shared reader in the two modes with 12 symbolic paths and two distinct refill traces.
 
 A reviewer found that an observer could count 207 ms between accept and arming the socket toward a supposedly successful 300 ms wait. We cannot locate the phase origin exactly between those two timestamps. The idle witness now requires a full interval even from the later marker. A shorter observation is inconclusive. A real 101 ms limit can expire during the first receive alone, with no subsequent poll. The 300 ms schedule specifically requires evidence of the fallback. It cannot classify every possible budget or scheduling delay.
 
@@ -107,14 +109,13 @@ python -m tests.library.head_timeline
 
 * [Lean](../../lean/IdlePoll.lean) checks rounding a positive wait up to whole milliseconds and capping it at the largest signed 32-bit timeout. Even at that cap the next wait spends the original balance. Successful admission requires the final read to return strictly before expiry.
 * The [Rattle proof](../../src/rattle/proofs/Lib.antt) establishes the syscall wrapper's buffer precondition for one initialized entry. The arithmetic proof assumes monotonic samples and the stated conversion. It does not check the compiler's arithmetic, Linux wake-up time or the peer.
-* [Scripted compatibility reads](rattle/first_byte.rs) exercise interruptions, short waits, buffered successors and errors. Returning EOF on a short poll or losing a poll error both failed the controlled tests. Native [handler traces](head_timeline.py) check real calls separately.
+* [Scripted compatibility reads](rattle/first_byte.rs) exercise interruptions, buffered successors, errors and a wait that moves between workers. Nine altered builds each fail their own tests, such as one that renews the deadline on a move. Native [handler traces](head_timeline.py) check real calls separately.
 
 ### Earlier compiled checks on the poll-first experiment
 
-At `bc655a7`, an independent reviewer matched all 60 declared source snapshot hashes to the build inputs and compared the two tested executables with their verdicts. The native handler digest starts with `090b6404df44bb73`. The [compiled reader check](../../verification/head_refill.py) follows the buffered and streaming entries to the same refill routine. It checks the new readiness branch, including retry, and still rejects an older caller that ignored the first read result. The previous checker relied on an older stack layout and also failed on the baseline adapter. This check depends on the pinned compiler's code layout. It does not identify the indirect callback or prove the Linux scheduler.
+At `bc655a7`, an independent reviewer matched all 60 declared source snapshot hashes to the build inputs and compared the two tested executables with their verdicts. The native handler digest starts with `090b6404df44bb73`. The [compiled reader check](https://github.com/davidfowl/wirelab/blob/0855ab3/verification/head_refill.py) follows the buffered and streaming entries to the same refill routine. It checks the new readiness branch, including retry, and still rejects an older caller that ignored the first read result. The previous checker relied on an older stack layout and also failed on the baseline adapter. This check depends on the pinned compiler's code layout. It does not identify the indirect callback or prove the Linux scheduler.
 
 ```sh
-python verification/head_refill.py src/rattle/bazel-bin/handler_checks
 python conformance/suite.py conformance/project.json --servers-only "Native Rattle"
 ```
 

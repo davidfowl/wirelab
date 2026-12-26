@@ -51,8 +51,10 @@ fn handle(items: &mut HashMap<String, Vec<u8>>, request: Request) -> Response {
 fn main() -> std::io::Result<()> {
     let port = std::env::args().nth(1).expect("port");
     let mut options = ServerOptions::default();
-    // The connection benchmark asks for more workers than the default.
+    // The connection benchmark sets the workers and the connection limit.
     if let Some(workers) = std::env::args().nth(2) { options.workers = workers.parse().expect("workers"); }
+    options.max_connections = options.max_connections.max(options.workers);
+    if let Some(limit) = std::env::args().nth(3) { options.max_connections = limit.parse().expect("connections"); }
     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
     let items = std::sync::Mutex::new(HashMap::new());
     server.serve(|request| handle(&mut items.lock().unwrap(), request))

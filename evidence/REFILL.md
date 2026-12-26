@@ -104,7 +104,14 @@ its next read would see the same result. A buffer retains successful bytes,
 but it does not remember a transport error. The caller could silently try a
 second read and dispatch another request.
 
-[The listener inspector](../verification/head_refill.py) starts at each
+**We retired this inspector.** It compared exact machine instructions, so
+every compiler or listener change broke it, and it no longer matched the
+code. The rule it checked is now covered by
+[scripted reads with nine altered builds](../tests/library/README.md#why-did-the-next-get-have-no-reply),
+one of which ignores the result, and by [native traces](../tests/library/head_timeline.py).
+The rest of this section records what it found.
+
+[The listener inspector](https://github.com/davidfowl/wirelab/blob/0855ab3/verification/head_refill.py) starts at each
 outcome adapter callback and follows direct calls back to its worker.
 The buffered and streaming sessions in [a5a258c](https://github.com/davidfowl/wirelab/tree/a5a258c/src/rattle)
 both reached the same socket reader. The two request-line calls, including
@@ -123,13 +130,6 @@ matching is a separate check that trusts the compiler's observed calling
 convention. Neither proves all control flow, the operating system's timing,
 the peer's identity or how the caller handles every failed read. See the
 [scripted and native tests](../tests/library/README.md#why-did-the-next-get-have-no-reply).
-
-Run `python verification/head_refill.py` after building `:handler_checks`.
-Pass the current executable as the first argument and optionally
-`--previous PATH` for the earlier build. Keep each executable next to its
-matching `.verdict`. Our native run used previously built, unchanged
-dependencies. The new handler SHA-256 was
-`e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`.
 
 ## Can a short receive extend the head deadline?
 
