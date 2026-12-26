@@ -154,3 +154,13 @@ class Paired(unittest.TestCase):
         miss["observation"] = "unknown"
         self.assertEqual(report.validate(data), [])
         self.assertTrue(report.incomplete(row))
+
+    def test_surviving_owner_still_dispatching(self):
+        data = json.loads((HERE / "paired.json").read_text())
+        row = next(r for r in data["launches"] if r["name"] == "3-ordinary-threads")
+        worker = next(t for t in row["survivors"] if t["index"] == 4)
+        p = row["pressure"]
+        self.assertGreater(worker["respond"], p["accept_ns"])
+        p["slot"] = worker["slot"]
+        with self.assertRaises(ValueError):
+            report.validate(data)

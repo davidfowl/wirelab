@@ -123,12 +123,13 @@ def check_workers(row, workers):
         if "pressure" in row:
             p = row["pressure"]
             timeline.ordered(p["poll_ns"], t["poll"], p["accept_ns"])
-            if "eof" in t:
-                if t["waiter_accept"] != p["accept_ns"]:
-                    raise ValueError("different waiter acceptance")
-                # A different slot can still be draining when this one accepts.
-                if t["slot"] == p["slot"]:
-                    timeline.ordered(t["release"], p["accept_ns"])
+            if "eof" in t and t["waiter_accept"] != p["accept_ns"]:
+                raise ValueError("different waiter acceptance")
+            if t["slot"] == p["slot"]:
+                # A survivor must dispatch before releasing this slot. Client
+                # verification can lag acceptance. Only EOFs retain release.
+                last_owner_event = t["release"] if "eof" in t else t["respond"]
+                timeline.ordered(last_owner_event, p["accept_ns"])
 
 
 def check(row, info, name, case, driver):

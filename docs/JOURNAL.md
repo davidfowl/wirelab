@@ -3525,3 +3525,19 @@ We also learned where to check a response. A test throwing inside
 `WriteAsync` turned a wrong phrase into a transport failure. Reading the
 full output after return identified the exact status in both altered
 builds, even when the second reply was wrong.
+
+## 330 · One waiting client, twelve lost replies
+
+In [one .NET scan](../tests/server/admission/driver_retirement) a single
+waiter took slot 107. The watcher had selected 15 connections for
+retirement. Three continued after a worker read more bytes. Twelve ended
+in EOF. Slot 107 was the only one of the twelve used by that waiter.
+
+On follow-up 35, clients paused 174.6, 181.0 and 216.2 ms after verifying
+the previous reply. Only the middle request failed. Lean checked that
+no single cutoff on the pause separates these outcomes. The client and
+worker timestamps still cannot tell us when data reached the kernel.
+
+Across 80 launches all waiters succeeded, yet 23 incumbent requests
+failed and 265 more went unattempted. The next comparison should vary
+how many idle peers one scan can select and keep both costs visible.
