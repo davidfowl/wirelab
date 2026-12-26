@@ -4175,3 +4175,11 @@ kept the grants and connection schedule fixed. Even an empty chunked
 body, which never takes a vector, reproduced the growth miss. The largest
 resident reading in this follow-up was 5,044 KiB. Worker activity remains
 a hypothesis to measure.
+
+## 394 · Does the client hang up?
+
+We gave every rule for a client in the two HTTP/1.1 RFCs [a row of its own](../evidence/RFC9112.md): what C#, Blood and Rattle do, and the test that shows it. Six rows said that a client closes a connection it will not use again. A reviewer compared them with the code. The Blood client refused a second send but left the socket open until its caller closed it, and no cited test could tell ([#261](https://github.com/davidfowl/wirelab/issues/261)).
+
+[A test that never closes the socket itself](../tests/library/client_hold.py) now shows it. Its first version was weak too. The client gave up after one second in every case, so a timeout could pass for a reaction to a bad reply. Another reviewer found that by sending no reply at all.
+
+Nobody had written a connection pool either. [All three libraries have one now](../spec/CLIENT-POOL.md), with one shared test ([#266](https://github.com/davidfowl/wirelab/issues/266)). A request that may have reached the peer is never sent again. Review found one real bug: the Rattle pool kept a new connection whose first request had been refused locally, and later reused it without a look. 34 deliberately broken pools must each fail the test.
