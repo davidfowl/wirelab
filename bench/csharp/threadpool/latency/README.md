@@ -10,6 +10,11 @@ moved two callback entry points onto the pool with `await Task.Yield()`.
 That got the other requests through in this test. It also made the
 server allocate more on every GET.
 
+A [follow-up with backpressure](reuse/) forced the producer to suspend
+during an 8 MiB write. The entry handoff alone then stalled all eight
+independent requests during a synchronous pause. A check after the
+write let all eight complete.
+
 ## What happens when one application waits?
 
 We reused the [existing fixture](../../DISPATCH.md) with a two-second

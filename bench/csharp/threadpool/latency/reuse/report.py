@@ -41,4 +41,4 @@ if __name__ == "__main__":
     for key in ("cpu", "p99", "alloc", "pss"):
         pairs = zip(data["early"], data["reuse"], strict=True)
         changes = [100 * (reuse[key] / early[key] - 1) for early, reuse in pairs]
-        print(f"{key} reuse vs early {median(changes):+.1f}% lower in {sum(c < 0 for c in changes)}/{len(changes)}")
+        print(f"{key} reuse vs early median {median(changes):+.1f}%, lower in {sum(c < 0 for c in changes)}/{len(changes)}")

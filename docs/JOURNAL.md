@@ -5465,3 +5465,22 @@ An empty pipe bounds publication, leaving the task's completion time
 unknown. Keep [#235](https://github.com/davidfowl/wirelab/issues/235)
 open for writer 2. The earlier run without the repository GC property
 remains separate, including its late observer and missing compiler tick.
+
+## 477 · What happens after the producer awaits a write?
+
+[The one-byte test](../bench/csharp/threadpool/latency/) let a
+producer block on a worker while eight other GETs finished. When we
+[forced an 8 MiB write to suspend](../bench/csharp/threadpool/latency/reuse/),
+the same producer resumed on the single inline socket thread. None of
+the eight finished until release. A separate check before returning
+from each successful write let all eight finish. Removing just that
+check reproduced the stall.
+
+The Lean model captures the difference between starting on a worker
+and returning to one after each write. It assumes the handoff works
+and says nothing about when a worker becomes available.
+
+Reuse of a completion source lowered allocations against the earlier
+session yield in all 16 pairs. Both alternatives still allocated more
+than stock. Reuse beat both defaults on p99 in eight of 16 rounds.
+Keep the default runtime dispatch and the new backpressure test.
