@@ -13,6 +13,9 @@ pub const MAX_REQUESTS: usize = 100;
 pub const ACCEPT_BACKOFF_MS: u64 = 100;
 pub const HEADER_SECONDS: u64 = 10;
 pub const BODY_SECONDS: u64 = 30;
+// A request body earns one more second for each of these content bytes
+// received (#101, spec/TEARDOWN.md).
+pub const BODY_RATE_BYTES: u64 = 64 * 1024;
 // How long a connection must wait for its next request before a full
 // listener may close it for a waiting client. See spec/CONNECTIONS.md.
 pub const IDLE_MILLIS: u64 = 100;
@@ -66,6 +69,11 @@ impl<'a, T: TimedRead> Phase<'a, T> {
         Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, probing: false, read_error: None }
     }
 
+    /// #101. Move the deadline of a body that has earned time. Call only
+    /// for bytes that fill_buf has just returned: it refuses bytes that
+    /// arrive at or after the deadline.
+    pub(super) fn extend(&mut self, seconds: u64) { self.budget.extend(seconds); }
+
     /// Only the wait for a request's first byte counts as idle. BufReader
     /// retains bytes, but neither EOF nor an error. Pass both back to the
     /// session instead of reading the transport again (#100, RFC 9112 §9.6).
@@ -114,14 +122,35 @@ impl<'a, T: TimedRead> Phase<'a, T> {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Budget {
     start: Instant,
     limit: u64,
 }
 
+impl<T> Phase<'_, T> {
+    // spec/DUPLEX-RESPONSE.md. A duplex reply writes between reads of the
+    // same upload. The reader never buffers output.
+    pub(super) fn socket(&mut self) -> &mut T { self.reader.get_mut() }
+
+    // Both directions stop at the earlier of this phase's deadline and a
+    // write deadline starting now. Returns that deadline and whether the
+    // write deadline was the earlier one.
+    pub(super) fn share_deadline(&mut self, write: Duration) -> (Budget, bool) {
+        let write = Budget::start(write);
+        let earlier = write.remaining() < self.budget.remaining();
+        if earlier { self.budget = write; }
+        (self.budget.clone(), earlier)
+    }
+}
+
 impl Budget {
     pub(super) fn start(timeout: Duration) -> Self {
         Self { start: Instant::now(), limit: u64::try_from(timeout.as_nanos()).unwrap_or(0) }
+    }
+
+    fn extend(&mut self, seconds: u64) {
+        self.limit = self.limit.saturating_add(seconds.saturating_mul(1_000_000_000));
     }
 
     pub(super) fn wait(&self) -> io::Result<Duration> {

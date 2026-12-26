@@ -1,0 +1,350 @@
+[
+ {
+  "test": "test_io.py::test_readers_unusual (line 307)",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L156-L313",
+  "cases": 1,
+  "why": "Same bytes as line 301 of the same test."
+ },
+ {
+  "test": "test_io.py::test_ContentLengthReader",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L386-L393",
+  "cases": 1,
+  "why": "A body of a known length and a body that runs to the end of the stream. They hold no bytes that could be refused."
+ },
+ {
+  "test": "test_io.py::test_Http10Reader",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L396-L401",
+  "cases": 1,
+  "why": "A body of a known length and a body that runs to the end of the stream. They hold no bytes that could be refused."
+ },
+ {
+  "test": "test_io.py::test_writers_simple",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L115-L117",
+  "cases": 1,
+  "why": "It writes messages. It reads none."
+ },
+ {
+  "test": "test_io.py::test_writers_unusual",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L125-L153",
+  "cases": 1,
+  "why": "It writes messages. It reads none."
+ },
+ {
+  "test": "test_io.py::test_ContentLengthWriter",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L476-L500",
+  "cases": 1,
+  "why": "It writes messages. It reads none."
+ },
+ {
+  "test": "test_io.py::test_ChunkedWriter",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L503-L515",
+  "cases": 1,
+  "why": "It writes messages. It reads none."
+ },
+ {
+  "test": "test_io.py::test_Http10Writer",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L518-L524",
+  "cases": 1,
+  "why": "It writes messages. It reads none."
+ },
+ {
+  "test": "test_io.py::test_host_comes_first",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L578-L583",
+  "cases": 1,
+  "why": "It writes messages. It reads none."
+ },
+ {
+  "test": "test_io.py::test_reject_garbage_after_request_line",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L527-L529",
+  "cases": 1,
+  "why": "It reads a response, as a client would. (The test's name says request, but the bytes are a status line.)"
+ },
+ {
+  "test": "test_io.py::test_readers_simple (all entries but the first)",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L120-L122",
+  "cases": 4,
+  "why": "They are responses, read as a client would."
+ },
+ {
+  "test": "test_io.py::test_readers_unusual (the calls for READERS[SERVER, SEND_RESPONSE])",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L156-L313",
+  "cases": 8,
+  "why": "They are responses, read as a client would."
+ },
+ {
+  "test": "test_io.py::test__obsolete_line_fold_bytes",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_io.py#L316-L326",
+  "cases": 1,
+  "why": "It calls the line folding helper on a list. test_readers_unusual sends folded lines."
+ },
+ {
+  "test": "test_connection.py::test_max_incomplete_event_size_countermeasure (the other four parts)",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L413-L486",
+  "cases": 4,
+  "why": "They set max_incomplete_event_size to 100, 4000 or 5000 and check h11's buffer accounting."
+ },
+ {
+  "test": "test_connection.py::test_Connection_basics_and_content_length",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L104-L168",
+  "cases": 1,
+  "why": "Both sides are h11 objects. The request bytes are written by h11's own client, not given in the test."
+ },
+ {
+  "test": "test_connection.py::test_chunked",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L171-L199",
+  "cases": 1,
+  "why": "Both sides are h11 objects. The request bytes are written by h11's own client, not given in the test."
+ },
+ {
+  "test": "test_connection.py::test_reuse_simple",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L489-L519",
+  "cases": 1,
+  "why": "Both sides are h11 objects. The request bytes are written by h11's own client, not given in the test."
+ },
+ {
+  "test": "test_connection.py::test_100_continue",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L368-L410",
+  "cases": 1,
+  "why": "Both sides are h11 objects. The request bytes are written by h11's own client, not given in the test."
+ },
+ {
+  "test": "test_connection.py::test_automagic_connection_close_handling",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L336-L365",
+  "cases": 1,
+  "why": "Both sides are h11 objects. The request bytes are written by h11's own client, not given in the test."
+ },
+ {
+  "test": "test_connection.py::test_close_simple",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L719-L757",
+  "cases": 1,
+  "why": "Both sides are h11 objects. The request bytes are written by h11's own client, not given in the test."
+ },
+ {
+  "test": "test_connection.py::test_close_different_states",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L760-L821",
+  "cases": 1,
+  "why": "Both sides are h11 objects. The request bytes are written by h11's own client, not given in the test."
+ },
+ {
+  "test": "test_connection.py::test_protocol_switch",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L594-L716",
+  "cases": 1,
+  "why": "CONNECT and Upgrade handed to the application. Our example does neither."
+ },
+ {
+  "test": "test_connection.py::test_client_talking_to_http10_server",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L241-L254",
+  "cases": 1,
+  "why": "It reads or writes responses. Any request in it is a plain GET."
+ },
+ {
+  "test": "test_connection.py::test_automatic_transfer_encoding_in_response",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L294-L333",
+  "cases": 1,
+  "why": "It reads or writes responses. Any request in it is a plain GET."
+ },
+ {
+  "test": "test_connection.py::test_sendfile",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L868-L901",
+  "cases": 1,
+  "why": "It reads or writes responses. Any request in it is a plain GET."
+ },
+ {
+  "test": "test_connection.py::test_empty_response",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1006-L1011",
+  "cases": 1,
+  "why": "It reads or writes responses. Any request in it is a plain GET."
+ },
+ {
+  "test": "test_connection.py::test_early_detection_of_invalid_response",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L1038-L1043",
+  "cases": 1,
+  "why": "It reads or writes responses. Any request in it is a plain GET."
+ },
+ {
+  "test": "test_connection.py::test_408_request_timeout",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L990-L994",
+  "cases": 1,
+  "why": "It reads or writes responses. Any request in it is a plain GET."
+ },
+ {
+  "test": "test_connection.py::test__keep_alive",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L30-L57",
+  "cases": 1,
+  "why": "It tests a helper or an idle object, with no request bytes."
+ },
+ {
+  "test": "test_connection.py::test__body_framing",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L60-L101",
+  "cases": 1,
+  "why": "It tests a helper or an idle object, with no request bytes."
+ },
+ {
+  "test": "test_connection.py::test_idle_receive_nothing",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_connection.py#L974-L978",
+  "cases": 1,
+  "why": "It tests a helper or an idle object, with no request bytes."
+ },
+ {
+  "test": "test_headers.py::test_normalize_and_validate (name and value syntax)",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L14-L94",
+  "cases": 15,
+  "why": "The function checks names and values only for messages h11 writes. Bytes read from the wire go through the reader's own pattern, which test_io.py covers."
+ },
+ {
+  "test": "test_headers.py::test_get_set_comma_header",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L97-L129",
+  "cases": 1,
+  "why": "It tests helpers on parsed headers."
+ },
+ {
+  "test": "test_headers.py::test_has_100_continue",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_headers.py#L132-L159",
+  "cases": 1,
+  "why": "It tests helpers on parsed headers."
+ },
+ {
+  "test": "test_events.py::test_events (header value, target and method syntax)",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_events.py#L16-L123",
+  "cases": 11,
+  "why": "The header values are checked only for events the application builds. The bad target bytes are the four that test_io.py::test_reject_non_vchar_in_path sends. A method with spaces cannot be written on the wire without becoming another request line."
+ },
+ {
+  "test": "test_events.py::test_intenum_status_code",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_events.py#L126-L132",
+  "cases": 1,
+  "why": "It tests fields of an event object, with no request bytes."
+ },
+ {
+  "test": "test_events.py::test_header_casing",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_events.py#L135-L148",
+  "cases": 1,
+  "why": "It tests fields of an event object, with no request bytes."
+ },
+ {
+  "test": "test_against_stdlib_http.py::test_h11_as_client",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_against_stdlib_http.py#L40-L69",
+  "cases": 1,
+  "why": "It runs h11 against Python's own HTTP client or server over a socket. The requests are written by urllib or by h11, not given in the test."
+ },
+ {
+  "test": "test_against_stdlib_http.py::test_h11_as_server",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_against_stdlib_http.py#L104-L115",
+  "cases": 1,
+  "why": "It runs h11 against Python's own HTTP client or server over a socket. The requests are written by urllib or by h11, not given in the test."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L30-L59",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState_keep_alive",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L62-L72",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState_keep_alive_in_DONE",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L75-L84",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState_switch_denied",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L87-L121",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState_protocol_switch_accepted",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L131-L146",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState_double_protocol_switch",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L149-L165",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState_inconsistent_protocol_switch",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L168-L180",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState_keepalive_protocol_switch_interaction",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L183-L198",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_ConnectionState_reuse",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L201-L263",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_state.py::test_server_request_is_illegal",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_state.py#L266-L271",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_receivebuffer.py::test_receivebuffer",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_receivebuffer.py#L9-L84",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_receivebuffer.py::test_receivebuffer_for_invalid_delimiter",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_receivebuffer.py#L122-L135",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_util.py::test_ProtocolError",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_util.py#L18-L20",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_util.py::test_LocalProtocolError",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_util.py#L23-L50",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_util.py::test_validate",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_util.py#L53-L65",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_util.py::test_validate_formatting",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_util.py#L68-L81",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_util.py::test_make_sentinel",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_util.py#L84-L100",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_util.py::test_bytesify",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_util.py#L103-L112",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ },
+ {
+  "test": "test_helpers.py::test_normalize_data_events",
+  "source": "https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/tests/test_helpers.py#L5-L24",
+  "cases": 1,
+  "why": "It tests the state machine, the buffer or a helper, with no request bytes to refuse or accept."
+ }
+]
