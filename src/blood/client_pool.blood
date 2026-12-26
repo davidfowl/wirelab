@@ -15,9 +15,9 @@ pub struct ClientPoolOptions {
     /// Open connections, including those being opened or closed.
     pub max_connections: u64 = 8,
     /// Checked when the pool is used. No timer runs between requests.
-    pub idle_timeout_ms: u64 = 60000,
+    pub idle_timeout_ms: u64 = 5000,
     /// How long a request waits at the maximum. Zero refuses at once.
-    pub wait_timeout_ms: u64 = 30000,
+    pub wait_timeout_ms: u64 = 10000,
     pub client: ClientOptions = ClientOptions {},
 }
 

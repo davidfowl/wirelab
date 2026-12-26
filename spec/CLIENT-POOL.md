@@ -19,7 +19,21 @@ A reused connection can fail in two ways that look alike to a caller. The peer m
 
 The pool moves a request only in the first case, and only when the client itself refused the connection before it offered a byte. It never decides from the kind of an I/O error, because a later failure can have the same kind.
 
-A gap remains. The peer can close just after the client looked and before the request arrives. The caller then gets an error for a request that the origin never read. Go and .NET resend some requests here, on the ground that a GET is safe to repeat. [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2) allows it. We leave it to the caller, who knows whether it is safe. Choose an idle limit shorter than the origin's and it seldom happens.
+A gap remains. The peer can close just after the client looked and before the request arrives. The caller then gets an error for a request that the origin never read. [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2) lets a client repeat an idempotent request by itself. We leave it to the caller, who knows whether it is safe. Choose an idle limit shorter than the origin's and it seldom happens.
+
+In the same gap the peer can write instead of closing, for example a 408. The client then takes those bytes as the reply. [It cannot tell them apart](CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for).
+
+## Where do the three differ?
+
+| | C# | Blood | Rattle |
+|---|---|---|---|
+| An expired connection with no traffic | A timer closes it | Stays open until the next request or close | Stays open until the next request or return |
+| Opening | An async function returns a stream | The caller names addresses and the pool dials | A function returns a transport |
+| A waiting request holds | No thread | A runtime thread | A thread |
+| Transports it can reuse | `NetworkStream` only. Another stream is closed after one reply, because nobody can look for idle bytes in it | Sockets | Any whose `unread` can answer |
+| Closing | `DisposeAsync` waits for running requests | `close` waits | `close` returns, `wait_closed` waits |
+
+Each allows 8 connections, 5 seconds idle and 10 seconds of waiting unless the caller says otherwise. The wait does not include opening. A request that already has its place when the pool closes may still open its connection and finish.
 
 ## What does it leave out?
 
