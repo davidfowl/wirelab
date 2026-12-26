@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import argparse
 import csv
+import difflib
 import hashlib
 import os
 import random
@@ -51,19 +52,26 @@ SOCKET_CHECKS = [(["python3", "-m", f"tests.library.{name}", ".NET 11" if name =
 # those, so a different reply is also a difference between the servers. This takes seconds.
 FUZZ = ["python3", "-m", "tests.fuzz.differential"]
 SOCKET_CHECKS.append(([*FUZZ, "csharp", "--against", "../replies.json"], 120))
+# The switch and early refusal paths that only the test fixture in src/csharp/Program.cs reaches.
+# These tests start the Blood and Rattle fixtures too, so build `src/blood/wire` and point
+# RATTLE_EXE at a Rattle `wire`. comparison/kestrel must be built as well.
+FIXTURE = ["direct_checks", "server.condition_checks", "server.invitation_checks", "server.method_checks", "server.drain_checks",
+           "streaming.handoff_checks", "streaming.upgrade_checks", "streaming.interrupted_checks", "streaming.stream_boundary_checks"]
+BUILT = ["src/blood/wire", "comparison/kestrel/bin"]
 # Stage 3. About two minutes for a fault that survives all of it. First the checks that got a
 # case because of a survivor of stage 2. The idle slot test measures milliseconds and can fail
 # on a busy machine, so it is here and not in stage 2.
 SLOW_CHECKS = [(["dotnet", DLL, "close-delimited"], 60), (["dotnet", DLL, "listener-stop"], 60), (["dotnet", DLL, "chunk-line"], 60),
                (["python3", "-m", "tests.library.framing_edges", "csharp"], 60),
                (["dotnet", "tests/server/upgrade/bin/Release/net11.0/Upgrade.dll"], 60),
+               *[(["python3", "-m", f"tests.{name}"], 60) for name in FIXTURE],
                (["python3", "conformance/suite.py", "conformance/project.json", "--servers-only", ".NET 11"], 600),
                (["python3", "-m", "tests.library.idle_slots", "csharp"], 120),
                (["python3", "-m", "tests.library.deadlines", "csharp"], 240)]
 PARTS = ["src/csharp", "tests", "conformance", "examples/csharp", "examples/client/csharp", "comparison/boundary"]
 LIBRARY = "src/csharp/Http11"
 # Programs that load the library. The first two serve stages 1 and 2. The third stage needs all of them.
-CONSUMERS = ["tests/library/csharp", "examples/csharp", "examples/client/csharp", "comparison/boundary/csharp", "tests/server/upgrade"]
+CONSUMERS = ["tests/library/csharp", "examples/csharp", "examples/client/csharp", "comparison/boundary/csharp", "tests/server/upgrade", "src/csharp"]
 # Each pair is tried in both directions, only where the operator stands between spaces.
 SWAPS = [(" < ", " <= "), (" > ", " >= "), (" == ", " != "), (" && ", " || "), (" + ", " - "), ("true", "false")]
 FIELDS = ["line", "column", "fault", "outcome", "source"]
@@ -104,6 +112,7 @@ def run(command, cwd, seconds):
     """Run in a private network namespace. Return the exit code, or None if it ran out of time."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1",
                BLOOD_EXAMPLE=os.environ.get("BLOOD_EXAMPLE", str(ROOT / "examples/blood/hello")),
+               RATTLE_EXE=os.environ.get("RATTLE_EXE", str(ROOT / "src/rattle/bazel-bin/wire")),
                RATTLE_EXAMPLE=os.environ.get("RATTLE_EXAMPLE", str(ROOT / "src/rattle/bazel-bin/hello")))
     proc = subprocess.Popen([sys.executable, str(ROOT / "tools/netns.py"), *command], cwd=cwd, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -128,6 +137,9 @@ class Worker:
         self.copy = Path(self.tmp.name) / "http11"
         for part in PARTS:
             shutil.copytree(ROOT / part, self.copy / part, ignore=shutil.ignore_patterns("bin", "obj", "__pycache__"))
+        for part in BUILT if stage == 3 else []:
+            (self.copy / part).parent.mkdir(parents=True, exist_ok=True)
+            (self.copy / part).symlink_to(ROOT / part)
         self.consumers = CONSUMERS if stage == 3 else CONSUMERS[:stage]
         self.surface, self.stale = None, False
         # Build once through the project files and note the compiler command. Each fault then
@@ -141,7 +153,7 @@ class Worker:
         self.surface = self.reference()
         # A second copy that stays unchanged. A check that fails is tried there before the failure counts.
         self.base = Path(self.tmp.name) / "unchanged"
-        shutil.copytree(self.copy, self.base)
+        shutil.copytree(self.copy, self.base, symlinks=True)
         if stage == 2:
             assert run([*FUZZ, "csharp", "--seed", "1", "--cases", "4000", "--record", "../replies.json"], self.base, 300) == 0
 
@@ -241,6 +253,7 @@ def main():
     parser.add_argument("--report", type=Path)
     parser.add_argument("--resume", action="store_true", help="keep the rows already in the report and skip their faults")
     parser.add_argument("--minutes", type=float, default=0, help="start no new fault after this long; exit 75 if some are left")
+    parser.add_argument("--carry", metavar="REV", help="with --resume: the report was made at this revision; keep the rows of lines that did not change")
     parser.add_argument("--again", type=Path, help="retry only the survivors in this report")
     parser.add_argument("--sockets", action="store_true", help="second stage: the fast public tests and the fuzzer")
     parser.add_argument("--slow", action="store_true", help="third stage: the conformance gate and the deadline test")
@@ -261,10 +274,17 @@ def main():
         args.workers = 1
     if args.limit and args.limit < len(todo):
         todo = sorted(random.Random(args.seed).sample(todo, args.limit))
+    moved = {}
+    if args.carry:
+        old = subprocess.run(["git", "show", f"{args.carry}:{args.file}"], cwd=ROOT, text=True, capture_output=True, check=True).stdout
+        for a, b, size in difflib.SequenceMatcher(None, old.split("\n"), text.split("\n"), autojunk=False).get_matching_blocks():
+            moved.update((str(a + i + 1), str(b + i + 1)) for i in range(size))
     rows = []
     if args.resume and args.report and args.report.exists():
         with args.report.open(newline="") as old:
             rows = [tuple(row.get(field) for field in FIELDS) for row in csv.DictReader(old) if row["outcome"] != UNMEASURED]
+        if args.carry:
+            rows = [(moved[row[0]], *row[1:]) for row in rows if row[0] in moved]
         # A row counts only while the source line still says the same.
         known = {(str(fault[0]), str(fault[4]), fault[3], fault[1].strip()): fault for fault in todo}
         rows = [row for row in rows if known.pop((row[0], row[1], row[2], row[4]), None)]
