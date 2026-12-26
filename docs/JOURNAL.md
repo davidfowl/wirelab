@@ -3857,3 +3857,9 @@ The [model](../tests/server/shutdown/mixed_clock/model/) rules out inferring eit
 Fifteen framing rules had an altered build in C# only. Each now has [one in Blood and one in Rattle](../evidence/MUTATION.md#altered-builds-in-three-languages) too ([#138](https://github.com/davidfowl/wirelab/issues/138)), and the public tests catch all thirty without a new row. The Rattle builds use rustc, not the native compiler.
 
 Removing the same rule does not give the same server. We let each one keep a connection after refusing a broken body. The refusal was the same 400. The next reply depended on the byte where that server had stopped reading: C# sent three replies, Blood and Rattle two. After a bad request line, Blood read the same line again and refused it 100 times. A test that looked for the C# answer would have missed the other two. The [CVE test](../tests/library/cve_public.py) asks for one reply and a close, so it caught all three.
+
+## 366 · Which checks fit on a push?
+
+[#236](https://github.com/davidfowl/wirelab/issues/236) selects [fast checks](guide.md#fast-checks-on-main) since the previous passing push. One standard Linux job has five minutes for setup, checks and caches. A change to a budget implementation selects the server plus the accounting proof and concurrency model.
+
+Locally, C# and Blood each passed the consumer checks and 340 schedules across four profiles. The Rattle sources passed the same checks using rustc. The native compiler and contracts remain separate. Lean caught early and missing refunds. TLC explored 469 distinct states for the normal case. Removing Accounting let the leak pass even though the bound still held. These checks leave the full verification and release requirements in place.
