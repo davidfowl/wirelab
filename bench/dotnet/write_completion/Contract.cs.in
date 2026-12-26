@@ -107,6 +107,13 @@ internal static class Contract
             if (source.Reads != 0) throw new InvalidDataException("Premature GetResult");
             Finish();
         }
+        // Status must be sampled before consumption returns a pooled source.
+        bool wrongStatus = false;
+        if (operation.IsCompleted)
+        {
+            bool canceled = error is OperationCanceledException || (error == null && (finish >= Limit || cancel));
+            wrongStatus = operation.IsCanceled != canceled || operation.IsFaulted != (error != null && !canceled);
+        }
         Exception? actual = null;
         try { await operation; }
         catch (Exception ex) { actual = ex; }
@@ -122,6 +129,7 @@ internal static class Contract
                 throw new InvalidDataException("Missing trailing check", actual);
         }
         else if (actual != null) throw new InvalidDataException("Unexpected write failure", actual);
+        if (wrongStatus) throw new InvalidDataException("Wrong completed operation status");
     }
 
     static async Task Before(int elapsed, bool cancel)
@@ -131,6 +139,8 @@ internal static class Contract
         var deadline = Deadline(lifetime.Token, new Clock { Elapsed = elapsed });
         using var sink = new Sink(lifetime.Token, () => ValueTask.CompletedTask);
         var operation = deadline.WriteAsync(sink, Payload);
+        if (!operation.IsCanceled || operation.IsFaulted)
+            throw new InvalidDataException("Wrong leading cancellation status");
         try { await operation; }
         catch (OperationCanceledException ex) when (ex.CancellationToken == lifetime.Token && sink.Calls == 0)
         {
@@ -169,6 +179,7 @@ internal static class Contract
     {
         using var other = new CancellationTokenSource();
         other.Cancel();
+        await Before(Limit, false);
         foreach (bool pending in new[] { false, true })
         {
             await Check(pending, Limit - 1);
@@ -181,7 +192,6 @@ internal static class Contract
         await Check(true, Limit - 1, race: true);
         await Check(true, Limit, race: true);
         await Check(true, Limit - 1, cancel: true, error: new IOException("Failed after cancellation"));
-        await Before(Limit, false);
         await Before(Limit + 1, false);
         await Before(Limit - 1, true);
         await SynchronousThrow();

@@ -21,6 +21,8 @@ STOCK = """    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     }
 """
 FAULTS = {
+    "status": ("Result = FailedAsync(error);", "Result = ValueTask.FromException(error);",
+               "Wrong leading cancellation status"),
     "consume": ("                pending.GetAwaiter().GetResult();", "", "Skipped GetResult"),
     "trailing": ("                deadline.Check();\n            }", "            }", "Missing trailing check"),
     "context": ("builder.Start(ref operation);", "operation.MoveNext();", "Context not restored"),

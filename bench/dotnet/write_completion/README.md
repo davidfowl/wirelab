@@ -36,9 +36,21 @@ write order, response fields and bytes through the last byte of the body.
 
 | Deliberate change | Observation required by the test |
 | --- | --- |
+| Return ValueTask.FromException for cancellation | Leading check produces a faulted operation instead of a canceled one |
 | Skip GetResult on immediate success | Source records no consumption |
 | Omit the second fast-path check | Completion at the limit escapes cancellation |
 | Call MoveNext directly | Stream changes caller context and the separate body inherits the head write's value |
+
+Reviewer `replay151` reproduced the contract, saved report, Python tests
+and Lean checks at 7177792 in another checkout. The first alteration
+above passed that revision. Awaiting the operation still threw the same
+exception. All three leading cancellations changed status in the altered
+build. The revised check samples status before consuming the operation,
+including all three leading cases and writes already complete at the
+sample. A pending operation can finish after sampling. Its eventual
+exception is checked even when the final status was unavailable.
+Neither timed library nor the benchmark driver changed. The reviewer
+did not repeat the live measurements.
 
 [Lean](Completion.lean) checks both abstract algorithms against an event
 sequence, one consumption per returned operation, transport failure
