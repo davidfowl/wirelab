@@ -1,0 +1,17 @@
+build,cause,wait,error,pool,held_us,prefix,completed,outcome
+default,close,async,IOException,1,106921,,1,TransportFailed
+default,close,sync,IOException,1,104939,,1,TransportFailed
+default,cancel,async,OperationCanceledException,1,131489,3768320,1,ApplicationFailed
+default,cancel,sync,OperationCanceledException,1,103063,3768320,1,ApplicationFailed
+inline,close,async,IOException,0,99840,,1,TransportFailed
+inline,close,sync,IOException,0,104801,,1,TransportFailed
+inline,cancel,async,OperationCanceledException,1,106754,3768320,1,ApplicationFailed
+inline,cancel,sync,OperationCanceledException,1,102752,3768320,1,ApplicationFailed
+success,close,async,IOException,0,105558,,1,TransportFailed
+success,close,sync,IOException,0,104477,,1,TransportFailed
+success,cancel,async,OperationCanceledException,1,105042,3768320,1,ApplicationFailed
+success,cancel,sync,OperationCanceledException,1,100798,3768320,1,ApplicationFailed
+both,close,async,IOException,1,105841,,1,TransportFailed
+both,close,sync,IOException,1,104783,,1,TransportFailed
+both,cancel,async,OperationCanceledException,1,105432,3768320,1,ApplicationFailed
+both,cancel,sync,OperationCanceledException,1,105084,3768320,1,ApplicationFailed
