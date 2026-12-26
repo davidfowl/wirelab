@@ -661,8 +661,7 @@ sealed partial class Wire
                             coded = true;
                             // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
                             // empty element is refused. `chunked,` and an extra empty line are
-                            // known disguises for smuggling, and Go, nginx and h11 refuse them
-                            // too. Found by the differential fuzzer (#88).
+                            // known disguises for smuggling. Found by the differential fuzzer (#88).
                             RequireCodingElements(value);
                             chain.Push(value);
                             break;

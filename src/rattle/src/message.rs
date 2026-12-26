@@ -339,8 +339,7 @@ pub fn read_head_reporting<R: BufRead>(
                 if legacy { return None; }
                 // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
                 // empty element is refused. `chunked,` and an extra empty line are
-                // known disguises for smuggling, and Go, nginx and h11 refuse them
-                // too. Found by the differential fuzzer (#88).
+                // known disguises for smuggling. Found by the differential fuzzer (#88).
                 if value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
                     return None;
                 }
