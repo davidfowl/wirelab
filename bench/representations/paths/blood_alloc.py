@@ -9,6 +9,13 @@ from tempfile import TemporaryDirectory
 from bench.representations.once.blood_alloc import PROBE
 
 
+def path_selection(root):
+    # The original #251 checkout predates the shared path/slot discriminant.
+    if "enum SelectionExtra" in (root / "src/blood/application.blood").read_text():
+        return 'HeaderSelection { name: "", extra: .Paths(paths) }'
+    return 'HeaderSelection { name: "", paths: .Some(paths) }'
+
+
 def probe(root, output, by_path):
     code = PROBE.replace("X-Extra", "X-Trace")
     plan = 'HeaderSelection { name: "X-Trace" }'
@@ -19,7 +26,7 @@ def probe(root, output, by_path):
             raise RuntimeError("unexpected start-line probe")
         code = code.replace(start, "    RequestPolicy.select_path(mut policy, req.request)\n" + start)
         setup = 'let paths: Vec<PathHeader> = [PathHeader { path: "/echo", header: "X-Trace" }]'
-        plan = 'HeaderSelection { name: "", paths: .Some(paths) }'
+        plan = path_selection(root)
     # Resolve afresh for every exchange. The table lives outside the timed loop.
     code += f"""
 pub fn bench_many(mut b: std.perf.Bencher) -> u64 {{

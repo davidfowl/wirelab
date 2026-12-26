@@ -34,6 +34,7 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         Invalid(() => Endpoint.Borrowed("GET", "/", null, req => req.Echo()));
         foreach (int width in new[] { 1, 8192 })
         {
+            await RootTarget(width);
             await Mixed(width);
             await Specialized(width);
             await ProjectedLength(width);
@@ -43,6 +44,25 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         await Cancellation(streaming: false);
         await Cancellation(streaming: true);
         Console.WriteLine("Endpoint dispatch, body limits, shared admission, output lifetime and cancellation passed.");
+    }
+
+    static async Task RootTarget(int width)
+    {
+        var targets = new List<string>();
+        var plan = new EndpointPlan(new(), [
+            Endpoint.Borrowed("GET", "/", EndpointField.None, request =>
+            {
+                targets.Add(request.Target);
+                return new HttpResponse(204);
+            })
+        ]);
+        using var peer = new EndpointChecks(Ping + "GET /?q=1" + Host + "\r\n" +
+            "GET http://a.test/" + Host + "\r\n" + Ping, width);
+        await plan.ServeConnectionAsync(peer);
+        peer.ExpectStatuses(204, 204, 204, 204);
+        if (!targets.SequenceEqual(["/", "/?q=1", "http://a.test/", "/"]) ||
+            !ReferenceEquals(targets[0], targets[3]))
+            throw new InvalidDataException("Root target reuse changed or obscured the original request target");
     }
 
     void ExpectStatuses(params int[] expected)

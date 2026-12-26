@@ -24,10 +24,16 @@ def driver(server):
     target = "Encoding.ASCII.GetString(target)"
     if line.count(target) != 1:
         raise ValueError("request line conversion changed")
-    trial = line.replace("ParseRequestLine", "RootLine").replace(
-        target, 'target.SequenceEqual("/"u8) ? "/" : Encoding.ASCII.GetString(target)')
-    return (HERE / "Probe.cs").read_text().replace("// CHECK_REQUEST_HEX", gate.strip()).replace(
-        "    // ROOT_VARIANT", trial)
+    literal = 'target.SequenceEqual("/"u8) ? "/" : ' + target
+    probe = (HERE / "Probe.cs").read_text().replace("// CHECK_REQUEST_HEX", gate.strip())
+    if literal in line:
+        # The library now ships the literal. Generate the decoding control
+        # instead, keeping the same labels and timing order as the old study.
+        trial = line.replace("ParseRequestLine", "DecodedLine").replace(literal, target)
+        probe = probe.replace("ParseRequestLine(", "DecodedLine(").replace("RootLine(", "ParseRequestLine(")
+    else:
+        trial = line.replace("ParseRequestLine", "RootLine").replace(target, literal)
+    return probe.replace("    // ROOT_VARIANT", trial)
 
 
 def build(out):
