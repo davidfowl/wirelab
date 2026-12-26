@@ -44,6 +44,10 @@ sealed partial class Wire
         return deadline.IsCancellationRequested ? ShutdownResult.TimedOut : ShutdownResult.Drained;
     }
 
+    // Needs no timer, but holds a pool thread. Keep it short and let the caller
+    // try again, so that a stop is seen soon and retries cannot spin.
+    internal static void TimerlessPause(TimeSpan wanted) => Thread.Sleep((int)Math.Clamp(wanted.TotalMilliseconds, 1, 10));
+
     static async Task RunSlots(Socket listener, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken accepting, CancellationToken abort, CancellationToken draining)
     {
@@ -74,6 +78,14 @@ sealed partial class Wire
                 {
                     try { await Task.Delay(settings.AcceptRetryDelay, settings.TimeProvider, accepting); }
                     catch (OperationCanceledException) when (accepting.IsCancellationRequested) { return; }
+                    catch (Exception)
+                    {
+                        // The host's clock gave no timer. An error that escaped
+                        // here would end the slot for good (#240). Pause without
+                        // one. The yield lets other work have this thread first.
+                        await Task.Yield();
+                        TimerlessPause(settings.AcceptRetryDelay);
+                    }
                     continue;
                 }
                 // An error that escaped here would end the slot, not only the
@@ -175,19 +187,34 @@ sealed partial class Wire
 
     // RFC 9110 §§5.1, 5.6.2. An exact ASCII match establishes a valid
     // token. Reuse only fixed literals, never intern peer-supplied names.
-    static string FieldName(ReadOnlySpan<byte> name) => name.Length switch
+    internal static bool ValidHeaderName(string? name) => !string.IsNullOrEmpty(name) &&
+        name.Length < Limits.LineBytes && !name.AsSpan().ContainsAnyExcept(TokenChars);
+
+    internal static bool ValidProjectionPath(string? path) => !string.IsNullOrEmpty(path) &&
+        path.Length <= Limits.LineBytes - "X  HTTP/1.1".Length && path[0] == '/' &&
+        !path.Contains('?') && Component(path, true);
+
+    // These names must reach the protocol switch even when not selected.
+    static string? ProtocolName(ReadOnlySpan<byte> name) => name.Length switch
     {
         2 when Ascii.EqualsIgnoreCase(name, "te"u8) => "te",
         4 when Ascii.EqualsIgnoreCase(name, "host"u8) => "host",
-        6 when Ascii.EqualsIgnoreCase(name, "accept"u8) => "accept",
         6 when Ascii.EqualsIgnoreCase(name, "expect"u8) => "expect",
         7 when Ascii.EqualsIgnoreCase(name, "upgrade"u8) => "upgrade",
         10 when Ascii.EqualsIgnoreCase(name, "connection"u8) => "connection",
-        10 when Ascii.EqualsIgnoreCase(name, "user-agent"u8) => "user-agent",
+        13 when Ascii.EqualsIgnoreCase(name, "authorization"u8) => "authorization",
         14 when Ascii.EqualsIgnoreCase(name, "content-length"u8) => "content-length",
+        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => "transfer-encoding",
+        19 when Ascii.EqualsIgnoreCase(name, "proxy-authorization"u8) => "proxy-authorization",
+        _ => null
+    };
+
+    static string FieldName(ReadOnlySpan<byte> name) => name.Length switch
+    {
+        6 when Ascii.EqualsIgnoreCase(name, "accept"u8) => "accept",
+        10 when Ascii.EqualsIgnoreCase(name, "user-agent"u8) => "user-agent",
         15 when Ascii.EqualsIgnoreCase(name, "accept-encoding"u8) => "accept-encoding",
         15 when Ascii.EqualsIgnoreCase(name, "accept-language"u8) => "accept-language",
-        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => "transfer-encoding",
         _ => NormalizeName(name)
     };
 
@@ -201,11 +228,26 @@ sealed partial class Wire
         });
     }
 
-    static (string, string) Field(ReadOnlySpan<byte> s)
+    static (string, string) Field(ReadOnlySpan<byte> s) => Field(null, out _, s);
+
+    static (string, string) Field(HeaderProjection? projection, out bool selected, ReadOnlySpan<byte> s)
     {
+        selected = projection == null;
         int k = s.IndexOf((byte)':');
         if (k < 1) throw new InvalidDataException();
-        string key = FieldName(s[..k]);
+        var name = s[..k];
+        var key = ProtocolName(name);
+        if (projection == null) key ??= FieldName(name);
+        else
+        {
+            // LineBytes already checked every octet of the value. Always check
+            // tchar too, even when the application does not need the field.
+            if (key == null && name.ContainsAnyExcept(TokenBytes)) throw new InvalidDataException();
+            var match = projection.Match(name);
+            selected = match != null;
+            key ??= match;
+            if (key == null) return ("", "");
+        }
         // RFC 9110 §5.5. Preserve obs-text one octet per char. Neither
         // the name nor the value can reference the rented read window.
         return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim(" \t"u8)));
@@ -271,7 +313,9 @@ sealed partial class Wire
             throw new InvalidDataException();
         payloadMode = mode;
         payloadLeft = mode == Mode.Fixed ? size : 0;
-        payloadBudget = clientBodyLimit ?? options.MaxBodyBytes;
+        // Session already set the request's bound for admission. Both
+        // buffered and streaming readers spend that same decoded allowance.
+        if (!servingRequest) payloadBudget = clientBodyLimit ?? options.MaxBodyBytes;
         if (payloadLeft < 0 || payloadLeft > payloadBudget) throw new Rejection(413);
         chunkBudget = Limits.ChunkOverhead;
         afterChunk = false;
@@ -629,7 +673,7 @@ sealed partial class Wire
         while (!draining.IsCancellationRequested && Quota.Admit(used))
         {
             bool committed = false;
-            BufferedApplication.Reservation reservation = default;
+            ServerApplication.Reservation reservation = default;
             HeaderScratch fields = default;
             try
             {
@@ -668,9 +712,12 @@ sealed partial class Wire
                 string? host = null;
                 bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests || legacy;
                 var app = createApplication();
+                if (app.Endpoints is { } routes && routes.TryGetValue((method, path), out var endpoint)) app = endpoint;
+                else if (app.Paths is { } paths && paths.TryGetValue(path, out var matched)) app = matched;
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
                 bool capture = app.CaptureHeaders;
+                var projection = app.Projection;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
                 bool authorization = false, proxyAuthorization = false, coded = false;
                 var chain = new TransferChain();
@@ -682,8 +729,11 @@ sealed partial class Wire
                     if (budget < 0) throw new Rejection(431);
                     if (raw.IsEmpty) break;
                     if (count >= Limits.Fields) throw new Rejection(431);
-                    var (name, value) = Field(raw.Span);
-                    if (capture) fields.Add(new(name, value));
+                    var (name, value) = Field(projection, out bool selected, raw.Span);
+                    if (capture)
+                    {
+                        if (selected) fields.Add(new(name, value));
+                    }
                     else app.ObserveHeader(name, value);
                     switch (name)
                     {
@@ -752,7 +802,8 @@ sealed partial class Wire
                 if (error != 0) throw new Rejection(error);
                 if (expectations.Refused) throw new Rejection(417);
                 if (connect && app.TunnelAuthority == null) throw new Rejection(501);
-                if (length > options.MaxBodyBytes) throw new Rejection(413);
+                payloadBudget = app.BodyLimit ?? options.MaxBodyBytes;
+                if (length > payloadBudget) throw new Rejection(413);
                 if (connect && target != app.TunnelAuthority) throw new Rejection(403);
                 // The last refusal, so a request with another fault keeps that answer (#135).
                 if (Misdirected(target)) throw new Rejection(421);
@@ -785,6 +836,13 @@ sealed partial class Wire
                 if (connect && !allowed) throw new InvalidDataException();
                 var head = new RequestHead(method, target, path, SelectAuthority(absolute, host),
                     close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);
+                // An unmatched endpoint never needs an upload. End HTTP before
+                // Continue, leaving no unread content on a reusable connection.
+                if (app.Endpoints != null && (mode == Mode.Chunks || length > 0)) throw new Rejection(404);
+                // Count selected initial field lines only, after the protocol
+                // checks but before reserving capacity or sending Continue.
+                if (app is BorrowedApplication borrowed && !borrowed.Field.Accepts(headers!.Length))
+                    throw new Rejection(400);
                 var handling = app.Prepare(head);
                 if (handling == BodyHandling.Handoff)
                 {
@@ -808,9 +866,7 @@ sealed partial class Wire
                 // Keep the grant and Continue in the same protected region.
                 // A nested using here creates a second resume switch before
                 // the write, obscuring the admission cut in lean/CallerIL.lean.
-                reservation = app is BufferedApplication buffered
-                    ? buffered.Reserve(this, mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
-                    : default;
+                reservation = app.Reserve(this, mode == Mode.Chunks ? payloadBudget : Math.Max(0, length));
                 bool buffer = handling == BodyHandling.Buffer;
                 bool hasPayload = mode == Mode.Chunks || length > 0;
                 bodyReceived = 0;

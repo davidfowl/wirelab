@@ -1,10 +1,122 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Http11;
+
+/// <summary>Immutable selection of initial fields. All fields are validated.
+/// Repeated occurrences are returned separately in wire order.</summary>
+public sealed class HeaderProjection
+{
+    readonly string[] names;
+    internal sealed record Route(string Path, HeaderProjection Selection, Route? Next);
+    internal Route? Paths { get; private init; }
+    // A retained fallback request needs only its own names, never the route table.
+    internal HeaderProjection Fallback => Paths == null ? this : new(names);
+    public static HeaderProjection None { get; } = new([]);
+
+    private HeaderProjection(string[] names) => this.names = names;
+
+    public static HeaderProjection Select(params string[] names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        if (names.Length == 0) return None;
+        if (names.Length > Limits.Fields) throw new ArgumentOutOfRangeException(nameof(names));
+        var selected = new HashSet<string>(StringComparer.Ordinal);
+        int budget = Limits.SectionBytes;
+        foreach (string name in names)
+        {
+            if (!Wire.ValidHeaderName(name) || (budget -= name.Length + 3) < 0 || !selected.Add(name.ToLowerInvariant()))
+                throw new ArgumentException("Expected distinct ASCII field names within section limits.", nameof(names));
+        }
+        return new([.. selected]);
+    }
+
+    /// <summary>Return a new plan overriding the selection for one exact Path.
+    /// Matching is ordinal, without a query or percent decoding. Other paths
+    /// keep their previous selection. Overrides cannot themselves have paths.</summary>
+    public HeaderProjection ForPath(string path, HeaderProjection selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (selection.Paths != null)
+            throw new ArgumentException("Expected a field selection without paths.", nameof(selection));
+        if (!Wire.ValidProjectionPath(path))
+            throw new ArgumentException("Expected an absolute path without a query.", nameof(path));
+        for (var route = Paths; route != null; route = route.Next)
+            if (path == route.Path) throw new ArgumentException("Duplicate path.", nameof(path));
+        return new(names) { Paths = new(path, selection, Paths) };
+    }
+
+    internal string Require(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        foreach (var candidate in names)
+            if (Ascii.EqualsIgnoreCase(name, candidate)) return candidate;
+        throw new ArgumentException("Header outside projection.", nameof(name));
+    }
+
+    internal string? Match(ReadOnlySpan<byte> name)
+    {
+        foreach (var candidate in names)
+            if (Ascii.EqualsIgnoreCase(name, candidate)) return candidate;
+        return null;
+    }
+}
+
+/// <summary>Buffered request with only the explicitly selected initial fields.
+/// All data is independently owned. Trailers remain a separate, complete section.</summary>
+public readonly struct ProjectedRequest
+{
+    readonly HttpRequest request;
+    readonly HeaderProjection projection;
+    internal ProjectedRequest(HttpRequest request, HeaderProjection projection)
+    {
+        this.request = request;
+        this.projection = projection;
+    }
+
+    /// <summary>Enumerate every occurrence, including empty values, in wire order.
+    /// An undeclared name throws. A declared but absent name yields no values.</summary>
+    public HeaderValues Values(string name) => new(request.Headers, projection.Require(name));
+
+    public struct HeaderValues
+    {
+        readonly IReadOnlyList<HttpField> fields;
+        readonly string name;
+        int index;
+        internal HeaderValues(IReadOnlyList<HttpField> fields, string name)
+        {
+            this.fields = fields;
+            this.name = name;
+            index = -1;
+        }
+
+        public readonly HeaderValues GetEnumerator() => new(fields, name);
+        public readonly string Current => fields[index].Value;
+        public bool MoveNext()
+        {
+            while (++index < fields.Count)
+                if (fields[index].Name == name) return true;
+            return false;
+        }
+    }
+
+    public string Method => request.Method;
+    public string Target => request.Target;
+    public string Path => request.Path;
+    public string Authority => request.Authority;
+    public string? UpgradeProtocol => request.UpgradeProtocol;
+    public ReadOnlySpan<char> QuerySpan => request.QuerySpan;
+    public IReadOnlyList<HttpField> SelectedHeaders => request.Headers;
+    public ReadOnlyMemory<byte> Body => request.Body;
+    public IReadOnlyList<HttpField> Trailers => request.Trailers;
+}
+
+public delegate ValueTask<HttpResponse> ProjectedRequestHandler(ProjectedRequest request, CancellationToken cancellationToken);
 
 public delegate ValueTask<HttpResponse> RequestHandler(HttpRequest request, CancellationToken cancellationToken);
 
@@ -17,6 +129,44 @@ public enum ShutdownResult { Drained, TimedOut }
 
 public static class HttpServer
 {
+    /// <summary>Serve buffered requests with initial field selection optionally scoped by path.</summary>
+    public static Task ListenProjectedAsync(ServerOptions options, HeaderProjection projection,
+        ProjectedRequestHandler handler, CancellationToken cancellationToken = default) =>
+        Wire.Listen(options, Projected(options, projection, handler), cancellationToken);
+
+    /// <summary>Borrow the stream for a sequence of buffered projected requests.</summary>
+    public static Task ServeProjectedConnectionAsync(Stream stream, ServerOptions options, HeaderProjection projection,
+        ProjectedRequestHandler handler, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return Wire.RunAsync(stream, options, Projected(options, projection, handler), cancellationToken);
+    }
+
+    static Func<ServerApplication> Projected(ServerOptions options, HeaderProjection projection,
+        ProjectedRequestHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(projection);
+        ArgumentNullException.ThrowIfNull(handler);
+        options.Validate(bind: true);
+
+        // Bind the checked view and the capture plan together once. All paths
+        // must draw from the same listener budget, including the fallback.
+        if (projection.Paths != null && options.BodyBudget == null)
+            options = options with { BodyBudget = new(options.MaxBufferedBodyBytes) };
+        BufferedApplication Bind(HeaderProjection plan, IReadOnlyDictionary<string, BufferedApplication>? paths = null) =>
+            new((request, token) => handler(new ProjectedRequest(request, plan), token), options)
+            { Projection = plan, Paths = paths };
+        Dictionary<string, BufferedApplication>? routes = null;
+        for (var route = projection.Paths; route != null; route = route.Next)
+        {
+            routes ??= new(StringComparer.Ordinal);
+            routes.Add(route.Path, Bind(route.Selection));
+        }
+        var application = Bind(projection.Fallback, routes);
+        return () => application;
+    }
+
     public static Task ListenAsync(ServerOptions options, RequestHandler handler, CancellationToken cancellationToken = default) =>
         Wire.Listen(options, Buffered(options, handler), cancellationToken);
 

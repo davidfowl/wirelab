@@ -16,7 +16,9 @@ stateDiagram-v2
     Idle --> Closing: listener full, client waiting, idle 100 ms
     Idle --> Closing: client closes or 10 s pass
     Head --> Rejected: bad syntax, too large, or 10 s pass
-    Head --> Body: head valid
+    Head --> Admission: head valid
+    Admission --> Rejected: body limit or capacity exceeded
+    Admission --> Body: admitted before Continue
     Body --> Rejected: bad framing, or 30 s plus 1 s per 64 KiB received pass
     Body --> Handler: body complete, or handler reads it
     Handler --> Writing
@@ -29,6 +31,58 @@ stateDiagram-v2
 ```
 
 Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
+
+### Endpoint plans and shared admission
+
+**Attach workload policy to the endpoint. Use the current request to decide how much work to do.** A health check, an event receiver and a streaming upload can share one listener. Each can pay for a different set of features. The server still controls the resources they share.
+
+This is a **cross-layer optimization**. We flatten the work on the request path by passing application knowledge down to the layers that can use it first. The parser can validate an unneeded field and discard it before allocating storage for the handler. The body reader and admission controller can use the same endpoint limit before buffering starts. Dispatch can call the already selected handler without routing again.
+
+Only checked declarations flow down. The parser never calls application code to decide how to interpret a message. The endpoint cannot waive a protocol check or grant itself capacity. The layers keep their responsibilities even when they share a decision.
+
+| Where a decision belongs | What is known there | Example |
+|---|---|---|
+| Endpoint registration | What the workload needs on every call | Bind the handler, selected fields, body mode, byte ceiling and optional concurrency cap once. |
+| Request processing | What this particular message needs within that policy | Retain only selected fields that occur. Use the validated framing and length to compute the charge. |
+| Server admission | What all active requests can afford together | Enforce connection and worker limits, the shared byte pool and the plan's active request cap. Refuse work that cannot fit. |
+
+For example, two requests to the **same** `POST /echo` endpoint can each deliver a single byte. With `Content-Length: 1` the server can reserve one byte. With chunked framing it must allow for the whole 4 KiB endpoint limit until output finishes. Neither request can raise that limit. The handler makes no second routing or framing decision.
+
+| Example workload | Initial fields kept for the handler | Decoded body limit | Buffered bytes reserved | In-flight limit |
+|---|---|---:|---|---|
+| `GET /` | None | 0 | 0 | Shared |
+| `POST /echo` | Every `X-Trace` value in order | 4 KiB | Declared length, or 4 KiB for chunked | Shared |
+| `POST /upload` | None | 6 KiB | 0, read as a stream | One upload, also counted against the shared limit |
+
+These are the [example plans](../bench/representations/endpoints/), with an 8 KiB listener body limit, an 8 KiB shared buffer budget and room for four active requests. Two chunked echoes can reserve the entire pool. A third buffered byte gets 503. One upload and a health check can still run if connection slots are available. A second upload gets 503 even when there is shared capacity. A concurrency cap alone does not reserve a worker for health checks.
+
+1. **Match once per request.** After parsing the request line, look up the exact method and path. Both are case sensitive. The path excludes the query and keeps escapes intact. The matching entry supplies the field selection, body mode, byte ceiling, concurrency limit and handler. A pipelined successor starts with a fresh lookup.
+2. **Validate every field.** The selection controls what the application keeps. The protocol still checks all fields and applies its own rules for authority, framing, credentials and limits. Declare every field needed for application policy. Authorization remains the application's responsibility. Trailers stay separate.
+3. **Admit before sending 100 Continue.** The smaller of the listener and endpoint body limits applies. Check a known length before dispatch. Acquire any required endpoint and shared permits and [buffer credit](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) without queueing. A valid unmatched upload receives 404 and closes without Continue. An oversized request gets 413. Exhausted capacity gets 503.
+4. **Dispatch and release.** Buffered handlers receive the completed message. Streaming handlers read through the server's bounded decoder. The same decoded limit applies when draining. A streaming handler must reach the verified end before relying on a complete message. Keep grants through output and return them on completion or abort. In C#, a callback still running after cancellation retains its grant until it finishes.
+
+[C#](../src/csharp/Endpoints.cs) binds an ordinal method/path dictionary to the plan. [Blood](../src/blood/endpoints.blood) scans a small table and borrows at most one declared field name per endpoint. [Rattle](../src/rattle/src/endpoints.rs) binary searches a sorted table. All three keep the full handler and [path-only projection](../bench/representations/paths/) APIs for applications that own dispatch. The endpoint layer lives in the libraries. The workload declarations and measurement code live in their consumers.
+
+#### What a synchronous endpoint can avoid
+
+A callback that needs one initial field can declare **required** (exactly one line), **optional** (zero or one) or **repeated** (all lines in order). A missing required line or a second single-valued line gets 400 before the server reserves a body or sends 100 Continue. An empty line counts as present. A comma inside a value belongs to that field's grammar. The application still has to validate the value. A trailer cannot satisfy an initial-field requirement.
+
+| What the application knows | Where the server can use it |
+|---|---|
+| The handler reads one name | Bind the name at registration. Count matching lines after head validation. The callback reads the selected values directly. |
+| The callback finishes synchronously | Borrow decoded input for the call. C# can keep a pooled block through the write. Blood moves the body after the borrow ends. Rattle lets the callback consume the view and take the buffer. |
+| The response is fixed text | Prepare the representation once. The ordinary writer still controls status rules, Date, framing, HEAD suppression, deadlines and connection reuse. |
+| Only some calls need a query | Expose the raw text after the first question mark on demand. Preserve the distinction between an absent and an empty query. |
+
+The [runnable consumers and measurements](../bench/representations/specialize/) show where each language still allocates. A borrowed view can avoid an ownership copy even when parsing or reassembling the message needs storage. Use the general API for a retained request or more than one selected field name.
+
+This follows the same storage principles as [Kestrel's known fields](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpHeaders.Generated.cs#L382-L433) and [nginx's request-scoped fields](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L1505-L1532). [Go's general header reader](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/textproto/reader.go#L531-L601) shares backing storage for initial values. WireLab can discard unselected application values early because the endpoint names them in advance. Its specialized API is narrower than a general header collection. These are source comparisons from [the design study](https://github.com/davidfowl/wirelab/issues/242). No comparative throughput result follows.
+
+#### Adding another policy
+
+First ask what the application knows at registration, what only the validated message can tell the server, and what must be shared across workloads. Bind the invariant part to the matched entry. Reuse the parser's decisions and give any acquired resource one clear owner through release. Keep validation, framing, connection reuse, deadlines and the final wire response under protocol control.
+
+For example, a future endpoint could declare which query keys it needs. A request with no query could skip building a collection. A request with a query could decode the requested keys once under shared parsing limits. This would require explicit duplicate and decoding rules. The current API leaves splitting and decoding to the application.
 
 ### Parsing
 

@@ -1,9 +1,11 @@
 # Does the mixed stop fail when native builds are running?
 
 We could not reproduce [#235](https://github.com/davidfowl/wirelab/issues/235)
-in two build runs. Both used the same library and adapter sources as the
-[original](https://github.com/davidfowl/wirelab/tree/6c3dbdd). We do not
+in two build runs. Both used the same library and shutdown probe sources as the
+[original](https://github.com/davidfowl/wirelab/tree/6c3dbdd). A separate
+request-line test in the adapter had changed since then. We do not
 know which compilation steps overlapped that failure. It remains open.
+[Heavier contention](CONTENTION.md) does fail the same schedule, at writer 3.
 
 Each row below combines the [first](build_load.jsonl) and [second](repeat_load.jsonl)
 run. All 32 stops passed, including restart. Reader 1 stayed paused. Both
@@ -97,6 +99,11 @@ or artificial delays. Other work could run on the host.
    and `f2001cfdc059ad8bdf7bf7f346576471b20efbdb6400cbf812f094ade9967402`).
    We did not investigate binary reproducibility here. These measurements
    do not qualify a release artifact.
+
+The [controlled rebuild](../../../../evidence/dotnet_build) varied the checkout
+path while holding the source revision fixed. Mapping the path made both
+builds identical. The original binaries are unavailable, so the two hashes
+above remain unexplained. The timing verdict is unchanged.
 
 ## What if the next run fails?
 

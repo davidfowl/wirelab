@@ -8,6 +8,7 @@ public static class MixedClock
 {
     public static string Hold = "none";
     public static long Arm, Armed, CancelCallback;
+    static readonly TaskCompletionSource first = new(TaskCreationOptions.RunContinuationsAsynchronously);
     static readonly TaskCompletionSource third = new(TaskCreationOptions.RunContinuationsAsynchronously);
     static readonly Writer[] writers = [new(), new(), new()];
 
@@ -23,7 +24,7 @@ public static class MixedClock
         var writer = writers[id - 1];
         writer.Transport = Stopwatch.GetTimestamp();
         writer.Sent = sent;
-        if (id == 2 && Hold == "check")
+        if ((id == 2 && Hold == "check") || (id == 3 && Hold == "third-check"))
         {
             var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = token.Register(() => cancelled.TrySetResult());
@@ -38,11 +39,17 @@ public static class MixedClock
         var writer = writers[id - 1];
         writer.Observed = Stopwatch.GetTimestamp();
         writer.Written = written;
-        // For either control, order the two competing reports behind 3.
-        if (Hold != "none" && id != 3) await third.Task;
+        // "last" orders 3 behind the paused writer, as seen under build load.
+        // "third-check" leaves 2 alone so reader 3 can resume, and holds
+        // the paused writer's report until the cancelled write 3 reports.
+        // The writer 2 controls order both competing reports behind 3.
+        if (Hold == "last") { if (id == 3) await first.Task; }
+        else if (Hold == "third-check") { if (id == 1) await third.Task; }
+        else if (Hold != "none" && id != 3) await third.Task;
         writer.Printing = Stopwatch.GetTimestamp();
         Console.WriteLine($"{(written ? "written" : "interrupted")} {id}");
         writer.Printed = Stopwatch.GetTimestamp();
+        if (id == 1) first.SetResult();
         if (id == 3) third.SetResult();
     }
 

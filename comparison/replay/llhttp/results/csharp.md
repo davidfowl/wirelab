@@ -1,6 +1,6 @@
 # llhttp cases replayed against csharp
 
-Run on 2026-12-26 06:19 UTC at commit `e05dd8730941b42f7e38917c705e5a36a1e59526` with `dotnet examples/csharp/bin/Release/net11.0/Example.dll 18096`.
+Run on 2026-12-26 09:45 UTC at commit `b473c0dabce0edc37eb44794281c5d3cd4ed2604` with `dotnet examples/csharp/bin/Release/net11.0/Example.dll 18096`.
 
 262 cases: 146 agree, 40 differ, 76 unknown. A differ is a difference to explain, not yet a bug.
 

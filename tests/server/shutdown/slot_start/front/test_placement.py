@@ -3,7 +3,7 @@ from copy import deepcopy
 import socket
 from unittest import TestCase
 
-from .placement import ORDER, REPEAT, SIGNAL, checked, compare, direction, response, sample
+from .placement import ORDER, POOL, REPEAT, SIGNAL, checked, compare, direction, response, sample
 from .test_report import rows
 
 
@@ -71,6 +71,24 @@ class Placement(TestCase):
                 self.assertEqual(counts, {"later": 6})
         with self.assertRaisesRegex(ValueError, "comparison group"):
             list(checked(data, REPEAT, phases=True))
+
+    def test_pool_comparisons(self):
+        data = rows("pool")
+        groups = list(checked(data, POOL, phases=True))
+        counts = {}
+        for queued, reader, key, outcomes in compare(groups):
+            self.assertEqual(sum(outcomes.values()), 6)
+            if key in ("front", "reply", "last"):
+                # "later" counts groups where both shipping runs were slower.
+                bucket = counts.setdefault((queued, key), [0, 0, 0])
+                for i, label in enumerate(("later", "earlier", "unclear")):
+                    bucket[i] += outcomes[label]
+        self.assertEqual(counts, {
+            (1, "front"): [2, 4, 6], (1, "reply"): [0, 3, 9], (1, "last"): [2, 4, 6],
+            (128, "front"): [1, 1, 10], (128, "reply"): [1, 3, 8], (128, "last"): [2, 1, 9],
+        })
+        with self.assertRaisesRegex(ValueError, "comparison group"):
+            list(checked(data, SIGNAL, phases=True))
 
     def test_keep_late_readers(self):
         data = rows("placement")

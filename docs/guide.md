@@ -201,6 +201,11 @@ instances before running the harness.
 
 ## Compiled C# check
 
+To check the exact library that served the conformance requests, follow the
+[.NET rebuild experiment](../evidence/dotnet_build). It compares two clean
+builds, exercises both and runs the EOF and error-writer proofs on the saved
+assembly.
+
 Run `./scripts/verify-cil.sh` to build the release assembly, extract the actual
 method bytes, table field token and cell values via .NET reflection, and
 check [selectorCorrect](../lean/Observed.lean) by kernel reduction. The proof

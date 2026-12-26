@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,12 @@ internal abstract class ServerApplication
 {
     public virtual string? TunnelAuthority => null;
     public virtual string? UpgradeProtocol => null;
+    public HeaderProjection? Projection { get; init; }
+    public IReadOnlyDictionary<string, BufferedApplication>? Paths { get; init; }
+    public Dictionary<(string Method, string Path), ServerApplication>? Endpoints { get; init; }
+    public int? BodyLimit { get; init; }
+    public EndpointSlots? Slots { get; init; }
+    protected virtual RequestBodyBudget? Budget => null;
     public virtual bool CaptureHeaders => false;
     public virtual void ObserveHeader(string name, string value) { }
     public virtual BodyHandling Prepare(in RequestHead head) => BodyHandling.Buffer;
@@ -22,76 +29,79 @@ internal abstract class ServerApplication
     public virtual ValueTask<Stream> OpenBodyStreamAsync(Wire wire, RequestHead head) => throw new NotSupportedException();
     public virtual Task HandoffAsync(Wire wire, Stream transport) => throw new NotSupportedException();
 
-    public abstract Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
-        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime);
-}
-
-internal sealed class BufferedApplication(RequestHandler handler, ServerOptions options) : ServerApplication
-{
-    public override string? TunnelAuthority => options.TunnelAuthority;
-    public override string? UpgradeProtocol => options.UpgradeProtocol;
-    private readonly RequestBodyBudget _budget = options.BodyBudget ?? new(options.MaxBufferedBodyBytes);
-
-    // The exchange owns the bytes through the last write. If cancellation
-    // stopped a wait, the application can still be using the request body.
-    internal readonly struct Reservation(RequestBodyBudget? budget, int bytes)
+    // One grant covers buffered bytes and in-flight work through the last
+    // write. A cancelled wait can leave a callback using the grant.
+    internal readonly struct Reservation(RequestBodyBudget? budget, int bytes, EndpointSlots? slots = null)
     {
         internal void Release(Task? pending)
         {
-            if (pending is null) budget?.Return(bytes);
-            else _ = ReturnAfterAsync(pending, budget, bytes);
+            if (pending is null) Return();
+            else _ = ReturnAfterAsync(pending, this);
         }
 
-        // Keep only the task and the refund, never the connection. Observe
-        // late faults even for an empty request with no bytes to return.
-        private static async Task ReturnAfterAsync(Task pending, RequestBodyBudget? budget, int bytes)
+        void Return()
+        {
+            budget?.Return(bytes);
+            slots?.Exit();
+        }
+
+        // Retain only the task and the grant, never the connection.
+        private static async Task ReturnAfterAsync(Task pending, Reservation grant)
         {
             await pending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            budget?.Return(bytes);
+            grant.Return();
         }
     }
 
     internal Reservation Reserve(Wire wire, int bytes)
     {
-        if (bytes == 0) return default;
-        if (_budget.TryReserve(bytes)) return new Reservation(_budget, bytes);
+        if (Slots == null || Slots.TryEnter())
+        {
+            if (bytes == 0 || Budget is not { } budget) return new Reservation(null, 0, Slots);
+            if (budget.TryReserve(bytes)) return new Reservation(budget, bytes, Slots);
+            Slots?.Exit();
+        }
         wire.Settle(ExchangeOutcome.Overloaded);
         throw new Wire.Rejection(503);
     }
 
-    public override bool CaptureHeaders => true;
-
-    public override Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
-        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
-    {
-        Wire.OneAuthority(headers!, head);
-        var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,
-            body?.Retain() ?? ReadOnlyMemory<byte>.Empty,
-            trailers)
-        {
-            UpgradeProtocol = head.UpgradeProtocol
-        };
-        return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, head.Continue, lifetime);
-    }
+    public abstract Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
+        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime);
 }
 
-internal sealed class StreamingApplication(StreamingRequestHandler handler, ServerOptions options) : ServerApplication
+internal abstract class HandlerApplication(ServerOptions options) : ServerApplication
 {
     public override string? TunnelAuthority => options.TunnelAuthority;
     public override string? UpgradeProtocol => options.UpgradeProtocol;
     public override bool CaptureHeaders => true;
-    public override BodyHandling Prepare(in RequestHead head) => BodyHandling.Pull;
 
     public override Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
     {
         Wire.OneAuthority(headers!, head);
-        var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!, default, [])
-        {
-            UpgradeProtocol = head.UpgradeProtocol
-        };
-        return wire.DispatchAsync(null, request, head.Close, head.Te, head.Willing, head.Continue, lifetime, handler);
+        return wire.DispatchAsync(this, head, headers!, body, trailers, lifetime);
     }
+}
+
+internal sealed class BufferedApplication(RequestHandler handler, ServerOptions options) : HandlerApplication(options)
+{
+    internal readonly RequestHandler Handler = handler;
+    protected override RequestBodyBudget Budget { get; } = options.BodyBudget ?? new(options.MaxBufferedBodyBytes);
+}
+
+internal sealed class BorrowedApplication(BorrowedRequestHandler handler, EndpointField field, ServerOptions options)
+    : HandlerApplication(options)
+{
+    internal readonly BorrowedRequestHandler Handler = handler;
+    internal readonly EndpointField Field = field;
+    // Only EndpointPlan constructs this application, with a shared budget.
+    protected override RequestBodyBudget Budget { get; } = options.BodyBudget ?? throw new InvalidOperationException();
+}
+
+internal sealed class StreamingApplication(StreamingRequestHandler handler, ServerOptions options) : HandlerApplication(options)
+{
+    internal readonly StreamingRequestHandler Handler = handler;
+    public override BodyHandling Prepare(in RequestHead head) => BodyHandling.Pull;
 }
 
 sealed partial class Wire

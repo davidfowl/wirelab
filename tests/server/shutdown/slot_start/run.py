@@ -54,7 +54,7 @@ def build(root, name, arm):
     measure_front = name in ("Front", "Listener")
     injected = name != "Cost" and not measure_front
     candidate = arm.partition("-")[0]
-    gate = "async" if candidate in ("split", "lift", "wave", "signal") else candidate
+    gate = "async" if candidate in ("split", "lift", "wave", "signal", "pool") else candidate
     variant.apply(src / "Server.cs", gate, injected)
     if name == "Join":
         # Hold one slot after a failed launch. Replay TLC's skip control

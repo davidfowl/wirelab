@@ -1,0 +1,12 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1103,5 +1103,8 @@
+             let payload = Phase::new(reader, self.options.body_timeout);
+             let mut input = RequestBody::new(payload, &h, limit);
+-            let mut body = Vec::new();
++            // #257. One allocation request per granted buffer. A fixed
++            // upload is charged by declared length, a chunked one by limit.
++            // Streaming handlers have a zero-byte grant.
++            let mut body = Vec::with_capacity(bytes);
+             let mut trailers = Vec::new();
+             if buffer {

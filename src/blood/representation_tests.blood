@@ -28,3 +28,288 @@ test "message pipeline applies line limits locally and section limit cumulativel
     }
     assert !client_head(mut batch, b"example.org", get, .None, MAX_BODY_BYTES)
 }
+
+test "a reply field that the client acts on is stored once" {
+    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    let digits = std.bytes.Bytes.new()
+    assert reply_field(b"Transfer-Encoding: chunked", mut msg, mut digits)
+    assert reply_field(b"Connection: close", mut msg, mut digits)
+    assert reply_field(b"X-Example: one", mut msg, mut digits)
+    assert msg.request.headers.len() == 3 && msg.coded && msg.close
+    assert std.bytes.eq(msg.request.headers[0].name.view_of(), b"transfer-encoding")
+    assert std.bytes.eq(msg.request.headers[1].name.view_of(), b"connection")
+    assert std.bytes.eq(msg.request.headers[1].value.view_of(), b"close")
+}
+
+@derive(Copy)
+priv struct ProjectionTest {}
+
+impl ProjectedHandler for ProjectionTest {
+    fn handle(_app: ProjectionTest, req: ProjectedRequest, mut res: Response) {
+        if req.selected.name is .Some(name) {
+            if name == "X-A" { res.text = "a" }
+            if name == "X-B" { res.text = "b" }
+            if name == "X-C" { res.text = "c" }
+        }
+        if req.selected.len() == 2 && req.selected.value(0).len == 0 &&
+            std.bytes.eq(req.selected.value(1), b"two") &&
+            std.bytes.eq(req.authority, b"example.org") && req.trailers.len == 1 {
+            res.text = "ok"
+        }
+    }
+}
+
+test "message projection selects occurrences and keeps authority and trailers separate" {
+    assert project(ProjectionTest {}, .Some("")) is .None
+    assert project(ProjectionTest {}, .Some("not a token")) is .None
+    let picked = project(ProjectionTest {}, .Some("X-Trace"))
+    assert picked is .Some(_)
+    if picked is .Some(app) {
+        let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+        let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        assert start_line(policy, b"GET http://example.org/ HTTP/1.1", mut msg) == 0
+        assert parse_field(mut policy, b"Host: alternate", mut msg, false) == 0
+        assert parse_field(mut policy, b"x-TrAcE:", mut msg, false) == 0
+        assert parse_field(mut policy, b"X-Other: ignored", mut msg, false) == 0
+        assert parse_field(mut policy, b"X-Trace: two", mut msg, false) == 0
+        assert parse_field(mut policy, b"x-trace: tail", mut msg, true) == 0
+        msg.request.authority = std.mem.replace<std.bytes.Bytes>(mut msg.host, std.bytes.Bytes.new())
+        one_authority(mut msg.request)
+        let res = Response {}
+        Handler.handle(app, msg.request, mut res)
+        assert res.text == "ok"
+    }
+}
+
+test "message projection without headers still interprets framing" {
+    let .Some(app) = project(ProjectionTest {}, .None) else { assert false; return }
+    let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert parse_field(mut policy, b"Content-Length: 7", mut msg, false) == 0
+    assert msg.sized && msg.length == 7 && msg.request.headers.len() == 0
+    assert parse_field(mut policy, b"Content-Length: 8", mut msg, false) == 400
+    assert parse_field(mut policy, b"Host: example.org", mut msg, true) == 400
+}
+
+test "message text shares body validation and HEAD suppression" {
+    provide { std.sys.Host } {
+        let res = Response { text: "hello" }
+        let tx = std.bytes.Bytes.with_capacity(1024)
+        let tail = std.bytes.Bytes.new()
+        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Buffered
+        assert std.bytes.eq(tx.view_range(tx.len() - 5, tx.len()), b"hello")
+        let total = tx.len()
+        assert encode_response(mut tx, mut tail, res, true, false, false, false, "") is .Buffered
+        assert tx.len() + 5 == total
+        res.status = 204
+        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Invalid
+        res.status = 200
+        res.body.push_str("second")
+        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Invalid
+    }
+}
+
+test "message projection borrows an identical path and keeps absolute form authority" {
+    let .Some(app) = project(ProjectionTest {}, .Some("hOsT")) else { assert false; return }
+    let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+    let origin = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(policy, b"GET /route HTTP/1.1", mut origin) == 0
+    assert origin.request.path.len() == 0
+    assert std.bytes.eq(projected_path(origin.request), b"/route")
+    let query = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(policy, b"GET /route?a=b HTTP/1.1", mut query) == 0
+    assert std.bytes.eq(projected_path(query.request), b"/route")
+    let full = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(Buffered { protocol: "" }, b"GET /route HTTP/1.1", mut full) == 0
+    assert std.bytes.eq(full.request.path.view_of(), b"/route")
+    let absolute = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(policy, b"GET http://example.org?x HTTP/1.1", mut absolute) == 0
+    assert std.bytes.eq(projected_path(absolute.request), b"/")
+    assert parse_field(mut policy, b"Host: alternate", mut absolute, false) == 0
+    absolute.request.authority = std.mem.replace<std.bytes.Bytes>(mut absolute.host, std.bytes.Bytes.new())
+    one_authority(mut absolute.request)
+    let values = SelectedValues { fields: absolute.request.headers.view_of() }
+    assert values.len() == 1 && std.bytes.eq(values.value(0), b"example.org")
+}
+
+test "message path projection checks the whole registration before listening" {
+    assert project_paths(ProjectionTest {}, [PathHeader { path: "a", header: "X-A" }]) is .None
+    assert project_paths(ProjectionTest {}, [PathHeader { path: "/a?q", header: "X-A" }]) is .None
+    assert project_paths(ProjectionTest {}, [PathHeader { path: "/a", header: "bad name" }]) is .None
+    assert project_paths(ProjectionTest {}, [
+        PathHeader { path: "/a", header: "X-A" }, PathHeader { path: "/a", header: "X-B" },
+    ]) is .None
+}
+
+test "message path projection chooses a fresh name for every pipelined head" {
+    provide { std.sys.Host } {
+        let .Some(app) = project_paths(ProjectionTest {}, [
+            PathHeader { path: "/a", header: "X-A" }, PathHeader { path: "/b", header: "X-B" },
+            PathHeader { path: "/c", header: "X-C" },
+        ]) else { assert false; return }
+        let selection = Handler.projection(app)
+        let rx = std.bytes.Bytes.new()
+        for target in ["/a?q", "http://example.org/b", "/A", "/a/b", "/%61", "/a", "/c"] {
+            rx.push_str("GET ")
+            rx.push_str(target)
+            rx.push_str(" HTTP/1.1\r\nHost: example.org\r\nX-A:\r\nx-b: next\r\nx-a: two\r\n\r\n")
+        }
+        // Complete heads are already in rx. No socket reads are required.
+        let peer = std.os.from_raw(-1)
+        defer { let _ = std.os.into_raw(move peer) }
+        for i in 0..7 {
+            let policy = Buffered { protocol: "", selection }
+            let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+            assert (read_fields(mut policy, peer, mut rx, mut msg, false, 0, .None) ?? 500) == 0
+            let res = Response {}
+            Handler.handle_selected(app, msg.request, policy.selection, mut res)
+            let values = SelectedValues { fields: msg.request.headers.view_of() }
+            if i == 0 || i == 5 {
+                assert res.text == "a"
+                assert values.len() == 2 && values.value(0).len == 0 && std.bytes.eq(values.value(1), b"two")
+            } else if i == 1 {
+                assert res.text == "b"
+                assert values.len() == 1 && std.bytes.eq(values.value(0), b"next")
+            } else if i == 6 { assert values.len() == 0 && res.text == "c" }
+            else { assert values.len() == 0 && res.text == "" }
+        }
+        assert rx.len() == 0
+    }
+}
+
+test "message endpoint registration rejects invalid or ambiguous declarations" {
+    for method in ["", "GET ", "CONNECT"] {
+        assert endpoints<ProjectionTest>([
+            Endpoint<ProjectionTest> { method: method.clone(), path: "/", handler: ProjectionTest {} },
+        ], 0) is .None
+    }
+    for path in ["", "a", "/a?q", "/a#", "/%xx"] {
+        assert endpoints<ProjectionTest>([
+            Endpoint<ProjectionTest> { method: "GET", path: path.clone(), handler: ProjectionTest {} },
+        ], 0) is .None
+    }
+    assert endpoints<ProjectionTest>([
+        Endpoint<ProjectionTest> { method: "GET", path: "/", handler: ProjectionTest {}, header: .Some("bad name") },
+    ], 0) is .None
+    assert endpoints<ProjectionTest>([
+        Endpoint<ProjectionTest> { method: "GET", path: "/", handler: ProjectionTest {} },
+        Endpoint<ProjectionTest> { method: "GET", path: "/", handler: ProjectionTest {}, streaming: true },
+    ], 0) is .None
+}
+
+test "message endpoint admission shares one match and rolls back both gates" {
+    let .Some(app) = endpoints<ProjectionTest>([
+        Endpoint<ProjectionTest> { method: "GET", path: "/a", handler: ProjectionTest {},
+            header: .Some("X-A"), max_body_bytes: 1, max_concurrent: 1 },
+        Endpoint<ProjectionTest> { method: "POST", path: "/a", handler: ProjectionTest {},
+            header: .Some("X-B"), streaming: true, max_concurrent: 1 },
+    ], 1) else { assert false; return }
+    let selection = Handler.projection(app)
+    let a = Buffered { protocol: "", selection }
+    let b = Buffered { protocol: "", selection }
+    let get = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    let post = Incoming { capture: .Message, max_body: 4, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(a, b"GET /a?q HTTP/1.1", mut get) == 0
+    assert start_line(b, b"POST /a HTTP/1.1", mut post) == 0
+    RequestPolicy.select_path(mut a, get.request)
+    RequestPolicy.select_path(mut b, post.request)
+    assert a.selection is .Some(first) && first.name == "X-A" && first.matched is .Some(plan) && !plan.streaming
+    assert b.selection is .Some(second) && second.name == "X-B" && second.matched is .Some(stream) && stream.streaming
+    get.length = 2
+    assert admit_endpoint(a.selection, mut get) == 413
+    get.length = 1
+    assert admit_endpoint(a.selection, mut get) == 0 && get.max_body == 1
+    assert admit_endpoint(a.selection, mut get) == 503
+    assert admit_endpoint(b.selection, mut post) == 503
+    release_endpoint(a.selection)
+    assert admit_endpoint(b.selection, mut post) == 0 && post.max_body == 4
+    release_endpoint(b.selection)
+    assert app.table.slots.gate.available_permits() == 1
+    for i in 0..2 { assert app.table.plans[i].slots.gate.available_permits() == 1 }
+
+    let miss = Buffered { protocol: "", selection }
+    let lower = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(miss, b"get /a HTTP/1.1", mut lower) == 0
+    RequestPolicy.select_path(mut miss, lower.request)
+    assert admit_endpoint(miss.selection, mut lower) == 404
+}
+
+test "single field policy counts initial lines before acquiring permits" {
+    assert endpoints<ProjectionTest>([
+        Endpoint<ProjectionTest> { method: "POST", path: "/", handler: ProjectionTest {}, multiplicity: .Required },
+    ], 1) is .None
+    for mode in [HeaderMultiplicity.Required, HeaderMultiplicity.Optional] {
+        let .Some(app) = endpoints<ProjectionTest>([
+            Endpoint<ProjectionTest> { method: "POST", path: "/", handler: ProjectionTest {},
+                header: .Some("X-A"), multiplicity: mode, max_concurrent: 1 },
+        ], 1) else { assert false; return }
+        let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+        let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        assert start_line(policy, b"POST /?x=+%2B? HTTP/1.1", mut req) == 0
+        RequestPolicy.select_path(mut policy, req.request)
+        assert parse_field(mut policy, b"X-Other: ignore", mut req, false) == 0
+        assert parse_field(mut policy, b"X-A: tail", mut req, true) == 0
+        let absent = projected_request(req.request, policy.selection)
+        assert absent.selected.single() is .Absent
+        assert absent.raw_query() is .Some(query) && std.bytes.eq(query, b"x=+%2B?")
+        if mode == .Required { assert admit_endpoint(policy.selection, mut req) == 400 }
+        else {
+            assert admit_endpoint(policy.selection, mut req) == 0
+            release_endpoint(policy.selection)
+        }
+        assert parse_field(mut policy, b"x-a:", mut req, false) == 0
+        assert admit_endpoint(policy.selection, mut req) == 0
+        release_endpoint(policy.selection)
+        assert projected_request(req.request, policy.selection).selected.single() is .Value(value) && value.len == 0
+        assert parse_field(mut policy, b"X-A: more", mut req, false) == 0
+        assert admit_endpoint(policy.selection, mut req) == 400
+        assert projected_request(req.request, policy.selection).selected.single() is .Repeated
+        assert app.table.slots.gate.available_permits() == 1
+        assert app.table.plans[0].slots.gate.available_permits() == 1
+    }
+}
+
+@derive(Copy)
+priv struct FixedTest {}
+
+impl ProjectedHandler for FixedTest {
+    fn prepare_text(_app: Self) -> Option<str> { .Some("ready") }
+    fn handle(_app: Self, _req: ProjectedRequest, mut res: Response) { res.status = 500 }
+}
+
+test "prepared response uses the same writer and keeps HEAD content off the wire" {
+    provide { std.sys.Host } {
+        assert endpoints<FixedTest>([
+            Endpoint<FixedTest> { method: "GET", path: "/", handler: FixedTest {}, streaming: true },
+        ], 0) is .None
+        let .Some(app) = endpoints<FixedTest>([
+            Endpoint<FixedTest> { method: "HEAD", path: "/", handler: FixedTest {} },
+        ], 0) else { assert false; return }
+        let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+        let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        assert start_line(policy, b"HEAD http://example.org? HTTP/1.1", mut req) == 0
+        RequestPolicy.select_path(mut policy, req.request)
+        assert projected_request(req.request, policy.selection).raw_query() is .Some(query) && query.len == 0
+        let .Some(reply) = prepared_reply(policy.selection) else { assert false; return }
+        assert std.bytes.eq(reply.body.view_of(), b"ready")
+        let tx = std.bytes.Bytes.with_capacity(1024)
+        let tail = std.bytes.Bytes.new()
+        assert encode_response(mut tx, mut tail, reply, req.head_only, false, false, false, "") is .Buffered
+        let size = tx.len()
+        assert encode_response(mut tx, mut tail, reply, false, false, false, false, "") is .Buffered
+        assert tx.len() == size + 5 && std.bytes.eq(tx.view_range(size, tx.len()), b"ready")
+    }
+}
+
+test "echo transfers the input only for an unambiguous buffered reply" {
+    let req = Request {}
+    req.body.push_str("copy once")
+    assert projected_request(req, .None).raw_query() is .None
+    let res = Response { echo_body: true, text: "other" }
+    assert !take_echo(mut req, mut res, false)
+    res.text = ""
+    assert !take_echo(mut req, mut res, true)
+    assert take_echo(mut req, mut res, false)
+    assert req.body.len() == 0 && std.bytes.eq(res.body.view_of(), b"copy once")
+    assert !take_echo(mut req, mut res, false)
+}

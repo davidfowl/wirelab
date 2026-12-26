@@ -1,0 +1,156 @@
+namespace wire
+
+/// Count field lines, including empty values. Lists inside a single line
+/// are part of the value. Only the selected initial field is counted.
+@derive(Copy, std.Eq)
+pub enum HeaderMultiplicity { Repeated, Optional, Required }
+
+/// One exact, case-sensitive method and parsed path. A missing field name
+/// requests no initial headers. Zero concurrent limit means no extra gate.
+pub struct Endpoint<H> {
+    pub method: str,
+    pub path: str,
+    pub handler: H,
+    pub header: Option<str> = .None,
+    pub multiplicity: HeaderMultiplicity = .Repeated,
+    pub max_body_bytes: u64 = MAX_BODY_BYTES,
+    pub streaming: bool = false,
+    pub max_concurrent: u64 = 0,
+}
+
+priv struct EndpointPlan {
+    method: str,
+    path: str,
+    name: str,
+    multiplicity: HeaderMultiplicity,
+    prepared: Option<u64>,
+    max_body_bytes: u64,
+    streaming: bool,
+    slots: RequestSlots,
+    index: u64,
+}
+
+priv struct EndpointTable {
+    plans: Vec<EndpointPlan>,
+    replies: Vec<Response>,
+    slots: RequestSlots,
+}
+
+/// The table and its admission gates are shared by every worker using this
+/// application. Only the registered handler sees a projected request.
+pub struct Endpoints<H> {
+    priv table: EndpointTable,
+    priv handlers: Vec<H>,
+}
+
+priv struct RequestSlots {
+    limited: bool,
+    gate: std.sync.Semaphore,
+}
+
+priv fn request_slots(limit: u64) -> RequestSlots {
+    RequestSlots { limited: limit != 0, gate: std.sync.Semaphore.new(limit) }
+}
+
+/// Register once, before creating listeners. The effective decoded body
+/// limit is the lesser of the endpoint and listener limits. Each nonzero
+/// concurrency limit holds a permit through completion of output.
+pub fn endpoints<H: ProjectedHandler>(move entries: Vec<Endpoint<H>>, max_concurrent: u64) -> Option<Endpoints<H>> {
+    let plans: Vec<EndpointPlan> = []
+    let replies: Vec<Response> = []
+    let handlers: Vec<H> = []
+    for entry in move entries {
+        if !send_token(entry.method) || entry.method == "CONNECT" || !projection_path(entry.path) ||
+            entry.method.len + entry.path.len + 10 > MAX_LINE_BYTES || entry.max_body_bytes > MAX_BODY_BYTES { return .None }
+        if entry.header is .Some(name) && (name.len >= MAX_LINE_BYTES || !send_token(name)) { return .None }
+        if entry.header is .None && entry.multiplicity != .Repeated { return .None }
+        for i in 0..plans.len() {
+            if plans[i].method == entry.method && plans[i].path == entry.path { return .None }
+        }
+        let prepared: Option<u64> = .None
+        if ProjectedHandler.prepare_text(entry.handler) is .Some(text) {
+            if entry.streaming { return .None }
+            prepared = .Some(replies.len())
+            let body = std.bytes.Bytes.with_capacity(text.len)
+            body.push_str(text)
+            replies.push(Response { body: move body })
+        }
+        let Endpoint { method, path, header, multiplicity, max_body_bytes, streaming, max_concurrent: limit, handler } = move entry
+        plans.push(EndpointPlan {
+            method: move method, path: move path, name: header ?? "", multiplicity, prepared, max_body_bytes, streaming,
+            slots: request_slots(limit), index: handlers.len(),
+        })
+        handlers.push(move handler)
+    }
+    .Some(Endpoints<H> {
+        table: EndpointTable { plans: move plans, replies: move replies, slots: request_slots(max_concurrent) },
+        handlers: move handlers,
+    })
+}
+
+impl<H: ?Discard + ProjectedHandler> Handler for Endpoints<H> {
+    fn projection(app: Self) -> Option<HeaderSelection> {
+        .Some(HeaderSelection { name: "", endpoints: .Some(app.table) })
+    }
+
+    // The listener dispatches only with the plan chosen by its parser.
+    fn handle(_app: Self, _req: Request, mut res: Response) { res.status = 500 }
+
+    fn handle_selected(app: Self, req: Request, selection: Option<HeaderSelection>, mut res: Response) {
+        if selection is .Some(key) && key.matched is .Some(plan) && !plan.streaming {
+            ProjectedHandler.handle(app.handlers[plan.index], projected_request(req, selection), mut res)
+        } else { res.status = 500 }
+    }
+
+    fn handle_stream_selected(app: Self, req: Request, selection: Option<HeaderSelection>, mut res: Response,
+        length: Option<u64>, read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) {
+        if selection is .Some(key) && key.matched is .Some(plan) && plan.streaming {
+            ProjectedHandler.handle_stream(app.handlers[plan.index], projected_request(req, selection), mut res, length, read)
+        } else { res.status = 500 }
+    }
+}
+
+// Keep the response owned by the application, including for a large
+// vectored write. The normal writer still decides framing for each request.
+priv fn prepared_reply(selection: Option<HeaderSelection>) -> Option<view Response> {
+    if selection is .Some(key) && key.matched is .Some(plan) &&
+        plan.prepared is .Some(index) && key.endpoints is .Some(table) {
+        return .Some(table.replies[index])
+    }
+    .None
+}
+
+priv fn try_request_slot(slots: RequestSlots) -> bool {
+    !slots.limited || slots.gate.try_acquire(1)
+}
+
+priv fn return_request_slot(slots: RequestSlots) {
+    if slots.limited { slots.gate.release(1) }
+}
+
+// Called only for an accepted head. Both gates are nonblocking. A refusal
+// before the second acquisition rolls back the first one immediately.
+priv fn admit_endpoint(selection: Option<HeaderSelection>, mut req: Incoming) -> u16 {
+    let .Some(key) = selection else { return 0 }
+    let .Some(table) = key.endpoints else { return 0 }
+    let .Some(plan) = key.matched else { return 404 }
+    if plan.max_body_bytes < req.max_body { req.max_body = plan.max_body_bytes }
+    if req.length > req.max_body { return 413 }
+    if plan.multiplicity != .Repeated {
+        let count = req.request.headers.len()
+        if count > 1 || (count == 0 && plan.multiplicity == .Required) { return 400 }
+    }
+    if !try_request_slot(plan.slots) { return 503 }
+    if !try_request_slot(table.slots) {
+        return_request_slot(plan.slots)
+        return 503
+    }
+    0
+}
+
+priv fn release_endpoint(selection: Option<HeaderSelection>) {
+    if selection is .Some(key) && key.matched is .Some(plan) && key.endpoints is .Some(table) {
+        return_request_slot(table.slots)
+        return_request_slot(plan.slots)
+    }
+}

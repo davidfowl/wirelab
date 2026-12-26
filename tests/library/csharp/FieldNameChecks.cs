@@ -97,11 +97,134 @@ sealed class FieldNameChecks(byte[] bytes, int width) : TestConnection(bytes, wi
         }
     }
 
+    static async Task CheckProjection(int width)
+    {
+        string[] names = ["X-Trace", "Host", "X-Absent"];
+        var projection = HeaderProjection.Select(names);
+        names[0] = "X-Unused";
+        var bytes = Encoding.Latin1.GetBytes(
+            "POST http://b.test/one?q HTTP/1.1\r\nHost: a.test\r\nX-Trace: A\r\n" +
+            "X-Unused: " + new string('p', 4096) + "\r\nX-TRACE:\r\nx-trace: Bÿ\r\n" +
+            "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-Note: end\r\n\r\n" +
+            "GET /two HTTP/1.1\r\nHost: c.test\r\nConnection: close\r\n\r\n");
+        using var server = new FieldNameChecks(bytes, width);
+        List<ProjectedRequest> saved = [];
+        await HttpServer.ServeProjectedConnectionAsync(server, new(), projection, async (request, _) =>
+        {
+            await Task.Yield();
+            saved.Add(request);
+            return new HttpResponse(204);
+        });
+        HttpField[] expected = [new("host", "b.test"), new("x-trace", "A"), new("x-trace", ""), new("x-trace", "Bÿ")];
+        if (saved.Count != 2 || saved[0].Authority != "b.test" || !saved[0].SelectedHeaders.SequenceEqual(expected) ||
+            !saved[0].Body.Span.SequenceEqual("abc"u8) || !saved[0].QuerySpan.SequenceEqual("?q") ||
+            !saved[0].Trailers.SequenceEqual([new HttpField("x-note", "end")]) ||
+            !saved[1].SelectedHeaders.SequenceEqual([new HttpField("host", "c.test")]))
+            throw new InvalidDataException("Projection did not retain values across requests");
+        List<string> values = [];
+        foreach (var value in saved[0].Values("x-TRACE")) values.Add(value);
+        if (!values.SequenceEqual(["A", "", "Bÿ"]) || saved[0].Values("x-absent").MoveNext())
+            throw new InvalidDataException("Projection changed duplicate or empty values");
+        try
+        {
+            saved[0].Values("x-unused");
+            throw new InvalidDataException("Projection silently accepted an undeclared lookup");
+        }
+        catch (ArgumentException) { }
+
+        // Same bad-name and framing refusals on both plans, even when no
+        // field is requested. No callback can observe those heads.
+        foreach (var plan in new[] { HeaderProjection.None, projection.ForPath("/", HeaderProjection.None) })
+        foreach (string line in new[] { "X A: x", "Content-Length: x", "Host: b.test" })
+        {
+            var invalid = Encoding.ASCII.GetBytes($"GET / HTTP/1.1\r\nHost: a.test\r\n{line}\r\n\r\n");
+            using var peer = new FieldNameChecks(invalid, width);
+            await HttpServer.ServeProjectedConnectionAsync(peer, new(), plan,
+                (_, _) => throw new InvalidOperationException());
+            if (!peer.output.WrittenSpan.StartsWith("HTTP/1.1 400 "u8))
+                throw new InvalidDataException("Projection changed request refusal");
+        }
+    }
+
+    static async Task CheckPathProjection(int width)
+    {
+        var trace = HeaderProjection.Select("X-Trace", "X-Absent");
+        var plan = HeaderProjection.Select("Host").ForPath("/one", trace).ForPath("/two", HeaderProjection.None);
+        foreach (var path in new[] { "", "*", "one", "/one", "/one?q", "/one#", "/%xy", "/a b", "/" + new string('a', 8192) })
+        {
+            try
+            {
+                plan.ForPath(path, trace);
+                throw new InvalidDataException("Invalid or duplicate path accepted");
+            }
+            catch (ArgumentException) { }
+        }
+        try
+        {
+            HeaderProjection.None.ForPath("/", plan);
+            throw new InvalidDataException("Nested path plan accepted");
+        }
+        catch (ArgumentException) { }
+
+        string[] targets = ["http://example.org/one?q", "/two", "/ONE", "/%6fne", "/one/", "/one"];
+        var bytes = Encoding.ASCII.GetBytes(string.Concat(targets.Select((target, i) =>
+            $"POST {target} HTTP/1.1\r\nHost: example.org\r\nX-Trace: {i}\r\nx-trace: end\r\nContent-Length: 1\r\n\r\na")));
+        using var server = new FieldNameChecks(bytes, width);
+        var budget = new RequestBodyBudget(1);
+        var options = new ServerOptions { MaxRequests = targets.Length, MaxBodyBytes = 1, BodyBudget = budget };
+        List<ProjectedRequest> saved = [];
+        await HttpServer.ServeProjectedConnectionAsync(server, options, plan, (request, _) =>
+        {
+            if (budget.Available != 0) throw new InvalidDataException("Path bypassed shared body budget");
+            saved.Add(request);
+            return ValueTask.FromResult(new HttpResponse(204));
+        });
+        if (saved.Count != targets.Length || budget.Available != 1)
+            throw new InvalidDataException("Missing projected request or budget refund");
+
+        for (int i = 0; i < saved.Count; i++)
+        {
+            var request = saved[i];
+            HttpField[] expected = i switch
+            {
+                0 or 5 => [new("x-trace", i.ToString()), new("x-trace", "end")],
+                1 => [],
+                _ => [new("host", "example.org")]
+            };
+            if (request.Target != targets[i] || !request.SelectedHeaders.SequenceEqual(expected))
+                throw new InvalidDataException("Wrong path selection");
+            if (i is 0 or 5)
+            {
+                if (request.Path != "/one" || !request.Values("X-Trace").MoveNext() || request.Values("X-Absent").MoveNext())
+                    throw new InvalidDataException("Path changed declared values");
+            }
+            try
+            {
+                request.Values(i is 0 or 5 ? "Host" : "X-Trace");
+                throw new InvalidDataException("Projection used another path's declarations");
+            }
+            catch (ArgumentException) { }
+        }
+    }
+
     public static async Task Check()
     {
+        await EndpointChecks.Check();
+        foreach (string[] names in new string[][] { [""], ["X A"], ["x", "X"], [new string('x', 8192)],
+            Enumerable.Range(0, 100).Select(i => new string('x', 660) + i).ToArray() })
+        {
+            try
+            {
+                HeaderProjection.Select(names);
+                throw new InvalidDataException("Invalid projection accepted");
+            }
+            catch (ArgumentException) { }
+        }
         const string token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~";
         foreach (int width in new[] { 1, 8192 })
         {
+            await CheckProjection(width);
+            await CheckPathProjection(width);
             await CheckRetention(width);
             await CheckCommonNames(width, chunked: false);
             await CheckCommonNames(width, chunked: true);

@@ -3899,3 +3899,204 @@ The [readiness dashboard](https://github.com/davidfowl/wirelab/tree/soak-history
 The [per-slot startup experiment](../tests/server/shutdown/slot_start/front/SIGNAL.md) failed its performance test. In twelve full-queue groups it never clearly improved front handler entry and delayed the last handler in six. The C# listener keeps the shared decision.
 
 A clean shutdown hid a wrong decision in an altered build. The last worker saw rejection while the others saw success followed by stop. Every worker exited. [TLC](../tests/server/shutdown/slot_start/front/model/Fanout.tla) caught this only after we required agreement. Independent review then removed the stop guard and the checks still passed. The model now checks each attempt after stop. The compiled regression counts calls even when the cancelled accept yields no socket. [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
+
+## 373 · Did every busy client finish and every shared charge return?
+
+The [manual check](../tests/server/admission/qualification/README.md) keeps client
+pauses separate from worker decisions. Replaying whole requests still fails
+six C# and three Blood launches. Four have no worker trace to explain the loss.
+
+In a separate eight-byte experiment, two queued connections took over on
+different hosts. Stopping one listener and finishing the survivors returned
+all eight bytes on .NET 11, Blood and Rattle source compatibility. Lean
+matched seven balances. TLC showed how a signed sum can still balance
+when nine bytes are live. These checks leave [#4](https://github.com/davidfowl/wirelab/issues/4)
+open.
+
+## 374 · Which library did Lean check?
+
+Two [shutdown measurements](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md)
+had different .NET adapter hashes. In a [controlled rebuild](../evidence/dotnet_build)
+the checkout path alone changed all four DLLs and symbol files. Mapping
+the paths made all 21 outputs identical. A one-byte change to the greeting
+still changed the example. We cannot attribute the historical mismatch
+without its binaries.
+
+Both builds passed the public server suite. Checking the saved library then
+failed before Lean ran. The overlong-line filter had moved the request-line
+await. The extractor now checks the new exception regions and verifies that
+the filter excludes EOF. The same three Lean modules passed on the tested
+library. This links specific checks to the served bytes. [#11](https://github.com/davidfowl/wirelab/issues/11)
+still needs a complete candidate build and independent review.
+
+## 375 · Can a reusable worker be observed twice?
+
+The [pooled worker experiment](../tests/server/shutdown/slot_start/front/POOL.md)
+made the first handler clearly faster in only one of twelve full-queue
+comparisons. At one queued request and 128 slots it allocated 13–17 KiB
+more per cycle. Keep the current C# listener.
+
+[Lean](../tests/server/shutdown/slot_start/front/model/PoolJoin.lean)
+proved exactly one consumption per registered index in the model. Counting
+completed awaits in C# still misses a status check after a worker has been
+returned to the pool. Following independent review, the compiled test
+checks those accesses as well. It caught all three altered joins.
+[#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
+
+## 376 · Did the server stop early, or did the reader run out of time?
+
+One .NET shutdown schedule failed during native builds, and 32 later runs
+passed. On two CPUs shared with looping compilers [it fails often](../tests/server/shutdown/mixed_clock/CONTENTION.md),
+151 times in 460 stops across all loads. None of the responses ended inside
+the grace.
+
+In two traced failures the third write succeeded before cancellation. Its
+report came after the paused writer's. Holding only that report gave the
+same result six times without load. The original failure was at the second
+writer, which we have not reproduced. [#235](https://github.com/davidfowl/wirelab/issues/235)
+and [#10](https://github.com/davidfowl/wirelab/issues/10) stay open.
+
+## 377 · When does a spare byte become available?
+
+A final balance of four bytes can hide a premature refund. While a
+response was paused we tried to reserve one byte, then two. With three
+decoded bytes in a four-byte budget, only the fixed-length request left
+one byte available. All three libraries kept the full chunked reservation
+through both successful and failed output. [Six pairs of builds](../tests/server/admission/short_chunks/)
+show the same result before and after request field selection.
+
+Returning one byte early changed only the paused one-byte decision.
+Lean explains why adjacent observations distinguish the balances under
+the stated assumptions. TLC accepts the altered model when that probe
+is omitted. The socket checks caught it in each altered library.
+[#158](https://github.com/davidfowl/wirelab/issues/158) measures credit
+at specific instants. Process memory and busy-client progress remain open.
+
+## 378 · Can a server return every byte of credit and still miss the memory plan?
+
+Yes. [Native Rattle under mixed load](../bench/soak/rattle/) returned
+32 MiB of upload credit twice. All 20 steady clients made progress in
+each period. The driver checked 9,526 successes and recorded 80 upload
+refusals. No reply errors appeared. A control with 1,900 successes on
+19 clients and zero on the last one fails the new progress check.
+
+The rehearsal failed. Peak RSS was 6,564 KiB above plan and quiet RSS
+grew 37.1% against a 10% allowance. The second period completed more work.
+[#254](https://github.com/davidfowl/wirelab/issues/254) will compare
+matched work across periods. These samples cannot establish a leak or
+qualify sustained traffic under [#9](https://github.com/davidfowl/wirelab/issues/9).
+
+## 379 · How much quiet memory is reclaimable?
+
+[Equal rounds](../bench/soak/rattle/retention/) still grew quiet RSS
+on three fresh native Rattle starts. In six further starts we compared
+a no-op with a diagnostic call to return unused allocator memory.
+RSS fell by a median 24,544 KiB across the call and by zero across the
+no-op. Every start still missed the 10% growth limit.
+
+The allocator can give back freed large blocks. One worker cannot
+trim all the others. We have no live-object counts and no basis for
+adding a trim to the server. [#254](https://github.com/davidfowl/wirelab/issues/254)
+remains open. The harness now checks every RSS sample against the peak
+plan because a later high-water reading sometimes fell below a prior sample.
+
+## 380 · Which workers can return unused memory?
+
+[The native diagnostic](../bench/soak/rattle/retention/LIVE.md) observed
+zero free credit before any upload body arrived. After eight handlers
+had decoded their bodies, the counter showed 32 MiB of live payload.
+It returned to zero before recovery in all 27 rounds.
+
+With zero or one worker returning unused allocator memory, all six
+starts missed quiet growth. With 64 participating workers, all three
+stayed within 10%. Independent reviewer `live_review` pointed out
+that the graceful listener has an extra worker for admission. The
+barrier only establishes participation by 64 of 65 workers. This supports
+a worker-local effect without identifying every allocation. The original
+build still misses. [#257](https://github.com/davidfowl/wirelab/issues/257)
+tracks a solution that keeps requests moving.
+
+## 381 · Why did the Blood client see one field twice?
+
+A Blood client that asked for the fields of a reply got `Connection` and
+`Transfer-Encoding` twice. Requests and replies had just moved into one
+list, and two functions each added the same line to it. Framing was right.
+Only the report was wrong. [#249](https://github.com/davidfowl/wirelab/issues/249)
+stores each field once.
+
+An existing case, `client-api.sections`, failed from the commit that
+introduced this. The short server scripts do not run the client cases, so
+nobody saw it until a [check of client rules](https://github.com/davidfowl/wirelab/issues/224)
+ran them.
+
+## 382 · Should every Rattle worker release pages at connection close?
+
+[The native comparison](../bench/soak/rattle/worker_recovery/) rejected
+the change. All 28 periods returned the full upload budget. Both mixed
+candidate runs settled at 4,812 KiB, yet peak RSS reached 120,888 and
+139,220 KiB against 67,072 KiB. One small GET exceeded two seconds.
+
+For 320 fresh connections the candidate used more total process CPU per
+checked GET in both pairs. Reusing 20 connections gave a different
+result. We kept both the active clock and the process clock because
+cleanup can continue after the client sees a reply. The baseline also
+missed the memory plan. [#9](https://github.com/davidfowl/wirelab/issues/9)
+remains open. The patch is confined to the experiment.
+
+## 383 · Can the caller still send the next GET once?
+
+[The .NET 11 example](../examples/client/reuse/) replaces an observed idle
+EOF before submission. [Plain reuse failed on all three native servers](../tests/server/admission/renew/).
+The example completed the next GET and reused a quiet connection without
+a waiter. A deliberately repeated GET gave one success for two submissions.
+
+The three traced C# sends returned before the worker logged cancellation.
+When bytes were already queued, the existing worker recheck kept the GET.
+We cannot establish that ordering from client send times alone. The nine
+original losses remain open under [#4](https://github.com/davidfowl/wirelab/issues/4).
+
+## 384 · Did the process peak fall at join?
+
+[Three native Rattle samples](../tests/server/admission/qualification/#what-if-the-kernel-reports-a-smaller-high-water-mark)
+failed when Linux reported a lower VmHWM. Their original verdicts stand.
+The collector now preserves every reading and checks a separate running
+maximum. An earlier excess still fails even if later readings fall.
+
+## 385 · Does a buffer that fits the grant bound resident memory?
+
+[Lean and 16 native Rattle trials](../bench/soak/rattle/worker_recovery/burst/)
+separate three questions. Given a sufficient initial capacity, the modeled
+vector never grows. All 44 measured periods returned the full upload budget.
+Yet ten trials exceeded the 10% quiet RSS growth limit.
+
+With the grant all four full-size trials passed, starting from higher
+first quiet readings. One baseline finished 2,740 KiB lower and still
+failed. Both builds missed on one-byte chunked uploads. Mixed traffic
+ended with less resident memory on the candidate but higher worst-period
+GET p99 in both pairs. Keep the ordinary server unchanged and
+[#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 386 · Can a client say goodbye?
+
+Our clients own the `Connection` field, so a caller could not send `Connection: close` and the server waited for its idle limit ([#226](https://github.com/davidfowl/wirelab/issues/226)). Each request now has a close option. The library writes the field, reads the final response, ends the connection and refuses another send, even if the response says `keep-alive`.
+
+A pipeline takes the option on its last request only. The [test](../tests/library/client_close.py) uses a peer that never closes first, because a peer that closes would hide a client that does not. Fourteen altered builds fail it.
+
+## 387 · What if the wait before a retry fails?
+
+A C# connection slot that cannot accept waits a moment and tries again. The wait is a timer from the host's clock, and nothing caught an error from it. The slot ended and the listener went on with one fewer ([#240](https://github.com/davidfowl/wirelab/issues/240)). The watch that frees idle connections had the same gap. We found the first by reading, and the second by looking for more of the same.
+
+Both now [pause for a moment without a timer](../spec/WORKER-RECOVERY.md#what-if-the-wait-before-a-retry-fails) and try again. A test with a clock that refuses timers failed on the old code in both places. The waits in the Blood and Rattle listeners have no error to miss.
+
+## 388 · Can we time a failed shutdown from just one side?
+
+[Two single-CPU series](../tests/server/shutdown/mixed_clock/OUTCOMES.md)
+kept server and client timestamps for all 16 missed stops under compiler
+load. In one, writer 3 succeeded at 907 ms but the client observed its
+report at 1,009 ms. In another, the server began arming its timer 760 ms
+after the client sent stop.
+
+A separate incomplete run delivered every byte of response 3 but its
+application write failed. Holding the last cancellation check reproduced
+that outcome three times. The historical [writer 2 failure](https://github.com/davidfowl/wirelab/issues/235)
+still lacks the clocks to distinguish those outcomes.

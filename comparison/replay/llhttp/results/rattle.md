@@ -1,6 +1,6 @@
 # llhttp cases replayed against rattle
 
-Run on 2026-12-26 06:19 UTC at commit `e05dd8730941b42f7e38917c705e5a36a1e59526` with `../scratch/wl-replay/hello 18098`.
+Run on 2026-12-26 09:47 UTC at commit `b473c0dabce0edc37eb44794281c5d3cd4ed2604` with `src/rattle/bazel-bin/hello 18098`.
 
 262 cases: 146 agree, 40 differ, 76 unknown. A differ is a difference to explain, not yet a bug.
 
@@ -140,10 +140,10 @@ Run on 2026-12-26 06:19 UTC at commit `e05dd8730941b42f7e38917c705e5a36a1e59526`
 | [content-length.md: `Content-Length` with zeroes [adapted: Host]](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L4-L31) | framing | rejected false, served 1, refused 0 | HTTP/1.1 404 , open | agree |
 | [content-length.md: `Content-Length` with follow-up headers](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L33-L73) | framing | nothing comparable | HTTP/1.1 400 Bad Request, closed | unknown |
 | [content-length.md: `Content-Length` with follow-up headers [adapted: Host]](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L33-L73) | framing | rejected false, served 1, refused 0 | HTTP/1.1 404 , open | agree |
-| [content-length.md: Error on `Content-Length` overflow](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L75-L98) | framing | rejected true | no reply, open | agree |
-| [content-length.md: Error on `Content-Length` overflow [adapted: Host]](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L75-L98) | framing | rejected true | no reply, open | agree |
-| [content-length.md: Error on duplicate `Content-Length`](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L100-L127) | framing | rejected true | no reply, open | agree |
-| [content-length.md: Error on duplicate `Content-Length` [adapted: Host]](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L100-L127) | framing | rejected true | no reply, open | agree |
+| [content-length.md: Error on `Content-Length` overflow](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L75-L98) | framing | rejected true | HTTP/1.1 413 Content Too Large, closed | agree |
+| [content-length.md: Error on `Content-Length` overflow [adapted: Host]](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L75-L98) | framing | rejected true | HTTP/1.1 413 Content Too Large, closed | agree |
+| [content-length.md: Error on duplicate `Content-Length`](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L100-L127) | framing | rejected true | HTTP/1.1 400 Bad Request, closed | agree |
+| [content-length.md: Error on duplicate `Content-Length` [adapted: Host]](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L100-L127) | framing | rejected true | HTTP/1.1 400 Bad Request, closed | agree |
 | [content-length.md: Error on simultaneous `Content-Length` and `Transfer-Encoding: identity`](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L129-L157) | framing | rejected true | HTTP/1.1 400 Bad Request, closed | agree |
 | [content-length.md: Error on simultaneous `Content-Length` and `Transfer-Encoding: identity` [adapted: Host]](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L129-L157) | framing | rejected true | HTTP/1.1 400 Bad Request, closed | agree |
 | [content-length.md: Invalid whitespace token with `Content-Length` header field](https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L159-L187) | framing | rejected true | HTTP/1.1 400 Bad Request, closed | agree |

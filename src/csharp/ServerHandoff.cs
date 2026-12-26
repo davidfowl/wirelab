@@ -212,7 +212,13 @@ sealed partial class Wire
         {
             var operation = handler(channel, token);
             if (operation.IsCompletedSuccessfully) operation.GetAwaiter().GetResult();
-            else await operation.AsTask().WaitAsync(token);
+            else
+            {
+                var task = operation.AsTask();
+                PendingApplication = task;
+                await task.WaitAsync(token);
+                PendingApplication = null;
+            }
             token.ThrowIfCancellationRequested();
         }
         catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && channel.Broken))
