@@ -68,6 +68,7 @@ def main():
             times[engine] = [cpu[case, engine, i] for i in range(1, 11)]
             print(label, case, engine, samples[engine], median(samples[engine]) / REQUESTS,
                   median(times[engine]) / 100)
+        assert all(a < b for a, b in zip(samples["Blood"], samples["nginx x4"], strict=True))
         for other in ("nginx x4", "Rattle"):
             # In two series the 100-open Rattle comparison goes the other way.
             if label != "paused" and case == "100 open" and other == "Rattle":

@@ -83,8 +83,11 @@ CPU samples per server and shape to [Lean 4.19](Order.lean).
 For 16 of 18 comparisons, a nondecreasing score of median call count
 cannot reproduce the higher historical Blood CPU median. The other two
 are the immediate and independent 100-open comparisons with Rattle.
-Swapping the first paused 3 B Blood and nginx totals made Lean reject
-the ordering premise. The proof assumes the extracted numbers and units.
+Swapping the two complete three-batch vectors for paused 3 B Blood and
+nginx made Lean reject the ordering premise. Swapping only the first
+pair leaves the medians ordered. Python also checks each Blood/nginx
+pair separately. Reviewer `native_build` reproduced the proof and
+four tests at ac1ed53a before that extra pair check. The proof assumes the extracted numbers and units.
 It covers no code path, scheduling guarantee or causal relationship.
 The host denied even self-only task-clock events with and without kernel
 samples. The CPU profile and speedup criteria in #297 remain open.

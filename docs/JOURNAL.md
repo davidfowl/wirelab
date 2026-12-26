@@ -4694,3 +4694,12 @@ none, later in ten and within the control spread in fourteen.
 
 Removing the yield put the handler or retry timer on the launcher's
 stack in the forced schedules. Keep the shipping gate.
+
+## 425 · Blood made fewer calls than nginx on reused GETs
+
+[Server traces](../bench/blood/syscalls/) counted fewer calls in all
+27 Blood/nginx comparisons despite higher Blood CPU in the earlier
+scale trials. Blood made one send per response at both sizes. With
+100 open connections the Blood/Rattle order reversed in an independent
+capture. Keep the CPU question open in [#297](https://github.com/davidfowl/wirelab/issues/297).
+The traces cannot price a wait or see the work of copying a body.
