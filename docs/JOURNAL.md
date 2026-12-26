@@ -3649,3 +3649,45 @@ wiring the library to a different one.
 [Lean](../tests/server/hints/commit/Commit.lean) checked completions too. The unchanged server passed all 16 schedules. Starting the flush early and dropping the flush wait each failed 12 of 16. Making each change only on the second hint failed 8 of 16 and distinguished the two sets of suspension bits. A fully synchronous test would have missed every change.
 
 The prefix theorem covers each callback in any accepted trace. The observer checks two hints with synchronous final writes. It depends on faithful event recording and cannot establish client receipt or correct scheduling on real sockets.
+
+## 338 · How many hints fit after a 100?
+
+[The Rattle loop proof](../tests/server/hints/rattle_model) counts slots
+in two directions. Both give the same trace for finite lists. A grant
+and the callbacks together fit the validated limit. At zero, natural
+subtraction would hide the problem. A separate example shows why the
+positive limit matters.
+
+The original source check missed four changes outside the loop. It now
+checks the corresponding assumptions. Resetting the budget in the final
+writer still passes this proof. The compatibility test catches it.
+
+## 339 · One waiter, two decisions
+
+[The Blood grace experiment](../tests/server/admission/blood_grace)
+gave answered peers more time. Excluding protected peers from the
+rank helped a waiter in one stable snapshot. When two scans overlapped,
+the experimental policy closed two connections for one waiter in all
+four controlled trials. Keep the shipping policy unchanged.
+
+The saved busy traces also caught a limitation of the replay. Checking
+just the final pause left no time for 38 earlier sleeps in a changed
+record. Replay now checks that lower bound. The original losses remain.
+
+## 340 · A canceled write can still own its buffer
+
+In [#215](https://github.com/davidfowl/wirelab/issues/215) the [same client](../tests/server/duplex_progress/) waited for the first response byte, uploaded 8 MiB, then finished reading the 8 MiB reply. Blood and .NET passed. Reading first stalled before the first response chunk. Writing first stalled during the upload. [TLC](../tests/server/duplex_progress/model/) also showed why a larger socket queue can hide the second stall.
+
+When the client ended its upload early and stopped reading, the original .NET producer waited for its write. The new overload lets the producer cancel that write independently. [Holding the transport](../tests/server/duplex_progress/Lease.cs) across cancellation showed why we must still wait for completion before releasing the buffer. Both listeners passed the early end, blocked output and graceful stop schedules. Native Rattle remains open in [#175](https://github.com/davidfowl/wirelab/issues/175).
+
+Two controls changed the design. Passing the linked token to the deadline check turned a timeout into an application failure at the exact boundary. Keeping the clock's original token passed six [timing cases](../tests/server/duplex_progress/WriteClock.cs). Adding cancellation increased the original API's suspended writes from 168 to 216 managed bytes each. Pooling the outer operation brought the [same-thread measurement](../tests/server/duplex_progress/allocations/) to zero after warmup. The result excludes linked token allocation and cross-thread completion.
+
+The [busy-client test](../tests/library/idle_slots.py) still fails intermittently on the buffered C# example. The broad run failed twice, with 150.76 and 63.54 ms from reply to attempted send. In an initial comparison both baseline launches passed and both revised launches failed. In 16 further balanced launches the baseline failed 2 of 8 and the revision failed 3 of 8. This path uses a buffered GET. Neither the timing nor this sample establishes causality or performance parity. Keep [#4](https://github.com/davidfowl/wirelab/issues/4) open.
+
+## 341 · Which buffer did the server return?
+
+In [#216](https://github.com/davidfowl/wirelab/issues/216) eight connections exhausted a 4,100-byte request budget. An extra payload byte per generated response crossed a pool boundary. The eight arrays together grew from 512 KiB to 1 MiB. Once all eight writes settled, four canceled producers could still read their uploads. The server kept 2,050 request bytes reserved until those producers finished. All credit then returned.
+
+The [experiment](../bench/csharp/joint_leases/) reproduced the same 56 snapshots after the writer changed in #215. Of 112 admission attempts, 80 got an exact echo and 32 got a refusal before 100 Continue. Three altered builds exposed independent budgets, early refunds and early array returns.
+
+[Lean](../bench/csharp/joint_leases/Joint.lean) checked the aggregate balances. It also showed that two different writes can release the same number of bytes and yield identical counters. The live observer checks the stream and array identities. Total process memory remains outside this experiment.

@@ -78,6 +78,12 @@ public sealed class HttpResponseBody
     /// <summary>Borrow bytes until the transport write completes.</summary>
     public ValueTask WriteAsync(ReadOnlyMemory<byte> bytes) => SendAsync(bytes, bytes.Length, null);
 
+    /// <summary>Cancel a borrowed write independently of the upload. Cancellation
+    /// fails the response. Await completion before releasing the memory, even
+    /// after signalling cancellation. The transport must cooperate.</summary>
+    public ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>
+        SendAsync(bytes, bytes.Length, null, cancellationToken: cancellationToken);
+
     /// <summary>Fill one cleared segment directly and await delivery to the transport.</summary>
     public ValueTask WriteAsync(int length, ResponseBodyWriter writer)
     {
@@ -94,7 +100,29 @@ public sealed class HttpResponseBody
     // The transport result gates the update. See lean/StreamLength.lean.
     static int Debit(int remaining, int length) => length > remaining ? -1 : remaining - length;
 
-    async ValueTask SendAsync(ReadOnlyMemory<byte> bytes, int length, ResponseBodyWriter? writer, bool flush = false)
+    // #215. Only the transport gets the linked token. Keep the original
+    // deadline token for elapsed-time exceptions, even with a delayed timer
+    // callback. ProduceAsync uses its identity to distinguish a timeout
+    // from an application cancelling its own write (#168).
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+    async ValueTask WriteLinkedAsync(Stream destination, ReadOnlyMemory<byte> bytes, CancellationToken token)
+    {
+        deadline.Check();
+        token.ThrowIfCancellationRequested();
+        await destination.WriteAsync(bytes, token);
+        deadline.Check();
+        token.ThrowIfCancellationRequested();
+    }
+
+    ValueTask WriteSegmentAsync(Stream destination, ReadOnlyMemory<byte> bytes, CancellationTokenSource? link) =>
+        link == null ? deadline.WriteAsync(destination, bytes) : WriteLinkedAsync(destination, bytes, link.Token);
+
+    // The writer permits one operation at a time. A caller must consume each
+    // ValueTask once. Reuse the suspended frame on GetResult, after the
+    // transport has released the chunk and the linked token is disposed.
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+    async ValueTask SendAsync(ReadOnlyMemory<byte> bytes, int length, ResponseBodyWriter? writer,
+        bool flush = false, CancellationToken cancellationToken = default)
     {
         Stream destination;
         int? next;
@@ -116,7 +144,14 @@ public sealed class HttpResponseBody
         bool success = false, sending = false;
         try
         {
+            // A cancelled chunk may be partly visible (RFC 9112 §§7.1, 8).
+            // Cover header, data and suffix with one token. Join the actual
+            // transport operation before clearing busy or returning its buffer.
+            using var link = cancellationToken.CanBeCanceled && cancellationToken != deadline.Token
+                ? CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken)
+                : null;
             deadline.Check();
+            link?.Token.ThrowIfCancellationRequested();
             // RFC 9112 §7.1. Only successful producer completion emits a zero
             // chunk. An empty application write must leave the stream open.
             if (flush)
@@ -137,19 +172,19 @@ public sealed class HttpResponseBody
                     buffer.Fill(length, writer, chunked);
                     if (chunked) buffer.Append("\r\n"u8);
                     sending = true;
-                    await deadline.WriteAsync(destination, buffer.Written);
+                    await WriteSegmentAsync(destination, buffer.Written, link);
                 }
                 else if (chunked)
                 {
                     sending = true;
-                    await deadline.WriteAsync(destination, buffer.Written);
-                    await deadline.WriteAsync(destination, bytes);
-                    await deadline.WriteAsync(destination, buffer.Written[^2..]);
+                    await WriteSegmentAsync(destination, buffer.Written, link);
+                    await WriteSegmentAsync(destination, bytes, link);
+                    await WriteSegmentAsync(destination, buffer.Written[^2..], link);
                 }
                 else
                 {
                     sending = true;
-                    await deadline.WriteAsync(destination, bytes);
+                    await WriteSegmentAsync(destination, bytes, link);
                 }
                 buffer.Reset();
             }

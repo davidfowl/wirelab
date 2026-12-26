@@ -1,0 +1,92 @@
+using Http11;
+using System.Threading.Tasks.Sources;
+
+using var lifetime = new CancellationTokenSource();
+var clock = TimeProvider.System;
+var deadline = new ResponseDeadline(lifetime.Token, clock.GetTimestamp(), TimeSpan.FromHours(1), clock);
+byte[] payload = new byte[65536];
+Array.Fill(payload, (byte)'x');
+// One reusable body per schedule. Count only calls through the old overload.
+foreach (var delayed in new[] { false, true })
+{
+    using var sink = new Sink(payload, delayed, lifetime.Token);
+    var body = new HttpResponseBody(sink, deadline, length: null, chunked: true);
+
+    long Sample(int count)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < count; i++)
+        {
+            var write = body.WriteAsync(payload);
+            if (write.IsCompleted == delayed) throw new InvalidDataException("unexpected initial state");
+            if (delayed) sink.Release();
+            if (!write.IsCompletedSuccessfully) throw new InvalidDataException("unexpected final state");
+            write.GetAwaiter().GetResult();
+        }
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    const int n = 32768, warm = 4096;
+    Sample(warm);
+    for (int r = 0; r < 3; r++)
+    {
+        long total = Sample(n);
+        int writes = warm + (r + 1) * n;
+        if (sink.Calls != 3 * writes || sink.Reads != (delayed ? writes : 0) || sink.Registered != sink.Reads)
+            throw new InvalidDataException("unexpected counts");
+        Console.WriteLine($"delayed={delayed} total={total}, ops={n}, B/op={total/(double)n}");
+    }
+}
+
+sealed class Sink(byte[] payload, bool delayed, CancellationToken expected) : Stream, IValueTaskSource
+{
+    // The caller releases the gate on its own thread after observing a pending
+    // write. Inline continuation keeps the entire operation on the counter's thread.
+    readonly int owner = Environment.CurrentManagedThreadId;
+    ManualResetValueTaskSourceCore<bool> core;
+    public int Calls, Reads, Registered;
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken token = default)
+    {
+        if (token != expected || Environment.CurrentManagedThreadId != owner)
+            throw new InvalidDataException("Unexpected write token or thread");
+        switch (Calls++ % 3)
+        {
+            case 0:
+                if (!data.Span.SequenceEqual("10000\r\n"u8)) throw new InvalidDataException("head");
+                break;
+            case 1:
+                if (!data.Equals((ReadOnlyMemory<byte>)payload)) throw new InvalidDataException("borrow");
+                if (delayed)
+                {
+                    core.Reset();
+                    return new ValueTask(this, core.Version);
+                }
+                break;
+            case 2:
+                if (!data.Span.SequenceEqual("\r\n"u8)) throw new InvalidDataException("suffix");
+                break;
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    public void Release() => core.SetResult(true);
+    public void GetResult(short t) { Reads++; core.GetResult(t); }
+    public ValueTaskSourceStatus GetStatus(short t) => core.GetStatus(t);
+    public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
+    {
+        Registered++;
+        core.OnCompleted(continuation, state, token, flags);
+    }
+
+    public override bool CanRead => false;
+    public override bool CanSeek => false;
+    public override bool CanWrite => true;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override int Read(byte[] b, int o, int n) => throw new NotSupportedException();
+    public override void Write(byte[] b, int o, int n) => throw new NotSupportedException();
+    public override void Flush() => throw new NotSupportedException();
+    public override void SetLength(long n) => throw new NotSupportedException();
+    public override long Seek(long n, SeekOrigin o) => throw new NotSupportedException();
+}
