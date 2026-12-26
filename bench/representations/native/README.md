@@ -84,3 +84,67 @@ The pending decimal change in #281 had the same effect on classification.
 Removing one unchanged context line from each patch restored both across
 the listener and length versions. The resulting trial sources on the
 historical revisions were byte-identical to the old patched sources.
+
+## Which buffers grew?
+
+[capacity_build.py](capacity_build.py) builds a second set of programs for
+storage diagnostics. These programs never supply CPU, latency or RSS rows.
+Each has the same five routes, including one fixed GET. The finite
+[peer](Peer.rs.inc) submits one image to ServerProtocol, checks the normal
+end of the session and returns the wire reply. The driver checks status,
+Date, length, the expected trailer observation, body, close and EOF. A
+signature compares the whole response except the timestamp across all
+widths and builds. Width is the maximum number of bytes per transport read.
+
+The pinned [tracer documentation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/tools/tracer/README.md#limits)
+warns that inlining hides calls in optimized builds. We read that limit
+and the [baseline example](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/tools/tracer/tests/relay/trace_test.sh#L34-L35).
+We did not run the tracer. Instead inspect the actual vectors in a
+disposable copy at the end of each line or when ownership changes.
+The [native input buffer](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/library/third_party/rust/std/src/io/buf_reader.rt)
+has room for each of these complete requests.
+
+[Compatibility observations](compat-capacity.csv) on the e358916 sources
+with rustc 1.101.0 (4fe83d837), reproduced byte for byte over two runs of 150 exchanges each.
+
+* For a selected 4 KiB value at width 8,192, head scratch fell from
+  4,105 B to zero. Both handlers still received a vector with 4,096 B
+  capacity. For an ignored 4 KiB value, scratch fell from 4,103 B to
+  zero with no value retained. The trial always has a 32-byte inline
+  array for a name. An ignored 512-byte name needed 512 B in a separate
+  vector. The original line capacity was 515 B.
+* At width 64 the selected field needed 5,504 B of line capacity either
+  way. With one byte per read both used 8,192 B. The long-name case at
+  width 64 kept the same 744 B of scratch *plus* 512 B for normalization.
+  The classification change kept the original vector capacities.
+* Transferring the last chunk line moved 8 B into trailer parsing.
+  An empty section avoided a new buffer in both versions. For the
+  11-byte note line the moved buffer grew to 16 B. Fresh scratch used
+  11 B while the chunk reader still held 8 B. The published value
+  occupied 3 B either way. The prepared descriptor was 56 B per fixed
+  route before any allocator overhead.
+
+The CSV columns ending in copied count bytes staged in line scratch,
+excluding CRLF, reallocation traffic and any separate name normalization.
+Head and end capacity are the last capacities in their respective sections.
+The short and long name columns cover head scratch only. Selected and
+trailer capacities sum the value vectors only. Body capacity is observed
+before the echo takes ownership. A moved buffer is the same storage seen
+at the preceding chunk boundary. Don't sum these columns to estimate peak
+or total heap bytes. The vectors' own metadata, outer collections, routing,
+protocol-only fields, transport and diagnostics are outside those counts.
+
+```sh
+source env.sh
+m=bench.representations.native
+out=$(mktemp -d)
+python -B -m unittest "$m.test_capacity"
+python -B -m "$m.capacity_build" "$out/compat" --compat
+python -B -m "$m.capacity" "$out/compat" --compat > "$out/compat-capacity.csv"
+python -B -m "$m.capacity_build" "$out/rattle"
+python -B -m "$m.capacity" "$out/rattle" > "$out/native-capacity.csv"
+```
+
+Run the two native commands after the timing builds release the Bazel output
+directory. The native result remains pending. Keep it separate from the
+rustc observations even when the capacities agree.
