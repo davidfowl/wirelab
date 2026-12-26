@@ -23,7 +23,8 @@ KINDS = ("public", "fixture", "exception", "gap")
 # Test files that talk to servers built on the public API of each library.
 PUBLIC = {f"tests/library/{name}.py" for name in (
     "rfc9112 framing_edges cve_public legacy boundaries consumers deadlines teardown early_hints handlers "
-    "response_fields response_injection response_trailers chunk_metadata idle_slots isolation").split()} | {
+    "response_fields response_injection response_trailers chunk_metadata idle_slots isolation "
+    "targets upgrade_required").split()} | {
     "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py",
     "tests/server/duplex/blood/run.py"}
 # How verify.sh runs a file whose module name it does not spell out.
@@ -153,7 +154,7 @@ def check(text, verify, coverage):
     assert max(seen.values()) == 1, f"listed twice: {seen.most_common(1)}"
     # The gaps that rfc9112.py records and the gaps of the table are the same gaps.
     gaps = importlib.import_module("tests.library.rfc9112")
-    recorded = {row[1]: row[-1] for row in gaps.GAPS + gaps.HANDLER_GAPS}
+    recorded = {row[1]: row[-1] for row in gaps.GAPS}
     assert set(filed) == set(recorded), f"gaps in only one place: {set(filed) ^ set(recorded)}"
     for label, issue in recorded.items():
         assert issue in filed[label], f"{label!r} is #{issue} in rfc9112.py and {filed[label]} in the table"
@@ -178,7 +179,6 @@ def controls(text, verify, coverage):
     lines = text.splitlines(keepends=True)
     public = [line for line in lines if re.match(r"\| 91\d\d §", line) and " | public | " in line]
     exception = next(line for line in lines if " | exception | " in line)
-    gap = next(line for line in lines if " | gap | " in line)
     refused = 0
 
     def refuse(what, changed, verify=verify, coverage=coverage):
@@ -212,7 +212,7 @@ def controls(text, verify, coverage):
     bare = re.sub(r"\| public \| .* \|$", "| public | |", public[0].rstrip("\n")) + "\n"
     refuse("a public row with no test", text.replace(public[0], bare))
     refuse("an exception with no spec file", text.replace(exception, re.sub(r"\(\.\./spec/[^)]*\)|\(LINES\.md[^)]*\)", "(README.md)", exception)))
-    refuse("a gap with no issue", text.replace(gap, re.sub(r"\[#\d+\]\([^)]*\)", "", gap)))
+    refuse("a gap with no issue", text.replace(public[0], public[0].replace(" | public | ", " | gap | ")))
     refuse("a wrong count", re.sub(r"\| Held by a public test \| (\d+) \|", lambda m: f"| Held by a public test | {int(m[1]) + 1} |", text))
     refuse("a row removed", text.replace(public[0], ""))
     refuse("a test that verify.sh does not run", text, verify=verify.replace("tests.library.framing_edges", "tests.library.other"))

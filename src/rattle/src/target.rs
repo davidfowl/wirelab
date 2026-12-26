@@ -65,6 +65,14 @@ pub(crate) fn origin(raw: &str) -> bool {
     raw.starts_with('/') && component(raw.as_bytes(), true)
 }
 
+// RFC 9110 §7.4. A request for an https resource must arrive over a
+// connection secured for that origin. This listener speaks cleartext and
+// cannot tell a trusted gateway from anyone else, so it answers 421. Call
+// after resolve has accepted the whole target. See spec/TARGETS.md.
+pub(crate) fn misdirected(raw: &str) -> bool {
+    raw.as_bytes().get(..8).is_some_and(|start| start.eq_ignore_ascii_case(b"https://"))
+}
+
 pub fn resolve(method: &str, raw: &str, host: &str) -> Option<(String, String)> {
     authority(host, false)?;
     resolve_target(method, raw, host)

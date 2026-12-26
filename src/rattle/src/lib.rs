@@ -519,7 +519,8 @@ impl Response {
         Some(())
     }
 
-    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool) -> Option<Envelope> {
+    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool,
+                protocol: Option<&str>) -> Option<Envelope> {
         if self.stream.is_some() && !self.body.is_empty() { return None; }
         let length = match &self.stream { Some(s) => s.length, None => Some(self.body.len()) };
         if length.is_none() && matches!(self.status, 204 | 205 | 304) { return None; }
@@ -529,8 +530,12 @@ impl Response {
         // unknown length ends when we close.
         let chunked = !legacy && outbound::trailers(plan, nominated, willing, !self.trailers.is_empty()) == 1;
         // The length slot becomes Transfer-Encoding. Trailer needs one more.
-        let slots = outbound::capacity(close, plan == 3 || (plan == 2 && length.is_some()));
-        if self.headers.len() + chunked as usize > slots || self.trailers.len() > message::MAX_FIELDS {
+        // RFC 9110 §7.8. A 426 must name the acceptable protocol, and a sender of
+        // Upgrade must list it in Connection. The name is reserved, so only this
+        // writer can add it. Without a protocol there is no valid 426 (#136).
+        let required = if self.status == 426 { Some(protocol?) } else { None };
+        let slots = outbound::capacity(close || required.is_some(), plan == 3 || (plan == 2 && length.is_some()));
+        if self.headers.len() + chunked as usize + required.is_some() as usize > slots || self.trailers.len() > message::MAX_FIELDS {
             return None;
         }
         let mut head = if self.status == 200 {
@@ -539,7 +544,10 @@ impl Response {
             date::start(&format!("{} ", self.status))
         }?.into_bytes();
         self.append_headers(&mut head)?;
-        if close { head.extend_from_slice(b"Connection: close\r\n"); }
+        if let Some(protocol) = required {
+            Self::append_field(&mut head, "Connection", if close { b"close, Upgrade" } else { b"Upgrade" }, 0)?;
+            Self::append_field(&mut head, "Upgrade", protocol.as_bytes(), 0)?;
+        } else if close { head.extend_from_slice(b"Connection: close\r\n"); }
         let mut end = Vec::new();
         if !self.trailers.is_empty() {
             // RFC 9110 §§6.5.1, 6.6.2. Announce each name once in first-seen
@@ -960,6 +968,10 @@ impl ServerProtocol {
                 Ok(value) => value,
                 Err(status) => return self.reject(reader.get_mut(), status),
             };
+            // The last refusal, so a request with another fault keeps that answer (#135).
+            if h.misdirected {
+                return self.reject(reader.get_mut(), "421 Misdirected Request");
+            }
             // Stop must honor any 100 Continue granted beyond this point.
             if let Some(slot) = worker {
                 exchange.outcome = ExchangeOutcome::Cancelled;
@@ -1030,7 +1042,8 @@ impl ServerProtocol {
                     // producer must finish it before the reply can end.
                     let close = close || worker.is_some_and(|slot| slot.stopping());
                     // Check the whole head before any byte of it is sent.
-                    let Some(envelope) = response.envelope(close, false, nominated, h.willing, h.legacy) else {
+                    let Some(envelope) = response.envelope(close, false, nominated, h.willing, h.legacy,
+                                                            self.options.upgrade_protocol.as_deref()) else {
                         return self.reject(reader.get_mut(), "500 Internal Server Error");
                     };
                     if let Err(failure) = self.duplex(&mut input, produce, &envelope, !h.legacy, worker) {
@@ -1113,7 +1126,8 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             }
             let close = close || stopping || tunnel;
-            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy) else {
+            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
+                                                    self.options.upgrade_protocol.as_deref()) else {
                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
             };
             let output = self.output(reader.get_mut(), hinted);

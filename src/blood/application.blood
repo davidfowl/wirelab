@@ -145,6 +145,19 @@ priv fn append_response_fields(mut tx: std.bytes.Bytes, res: Response) -> bool {
     true
 }
 
+// RFC 9112 §3.2.2. For an absolute-form target, ignore the received Host.
+// A handler that reads the field must not find a second authority (#134).
+priv fn one_authority(mut req: Request) {
+    let form = req.target.view_of()[0]
+    if form == 47 || form == 42 { return }
+    for i in 0..req.headers.len() {
+        if std.bytes.eq(req.headers[i].name.view_of(), b"host") {
+            req.headers[i].value.clear()
+            req.headers[i].value.push_bytes(req.authority.view_of())
+        }
+    }
+}
+
 // Only a stream of unknown length ends its head this way and has a tail.
 priv fn unframe_for_legacy(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes) {
     let framing: [u8] = b"Transfer-Encoding: chunked\r\n\r\n"
@@ -155,7 +168,15 @@ priv fn unframe_for_legacy(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes) {
     tail.clear()
 }
 
-priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool) -> EncodedResponse needs { std.sys.Clock } {
+// One Connection line holds both options, so reply_start writes none for a 426.
+priv fn advertise_upgrade(mut tx: std.bytes.Bytes, close: bool, protocol: view str) {
+    if close { tx.push_str("Connection: close, Upgrade\r\nUpgrade: ") }
+    else { tx.push_str("Connection: Upgrade\r\nUpgrade: ") }
+    tx.push_str(protocol)
+    tx.push_str("\r\n")
+}
+
+priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str) -> EncodedResponse needs { std.sys.Clock } {
     let code = res.status
     let size = res.body.len()
     let unknown = false
@@ -169,10 +190,17 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
     let length = (plan == LENGTH_ONLY && !unknown) || plan == SEND_CONTENT
     let chunked = response_trailers(plan, nominated, willing, res.trailers.len() != 0)
     // Transfer-Encoding takes the length slot. Reserve one more for Trailer.
-    let slots = response_capacity(close, length)
+    // RFC 9110 §7.8. A 426 must name the acceptable protocol, and a sender of
+    // Upgrade must list it in Connection. The name is reserved, so only this
+    // writer can add it. Without a protocol there is no valid 426 (#136).
+    let required = code == 426
+    if required && protocol.len == 0 { return .Invalid }
+    let slots = response_capacity(close || required, length)
     let announcement: u64 = if chunked { 1 } else { 0 }
-    if res.headers.len() > slots - announcement { return .Invalid }
-    reply_start(mut tx, code, close)
+    let advertised: u64 = if required { 1 } else { 0 }
+    if res.headers.len() > slots - announcement - advertised { return .Invalid }
+    reply_start(mut tx, code, close && !required)
+    if required { advertise_upgrade(mut tx, close, protocol) }
     if !append_response_fields(mut tx, res) { return .Invalid }
     if res.trailers.len() != 0 {
         // RFC 9112 §7.1. A nonempty buffered body forms a single chunk.
@@ -323,9 +351,14 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         if status == 0 && (req.connect || options.upgrade_protocol is .Some(_)) {
             status = classify_switch(options, mut req)
         }
+        // The last refusal, so a request with another fault keeps that answer (#135).
+        if status == 0 && misdirected(req.request.target.view_of()) { status = 421 }
         // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
         // the full bound for chunks and keep the charge through output.
-        if status == 0 { req.request.authority.push_bytes(req.host.view_of()) }
+        if status == 0 {
+            req.request.authority.push_bytes(req.host.view_of())
+            one_authority(mut req.request)
+        }
         let pull = status == 0 && Handler.stream_request(app, req.request)
         let charge = if pull { 0 } else if req.chunked { options.max_body_bytes } else { req.length }
         let held = status == 0 && charge != 0 && budget.try_acquire(charge)
@@ -409,7 +442,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             }
             if status == 0 {
                 let tail = std.bytes.Bytes.new()
-                let encoded = encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing)
+                let encoded = encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
                 // RFC 9112 §6.1. An HTTP/1.0 client cannot read chunks. A
                 // stream of unknown length ends when we close. Take the
                 // framing back out of the encoded head, so the writer sends
