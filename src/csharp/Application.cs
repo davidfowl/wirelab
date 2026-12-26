@@ -58,9 +58,8 @@ sealed partial class Wire
 
     static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
 
-    internal async Task<bool> DispatchAsync(RequestHandler? handler, RequestHead head, HttpField[] headers,
-        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime,
-        StreamingRequestHandler? reader = null, BorrowedRequestHandler? borrowed = null)
+    internal async Task<bool> DispatchAsync(HandlerApplication app, RequestHead head, HttpField[] headers,
+        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime)
     {
         bool close = head.Close;
         int headStart;
@@ -74,6 +73,7 @@ sealed partial class Wire
         try
         {
             HttpResponse response;
+            var borrowed = app as BorrowedApplication;
             HttpRequest? request = borrowed == null
                 ? new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers,
                     stage?.Retain() ?? default, endFields) { UpgradeProtocol = head.UpgradeProtocol }
@@ -84,13 +84,13 @@ sealed partial class Wire
                 // Never expose this memory to a callback that can retain it.
                 phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
-                response = borrowed(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
+                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
             }
-            else if (reader == null)
+            else if (app is BufferedApplication buffered)
             {
                 phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
-                var operation = handler!(request!, token);
+                var operation = buffered.Handler(request!, token);
                 if (operation.IsCompletedSuccessfully) response = operation.Result;
                 else
                 {
@@ -107,7 +107,7 @@ sealed partial class Wire
                 var body = new HttpRequestBody(this);
                 try
                 {
-                    var operation = reader(request!, body, token);
+                    var operation = ((StreamingApplication)app).Handler(request!, body, token);
                     if (operation.IsCompletedSuccessfully) response = operation.Result;
                     else
                     {

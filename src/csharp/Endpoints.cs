@@ -16,17 +16,13 @@ public delegate ValueTask<HttpResponse> ProjectedStreamingHandler(ProjectedReque
 public sealed class Endpoint
 {
     internal readonly (string Method, string Path) Key;
-    readonly HeaderProjection headers;
-    readonly RequestHandler? buffered;
-    readonly StreamingRequestHandler? streaming;
-    readonly EndpointField? field;
-    readonly BorrowedRequestHandler? borrowed;
+    delegate ServerApplication BindHandler(ServerOptions options, int limit, EndpointSlots? slots);
+    readonly BindHandler bind;
     readonly int? bodyLimit;
     readonly int? concurrency;
 
     Endpoint(string method, string path, HeaderProjection headers, int? maxBodyBytes,
-        int? maxConcurrentRequests, RequestHandler? buffered, StreamingRequestHandler? streaming,
-        EndpointField? field = null, BorrowedRequestHandler? borrowed = null)
+        int? maxConcurrentRequests, BindHandler bind)
     {
         if (!Wire.ValidHeaderName(method) || method == "CONNECT")
             throw new ArgumentException("Expected a method token for a path endpoint.", nameof(method));
@@ -38,11 +34,7 @@ public sealed class Endpoint
         if (maxBodyBytes is < 0 or > Limits.BodyBytes) throw new ArgumentOutOfRangeException(nameof(maxBodyBytes));
         if (maxConcurrentRequests is <= 0) throw new ArgumentOutOfRangeException(nameof(maxConcurrentRequests));
         Key = (method, path);
-        this.headers = headers;
-        this.buffered = buffered;
-        this.streaming = streaming;
-        this.field = field;
-        this.borrowed = borrowed;
+        this.bind = bind;
         bodyLimit = maxBodyBytes;
         concurrency = maxConcurrentRequests;
     }
@@ -54,7 +46,9 @@ public sealed class Endpoint
     {
         ArgumentNullException.ThrowIfNull(handler);
         return new(method, path, headers, maxBodyBytes, maxConcurrentRequests,
-            (request, token) => handler(new ProjectedRequest(request, headers), token), null);
+            (options, limit, slots) => new BufferedApplication(
+                (request, token) => handler(new ProjectedRequest(request, headers), token), options)
+                { Projection = headers, BodyLimit = limit, Slots = slots });
     }
 
     /// <summary>Validate field multiplicity before admission and Continue.
@@ -64,7 +58,9 @@ public sealed class Endpoint
     {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(handler);
-        return new(method, path, field.Projection, maxBodyBytes, maxConcurrentRequests, null, null, field, handler);
+        return new(method, path, field.Projection, maxBodyBytes, maxConcurrentRequests,
+            (options, limit, slots) => new BorrowedApplication(handler, field, options)
+                { Projection = field.Projection, BodyLimit = limit, Slots = slots });
     }
 
     /// <summary>Prepare one private UTF-8 representation at registration. The ordinary
@@ -85,18 +81,17 @@ public sealed class Endpoint
         int? maxBodyBytes = null, int? maxConcurrentRequests = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return new(method, path, headers, maxBodyBytes, maxConcurrentRequests, null,
-            (request, body, token) => handler(new ProjectedRequest(request, headers), body, token));
+        return new(method, path, headers, maxBodyBytes, maxConcurrentRequests,
+            (options, limit, slots) => new StreamingApplication(
+                (request, body, token) => handler(new ProjectedRequest(request, headers), body, token), options)
+                { Projection = headers, BodyLimit = limit, Slots = slots });
     }
 
     internal ServerApplication Bind(ServerOptions options, EndpointSlots? shared)
     {
         int limit = Math.Min(options.MaxBodyBytes, bodyLimit ?? options.MaxBodyBytes);
         var slots = concurrency is int count ? new EndpointSlots(count, shared) : shared;
-        return streaming == null
-            ? new BufferedApplication(buffered, options, borrowed)
-                { Projection = headers, Field = field, BodyLimit = limit, Slots = slots }
-            : new StreamingApplication(streaming, options) { Projection = headers, BodyLimit = limit, Slots = slots };
+        return bind(options, limit, slots);
     }
 }
 
