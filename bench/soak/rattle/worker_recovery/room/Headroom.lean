@@ -43,6 +43,7 @@ theorem capacity (workers slots : Nat) :
       simp only [List.mem_cons, List.mem_range] at hw ⊢
       omega
 
+example : Assignment 8 7 := by rw [capacity]; decide
 example : ¬Assignment 8 8 := by rw [capacity]; decide
 example : Assignment 9 8 := by rw [capacity]; decide
 

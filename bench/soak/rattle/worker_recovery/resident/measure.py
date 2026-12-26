@@ -51,11 +51,15 @@ class Cohort:
             self.small.append((monotonic_ns() - start) / 1e9)
         self.served += 1
 
+    async def grants(self, uploads, probe, start):
+        await asyncio.gather(*(self.reserve(p) for p in uploads))
+        await probe.get(b"/free", str(self.free_before).encode())
+        return {}
+
     async def wave(self, wave, uploads, clients, probe):
         start = monotonic_ns()
         size = len(getattr(self, "payload", run.BIG))
-        await asyncio.gather(*(self.reserve(p) for p in uploads))
-        await probe.get(b"/free", str(self.free_before).encode())
+        observations = await self.grants(uploads, probe, start)
         held = returned = -1  # The ordinary binary exposes no live payload count.
         polls = held_kib = 0
         if self.diagnostic:
@@ -93,7 +97,7 @@ class Cohort:
         return dict(wave=wave, size=size, grants=len(uploads), echoes=len(clients),
                     markers=len(uploads), free_before=self.free_before, free_after=run.BUDGET, held=held,
                     returned=returned, polls=polls, held_kib=held_kib, after_kib=after,
-                    elapsed_ns=monotonic_ns() - start)
+                    elapsed_ns=monotonic_ns() - start, **observations)
 
     async def run(self, seconds):
         peers = [run.Peer(self.port) for _ in range(SLOTS + run.STEADY + 1)]
