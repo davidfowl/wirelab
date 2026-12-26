@@ -4591,3 +4591,44 @@ native Rattle and Blood builds. Both compiler counters advanced around
 each resumed read. The latest loaded EOF took 736.3 ms of the original
 1,000 ms. [#235](https://github.com/davidfowl/wirelab/issues/235)
 remains open because the original interruption did not recur.
+
+## 417 · Taking the first socket sooner left the client waiting
+
+A [disposable .NET listener](../tests/server/shutdown/slot_start/front/first_accept/)
+let one worker accept before waking the others. Yielding before the
+handler or retry kept host callbacks off the launcher’s stack. Across
+two series with 128 queued GETs, the front socket arrived earlier in
+14 of 24 comparisons. The interval from acceptance to session entry
+grew in all 24. Only two replies clearly improved.
+
+The reviewer swapped opposite Lean decisions without changing the
+totals. Replay now checks each comparison as well. Keep the shared
+signal and leave [#234](https://github.com/davidfowl/wirelab/issues/234)
+open.
+
+## 418 · A refused PUT left the key absent
+
+The [seven-store replay](../comparison/boundary/#current-store-policy)
+completed 595 cases three times with the same binaries. Kestrel, Go, Node
+and nginx stored all 35 uploads. C#, Blood and native Rattle stored
+34 and refused one valid extension under the local request policy.
+After each 400 and EOF, a fresh GET for that key returned 404 and EOF.
+
+The comparison now requires complete response heads and both close
+decisions. It preserves the historical seven-store result and the
+later six-store run that stopped before Rattle. The native store
+matched its compiler verdict with cached dependencies.
+
+## 419 · A relay can hold the first byte while the origin goes idle
+
+[The relay experiment](../tests/server/admission/prefix_relay/) passed
+nine schedules twice on the three public examples. When the relay held
+the G, the origin closed the idle connection and the relay sent the
+whole second GET once on a fresh connection. When the origin received
+the G, the suffix completed the request on the same connection.
+
+On Blood and Rattle the waiting socket became readable before the relay
+finished delivering the second response in both runs. The client read
+it later. Replay now checks those observations separately. It also
+rejects a Blood trace relabeled as Rattle, which used to pass because
+both examples have eight slots.

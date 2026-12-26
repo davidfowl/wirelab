@@ -1,0 +1,3 @@
+build,dll_bytes,text_virtual_bytes,field_il_bytes,literal_bytes
+before,212992,210448,187,0
+after,212992,210672,222,42

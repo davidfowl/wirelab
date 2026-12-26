@@ -116,5 +116,7 @@ def write(path, namespace, values):
     with Path(path).open("w") as out:
         print("namespace", namespace, file=out)
         for name, value in values.items():
-            print(f"def {name} : {'Nat' if isinstance(value, int) else 'List Nat'} := {value}", file=out)
+            kind = "Nat" if isinstance(value, int) else (
+                "List (Nat × List Nat)" if value and isinstance(value[0], tuple) else "List Nat")
+            print(f"def {name} : {kind} := {value}", file=out)
         print("end", namespace, file=out)

@@ -20,6 +20,9 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
 }
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
+python -m unittest bench.csharp.runtime_async.test_report
+python -m bench.csharp.runtime_async.report
+python -m bench.csharp.runtime_async.report bench/csharp/runtime_async/repeat.jsonl
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -250,6 +253,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.duplex_progress.rattle_checks src/rattle/bazel-bin/duplex_progress
   python -u tests/server/duplex_progress/model/check.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   dotnet build verification/inspect -c Release
+  python -B -m bench.csharp.runtime_async.check
   python -u verification/duplex_response.py
   python -u tests/models/duplex_response.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   python -u evidence/check-body-budget.py

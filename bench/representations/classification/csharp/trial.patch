@@ -1,0 +1,119 @@
+diff --git a/src/csharp/Server.cs b/src/csharp/Server.cs
+index a7858dd..d0057a7 100644
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -231,18 +231,23 @@ sealed partial class Wire
+         !path.Contains('?') && Component(path, true);
+
+     // These names must reach the protocol switch even when not selected.
+-    static string? ProtocolName(ReadOnlySpan<byte> name) => name.Length switch
++    enum ProtocolField : byte
+     {
+-        2 when Ascii.EqualsIgnoreCase(name, "te"u8) => "te",
+-        4 when Ascii.EqualsIgnoreCase(name, "host"u8) => "host",
+-        6 when Ascii.EqualsIgnoreCase(name, "expect"u8) => "expect",
+-        7 when Ascii.EqualsIgnoreCase(name, "upgrade"u8) => "upgrade",
+-        10 when Ascii.EqualsIgnoreCase(name, "connection"u8) => "connection",
+-        13 when Ascii.EqualsIgnoreCase(name, "authorization"u8) => "authorization",
+-        14 when Ascii.EqualsIgnoreCase(name, "content-length"u8) => "content-length",
+-        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => "transfer-encoding",
+-        19 when Ascii.EqualsIgnoreCase(name, "proxy-authorization"u8) => "proxy-authorization",
+-        _ => null
++        Other, Te, Host, Expect, Upgrade, Connection, Authorization, ContentLength, TransferEncoding, ProxyAuthorization
++    }
++
++    static (ProtocolField, string?) Classify(ReadOnlySpan<byte> name) => name.Length switch
++    {
++        2 when Ascii.EqualsIgnoreCase(name, "te"u8) => (ProtocolField.Te, "te"),
++        4 when Ascii.EqualsIgnoreCase(name, "host"u8) => (ProtocolField.Host, "host"),
++        6 when Ascii.EqualsIgnoreCase(name, "expect"u8) => (ProtocolField.Expect, "expect"),
++        7 when Ascii.EqualsIgnoreCase(name, "upgrade"u8) => (ProtocolField.Upgrade, "upgrade"),
++        10 when Ascii.EqualsIgnoreCase(name, "connection"u8) => (ProtocolField.Connection, "connection"),
++        13 when Ascii.EqualsIgnoreCase(name, "authorization"u8) => (ProtocolField.Authorization, "authorization"),
++        14 when Ascii.EqualsIgnoreCase(name, "content-length"u8) => (ProtocolField.ContentLength, "content-length"),
++        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => (ProtocolField.TransferEncoding, "transfer-encoding"),
++        19 when Ascii.EqualsIgnoreCase(name, "proxy-authorization"u8) => (ProtocolField.ProxyAuthorization, "proxy-authorization"),
++        _ => (ProtocolField.Other, null)
+     };
+
+     static string FieldName(ReadOnlySpan<byte> name) => name.Length switch
+@@ -264,15 +269,15 @@ sealed partial class Wire
+         });
+     }
+
+-    static (string, string) Field(ReadOnlySpan<byte> s) => Field(null, out _, s);
++    static (string, string) Field(ReadOnlySpan<byte> s) => Field(null, out _, out _, s);
+
+-    static (string, string) Field(HeaderProjection? projection, out bool selected, ReadOnlySpan<byte> s)
++    static (string, string) Field(HeaderProjection? projection, out bool selected, out ProtocolField kind, ReadOnlySpan<byte> s)
+     {
+         selected = projection == null;
+         int k = s.IndexOf((byte)':');
+         if (k < 1) throw new InvalidDataException();
+         var name = s[..k];
+-        var key = ProtocolName(name);
++        (kind, string? key) = Classify(name);
+         if (projection == null) key ??= FieldName(name);
+         else
+         {
+@@ -771,49 +776,49 @@ sealed partial class Wire
+                     if (budget < 0) throw new Rejection(431);
+                     if (raw.IsEmpty) break;
+                     if (count >= Limits.Fields) throw new Rejection(431);
+-                    var (name, value) = Field(projection, out bool selected, raw.Span);
++                    var (name, value) = Field(projection, out bool selected, out var kind, raw.Span);
+                     if (capture)
+                     {
+                         if (selected) fields.Add(new(name, value));
+                     }
+                     else app.ObserveHeader(name, value);
+-                    switch (name)
++                    switch (kind)
+                     {
+-                        case "host":
++                        case ProtocolField.Host:
+                             if (host != null || !Host(value)) throw new InvalidDataException();
+                             host = value;
+                             break;
+                         // RFC 9110 §10.1.1. Ignore an expectation from HTTP/1.0.
+-                        case "expect":
++                        case ProtocolField.Expect:
+                             if (!legacy) expectations.Push(value);
+                             break;
+-                        case "te":
++                        case ProtocolField.Te:
+                             if (!legacy) preferences.Push(value, preferences: true);
+                             break;
+                         // RFC 9110 §7.8. Ignore Upgrade from HTTP/1.0.
+-                        case "upgrade": if (!legacy) negotiation.Upgrade(value, app.UpgradeProtocol); break;
+-                        case "connection": negotiation.Connection(value); break;
++                        case ProtocolField.Upgrade: if (!legacy) negotiation.Upgrade(value, app.UpgradeProtocol); break;
++                        case ProtocolField.Connection: negotiation.Connection(value); break;
+                         // RFC 9110 §8.6 lets a server accept equal lengths in a
+                         // list or on two lines. nginx refuses any repeat, and so do
+                         // we. Go accepts equal values on two lines and refuses a
+                         // list. One value has one reader (#104).
+-                        case "content-length":
++                        case ProtocolField.ContentLength:
+                             if (length >= 0) throw new InvalidDataException();
+                             length = Count(value);
+                             break;
+                         // Two sets of credentials let two readers pick different ones.
+-                        case "authorization":
++                        case ProtocolField.Authorization:
+                             if (authorization || !OneCredential(value)) throw new InvalidDataException();
+                             authorization = true;
+                             break;
+-                        case "proxy-authorization":
++                        case ProtocolField.ProxyAuthorization:
+                             if (proxyAuthorization || !OneCredential(value)) throw new InvalidDataException();
+                             proxyAuthorization = true;
+                             break;
+                         // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
+                         // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
+                         // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
+-                        case "transfer-encoding":
++                        case ProtocolField.TransferEncoding:
+                             // RFC 9112 §6.1. HTTP/1.0 has no transfer codings. Treat the
+                             // framing as faulty.
+                             if (legacy) throw new InvalidDataException();
