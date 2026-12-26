@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,8 +22,8 @@ internal abstract class ServerApplication
     public virtual ValueTask<Stream> OpenBodyStreamAsync(Wire wire, RequestHead head) => throw new NotSupportedException();
     public virtual Task HandoffAsync(Wire wire, Stream transport) => throw new NotSupportedException();
 
-    public abstract Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
-        BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime);
+    public abstract Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
+        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime);
 }
 
 internal sealed class BufferedApplication(RequestHandler handler, ServerOptions options) : ServerApplication
@@ -62,13 +61,13 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
 
     public override bool CaptureHeaders => true;
 
-    public override Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
-        BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
+    public override Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
+        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
     {
         Wire.OneAuthority(headers!, head);
         var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,
             body?.Retain() ?? ReadOnlyMemory<byte>.Empty,
-            Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)))
+            trailers)
         {
             UpgradeProtocol = head.UpgradeProtocol
         };
@@ -83,8 +82,8 @@ internal sealed class StreamingApplication(StreamingRequestHandler handler, Serv
     public override bool CaptureHeaders => true;
     public override BodyHandling Prepare(in RequestHead head) => BodyHandling.Pull;
 
-    public override Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
-        BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
+    public override Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
+        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
     {
         Wire.OneAuthority(headers!, head);
         var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!, default, [])
@@ -103,10 +102,10 @@ sealed partial class Wire
 
     // RFC 9112 §3.2.2. For an absolute-form target, ignore the received Host.
     // A handler that reads the field must not find a second authority (#134).
-    internal static void OneAuthority(List<HttpField> headers, in RequestHead head)
+    internal static void OneAuthority(HttpField[] headers, in RequestHead head)
     {
         if (head.Target[0] is '/' or '*') return;
-        for (int i = 0; i < headers.Count; i++)
+        for (int i = 0; i < headers.Length; i++)
             if (headers[i].Name == "host") headers[i] = new("host", head.Authority);
     }
 }

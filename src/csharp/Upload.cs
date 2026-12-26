@@ -1,3 +1,4 @@
+using Http11;
 using System;
 using System.IO;
 using System.Net.Sockets;
@@ -81,7 +82,7 @@ sealed partial class Wire
         throw new InvalidDataException("Too many interim responses");
     }
 
-    internal static byte[] TrailerBlock(Trailer[] fields,bool traceOnly) {
+    internal static byte[] TrailerBlock(HttpField[] fields,bool traceOnly) {
         var text=new StringBuilder();
         foreach (var t in fields) {
             if (!traceOnly || t.Name=="x-trace") text.Append(t.Name).Append(':').Append(t.Value).Append("\r\n");

@@ -4,6 +4,30 @@ using System.Threading;
 using System.Threading.Tasks;
 
 sealed partial class Wire {
+    string? rangeValue;
+    bool repeatedRange, multipartRange;
+
+    partial void BeginRangeReply()
+    {
+        rangeValue = null;
+        repeatedRange = multipartRange = false;
+    }
+
+    partial void ObserveRangeField(string name, string value)
+    {
+        if (name == "content-type")
+        {
+            int end = value.IndexOf(';');
+            var media = end < 0 ? value.AsSpan() : value.AsSpan(0, end);
+            multipartRange |= media.TrimEnd(" \t").Equals("multipart/byteranges", StringComparison.OrdinalIgnoreCase);
+        }
+        else if (name == "content-range")
+        {
+            repeatedRange = rangeValue != null;
+            rangeValue = value;
+        }
+    }
+
     static int Offset(string s) {
         if (s.Length==0) throw new InvalidDataException();
         int n=0;
