@@ -1,0 +1,30 @@
+namespace wire
+
+test "message fields outlive the line buffer and preserve occurrences" {
+    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    let line = std.bytes.Bytes.new()
+    line.push_str("X-Example:  one:two\t")
+    let digits = std.bytes.Bytes.new()
+    assert reply_field(line.view_of(), mut msg, mut digits)
+    line.clear()
+    line.push_str("X-Example:")
+    assert reply_field(line.view_of(), mut msg, mut digits)
+    assert field(b"X-Example: three", mut msg, true) == 0
+    assert msg.request.headers.len() == 2 && msg.request.trailers.len() == 1
+    assert std.bytes.eq(msg.request.headers[0].name.view_of(), b"x-example")
+    assert std.bytes.eq(msg.request.headers[0].value.view_of(), b"one:two")
+    assert msg.request.headers[1].value.len() == 0
+    assert std.bytes.eq(msg.request.trailers[0].value.view_of(), b"three")
+}
+
+test "message pipeline applies line limits locally and section limit cumulatively" {
+    let get = ClientRequest { method: "GET", target: "/" }
+    let batch = std.bytes.Bytes.new()
+    let wire = b"GET / HTTP/1.1\r\nHost: example.org\r\n\r\n"
+    for _i in 0..(MAX_SECTION_BYTES / wire.len) {
+        let start = batch.len()
+        assert client_head(mut batch, b"example.org", get, .None, MAX_BODY_BYTES)
+        assert std.bytes.eq(batch.view_range(start, batch.len()), wire)
+    }
+    assert !client_head(mut batch, b"example.org", get, .None, MAX_BODY_BYTES)
+}

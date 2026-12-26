@@ -321,7 +321,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     for i in 0..options.max_requests {
         if control is .Some(stop) && stop.is_stopping() { return }
         let req = Incoming {
-            capture: true,
+            capture: .Message,
             max_body: options.max_body_bytes,
             close: i + 1 == options.max_requests,
             trailers: std.bytes.Bytes.new(),
@@ -356,7 +356,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
         // the full bound for chunks and keep the charge through output.
         if status == 0 {
-            req.request.authority.push_bytes(req.host.view_of())
+            req.request.authority = std.mem.replace<std.bytes.Bytes>(mut req.host, std.bytes.Bytes.new())
             one_authority(mut req.request)
         }
         let pull = status == 0 && Handler.stream_request(app, req.request)

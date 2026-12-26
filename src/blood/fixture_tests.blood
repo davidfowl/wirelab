@@ -1,0 +1,23 @@
+namespace wire
+
+test "message fixture retains range, date and tag decisions across field lines" {
+    for step in 0..4 {
+        let policy = Fixture { now: std.time.Timestamp { ns: 0 } }
+        let req = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        assert start_line(policy, b"GET /health HTTP/1.1", mut req) == 0
+        if step != 3 { assert parse_field(mut policy, b"Range: bytes=1-2", mut req, false) == 0 }
+        if step == 1 { assert parse_field(mut policy, b"If-None-Match: \"ok,v1\"", mut req, false) == 0 }
+        if step == 2 {
+            assert parse_field(mut policy, b"If-Modified-Since: Tue, 29 Feb 2000 12:34:56 GMT", mut req, false) == 0
+        }
+        assert parse_field(mut policy, b"Host: test", mut req, false) == 0
+        assert evaluate_tags(mut req, policy) == 0
+        if step == 0 {
+            assert req.routing == 206 && policy.ranges.first == 1 && policy.ranges.stop == 3
+        } else if step == 3 {
+            assert req.routing == 0 && !policy.ranges.seen
+        } else {
+            assert req.routing == 304
+        }
+    }
+}

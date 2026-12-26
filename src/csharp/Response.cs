@@ -7,14 +7,16 @@ using Http11;
 sealed partial class Wire
 {
     List<HttpField>? responseFields;
-    string? rangeValue;
-    bool repeatedRange, multipartRange;
+    // Only the standalone range command observes these fields. The compiler
+    // removes both calls when building the public client library.
+    partial void BeginRangeReply();
+    partial void ObserveRangeField(string name, string value);
 
     async Task<(int status, Mode mode, int size, bool close)> Head(bool headOnly)
     {
         responseFields?.Clear();
         string start = await Line();
-        rangeValue = null; repeatedRange = false; multipartRange = false;
+        BeginRangeReply();
         int status = Status(start);
         // RFC 9110 §15.2.2. An ordinary request never offered an upgrade.
         // CVE-2026-43974 motivates checking this path too (evidence/SWITCHES.md).
@@ -37,15 +39,9 @@ sealed partial class Wire
             if (fields >= Limits.Fields) throw new InvalidDataException("Too many fields");
             var (name, value) = Field(line.Span);
             if (status >= 200) responseFields?.Add(new(name, value));
+            ObserveRangeField(name, value);
             switch (name)
             {
-                case "content-type":
-                    multipartRange |= value.Split(';', 2)[0].TrimEnd(' ', '\t').Equals("multipart/byteranges", StringComparison.OrdinalIgnoreCase);
-                    break;
-                case "content-range":
-                    repeatedRange = rangeValue != null;
-                    rangeValue = value;
-                    break;
                 // Strict, as our servers are (#186). RFC 9110 §5.6.1 and RFC 9112
                 // §6.3 allow a reader to skip an empty list element and to take
                 // equal lengths. One value then has more than one reading.

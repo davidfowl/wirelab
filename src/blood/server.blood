@@ -145,7 +145,12 @@ priv fn once_bit(line: [u8]) -> u64 {
     0
 }
 
-priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn fields(buffered: Buffered, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let policy = Buffered { protocol: buffered.protocol }
+    read_fields(mut policy, peer, mut rx, mut req, trailer, until, slot)?
+}
+
+priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.new()
     let budget: u64 = MAX_SECTION_BYTES
     let legacy = false
@@ -231,7 +236,7 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
             }
         }
         if count == MAX_FIELDS { return 431 }
-        let err = parse_field(policy, buf.view_of(), mut req, trailer)
+        let err = parse_field(mut policy, buf.view_of(), mut req, trailer)
         if err != 0 { return err }
     }
     431
@@ -288,7 +293,7 @@ priv fn body_earning(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming
                 if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
                 if !write(rx.view_range(0, take)) { return 400 }
                 if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-            } else if req.capture { stage(mut staged, rx.view_range(0, take)) } else if req.route == .Download {
+            } else if req.capture == .Message { stage(mut staged, rx.view_range(0, take)) } else if req.route == .Download {
                 std.sys.Stdio.write_out(rx.view_range(0, take))?
             } else if req.route == .Live {
                 scratch.clear()

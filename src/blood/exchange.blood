@@ -48,7 +48,7 @@ priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys
                 break
             }
             for i in 0..17 {
-                let msg = Incoming { collect_reply: fields, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: if live { .Download } else { .Echo } }
+                let msg = Incoming { capture: if fields { .Headers } else { .None }, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: if live { .Download } else { .Echo } }
                 let status = response_head(peer, mut rx, mut msg, method == "HEAD", until)?
                 if status == 0 { return 1 }
                 close = close || msg.close
@@ -66,10 +66,10 @@ priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys
                 if !live {
                     if fields {
                         tx.clear()
-                        for j in 0..msg.reply_headers.len() {
-                            tx.push_bytes(msg.reply_headers[j].name.view_of())
+                        for j in 0..msg.request.headers.len() {
+                            tx.push_bytes(msg.request.headers[j].name.view_of())
                             tx.push_byte(58)
-                            tx.push_bytes(msg.reply_headers[j].value.view_of())
+                            tx.push_bytes(msg.request.headers[j].value.view_of())
                             tx.push_str("\r\n")
                         }
                         tx.push_str("\r\n")
