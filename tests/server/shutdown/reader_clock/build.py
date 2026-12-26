@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from tests.server.admission.probe import ROOT, instrument
 
 
-def build(work: Path) -> Path:
+def build(work: Path, *, before_build=None) -> Path:
     work = work.resolve()
     library = work / "src/csharp"
     app = work / "tests/library/csharp"
@@ -54,6 +54,12 @@ def build(work: Path) -> Path:
         ('Console.WriteLine("failed");', 'body.Trace.Report("failed");'),
         ('Console.WriteLine($"stopped {result}', 'ReaderClock.Dump();\n        Console.WriteLine($"stopped {result}'),
     ])
+    if before_build is not None:
+        before_build(library, app)
+    return compile_adapter(app)
+
+
+def compile_adapter(app):
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
                    cwd=app, check=True, timeout=300, stdout=sys.stderr)
     return app / "bin/Release/net11.0/Checks.dll"

@@ -32,7 +32,7 @@ class Peer:
         send.append(monotonic_ns())
 
 
-def trial(dll, path, hold, server_cpu):
+def trial(dll, path, hold, server_cpu, *, arguments=()):
     row = dict(hold=hold, peers=[], reports=[])
     barrier, control = shutdown.reader_barrier, shutdown.control_line
     original, finish = shutdown.staggered_result, shutdown.finish
@@ -87,11 +87,16 @@ def trial(dll, path, hold, server_cpu):
           patch.object(shutdown, "finish", check_socket),
           patch.object(shutdown, "staggered_result", staggered)):
         try:
-            command = ["taskset", "-c", str(server_cpu), "dotnet", str(dll)]
+            command = ["taskset", "-c", str(server_cpu), "dotnet", str(dll), *arguments]
             row["verdict"] = shutdown.schedule(command, "olderFixed", True)
         except (ValueError, OSError) as error:
             row["verdict"] = dict(error=str(error))
-    row["host"] = json.loads(path.read_text()) if path.exists() else None
+    # Teardown can kill a slow child during its diagnostic write. Keep
+    # the original verdict even when a partial snapshot cannot be decoded.
+    try:
+        row["host"] = json.loads(path.read_text()) if path.exists() else None
+    except (ValueError, OSError):
+        row.update(host=None, trace_error="unreadable snapshot")
     return row
 
 
