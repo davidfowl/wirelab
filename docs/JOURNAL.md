@@ -4323,3 +4323,23 @@ verified both growth decisions from the saved readings. It also showed
 why a longer wait alone cannot settle the question. The same history
 can precede a constant level or repeated jumps within a fixed ceiling.
 We need a reason in the implementation for memory to stop growing.
+
+## 403 · Can all eight final readings improve and the change still lose?
+
+[Yes](../bench/soak/rattle/worker_recovery/targeted/). We asked each
+native Rattle worker to release unused allocator pages when a connection
+that delivered a full buffered request retired. Lean checked the
+one-call rule. A separate native build confirmed the counts for nine
+examples. Neither establishes how many pages the process returns.
+
+In eight matched pairs, the experimental server always held less
+resident memory at the last quiet reading. But replacing the upload
+sockets between waves pushed all four experimental peaks over budget.
+One process looked stable for six periods before its quiet reading
+rose from 4.1 to 55.5 MiB. A rule about the end of a connection needs
+a workload that varies how often connections end.
+
+We left the library unchanged. Keep both growth windows, the peak and
+the [interrupted ordinary run](../bench/soak/rattle/worker_recovery/targeted/interrupted/).
+Its client saw EOF while waiting for a GET response. The completed
+repeat cannot tell us why.

@@ -1,0 +1,455 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1000" width="960" height="1000"
+ role="img" aria-labelledby="title description" font-family="sans-serif">
+<title id="title">Native Rattle quiet resident memory after each upload period</title>
+<desc id="description">Eight pairs of fresh processes. The right column reverses the order of workloads and builds. Lines show quiet RSS. Peak labels include all busy and quiet samples.</desc>
+<rect width="960" height="1000" fill="white"/>
+<text x="26" y="34" text-anchor="start" font-size="22" font-weight="600" fill="#142e46">Native Rattle · Quiet RSS after each period (MiB)</text>
+<text x="26" y="60" text-anchor="start" font-size="14" font-weight="400" fill="#485e73">Each period adds 24 uploads of 4 MiB and 84 checked GETs. Peaks include busy and quiet readings.</text>
+<circle cx="708" cy="28" r="4" fill="#07688b"/>
+<text x="720" y="34" text-anchor="start" font-size="16" font-weight="600" fill="#07688b">Ordinary</text>
+<rect x="831" y="25.00" width="6" height="6" fill="#a94716"/>
+<text x="846" y="34" text-anchor="start" font-size="16" font-weight="600" fill="#a94716">Targeted</text>
+<text x="62" y="96" text-anchor="start" font-size="18" font-weight="600" fill="#142e46">Forward · ordinary first</text>
+<text x="62" y="130" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Fixed · reuse sockets</text>
+<text x="317" y="130" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Peak</text>
+<text x="50" y="289" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M62 284h374" stroke="#d6e0e8"/>
+<text x="50" y="257" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">24</text>
+<path d="M62 252h374" stroke="#d6e0e8"/>
+<text x="50" y="225" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M62 220h374" stroke="#d6e0e8"/>
+<text x="50" y="193" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">72</text>
+<path d="M62 188h374" stroke="#d6e0e8"/>
+<text x="50" y="161" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">96</text>
+<path d="M62 156h374" stroke="#d6e0e8"/>
+<path d="M249 156v128" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="62" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="96" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="130" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="164" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="198" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="232" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="266" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="300" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="334" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="368" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="402" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="436" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<circle cx="329" cy="125" r="4" fill="#07688b"/>
+<text x="378" y="130" text-anchor="end" font-size="14" font-weight="600" fill="#07688b">61.5</text>
+<polyline points="62,245.08 96,235.99 130,229.32 164,226.31 198,219.98 232,217.64 266,214.63 300,210.3 334,208.96 368,208.29 402,202.96 436,201.96" fill="none" stroke="#07688b" stroke-width="2.5"/>
+<circle cx="62" cy="245.08" r="4" fill="#07688b"/>
+<circle cx="96" cy="235.99" r="4" fill="#07688b"/>
+<circle cx="130" cy="229.32" r="4" fill="#07688b"/>
+<circle cx="164" cy="226.31" r="4" fill="#07688b"/>
+<circle cx="198" cy="219.98" r="4" fill="#07688b"/>
+<circle cx="232" cy="217.64" r="4" fill="#07688b"/>
+<circle cx="266" cy="214.63" r="4" fill="#07688b"/>
+<circle cx="300" cy="210.3" r="4" fill="#07688b"/>
+<circle cx="334" cy="208.96" r="4" fill="#07688b"/>
+<circle cx="368" cy="208.29" r="4" fill="#07688b"/>
+<circle cx="402" cy="202.96" r="4" fill="#07688b"/>
+<circle cx="436" cy="201.96" r="4" fill="#07688b"/>
+<rect x="388" y="122.00" width="6" height="6" fill="#a94716"/>
+<text x="440" y="130" text-anchor="end" font-size="14" font-weight="600" fill="#a94716">38.0</text>
+<polyline points="62,279.57 96,277.88 130,277.55 164,277.3 198,277.0 232,277.0 266,276.41 300,276.34 334,276.34 368,276.09 402,276.09 436,276.09" fill="none" stroke="#a94716" stroke-width="2.5"/>
+<rect x="59" y="276.57" width="6" height="6" fill="#a94716"/>
+<rect x="93" y="274.88" width="6" height="6" fill="#a94716"/>
+<rect x="127" y="274.55" width="6" height="6" fill="#a94716"/>
+<rect x="161" y="274.30" width="6" height="6" fill="#a94716"/>
+<rect x="195" y="274.00" width="6" height="6" fill="#a94716"/>
+<rect x="229" y="274.00" width="6" height="6" fill="#a94716"/>
+<rect x="263" y="273.41" width="6" height="6" fill="#a94716"/>
+<rect x="297" y="273.34" width="6" height="6" fill="#a94716"/>
+<rect x="331" y="273.34" width="6" height="6" fill="#a94716"/>
+<rect x="365" y="273.09" width="6" height="6" fill="#a94716"/>
+<rect x="399" y="273.09" width="6" height="6" fill="#a94716"/>
+<rect x="433" y="273.09" width="6" height="6" fill="#a94716"/>
+<text x="62" y="344" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Fixed · rotate uploads</text>
+<text x="317" y="344" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Peak</text>
+<text x="50" y="503" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M62 498h374" stroke="#d6e0e8"/>
+<text x="50" y="471" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">24</text>
+<path d="M62 466h374" stroke="#d6e0e8"/>
+<text x="50" y="439" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M62 434h374" stroke="#d6e0e8"/>
+<text x="50" y="407" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">72</text>
+<path d="M62 402h374" stroke="#d6e0e8"/>
+<text x="50" y="375" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">96</text>
+<path d="M62 370h374" stroke="#d6e0e8"/>
+<path d="M249 370v128" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="62" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="96" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="130" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="164" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="198" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="232" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="266" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="300" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="334" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="368" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="402" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="436" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<circle cx="329" cy="339" r="4" fill="#07688b"/>
+<text x="378" y="344" text-anchor="end" font-size="14" font-weight="600" fill="#07688b">61.3</text>
+<polyline points="62,448.2 96,435.32 130,430.31 164,427.64 198,426.64 232,422.96 266,422.62 300,417.96 334,417.29 368,416.62 402,416.62 436,416.29" fill="none" stroke="#07688b" stroke-width="2.5"/>
+<circle cx="62" cy="448.2" r="4" fill="#07688b"/>
+<circle cx="96" cy="435.32" r="4" fill="#07688b"/>
+<circle cx="130" cy="430.31" r="4" fill="#07688b"/>
+<circle cx="164" cy="427.64" r="4" fill="#07688b"/>
+<circle cx="198" cy="426.64" r="4" fill="#07688b"/>
+<circle cx="232" cy="422.96" r="4" fill="#07688b"/>
+<circle cx="266" cy="422.62" r="4" fill="#07688b"/>
+<circle cx="300" cy="417.96" r="4" fill="#07688b"/>
+<circle cx="334" cy="417.29" r="4" fill="#07688b"/>
+<circle cx="368" cy="416.62" r="4" fill="#07688b"/>
+<circle cx="402" cy="416.62" r="4" fill="#07688b"/>
+<circle cx="436" cy="416.29" r="4" fill="#07688b"/>
+<rect x="388" y="336.00" width="6" height="6" fill="#a94716"/>
+<text x="440" y="344" text-anchor="end" font-size="14" font-weight="600" fill="#a94716">106.6</text>
+<polyline points="62,493.41 96,492.16 130,492.2 164,492.15 198,492.4 232,492.5 266,479.02 300,479.38 334,453.18 368,450.57 402,432.07 436,424.02" fill="none" stroke="#a94716" stroke-width="2.5"/>
+<rect x="59" y="490.41" width="6" height="6" fill="#a94716"/>
+<rect x="93" y="489.16" width="6" height="6" fill="#a94716"/>
+<rect x="127" y="489.20" width="6" height="6" fill="#a94716"/>
+<rect x="161" y="489.15" width="6" height="6" fill="#a94716"/>
+<rect x="195" y="489.40" width="6" height="6" fill="#a94716"/>
+<rect x="229" y="489.50" width="6" height="6" fill="#a94716"/>
+<rect x="263" y="476.02" width="6" height="6" fill="#a94716"/>
+<rect x="297" y="476.38" width="6" height="6" fill="#a94716"/>
+<rect x="331" y="450.18" width="6" height="6" fill="#a94716"/>
+<rect x="365" y="447.57" width="6" height="6" fill="#a94716"/>
+<rect x="399" y="429.07" width="6" height="6" fill="#a94716"/>
+<rect x="433" y="421.02" width="6" height="6" fill="#a94716"/>
+<text x="62" y="558" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Chunked · reuse sockets</text>
+<text x="317" y="558" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Peak</text>
+<text x="50" y="717" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M62 712h374" stroke="#d6e0e8"/>
+<text x="50" y="685" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">24</text>
+<path d="M62 680h374" stroke="#d6e0e8"/>
+<text x="50" y="653" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M62 648h374" stroke="#d6e0e8"/>
+<text x="50" y="621" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">72</text>
+<path d="M62 616h374" stroke="#d6e0e8"/>
+<text x="50" y="589" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">96</text>
+<path d="M62 584h374" stroke="#d6e0e8"/>
+<path d="M249 584v128" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="62" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="96" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="130" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="164" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="198" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="232" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="266" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="300" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="334" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="368" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="402" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="436" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<circle cx="329" cy="553" r="4" fill="#07688b"/>
+<text x="378" y="558" text-anchor="end" font-size="14" font-weight="600" fill="#07688b">63.0</text>
+<polyline points="62,668.32 96,659.98 130,657.05 164,651.89 198,650.62 232,642.39 266,640.11 300,636.84 334,635.55 368,634.28 402,630.28 436,627.96" fill="none" stroke="#07688b" stroke-width="2.5"/>
+<circle cx="62" cy="668.32" r="4" fill="#07688b"/>
+<circle cx="96" cy="659.98" r="4" fill="#07688b"/>
+<circle cx="130" cy="657.05" r="4" fill="#07688b"/>
+<circle cx="164" cy="651.89" r="4" fill="#07688b"/>
+<circle cx="198" cy="650.62" r="4" fill="#07688b"/>
+<circle cx="232" cy="642.39" r="4" fill="#07688b"/>
+<circle cx="266" cy="640.11" r="4" fill="#07688b"/>
+<circle cx="300" cy="636.84" r="4" fill="#07688b"/>
+<circle cx="334" cy="635.55" r="4" fill="#07688b"/>
+<circle cx="368" cy="634.28" r="4" fill="#07688b"/>
+<circle cx="402" cy="630.28" r="4" fill="#07688b"/>
+<circle cx="436" cy="627.96" r="4" fill="#07688b"/>
+<rect x="388" y="550.00" width="6" height="6" fill="#a94716"/>
+<text x="440" y="558" text-anchor="end" font-size="14" font-weight="600" fill="#a94716">37.3</text>
+<polyline points="62,707.66 96,705.95 130,705.68 164,705.06 198,705.07 232,704.84 266,705.11 300,705.11 334,704.83 368,704.82 402,705.11 436,705.11" fill="none" stroke="#a94716" stroke-width="2.5"/>
+<rect x="59" y="704.66" width="6" height="6" fill="#a94716"/>
+<rect x="93" y="702.95" width="6" height="6" fill="#a94716"/>
+<rect x="127" y="702.68" width="6" height="6" fill="#a94716"/>
+<rect x="161" y="702.06" width="6" height="6" fill="#a94716"/>
+<rect x="195" y="702.07" width="6" height="6" fill="#a94716"/>
+<rect x="229" y="701.84" width="6" height="6" fill="#a94716"/>
+<rect x="263" y="702.11" width="6" height="6" fill="#a94716"/>
+<rect x="297" y="702.11" width="6" height="6" fill="#a94716"/>
+<rect x="331" y="701.83" width="6" height="6" fill="#a94716"/>
+<rect x="365" y="701.82" width="6" height="6" fill="#a94716"/>
+<rect x="399" y="702.11" width="6" height="6" fill="#a94716"/>
+<rect x="433" y="702.11" width="6" height="6" fill="#a94716"/>
+<text x="62" y="772" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Chunked · rotate uploads</text>
+<text x="317" y="772" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Peak</text>
+<text x="50" y="931" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M62 926h374" stroke="#d6e0e8"/>
+<text x="50" y="899" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">24</text>
+<path d="M62 894h374" stroke="#d6e0e8"/>
+<text x="50" y="867" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M62 862h374" stroke="#d6e0e8"/>
+<text x="50" y="835" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">72</text>
+<path d="M62 830h374" stroke="#d6e0e8"/>
+<text x="50" y="803" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">96</text>
+<path d="M62 798h374" stroke="#d6e0e8"/>
+<path d="M249 798v128" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="62" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="96" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="130" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="164" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="198" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="232" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="266" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="300" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="334" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="368" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="402" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="436" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<circle cx="329" cy="767" r="4" fill="#07688b"/>
+<text x="378" y="772" text-anchor="end" font-size="14" font-weight="600" fill="#07688b">64.5</text>
+<polyline points="62,872.92 96,862.17 130,859.26 164,855.45 198,849.82 232,844.15 266,844.11 300,843.43 334,843.39 368,840.69 402,840.65 436,839.95" fill="none" stroke="#07688b" stroke-width="2.5"/>
+<circle cx="62" cy="872.92" r="4" fill="#07688b"/>
+<circle cx="96" cy="862.17" r="4" fill="#07688b"/>
+<circle cx="130" cy="859.26" r="4" fill="#07688b"/>
+<circle cx="164" cy="855.45" r="4" fill="#07688b"/>
+<circle cx="198" cy="849.82" r="4" fill="#07688b"/>
+<circle cx="232" cy="844.15" r="4" fill="#07688b"/>
+<circle cx="266" cy="844.11" r="4" fill="#07688b"/>
+<circle cx="300" cy="843.43" r="4" fill="#07688b"/>
+<circle cx="334" cy="843.39" r="4" fill="#07688b"/>
+<circle cx="368" cy="840.69" r="4" fill="#07688b"/>
+<circle cx="402" cy="840.65" r="4" fill="#07688b"/>
+<circle cx="436" cy="839.95" r="4" fill="#07688b"/>
+<rect x="388" y="764.00" width="6" height="6" fill="#a94716"/>
+<text x="440" y="772" text-anchor="end" font-size="14" font-weight="600" fill="#a94716">101.9</text>
+<polyline points="62,921.47 96,920.44 130,920.21 164,915.26 198,917.93 232,917.93 266,907.36 300,902.19 334,880.78 368,883.55 402,862.74 436,844.56" fill="none" stroke="#a94716" stroke-width="2.5"/>
+<rect x="59" y="918.47" width="6" height="6" fill="#a94716"/>
+<rect x="93" y="917.44" width="6" height="6" fill="#a94716"/>
+<rect x="127" y="917.21" width="6" height="6" fill="#a94716"/>
+<rect x="161" y="912.26" width="6" height="6" fill="#a94716"/>
+<rect x="195" y="914.93" width="6" height="6" fill="#a94716"/>
+<rect x="229" y="914.93" width="6" height="6" fill="#a94716"/>
+<rect x="263" y="904.36" width="6" height="6" fill="#a94716"/>
+<rect x="297" y="899.19" width="6" height="6" fill="#a94716"/>
+<rect x="331" y="877.78" width="6" height="6" fill="#a94716"/>
+<rect x="365" y="880.55" width="6" height="6" fill="#a94716"/>
+<rect x="399" y="859.74" width="6" height="6" fill="#a94716"/>
+<rect x="433" y="841.56" width="6" height="6" fill="#a94716"/>
+<text x="534" y="96" text-anchor="start" font-size="18" font-weight="600" fill="#142e46">Reverse · targeted first</text>
+<text x="534" y="130" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Fixed · reuse sockets</text>
+<text x="789" y="130" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Peak</text>
+<text x="522" y="289" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M534 284h374" stroke="#d6e0e8"/>
+<text x="522" y="257" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">24</text>
+<path d="M534 252h374" stroke="#d6e0e8"/>
+<text x="522" y="225" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M534 220h374" stroke="#d6e0e8"/>
+<text x="522" y="193" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">72</text>
+<path d="M534 188h374" stroke="#d6e0e8"/>
+<text x="522" y="161" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">96</text>
+<path d="M534 156h374" stroke="#d6e0e8"/>
+<path d="M721 156v128" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="534" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="568" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="602" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="636" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="670" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="704" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="738" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="772" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="806" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="840" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="874" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="908" y="306" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<circle cx="801" cy="125" r="4" fill="#07688b"/>
+<text x="850" y="130" text-anchor="end" font-size="14" font-weight="600" fill="#07688b">60.0</text>
+<polyline points="534,237.82 568,231.31 602,230.31 636,224.64 670,218.97 704,217.31 738,213.65 772,210.96 806,205.95 840,205.29 874,204.95 908,203.95" fill="none" stroke="#07688b" stroke-width="2.5"/>
+<circle cx="534" cy="237.82" r="4" fill="#07688b"/>
+<circle cx="568" cy="231.31" r="4" fill="#07688b"/>
+<circle cx="602" cy="230.31" r="4" fill="#07688b"/>
+<circle cx="636" cy="224.64" r="4" fill="#07688b"/>
+<circle cx="670" cy="218.97" r="4" fill="#07688b"/>
+<circle cx="704" cy="217.31" r="4" fill="#07688b"/>
+<circle cx="738" cy="213.65" r="4" fill="#07688b"/>
+<circle cx="772" cy="210.96" r="4" fill="#07688b"/>
+<circle cx="806" cy="205.95" r="4" fill="#07688b"/>
+<circle cx="840" cy="205.29" r="4" fill="#07688b"/>
+<circle cx="874" cy="204.95" r="4" fill="#07688b"/>
+<circle cx="908" cy="203.95" r="4" fill="#07688b"/>
+<rect x="860" y="122.00" width="6" height="6" fill="#a94716"/>
+<text x="912" y="130" text-anchor="end" font-size="14" font-weight="600" fill="#a94716">38.8</text>
+<polyline points="534,279.65 568,277.88 602,277.58 636,277.31 670,277.01 704,277.01 738,276.97 772,276.7 806,276.4 840,276.4 874,276.37 908,276.1" fill="none" stroke="#a94716" stroke-width="2.5"/>
+<rect x="531" y="276.65" width="6" height="6" fill="#a94716"/>
+<rect x="565" y="274.88" width="6" height="6" fill="#a94716"/>
+<rect x="599" y="274.58" width="6" height="6" fill="#a94716"/>
+<rect x="633" y="274.31" width="6" height="6" fill="#a94716"/>
+<rect x="667" y="274.01" width="6" height="6" fill="#a94716"/>
+<rect x="701" y="274.01" width="6" height="6" fill="#a94716"/>
+<rect x="735" y="273.97" width="6" height="6" fill="#a94716"/>
+<rect x="769" y="273.70" width="6" height="6" fill="#a94716"/>
+<rect x="803" y="273.40" width="6" height="6" fill="#a94716"/>
+<rect x="837" y="273.40" width="6" height="6" fill="#a94716"/>
+<rect x="871" y="273.37" width="6" height="6" fill="#a94716"/>
+<rect x="905" y="273.10" width="6" height="6" fill="#a94716"/>
+<text x="534" y="344" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Fixed · rotate uploads</text>
+<text x="789" y="344" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Peak</text>
+<text x="522" y="503" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M534 498h374" stroke="#d6e0e8"/>
+<text x="522" y="471" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">24</text>
+<path d="M534 466h374" stroke="#d6e0e8"/>
+<text x="522" y="439" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M534 434h374" stroke="#d6e0e8"/>
+<text x="522" y="407" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">72</text>
+<path d="M534 402h374" stroke="#d6e0e8"/>
+<text x="522" y="375" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">96</text>
+<path d="M534 370h374" stroke="#d6e0e8"/>
+<path d="M721 370v128" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="534" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="568" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="602" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="636" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="670" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="704" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="738" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="772" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="806" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="840" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="874" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="908" y="520" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<circle cx="801" cy="339" r="4" fill="#07688b"/>
+<text x="850" y="344" text-anchor="end" font-size="14" font-weight="600" fill="#07688b">62.3</text>
+<polyline points="534,444.8 568,436.99 602,432.33 636,423.32 670,420.67 704,417.32 738,417.3 772,416.96 806,416.95 840,415.62 874,414.95 908,414.95" fill="none" stroke="#07688b" stroke-width="2.5"/>
+<circle cx="534" cy="444.8" r="4" fill="#07688b"/>
+<circle cx="568" cy="436.99" r="4" fill="#07688b"/>
+<circle cx="602" cy="432.33" r="4" fill="#07688b"/>
+<circle cx="636" cy="423.32" r="4" fill="#07688b"/>
+<circle cx="670" cy="420.67" r="4" fill="#07688b"/>
+<circle cx="704" cy="417.32" r="4" fill="#07688b"/>
+<circle cx="738" cy="417.3" r="4" fill="#07688b"/>
+<circle cx="772" cy="416.96" r="4" fill="#07688b"/>
+<circle cx="806" cy="416.95" r="4" fill="#07688b"/>
+<circle cx="840" cy="415.62" r="4" fill="#07688b"/>
+<circle cx="874" cy="414.95" r="4" fill="#07688b"/>
+<circle cx="908" cy="414.95" r="4" fill="#07688b"/>
+<rect x="860" y="336.00" width="6" height="6" fill="#a94716"/>
+<text x="912" y="344" text-anchor="end" font-size="14" font-weight="600" fill="#a94716">96.4</text>
+<polyline points="534,493.41 568,492.45 602,492.56 636,492.51 670,492.51 704,492.4 738,484.18 772,470.93 806,468.37 840,442.42 874,437.19 908,424.42" fill="none" stroke="#a94716" stroke-width="2.5"/>
+<rect x="531" y="490.41" width="6" height="6" fill="#a94716"/>
+<rect x="565" y="489.45" width="6" height="6" fill="#a94716"/>
+<rect x="599" y="489.56" width="6" height="6" fill="#a94716"/>
+<rect x="633" y="489.51" width="6" height="6" fill="#a94716"/>
+<rect x="667" y="489.51" width="6" height="6" fill="#a94716"/>
+<rect x="701" y="489.40" width="6" height="6" fill="#a94716"/>
+<rect x="735" y="481.18" width="6" height="6" fill="#a94716"/>
+<rect x="769" y="467.93" width="6" height="6" fill="#a94716"/>
+<rect x="803" y="465.37" width="6" height="6" fill="#a94716"/>
+<rect x="837" y="439.42" width="6" height="6" fill="#a94716"/>
+<rect x="871" y="434.19" width="6" height="6" fill="#a94716"/>
+<rect x="905" y="421.42" width="6" height="6" fill="#a94716"/>
+<text x="534" y="558" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Chunked · reuse sockets</text>
+<text x="789" y="558" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Peak</text>
+<text x="522" y="717" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M534 712h374" stroke="#d6e0e8"/>
+<text x="522" y="685" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">24</text>
+<path d="M534 680h374" stroke="#d6e0e8"/>
+<text x="522" y="653" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M534 648h374" stroke="#d6e0e8"/>
+<text x="522" y="621" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">72</text>
+<path d="M534 616h374" stroke="#d6e0e8"/>
+<text x="522" y="589" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">96</text>
+<path d="M534 584h374" stroke="#d6e0e8"/>
+<path d="M721 584v128" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="534" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="568" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="602" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="636" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="670" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="704" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="738" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="772" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="806" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="840" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="874" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="908" y="734" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<circle cx="801" cy="553" r="4" fill="#07688b"/>
+<text x="850" y="558" text-anchor="end" font-size="14" font-weight="600" fill="#07688b">57.4</text>
+<polyline points="534,676.31 568,665.92 602,649.02 636,644.46 670,642.23 704,640.34 738,638.44 772,636.88 806,636.54 840,635.89 874,635.87 908,635.51" fill="none" stroke="#07688b" stroke-width="2.5"/>
+<circle cx="534" cy="676.31" r="4" fill="#07688b"/>
+<circle cx="568" cy="665.92" r="4" fill="#07688b"/>
+<circle cx="602" cy="649.02" r="4" fill="#07688b"/>
+<circle cx="636" cy="644.46" r="4" fill="#07688b"/>
+<circle cx="670" cy="642.23" r="4" fill="#07688b"/>
+<circle cx="704" cy="640.34" r="4" fill="#07688b"/>
+<circle cx="738" cy="638.44" r="4" fill="#07688b"/>
+<circle cx="772" cy="636.88" r="4" fill="#07688b"/>
+<circle cx="806" cy="636.54" r="4" fill="#07688b"/>
+<circle cx="840" cy="635.89" r="4" fill="#07688b"/>
+<circle cx="874" cy="635.87" r="4" fill="#07688b"/>
+<circle cx="908" cy="635.51" r="4" fill="#07688b"/>
+<rect x="860" y="550.00" width="6" height="6" fill="#a94716"/>
+<text x="912" y="558" text-anchor="end" font-size="14" font-weight="600" fill="#a94716">35.2</text>
+<polyline points="534,707.37 568,705.65 602,705.36 636,705.08 670,705.66 704,705.36 738,705.35 772,705.35 806,705.66 840,705.38 874,705.05 908,704.79" fill="none" stroke="#a94716" stroke-width="2.5"/>
+<rect x="531" y="704.37" width="6" height="6" fill="#a94716"/>
+<rect x="565" y="702.65" width="6" height="6" fill="#a94716"/>
+<rect x="599" y="702.36" width="6" height="6" fill="#a94716"/>
+<rect x="633" y="702.08" width="6" height="6" fill="#a94716"/>
+<rect x="667" y="702.66" width="6" height="6" fill="#a94716"/>
+<rect x="701" y="702.36" width="6" height="6" fill="#a94716"/>
+<rect x="735" y="702.35" width="6" height="6" fill="#a94716"/>
+<rect x="769" y="702.35" width="6" height="6" fill="#a94716"/>
+<rect x="803" y="702.66" width="6" height="6" fill="#a94716"/>
+<rect x="837" y="702.38" width="6" height="6" fill="#a94716"/>
+<rect x="871" y="702.05" width="6" height="6" fill="#a94716"/>
+<rect x="905" y="701.79" width="6" height="6" fill="#a94716"/>
+<text x="534" y="772" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Chunked · rotate uploads</text>
+<text x="789" y="772" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Peak</text>
+<text x="522" y="931" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M534 926h374" stroke="#d6e0e8"/>
+<text x="522" y="899" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">24</text>
+<path d="M534 894h374" stroke="#d6e0e8"/>
+<text x="522" y="867" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M534 862h374" stroke="#d6e0e8"/>
+<text x="522" y="835" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">72</text>
+<path d="M534 830h374" stroke="#d6e0e8"/>
+<text x="522" y="803" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">96</text>
+<path d="M534 798h374" stroke="#d6e0e8"/>
+<path d="M721 798v128" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="534" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="568" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="602" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="636" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="670" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="704" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="738" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="772" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="806" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="840" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="874" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="908" y="948" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<circle cx="801" cy="767" r="4" fill="#07688b"/>
+<text x="850" y="772" text-anchor="end" font-size="14" font-weight="600" fill="#07688b">70.0</text>
+<polyline points="534,885.29 568,870.81 602,863.67 636,859.82 670,848.85 704,848.77 738,846.77 772,843.4 806,832.73 840,832.71 874,832.68 908,832.67" fill="none" stroke="#07688b" stroke-width="2.5"/>
+<circle cx="534" cy="885.29" r="4" fill="#07688b"/>
+<circle cx="568" cy="870.81" r="4" fill="#07688b"/>
+<circle cx="602" cy="863.67" r="4" fill="#07688b"/>
+<circle cx="636" cy="859.82" r="4" fill="#07688b"/>
+<circle cx="670" cy="848.85" r="4" fill="#07688b"/>
+<circle cx="704" cy="848.77" r="4" fill="#07688b"/>
+<circle cx="738" cy="846.77" r="4" fill="#07688b"/>
+<circle cx="772" cy="843.4" r="4" fill="#07688b"/>
+<circle cx="806" cy="832.73" r="4" fill="#07688b"/>
+<circle cx="840" cy="832.71" r="4" fill="#07688b"/>
+<circle cx="874" cy="832.68" r="4" fill="#07688b"/>
+<circle cx="908" cy="832.67" r="4" fill="#07688b"/>
+<rect x="860" y="764.00" width="6" height="6" fill="#a94716"/>
+<text x="912" y="772" text-anchor="end" font-size="14" font-weight="600" fill="#a94716">106.6</text>
+<polyline points="534,921.35 568,920.55 602,920.34 636,920.49 670,915.04 704,917.6 738,915.22 772,904.82 806,881.21 840,870.41 874,847.28 908,852.21" fill="none" stroke="#a94716" stroke-width="2.5"/>
+<rect x="531" y="918.35" width="6" height="6" fill="#a94716"/>
+<rect x="565" y="917.55" width="6" height="6" fill="#a94716"/>
+<rect x="599" y="917.34" width="6" height="6" fill="#a94716"/>
+<rect x="633" y="917.49" width="6" height="6" fill="#a94716"/>
+<rect x="667" y="912.04" width="6" height="6" fill="#a94716"/>
+<rect x="701" y="914.60" width="6" height="6" fill="#a94716"/>
+<rect x="735" y="912.22" width="6" height="6" fill="#a94716"/>
+<rect x="769" y="901.82" width="6" height="6" fill="#a94716"/>
+<rect x="803" y="878.21" width="6" height="6" fill="#a94716"/>
+<rect x="837" y="867.41" width="6" height="6" fill="#a94716"/>
+<rect x="871" y="844.28" width="6" height="6" fill="#a94716"/>
+<rect x="905" y="849.21" width="6" height="6" fill="#a94716"/>
+<text x="480" y="982" text-anchor="middle" font-size="15" font-weight="400" fill="#485e73">Period within a process   ·   Dashed line separates the six-period windows</text>
+</svg>

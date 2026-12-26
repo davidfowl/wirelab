@@ -46,16 +46,16 @@ def recorder(stream):
     return record
 
 
-def series(work, start, digest, samples, waves):
+def series(work, start, digest, samples, waves, build="baseline"):
     observer = Snapshot()
     rows = []
 
     def record(row):
-        saved = dict(work=work, start=start, build="baseline", **row, **observer.quiet())
+        saved = dict(work=work, start=start, build=build, **row, **observer.quiet())
         samples(saved)
         rows.append(saved)
 
-    plan, settle = prepare(work, start, "baseline", PLAN[work], waves)
+    plan, settle = prepare(work, start, build, PLAN[work], waves)
     cpu, misses, over = trial(work, record, plan, observer, settle=settle, check_counts=check_counts)
     quiet = [row["quiet_kib"] for row in rows]
     # Preserve the original cold trial even when a later peak lifts the
@@ -63,35 +63,46 @@ def series(work, start, digest, samples, waves):
     cold = max(quiet[1:3]) > quiet[0] * run.GROWTH
     last = max((i + 1 for i in range(1, PERIODS) if quiet[i] > quiet[i - 1]), default=0)
     quiet_over = any(row["quiet_rollup_kib"] > row["ceiling_kib"] for row in rows)
-    print(work, start, "misses", misses, "over peak", over, "cold growth", cold,
+    print(work, start, build, "misses", misses, "over peak", over, "cold growth", cold,
           "quiet over", quiet_over, "last rise", last, flush=True)
-    return dict(work=work, start=start, build="baseline", sha256=digest, process_cpu_us=cpu,
+    return dict(work=work, start=start, build=build, sha256=digest, process_cpu_us=cpu,
                 misses=len(misses), over_peak=int(over), cold_miss=int(cold),
                 last_rise=last, quiet_over=int(quiet_over))
 
 
-def main(binary, output):
+def measure(builds, schedule, output):
+    schedule = tuple(schedule)
+    require(schedule and set(builds) == {build for _, build in schedule}, "unexpected builds")
     payloads()
     original = run.SERVERS["Rattle"]
     failed = False
     try:
-        run.SERVERS["Rattle"] = [str(binary.absolute())]
-        digest = run.require_native()
-        routes.main()
+        hashes = {}
+        for build, binary in builds.items():
+            run.SERVERS["Rattle"] = [str(binary.absolute())]
+            hashes[build] = run.require_native()
+            routes.main()
+        require(len(set(hashes.values())) == len(builds), "identical binaries")
         output.mkdir()
         with ((output / "attempts.csv").open("x") as attempts,
               (output / "samples.csv").open("x") as samples,
               (output / "waves.csv").open("x") as waves):
             log, sample, wave = map(recorder, (attempts, samples, waves))
-            for start, work in enumerate(SCHEDULE):
+            for start, (work, build) in enumerate(schedule):
+                run.SERVERS["Rattle"] = [str(builds[build].absolute())]
+                digest = hashes[build]
                 require(run.require_native() == digest, "binary changed")
-                row = series(work, start, digest, sample, wave)
+                row = series(work, start, digest, sample, wave, build)
                 require(run.require_native() == digest, "binary changed during trial")
                 log(row)
                 failed |= any(row[k] for k in ("misses", "over_peak", "cold_miss", "quiet_over"))
     finally:
         run.SERVERS["Rattle"] = original
     return int(failed)
+
+
+def main(binary, output):
+    return measure({"baseline": binary}, [(work, "baseline") for work in SCHEDULE], output)
 
 
 if __name__ == "__main__":

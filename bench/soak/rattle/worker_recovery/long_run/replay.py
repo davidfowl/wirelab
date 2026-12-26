@@ -36,22 +36,32 @@ def rollup(rows):
     return peaks
 
 
-def verify(attempts, samples, waves):
-    require(len(attempts) == len(SCHEDULE), "start count")
+def add_metrics(trial, attempt, rows):
+    for row in rows:
+        require(row.get("driver_ns", 0) > 0 and "queued_ns" in row, "missing scheduler counters")
+    trial.update(process_cpu_us=attempt["process_cpu_us"], ceiling_kib=rows[0]["ceiling_kib"],
+                 slowest_ms=max(r["slowest_ms"] for r in rows), gap_ns=max(r["gap_ns"] for r in rows))
+    for key in ("errors", "refused", "active_ns", "server_cpu_ns", "client_cpu_ns",
+                "observer_cpu_ns", "driver_ns", "queued_ns"):
+        trial[key] = sum(r[key] for r in rows)
+
+
+def verify(attempts, samples, waves, *, schedule=tuple((work, "baseline") for work in SCHEDULE)):
+    require(len(attempts) == len(schedule), "start count")
     require(len(waves) == len(samples) * WAVES, "wave count")
-    digest = attempts[0]["sha256"]
-    require(len(digest) == 64 and bytes.fromhex(digest).hex() == digest, "digest")
+    hashes = {}
     trials, offset = [], 0
-    for start, work in enumerate(SCHEDULE):
+    for start, (work, build) in enumerate(schedule):
         attempt = attempts[start]
-        require((attempt["start"], attempt["work"], attempt["build"]) == (start, work, "baseline"),
+        require((attempt["start"], attempt["work"], attempt["build"]) == (start, work, build),
                 "trial order")
-        require(attempt["sha256"] == digest, "changed binary")
+        digest = attempt["sha256"]
+        require(len(digest) == 64 and bytes.fromhex(digest).hex() == digest, "digest")
+        require(hashes.setdefault(build, digest) == digest, "changed binary")
         end = offset + PLAN[work][1]
         rows = samples[offset:end]
         trial = verify_trial(rows, attempt, work_plan=PLAN, check_counts=check_counts)
         for i, row in enumerate(rows, offset):
-            require(row.get("driver_ns", 0) > 0 and "queued_ns" in row, "missing scheduler counters")
             require(row["cut"] == row["reset"] == 0, "unexpected disconnect")
             verify_period(row, waves[i * WAVES:(i + 1) * WAVES], 0, 0)
         trial.update(growth([r["quiet_kib"] for r in rows]))
@@ -60,14 +70,11 @@ def verify(attempts, samples, waves):
         require(attempt["last_rise"] == trial["last_rise"], "last rise")
         require(attempt["quiet_over"] == trial["quiet_over"], "quiet peak verdict")
         trial["release_miss"] = int(any(trial[k] for k in ("misses", "over", "cold_miss", "quiet_over")))
-        trial.update(process_cpu_us=attempt["process_cpu_us"], ceiling_kib=rows[0]["ceiling_kib"],
-                     slowest_ms=max(r["slowest_ms"] for r in rows), gap_ns=max(r["gap_ns"] for r in rows))
-        for key in ("errors", "refused", "active_ns", "server_cpu_ns", "client_cpu_ns",
-                    "observer_cpu_ns", "driver_ns", "queued_ns"):
-            trial[key] = sum(r[key] for r in rows)
+        add_metrics(trial, attempt, rows)
         trials.append(trial)
         offset = end
     require(offset == len(samples), "extra periods")
+    require(len(set(hashes.values())) == len(hashes), "identical binaries")
     return trials
 
 
