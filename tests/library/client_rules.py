@@ -56,6 +56,8 @@ CASES = [
          out=b"200 2\nok200 2\nok"),
     good("a PUT with no content", Exchange("PUT", "/", b"Content-Length: 0\r\n"), Exchange("GET", "/"),
          out=b"200 2\nok200 2\nok"),
+    good("a PATCH with no content", Exchange("PATCH", "/", b"Content-Length: 0\r\n"), Exchange("GET", "/"),
+         out=b"200 2\nok200 2\nok"),
     good("a DELETE with no content", Exchange("DELETE", "/"), Exchange("GET", "/"), out=b"200 2\nok200 2\nok"),
     good("OPTIONS for the whole server", Exchange("OPTIONS", "*"), Exchange("OPTIONS", "/"), out=b"200 2\nok200 2\nok"),
     good("100-continue with content", Exchange("POST", "/echo", b"Expect: 100-continue\r\nContent-Length: 5\r\n", BODY, grant=GRANT),

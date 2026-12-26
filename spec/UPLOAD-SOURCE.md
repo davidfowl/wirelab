@@ -22,7 +22,7 @@ A failing transport or cancellation can leave a **whole pending slice** consumed
 
 ## Who knows that the server speaks HTTP/1.1?
 
-[RFC 9112 §6.1 and §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.1) forbid a client to send chunks unless it knows that the server handles HTTP/1.1. The RFC names two sources for that knowledge: configuration by the user, or the version of an earlier reply.
+[RFC 9112 §6.1 and §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.1) forbid a client to send chunks unless it knows that the server handles HTTP/1.1. The RFC gives two examples of that knowledge: configuration by the user, and the version of an earlier reply.
 
 **Here the caller is the source.** Choosing an upload of unknown length states that the server handles HTTP/1.1, and the client sends chunks even in the first request on a connection. It does not look at an earlier reply. If you do not know the server, find the length first. A known length always goes out as `Content-Length`.
 

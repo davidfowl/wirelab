@@ -894,7 +894,7 @@ The event boundary is an assumption. With GET and an empty chunked 205, the read
 
 The clients read 8 KiB at a time. Suppose the first response is exactly 8192 bytes long and a second response follows it at once. The reader's buffer is empty when the first exchange ends. The extra bytes wait in the socket. Until December 2026 all three clients then sent the next request and returned the waiting bytes as its reply ([#185](https://github.com/davidfowl/wirelab/issues/185)). At 8191 or 8193 bytes the buffer held something, and they closed.
 
-Now each client also looks at the socket before every use of a connection after the first. This covers a send, a download, an upload, a pipeline, a tunnel and an upgrade. If a read would return bytes, an error or the end of the stream, the client closes the connection and sends nothing. The caller gets an error and can safely try the request on a new connection.
+Now each client also looks at the socket before every use of a connection after the first. This covers a send, a download, an upload, a pipeline, a tunnel and an upgrade. If a read would return bytes, an error or the end of the stream, the client retires the connection and sends nothing. C# and Rattle close it. Blood leaves that to its caller ([#261](https://github.com/davidfowl/wirelab/issues/261)). The caller gets an error and can safely try the request on a new connection.
 
 | Client | How it looks | What the caller sees |
 | --- | --- | --- |

@@ -54,6 +54,18 @@ pub fn reuse(port: &str, kind: &str) -> io::Result<()> {
 }
 
 // Fields that would break the head are refused before a byte is sent. A sound one then goes out.
+// One exchange, then keep the client alive and never drop it. Only the library can close.
+pub fn hold(port: &str) -> io::Result<()> {
+    let authority = format!("127.0.0.1:{port}");
+    let options = ClientOptions { read_timeout: Duration::from_secs(1), ..ClientOptions::default() };
+    let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, options)?;
+    let _ = client.send(&ClientRequest::new("GET", "/1"));
+    println!("{}", if client.can_send() { "ready" } else { "closed" });
+    std::thread::sleep(Duration::from_secs(30));
+    drop(client);
+    Ok(())
+}
+
 pub fn fields(port: &str) -> io::Result<()> {
     let authority = format!("127.0.0.1:{port}");
     let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, ClientOptions::default())?;
@@ -65,10 +77,15 @@ pub fn fields(port: &str) -> io::Result<()> {
     for value in ["a\r\nb", "a\rb", "a\nb", "a\r\n b", "a\0b"] {
         assert!(client.send(&with("X-A", value.as_bytes())).is_err() && client.can_send());
     }
-    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length"] {
+    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length", "TE", "Connection", "Host", "Expect"] {
         assert!(client.send(&with(name, b"1")).is_err() && client.can_send());
     }
+    let mut head = ClientRequest::new("HEAD", "/1");
+    head.body = b"ok";
+    assert!(client.send(&head).is_err() && client.can_send());
+    assert!(client.send(&ClientRequest::new("GET", &authority)).is_err() && client.can_send());
     println!("{}", client.send(&with("X-A", b"one\ttwo"))?.status);
+    println!("{}", client.send(&ClientRequest::new("POST", "/2"))?.status);
     Ok(())
 }
 

@@ -32,7 +32,7 @@ Our clients take the same view of a server.
 
 | Not supported in a reply | What the RFC says | Our answer | Test |
 |---|---|---|---|
-| A field or trailer folded over several lines | [RFC 9112 §5.2](https://www.rfc-editor.org/rfc/rfc9112#section-5.2): a user agent **must** replace the fold with spaces | The call fails and the connection closes | [client_rules](../tests/library/client_rules.py) |
+| A field or trailer folded over several lines | [RFC 9112 §5.2](https://www.rfc-editor.org/rfc/rfc9112#section-5.2): a user agent **must** replace the fold with spaces, except inside `message/http` | The call fails and the connection is not used again | [client_rules](../tests/library/client_rules.py) |
 
 This one breaks a requirement. The RFC lets a server refuse a fold but not a user agent. We refuse it anyway, because a reader that joins lines and a reader that does not can see two different lengths, and Rattle reads requests and replies with the same code. The cost is that a reply from a server that still folds is lost. The caller gets an error, never a wrong value.
 

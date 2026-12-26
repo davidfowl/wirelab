@@ -111,13 +111,30 @@ static class PipelineChecks
         await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}");
         static ClientRequest With(string name, string value) => new("GET", "/1") { Headers = { new(name, value) } };
         foreach (var bad in new[] { With("X-A", "a\r\nb"), With("X-A", "a\rb"), With("X-A", "a\nb"), With("X-A", "a\r\n b"), With("X-A", "a\0b"),
-            With("X A", "1"), With("X-A\r\n", "1"), With("", "1"), With("Transfer-Encoding", "1"), With("Content-Length", "1") })
+            With("X A", "1"), With("X-A\r\n", "1"), With("", "1"), With("Transfer-Encoding", "1"), With("Content-Length", "1"),
+            With("TE", "chunked"), With("Connection", "x"), With("Host", "other.test"), With("Expect", "100-continue"),
+            new("HEAD", "/1") { Body = "ok"u8.ToArray() }, new("GET", $"127.0.0.1:{port}") })
         {
             try { await client.SendAsync(bad); }
             catch (Exception e) when (e is System.IO.InvalidDataException or ArgumentException) { if (client.CanSend) continue; }
             throw new Exception("Accepted a bad field");
         }
         Console.WriteLine((await client.SendAsync(With("X-A", "one\ttwo"))).StatusCode);
+        Console.WriteLine((await client.SendAsync(new("POST", "/2"))).StatusCode);
+    }
+
+    // One exchange, then keep the client alive and never dispose it. Only the library can close.
+    public static async Task Hold(int port)
+    {
+        var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}", new() { ExchangeTimeout = TimeSpan.FromSeconds(1) });
+        try { await client.SendAsync(new("GET", "/1")); }
+        catch (Exception e) when (e is System.IO.IOException or System.IO.InvalidDataException or OperationCanceledException or TimeoutException) { }
+        Console.WriteLine(client.CanSend ? "ready" : "closed");
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        GC.KeepAlive(client);
+        GC.KeepAlive(socket);
     }
 
     public static async Task Observe(int port, string mode)

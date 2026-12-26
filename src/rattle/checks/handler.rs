@@ -181,6 +181,7 @@ fn main() -> std::io::Result<()> {
     }
     if port == "--pipeline-pressure" { return pipeline::pressure(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--reuse" { return pipeline::reuse(&args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--hold" { return pipeline::hold(&args.next().unwrap()); }
     if port == "--fields" { return pipeline::fields(&args.next().unwrap()); }
     if port == "--pipeline-write" { return pipeline::writes(); }
     if port == "--forward" {

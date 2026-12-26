@@ -62,7 +62,7 @@ CASES = [
     good("empty elements in the Connection of a reply", Exchange("GET", "/1", reply=STATUS + b"Connection: , ,x,,CLOSE ,\r\n" + SIZED + b"\r\nok"),
          out=b"200 2\nok"),
     *refused("a framing field in the trailers of a reply", *(STATUS + CODED + b"\r\n2\r\nok\r\n0\r\n" + line + b"\r\n"
-                                                             for line in (CODED, SIZED))),
+                                                             for line in (CODED, SIZED, b"Host: other.test\r\n"))),
     # What the client writes.
     good("a request line of 8192 bytes", Exchange("GET", "/" + "a" * 8178), Exchange("GET", "/"), out=b"200 2\nok200 2\nok"),
     good("a field name twice in a request", Exchange("GET", "/1", TEST), Exchange("GET", "/2", TEST, reply=NONE),
@@ -71,7 +71,8 @@ CASES = [
 
 
 def bad_fields(command):
-    """The caller gives ten fields that would break the head. Only the sound one after them reaches the wire."""
+    """The caller gives 14 fields it may not set, a HEAD with content and a GET for host and port.
+    Only the sound request after them reaches the wire, and then a POST with no content."""
     with socket.create_server(("127.0.0.1", 0)) as listener:
         listener.settimeout(TIMEOUT)
         port = listener.getsockname()[1]
@@ -79,16 +80,17 @@ def bad_fields(command):
             try:
                 with listener.accept()[0] as peer:
                     peer.settimeout(TIMEOUT)
-                    expected = Exchange("GET", "/1", b"X-A: one\ttwo\r\n").head(port)
-                    actual = read(peer, len(expected))
-                    assert actual == expected, f"bad_fields(): sent {actual!r}, expected {expected!r}"
-                    peer.sendall(NONE)
+                    for sound in (Exchange("GET", "/1", b"X-A: one\ttwo\r\n"), Exchange("POST", "/2", b"Content-Length: 0\r\n")):
+                        expected = sound.head(port)
+                        actual = read(peer, len(expected))
+                        assert actual == expected, f"bad_fields(): sent {actual!r}, expected {expected!r}"
+                        peer.sendall(NONE)
                     assert peer.recv(1) == b"", "bad_fields(): sent more"
                 output, _ = proc.communicate(timeout=TIMEOUT)
             finally:
                 if proc.poll() is None:
                     proc.kill()
-    assert output == b"204\n" and proc.returncode == 0, f"bad_fields(): {output!r}, exit {proc.returncode}"
+    assert output == b"204\n204\n" and proc.returncode == 0, f"bad_fields(): {output!r}, exit {proc.returncode}"
 
 
 def main():
@@ -105,7 +107,7 @@ def main():
         except (AssertionError, OSError, subprocess.SubprocessError) as error:
             found.append(str(error))
         failed |= bool(found)
-        print(name, *found, sep="\n  ") if found else print(name, len(CASES), "shared cases passed, whole and bytewise, and ten bad fields refused", flush=True)
+        print(name, *found, sep="\n  ") if found else print(name, len(CASES), "shared cases passed, whole and bytewise, and 16 bad requests refused", flush=True)
     raise SystemExit(failed)
 
 

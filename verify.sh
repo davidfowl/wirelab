@@ -158,6 +158,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.clients
   python -u -m tests.library.client_rules
   python -u -m tests.library.client_shared
+  python -u -m tests.library.client_hold
   python -u evidence/check-client-rules.py
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_framing

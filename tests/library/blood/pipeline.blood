@@ -73,6 +73,16 @@ priv fn with_field(name: str, value: str) -> wire.ClientRequest {
 }
 
 // Fields that would break the head are refused before a byte is sent. A sound one then goes out.
+// One exchange, then keep the client alive and never close it. Only the library can close.
+priv fn hold_probe(port: u16) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions { exchange_timeout_ms: 1000 })
+    defer { wire.ClientConnection.close(move client) ?? () }
+    let _ = wire.ClientConnection.send(mut client, wire.ClientRequest { method: "GET", target: "/1" }) ?? .None
+    std.sys.Stdio.write_out(if wire.ClientConnection.can_send(client) { "ready\n" } else { "closed\n" })?
+    std.tasks.sleep(std.time.millis(30000)) ?? ()
+}
+
 priv fn field_probe(port: u16) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions {})
@@ -81,12 +91,20 @@ priv fn field_probe(port: u16) needs { std.sys.Net, std.sys.Poll, std.sys.Clock,
         let sent = wire.ClientConnection.send(mut client, with_field("X-A", value))?
         if sent is .Some(_) || !wire.ClientConnection.can_send(client) { fail unused() }
     }
-    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length"] {
+    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length", "TE", "Connection", "Host", "Expect"] {
         let sent = wire.ClientConnection.send(mut client, with_field(name, "1"))?
+        if sent is .Some(_) || !wire.ClientConnection.can_send(client) { fail unused() }
+    }
+    let head = wire.ClientRequest { method: "HEAD", target: "/1" }
+    head.body.push_str("ok")
+    for req in [move head, wire.ClientRequest { method: "GET", target: "127.0.0.1:$port" }] {
+        let sent = wire.ClientConnection.send(mut client, req)?
         if sent is .Some(_) || !wire.ClientConnection.can_send(client) { fail unused() }
     }
     let .Some(reply) = wire.ClientConnection.send(mut client, with_field("X-A", "one\ttwo"))? else { fail unused() }
     std.sys.Stdio.write_out("${reply.status}\n")?
+    let .Some(empty) = wire.ClientConnection.send(mut client, wire.ClientRequest { method: "POST", target: "/2" })? else { fail unused() }
+    std.sys.Stdio.write_out("${empty.status}\n")?
 }
 
 priv fn pipeline_probe(port: u16, mode: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {

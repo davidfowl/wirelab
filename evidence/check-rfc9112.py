@@ -29,7 +29,7 @@ SERVERS = {f"tests/library/{name}.py" for name in (
     "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py",
     "tests/server/duplex/blood/run.py"}
 KIT = {f"conformance/{name}.py" for name in "run source download pipeline forward tunnel handoff".split()}
-CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_shared client_framing client_reuse clients".split()} | KIT
+CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_shared client_hold client_framing client_reuse clients".split()} | KIT
 # How verify.sh runs a file whose module name it does not spell out.
 RUN_BY = {"tests/server/upgrade/Loopback.cs": "dotnet run --project tests/server/upgrade",
           **{path: "conformance/suite.py conformance/project.json --require client" for path in KIT},
@@ -39,7 +39,9 @@ LINK = re.compile(r"\[((?:\\.|[^\]\\])+)\]\(([^)\s]+)\)")
 # The roles our clients play. A client over TLS is the proxy's business.
 OURS = re.compile(r"(Client|User agent|Recipient of a response|Sender of a request)(?! over TLS)")
 # A sentence that names any sender or recipient binds a client too, so it needs a client row.
-SHARED = re.compile(r"\b(?:senders?|recipients?|implementations?)\b|server or client|SHOULD be treated as an error", re.I)
+# So does one that names a client, and one that never says who is bound.
+SHARED = re.compile(r"\b(?:senders?|recipients?|implementations?)\b|server or client|client or server|SHOULD be treated as an error"
+                    r"|^(?!.*\bservers?\b)", re.I)
 # These cannot bind our clients. Each has a part of the sentence and the reason.
 SERVER_ONLY = {
     "Although the request-line grammar rule": "only a server reads a request line",
@@ -54,7 +56,18 @@ SERVER_ONLY = {
     "A sender MUST NOT generate a trailer field unless": "the clients cannot send trailers",
     "one or more trailer fields in a message SHOULD": "the clients cannot send trailers",
     "101 (Switching Protocols) response MUST send": "only a server writes a response",
+    "Such protocol downgrades SHOULD NOT": "only a server writes a response",
+    "The first line of a response message is the status-line": "only a server writes a response",
+    'a request for an "https" resource MUST be rejected': "only a server rejects a request",
 }
+# The functions of the client tests that check something. The others are helpers, and no evidence.
+CHECKING = set("bad_fields() check() invalid() later() together() boundary_cases() cases() observe() request() schedules() status_cases()".split())
+# A MUST or SHOULD can be listed as a rule that never applies only if it is one of these.
+NEVER = ("authority component is missing or undefined", "applied to a request's content", "a sender of TE MUST also send",
+         "A server that does not support persistent connections", "A client that does not support persistent connections",
+         "When retrying pipelined requests", 'A client that sends a "close" connection option', "SHOULD generate RWS",
+         "MUST NOT generate BWS", "quoted-pair in a quoted-string", "quoted-pair in a comment", "An origin server without a clock",
+         "a response message without a Date header field")
 # The sections the table covers: RFC 9112 2 to 9 and 11, and the parts of RFC 9110 named in #126.
 SCOPE = {"9112": r"([2-9]|11)(\.|$)", "9110": r"(2\.5|[567]|8\.6|9\.3\.[26]|10\.1\.1|15\.2|15\.6\.6)(\.|$)"}
 
@@ -98,6 +111,8 @@ def names(path):
         module = importlib.import_module(path[:-3].replace("/", "."))
         if hasattr(module, "names"):
             found |= module.names()
+        elif path in CLIENTS and hasattr(module, "CASES"):  # The second column is the mode of the client.
+            found |= {case[0] for case in module.CASES}
         elif hasattr(module, "CASES"):  # The name is in the first or the second column.
             found |= {item for case in module.CASES for item in case[:2] if isinstance(item, str)}
         elif hasattr(module, "note_cases"):
@@ -152,6 +167,8 @@ def check(text, verify, coverage):
             if row.table not in ("server", "client"):
                 assert row.rest[0], "no role" if row.table == "role" else "no answer"
                 assert row.table != "role" or not OURS.match(row.rest[0]), "a client rule with no answer of ours"
+                assert row.table != "permission" or set(words) <= {"MAY", "OPTIONAL"} or sum(part in plain(row.sentence) for part in NEVER) == 1, \
+                    "a MUST or SHOULD that is not on the list of rules that never apply"
                 evidence(row.rest[0], verify)
                 counts[row.table] += 1
                 continue
@@ -159,6 +176,8 @@ def check(text, verify, coverage):
             assert answer, "no answer"
             assert kind in KINDS, f"held by {kind!r}"
             tests, others, documents, issues = evidence(cell, verify, SERVERS if row.table == "server" else CLIENTS)
+            helpers = [label for _, label in tests if row.table == "client" and label.endswith("()") and label not in CHECKING]
+            assert not helpers, f"{helpers} only help a test"
             specs = [path for path in documents if path.startswith("spec/") or path == "evidence/LINES.md"]
             if kind == "public":
                 assert tests, f"no test on the public {row.table}s"
@@ -258,10 +277,15 @@ def controls(text, verify, coverage):
     client = [line for line in lines[lines.index("## Requirements on a client\n"):] if " | public | " in line][0]
     refuse("a client row held only by a server test", text.replace(client, re.sub(
         r"\| public \| .* \|$", "| public | [an empty Host](../tests/library/rfc9112.py) |", client.rstrip("\n")) + "\n"))
+    never = next(line for line in lines if "MUST NOT generate BWS" in line)
     twin = next(line for line in lines[lines.index("## Requirements on a client\n"):] if "A recipient MUST parse an HTTP message" in line)
     refuse("a shared rule with no client row", text.replace(twin, ""))
     refuse("a client row moved to the other roles", text.replace(client, "").replace(
         "## Permissions and rules", re.sub(r" \| [^|]* \| public \| .* \|$", " | Client |", client.rstrip("\n")) + "\n\n## Permissions and rules"))
+    refuse("a client MUST that never applies", text.replace(client, "").replace(
+        never, never + re.sub(r" \| [^|]* \| public \| .* \|$", " | Never applies. |", client.rstrip("\n")) + "\n"))
+    for wrong in ("[paths](../tests/library/client_rules.py)", "[main()](../tests/library/client_rules.py)", "[receive()](../conformance/source.py)"):
+        refuse(f"a client row held by {wrong[:9]}", text.replace(client, re.sub(r"\| public \| .* \|$", f"| public | {wrong} |", client.rstrip("\n")) + "\n"))
     refuse("a leftover merge conflict", "<" * 7 + " HEAD\n" + text)
     refuse("a wrong client count", re.sub(r"\| Client: filed gaps \| (\d+) \|", lambda m: f"| Client: filed gaps | {int(m[1]) + 1} |", text))
     refuse("a row removed", text.replace(public[0], ""))
