@@ -1,6 +1,6 @@
 # go cases replayed against csharp
 
-Run on 2026-12-25 17:51 UTC at commit `de0dd5f4a78eeb5676e4164dfab243332ce2f016` with `dotnet examples/csharp/bin/Release/net11.0/Example.dll 18096`.
+Run on 2026-12-25 17:51 UTC at commit `49cc964fde2fbd5d24d337c81865e0182ed1b8d0` with `dotnet examples/csharp/bin/Release/net11.0/Example.dll 18096`.
 
 202 cases: 148 agree, 43 differ, 11 unknown. A differ is a difference to explain, not yet a bug.
 

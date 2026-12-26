@@ -70,11 +70,11 @@ In the [Linux experiment](../tests/library/activation/failover), a standby kept 
 
 The [Linux replay](../tests/library/README.md#preserving-the-accept-queue) ran C#, Blood and native Rattle with each of its two handler APIs. All 16 ordered pairs passed both schedules, with and without process overlap. In a separate run each adapter handed off 20 times with eight connections queued per gap. All 640 received replies on the original connections. Deliberately closing a queued peer failed the client check on every adapter.
 
-Both Rattle modes rejected a blocking listener, released an idle slot to a waiting client and preserved the queued GET when a stalled POST exceeded its 150 ms grace. The [first implementation](https://github.com/davidfowl/http11/commit/f591d22) also exposed a different error. With no connections and one nanosecond of grace it reported a timeout in nine of ten stops. The [fix](https://github.com/davidfowl/http11/commit/7e32914) reported ten clean drains using the same adapter, five per mode. These counts illustrate a scheduling race. A polling thread can still take time to join. [The deadline concerns the last occupied slot](SHUTDOWN.md), including a slot that retires late before the monitor wakes up.
+Both Rattle modes rejected a blocking listener, released an idle slot to a waiting client and preserved the queued GET when a stalled POST exceeded its 150 ms grace. The [first implementation](https://github.com/davidfowl/wirelab/commit/baf48c0) also exposed a different error. With no connections and one nanosecond of grace it reported a timeout in nine of ten stops. The [fix](https://github.com/davidfowl/wirelab/commit/9e4358f) reported ten clean drains using the same adapter, five per mode. These counts illustrate a scheduling race. A polling thread can still take time to join. [The deadline concerns the last occupied slot](SHUTDOWN.md), including a slot that retires late before the monitor wakes up.
 
 The native run replayed audited Bazel actions for the library and probes with unchanged dependency artifacts on Linux x86-64. The published activation executable matched its verdict byte for byte. This run reused the compiler and dependency build.
 
 | Executable | SHA-256 |
 |---|---|
-| Activation at 7e32914 | `72df1bb0ed0e80ea79ae72ee38c0e9435aaa726796f9144b39e67fac21fd7291` |
+| Activation at 9e4358f | `72df1bb0ed0e80ea79ae72ee38c0e9435aaa726796f9144b39e67fac21fd7291` |
 | Shared shutdown control built using the handler target | `175d73fde03f8aefed933af5dc6a658a696688edaeb453a4a1e4e0d080a5f303` |

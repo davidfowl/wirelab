@@ -36,7 +36,7 @@ The 64 KiB cap left less live memory after collection, but incurred repeated dro
 | Median final VmHWM across four processes | 277.5 MiB | 148.6 MiB |
 | Median server CPU across 32 waves | 347.9 ms | 294.5 ms |
 
-Final RSS and per-process median CPU fell in all four pairs. Individual CPU samples varied widely. The last wave of the first pair cost 430 ms before and 1,365 ms after. General speed, tail latency, steady-state memory and [short GET performance](https://github.com/davidfowl/http11/issues/5) require separate measurements. This experiment gives no process memory ceiling.
+Final RSS and per-process median CPU fell in all four pairs. Individual CPU samples varied widely. The last wave of the first pair cost 430 ms before and 1,365 ms after. General speed, tail latency, steady-state memory and [short GET performance](https://github.com/davidfowl/wirelab/issues/5) require separate measurements. This experiment gives no process memory ceiling.
 
 ## What catches a mistake?
 

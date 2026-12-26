@@ -1,4 +1,4 @@
-[Connection policy](../../../../spec/CONNECTIONS.md) / [#194](https://github.com/davidfowl/http11/issues/194)
+[Connection policy](../../../../spec/CONNECTIONS.md) / [#194](https://github.com/davidfowl/wirelab/issues/194)
 
 # Can two clients read replies from the same slot?
 
@@ -36,7 +36,7 @@ The [idle example](observations/idle.json) uses seven peers that sent a request 
 
 [Replay](replay.py) joins the two logs by loopback peer port. It never subtracts a worker timestamp from a client timestamp. It requires unique peers in each capture and orders the events on each worker across successive clients. The live driver checks status, payloads and EOF. Saved event records cannot recheck those bytes. A recorded read demonstrates input was available at the worker. It does not identify when a byte arrived in the kernel.
 
-Agent `observer_review` built the probes and captured these schedules against [b6132cb](https://github.com/davidfowl/http11/commit/b6132cb). The two observer schedules used the same store binary. Reviewer `batch_review` reproduced the offline results and changed the log to select after 10 ms while still retiring after 100 ms. That escaped a retirement-only check. [Tests](test_replay.py) also cover an invented worker ID, a clock reversal between peers, a stale idle stamp and an extra release.
+Agent `observer_review` built the probes and captured these schedules against [04fe970](https://github.com/davidfowl/wirelab/commit/04fe970). The two observer schedules used the same store binary. Reviewer `batch_review` reproduced the offline results and changed the log to select after 10 ms while still retiring after 100 ms. That escaped a retirement-only check. [Tests](test_replay.py) also cover an invented worker ID, a clock reversal between peers, a stale idle stamp and an extra release.
 
 ## Reproduce
 

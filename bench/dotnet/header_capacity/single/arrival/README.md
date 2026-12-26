@@ -1,4 +1,4 @@
-[Singleton field capacity](..) / [#201](https://github.com/davidfowl/http11/issues/201)
+[Singleton field capacity](..) / [#201](https://github.com/davidfowl/wirelab/issues/201)
 
 # How long did a slow GET take after its reply arrived?
 

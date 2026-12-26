@@ -28,11 +28,11 @@ The most repeatable savings were the long name, long target and long outgoing va
 
 ## Reproduce
 
-Run from this checkout with .NET SDK 11.0.101. The baseline is 0c7c978. The intervening merge to df42ae0 changed Blood only. Copy the new driver to a separate directory with the old server DLL so the workloads and assertions match.
+Run from this checkout with .NET SDK 11.0.101. The baseline is a103b53. The intervening merge to fec3aeb changed Blood only. Copy the new driver to a separate directory with the old server DLL so the workloads and assertions match.
 
 ```sh
 source env.sh
-git worktree add --detach ../scan-base 0c7c978
+git worktree add --detach ../scan-base a103b53
 dotnet build ../scan-base/src/csharp/Http11 -c Release -p:AllowUnsafeBlocks=false
 dotnet build bench/csharp -c Release -p:AllowUnsafeBlocks=false
 mkdir -p ../scratch/scan-base
@@ -45,7 +45,7 @@ Linux x86-64, AMD EPYC 9V74, runtime 11.0.1, four-CPU quota. Choose an available
 
 ## Does a slowdown repeat?
 
-For the [confirmation run](repeat.csv), the [rule was set before timing](https://github.com/davidfowl/http11/issues/140#issuecomment-8074613517). Each group launched the original, candidate, candidate and original in that order. A group counts as slower if the mean of the two candidate times exceeds the mean of the two original times. The last column counts increases larger than both within-build repeat gaps. Investigate if at least seven of eight groups slow down and at least six exceed both gaps. This screen can miss small changes.
+For the [confirmation run](repeat.csv), the [rule was set before timing](https://github.com/davidfowl/wirelab/issues/140#issuecomment-8074613517). Each group launched the original, candidate, candidate and original in that order. A group counts as slower if the mean of the two candidate times exceeds the mean of the two original times. The last column counts increases larger than both within-build repeat gaps. Investigate if at least seven of eight groups slow down and at least six exceed both gaps. This screen can miss small changes.
 
 ```sh
 taskset -c 2 python -m bench.allocations ../scratch/scan-base --scans --rounds 512 --trials 16 > ../scratch/repeat.csv

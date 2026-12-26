@@ -47,7 +47,7 @@ def capture(work, variant):
     source = work / "src/csharp/HttpResponseBody.cs"
     if variant == "previous":
         source.write_bytes(subprocess.check_output(
-            ["git", "show", "6958d01:src/csharp/HttpResponseBody.cs"], cwd=ROOT))
+            ["git", "show", "7801a1e:src/csharp/HttpResponseBody.cs"], cwd=ROOT))
     elif variant == "strict":
         instrument(source, [("&& deadline.Expired;", "&& deadline.PastLimit;"),
                             ("internal bool Expired =>", """internal bool PastLimit => clock.GetElapsedTime(start) > limit;

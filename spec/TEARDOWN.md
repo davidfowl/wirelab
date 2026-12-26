@@ -37,7 +37,7 @@ All three servers used to stop after eight reads as well. A client that was
 still sending a refused upload then got a reset, and the reset could
 destroy the 413 before the client read it. Behind Apache up to 22 of 40
 refused uploads arrived as a 502. A longer wait did not help. Without the
-byte limit none of 960 were lost ([#51](https://github.com/davidfowl/http11/issues/51)).
+byte limit none of 960 were lost ([#51](https://github.com/davidfowl/wirelab/issues/51)).
 
 nginx [discards until a time limit](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c)
 and counts no bytes. We read that code and did not run its tests.
@@ -210,9 +210,9 @@ The budget starts at the first write of an ordinary final response. The head, an
 
 [Lean](../lean/PhaseClock.lean) proves `finishWrite_iff` for any finite list of elapsed gaps, positive limit and last elapsed interval. Time permits reuse exactly when total elapsed time is strictly below the limit and cancellation is absent. The [Rattle contract bridge](../lean/ClockBridge.lean) checks the remaining-time calculation. Neither proves that a program samples every completion or that the kernel wakes a blocked thread. A custom transport must honor its timeout. A synchronous callback can still stall a worker.
 
-[Removing the last interval](../evidence/check-clock.py) breaks the theorem. The equivalent change in C# removes the check after the transport returns. At [66fa798](https://github.com/davidfowl/http11/commit/66fa798) a cancelled HEAD then reached a second handler. Keeping the second request in memory prevented a new transport read from masking the mistake.
+[Removing the last interval](../evidence/check-clock.py) breaks the theorem. The equivalent change in C# removes the check after the transport returns. At [66fa798](https://github.com/davidfowl/wirelab/commit/66fa798) a cancelled HEAD then reached a second handler. Keeping the second request in memory prevented a new transport read from masking the mistake.
 
-At [791fba7](https://github.com/davidfowl/http11/commit/791fba7) both builds passed all 32 schedules. A later [guard before dispatch](../src/csharp/Server.cs) can stop that second handler even when the first exchange was counted as successful. The [updated control](../evidence/check-response-deadline.py) also checks the recorded outcome. A cancelled HEAD must count once as `Cancelled`. A timer expiry must count once as `ResponseTimeout`, or `BodyTimeout` for 100 Continue. Removing the completion check now fails on `Completed=1` for the cancelled HEAD.
+At [791fba7](https://github.com/davidfowl/wirelab/commit/791fba7) both builds passed all 32 schedules. A later [guard before dispatch](../src/csharp/Server.cs) can stop that second handler even when the first exchange was counted as successful. The [updated control](../evidence/check-response-deadline.py) also checks the recorded outcome. A cancelled HEAD must count once as `Cancelled`. A timer expiry must count once as `ResponseTimeout`, or `BodyTimeout` for 100 Continue. Removing the completion check now fails on `Completed=1` for the cancelled HEAD.
 
 ```sh
 python evidence/check-clock.py
@@ -229,7 +229,7 @@ A handler is waiting for the last byte of a trailer section. The host cancels th
 * The handler observes cancellation and cannot read the trailers.
 * The handler receives the trailers, acts on them and only encounters cancellation on its next write.
 
-An observer at the socket cannot tell which occurred. [Issue #19](https://github.com/davidfowl/http11/issues/19) reproduced the second behavior in C# with a controlled stream.
+An observer at the socket cannot tell which occurred. [Issue #19](https://github.com/davidfowl/wirelab/issues/19) reproduced the second behavior in C# with a controlled stream.
 
 ```mermaid
 sequenceDiagram

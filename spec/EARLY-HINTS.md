@@ -102,7 +102,7 @@ The [Rattle test host](../src/rattle/checks/hints.rs) takes the same modes as th
 
 The same as from [C# and Blood](#what-if-the-client-cannot-receive-a-103). Rattle skips the check and the write of each hint, runs every step, and sends the final response alone with `Connection: close`. A dropped hint still spends one slot of `max_interim`, so one hint too many gets the closing 500. The steps and the final response share one write budget. The [observer](../tests/library/early_hints.py) sends `GET /hints HTTP/1.0` to all three and requires the same bytes apart from the date. The [GET, HEAD and POST cases](../tests/server/hints/run.py) with two slots and with one slot run against Blood and Rattle.
 
-The first version of this check ran before Blood had that rule and showed Blood sending both 103s to HTTP/1.0. [#110](https://github.com/davidfowl/http11/issues/110) recorded it and Blood was fixed while this work was open.
+The first version of this check ran before Blood had that rule and showed Blood sending both 103s to HTTP/1.0. [#110](https://github.com/davidfowl/wirelab/issues/110) recorded it and Blood was fixed while this work was open.
 
 ### Which altered Rattle builds does the test catch?
 

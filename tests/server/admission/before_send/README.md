@@ -1,6 +1,6 @@
 # Could the client already see EOF before sending?
 
-[Issue #150](https://github.com/davidfowl/http11/issues/150) follows [the idle interval experiment](../busy_gap). The ordinary .NET 11 example exposes no timestamp for a worker's retirement decision. A client can still observe whether its socket has reached EOF before it starts the next GET.
+[Issue #150](https://github.com/davidfowl/wirelab/issues/150) follows [the idle interval experiment](../busy_gap). The ordinary .NET 11 example exposes no timestamp for a worker's retirement decision. A client can still observe whether its socket has reached EOF before it starts the next GET.
 
 ## Reproduce on Linux
 
@@ -17,7 +17,7 @@ python tools/netns.py python -m tests.library.idle_slots csharp
 python -m tests.server.admission.busy_gap.report
 ```
 
-The [control](control.py) leaves the first response unread, fills the other 127 slots, then admits another client within the original one-second idle limit. On c02c0ac admission took 92.41 ms. The oldest client verified its 200, paused, saw EOF with MSG_PEEK, sent the GET anyway 30.196 ms after verification and received EOF. This demonstrates an observable ordering. The earlier worker decision and the arrival time of the FIN remain unmeasured.
+The [control](control.py) leaves the first response unread, fills the other 127 slots, then admits another client within the original one-second idle limit. On 62a6b57 admission took 92.41 ms. The oldest client verified its 200, paused, saw EOF with MSG_PEEK, sent the GET anyway 30.196 ms after verification and received EOF. This demonstrates an observable ordering. The earlier worker decision and the arrival time of the FIN remain unmeasured.
 
 ## Does the observation change the workload?
 
@@ -25,16 +25,16 @@ Each block uses the ordinary server with the same process meter. Run plain and o
 
 | Server revision | Incumbent replies | Waiter replies | Waiter range (ms) | Peeks | Longest peek (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [a40e526](results/a40e526.jsonl) | 41,984 | 8 | 1,000.609–1,035.900 | 20,480 | 55.636 |
-| [c02c0ac](results/c02c0ac.jsonl) | 41,984 | 8 | 997.770–1,047.823 | 20,480 | 16.304 |
+| [c5cd175](results/c5cd175.jsonl) | 41,984 | 8 | 1,000.609–1,035.900 | 20,480 | 55.636 |
+| [62a6b57](results/62a6b57.jsonl) | 41,984 | 8 | 997.770–1,047.823 | 20,480 | 16.304 |
 
-All peeks would have blocked. On a40e526 the longest observation fell inside a 91.808 ms pause. This window includes scheduling. The observer can perturb timing. Client process CPU includes the driver, while server counters include the runtime and meter. Aggregate worker wait cannot attribute a delay to a specific socket. These samples do not explain the six historical failures or close [#4](https://github.com/davidfowl/http11/issues/4).
+All peeks would have blocked. On c5cd175 the longest observation fell inside a 91.808 ms pause. This window includes scheduling. The observer can perturb timing. Client process CPU includes the driver, while server counters include the runtime and meter. Aggregate worker wait cannot attribute a delay to a specific socket. These samples do not explain the six historical failures or close [#4](https://github.com/davidfowl/wirelab/issues/4).
 
 The client temporarily switches to nonblocking mode and restores its timeout. A pending read leaves open the possibility of a close before the send. A socket error may be consumed by the probe. Data, errors and EOF are reported separately and make the observed workload fail. The [replay](run.py) checks each sample between the preceding sleep (or first reply) and the attempt. It rejects EOF followed by a verified reply. This assumes one outstanding GET and no unsolicited responses. The published summaries and hashes identify launches. Full validation needs the raw capture directory.
 
 ## Which sends still failed?
 
-Reviewer `measure` built the example in a second checkout at 69d8072. The control saw EOF before the send at a 30.243 ms pause. Both full runs failed. Other verification jobs shared this host, so these are observations under variable load. They cannot rank the two schedules.
+Reviewer `measure` built the example in a second checkout at ed63ca2. The control saw EOF before the send at a 30.243 ms pause. Both full runs failed. Other verification jobs shared this host, so these are observations under variable load. They cannot rank the two schedules.
 
 | Capture | Replies | EOF | Never attempted | Waiter range (ms) | Peeks |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -47,4 +47,4 @@ The syscall occurs somewhere inside the observation window. A long window can in
 
 ## Repeat after the field-name change
 
-The [7331e8a repeat](results/7331e8a.jsonl) completed all 41,984 incumbent replies and eight waiter replies (974.241–1,094.197 ms). All 20,480 reads would have blocked. The independent idle-slot suite also passed, including a maximum measured client pause of 263.08 ms in its busy case. A compiler bootstrap shared this host. This repeat cannot attribute a performance change to the field reader or supersede the three earlier misses.
+The [8ef1c4a repeat](results/8ef1c4a.jsonl) completed all 41,984 incumbent replies and eight waiter replies (974.241–1,094.197 ms). All 20,480 reads would have blocked. The independent idle-slot suite also passed, including a maximum measured client pause of 263.08 ms in its busy case. A compiler bootstrap shared this host. This repeat cannot attribute a performance change to the field reader or supersede the three earlier misses.

@@ -1,6 +1,6 @@
 # Cost of reserving a generated chunk's CRLF
 
-At [ae7e0a9](https://github.com/davidfowl/http11/commit/ae7e0a9c9a7494a5781ff7d3a6614e1c80e1bdcd)
+At [b140593](https://github.com/davidfowl/wirelab/commit/b140593d3bafbd495befc52c7cebc134c9e50ee5)
 the .NET writer reserves both final bytes before invoking the generator.
 RFC 9112 §7.1 requires the delimiter. Reservation order is a local choice.
 The [held-write probe](../../csharp/held_chunks) explains why only two
@@ -90,7 +90,7 @@ These data do not establish a general throughput, memory or latency win.
 ## Server checks on the same writer
 
 The six Release builds succeeded with existing nullable annotation warnings.
-The checks below used the writer in ae7e0a9. The selected conformance
+The checks below used the writer in b140593. The selected conformance
 run passed 374 ordinary, 3,486 server handoff and 48 request body schedules.
 The standalone modes, duplex run and 32 late-completion controls passed.
 The deadline check also rejected its mutation.
@@ -113,7 +113,7 @@ dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
 ```
 
 The last two commands had variable results. The single-CPU metrics failures
-also occurred on the parent. See [#193](https://github.com/davidfowl/http11/issues/193)
+also occurred on the parent. See [#193](https://github.com/davidfowl/wirelab/issues/193)
 for exact schedules and two-CPU controls. The idle check uses a text reply
 via Generate, outside the changed streaming Fill path. The table retains
 every busy-client EOF on this candidate, including the multi-server run
@@ -129,7 +129,7 @@ They do not tell when the server received bytes or started its idle budget.
 
 One standalone repeat passed. Two parent runs passed. A further interleaved
 parent, candidate, candidate, parent sequence passed except for client 8
-in the first candidate run. This small sample leaves the [#4](https://github.com/davidfowl/http11/issues/4)
+in the first candidate run. This small sample leaves the [#4](https://github.com/davidfowl/wirelab/issues/4)
 progress question open. No timeout or success criterion changed. These
 checks do not clear the full cross-language or release gates.
 
@@ -137,7 +137,7 @@ checks do not clear the full cross-language or release gates.
 
 The pinned in-process job uses the same operation count for all five
 actual measurements and the memory sample of one case. Each operation
-is one request. At c6d2884 doubling all five counts for a case still
+is one request. At 0a541ae doubling all five counts for a case still
 passed divisibility by 16 and halved its median without changing any
 clock sample. Check each denominator against the memory record and
 the reported allocation against the separate allocated-memory metric.
@@ -146,7 +146,7 @@ fields together can still pass.
 
 ### Does the result repeat on the integrated writer?
 
-At [c6d2884](https://github.com/davidfowl/http11/commit/c6d2884), a
+At [0a541ae](https://github.com/davidfowl/wirelab/commit/0a541ae), a
 second [32-process capture](integration/process.jsonl) and four new
 BenchmarkDotNet launches ran on CPU 2 alongside compilation and server
 checks. Replay with `python bench/dotnet/chunk_reserve/report.py bench/dotnet/chunk_reserve/integration`.
@@ -169,7 +169,7 @@ Only the held-write observations isolate the avoided pool rental.
 The measurements do not establish a general throughput improvement.
 
 Reviewer `review139` independently recomputed all 24 paired medians
-and six counts from [d66bcd5](https://github.com/davidfowl/http11/commit/d66bcd5)
+and six counts from [7be988f](https://github.com/davidfowl/wirelab/commit/7be988f)
 and reproduced the controls and 17 unit tests. All 3,908 selected .NET
 server cases passed. The wider idle check lost client 78's follow-up 8
 after 31.23 ms from reply verification to send, 206.84 ms between

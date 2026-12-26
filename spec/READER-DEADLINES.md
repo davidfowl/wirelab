@@ -71,7 +71,7 @@ All 12 staggered schedules passed on Linux with the development adapters. These 
 | Blood | 1,189.2–1,208.6 | 1,390.7 / 1,397.2 | 1,800.9 / 1,802.2 |
 | Native Rattle | 1,192.7–1,236.3 | 1,417.9 / 1,399.2 | 1,802.1 / 1,804.1 |
 
-Each adapter also passed the other 20 shutdown schedules. The wider run found a [separate C# producer failure](https://github.com/davidfowl/http11/issues/53). These samples establish the observed ordering on one host. They cannot rank server performance.
+Each adapter also passed the other 20 shutdown schedules. The wider run found a [separate C# producer failure](https://github.com/davidfowl/wirelab/issues/53). These samples establish the observed ordering on one host. They cannot rank server performance.
 
 ## Reproduce
 

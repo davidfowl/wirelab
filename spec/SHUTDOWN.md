@@ -162,7 +162,7 @@ All three send queues were nonempty before stop and again after drain began in e
 
 ### Did the server cancel a readable writer early?
 
-One [native Rattle run](https://github.com/davidfowl/http11/issues/97) at [7e32914](https://github.com/davidfowl/http11/commit/7e32914) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.
+One [native Rattle run](https://github.com/davidfowl/wirelab/issues/97) at [9e4358f](https://github.com/davidfowl/wirelab/commit/9e4358f) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.
 
 The [portable observer](../conformance/README.md#graceful-shutdown-adapter) now records which writer fell short, when reading resumed and when the reader saw EOF. On Linux, trace only the local test adapter's shutdown calls to compare the client observations with the host's actions. Run the schedule alone. The tracer can change timing.
 
@@ -194,7 +194,7 @@ python -m tests.server.shutdown.rattle_pairs
 python -m tests.server.shutdown.rattle_pairs --traces ../scratch/mixed-pairs
 ```
 
-All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native verdict matched the adapter (SHA-256 `4c64fcca0a3ee320b530cee69dd1b3edfec722d0d3abb255fbbfcb29102f2cf7`) built at `9ff9324`. The library and handler sources were unchanged at `44ac3dc`. Each row shows the range in milliseconds across four trials at `7a830b3` and four more after sharing the CPU driver with the C# probe. Both EOF columns start at the observer's stop command. The last column measures the interval from the first listener `SHUT_RD` to the first `SHUT_RDWR` in that trial.
+All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native verdict matched the adapter (SHA-256 `4c64fcca0a3ee320b530cee69dd1b3edfec722d0d3abb255fbbfcb29102f2cf7`) built at `dcbaf0c`. The library and handler sources were unchanged at `aaecd69`. Each row shows the range in milliseconds across four trials at `720ccb7` and four more after sharing the CPU driver with the C# probe. Both EOF columns start at the observer's stop command. The last column measures the interval from the first listener `SHUT_RD` to the first `SHUT_RDWR` in that trial.
 
 | Trace | Competitor | Reader 2 EOF | Reader 3 EOF | Interruption interval |
 | --- | --- | ---: | ---: | ---: |
@@ -203,13 +203,13 @@ All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native v
 | On | Off | 21.1–39.0 | 45.9–67.3 | 995.793–1,002.565 |
 | On | On | 41.6–129.7 | 80.7–176.8 | 1,000.075–1,128.027 |
 
-[The Rattle stop path](../src/rattle/src/shutdown.rs) starts its timer before shutting down the listener. An observed interval below 1,000 ms can omit time already charged. The trace does not timestamp the timer's origin. The short body in [#97](https://github.com/davidfowl/http11/issues/97) remains unexplained. The next experiment records both observations in failing trials.
+[The Rattle stop path](../src/rattle/src/shutdown.rs) starts its timer before shutting down the listener. An observed interval below 1,000 ms can omit time already charged. The trace does not timestamp the timer's origin. The short body in [#97](https://github.com/davidfowl/wirelab/issues/97) remains unexplained. The next experiment records both observations in failing trials.
 
 Review found two ways the observer could mislead us. A missing trace or malformed timestamp could hide a short write. A wall clock that moved backward on restart could make the restarted listener look first. The [observer tests](../tests/server/shutdown/rattle_pairs_test.py) check that we keep the original result, report trace errors separately, use the first calls in file order and reject reversed timestamps. Reprocessing the 16 saved traces left every interval above unchanged. All 16 fresh trials passed. The slowest readable peer took 468.1 ms without tracing or an added competitor. The eight new traces measured 999.760–1,010.710 ms.
 
 ### Can the client run often enough to finish two reads?
 
-**A reader can start promptly and still spend nearly the entire grace period waiting for CPU.** On the original [#97](https://github.com/davidfowl/http11/issues/97) binary, reader 2 resumed at 22.3 ms and received 11,108,352 of 16,777,216 bytes. Its own socket received `SHUT_RDWR` 1,000.604 ms after listener shutdown. The reader saw EOF at 1,416.6 ms. These observations rule out early interruption of that socket in this trial, within trace precision. The original 8,847,360-byte failure had no such trace.
+**A reader can start promptly and still spend nearly the entire grace period waiting for CPU.** On the original [#97](https://github.com/davidfowl/wirelab/issues/97) binary, reader 2 resumed at 22.3 ms and received 11,108,352 of 16,777,216 bytes. Its own socket received `SHUT_RDWR` 1,000.604 ms after listener shutdown. The reader saw EOF at 1,416.6 ms. These observations rule out early interruption of that socket in this trial, within trace precision. The original 8,847,360-byte failure had no such trace.
 
 The [driver](../tests/server/shutdown/mixed.py) runs the portable mixed schedule with a one-second grace period. Reader 1 stays paused. Readers 2 and 3 share one thread and drain in order. Only after all three responses have started do we lower the priority of that thread. When enabled, one normal-priority competitor shares the **client** CPU. The server stays at normal priority on another CPU. No sleeps or smaller payloads.
 
@@ -232,7 +232,7 @@ In the inconclusive trial the observer did not reach the first read before expir
 
 #### Repeat on Linux
 
-The [two blocks and extra nice-19 controls](../tests/server/shutdown/results/mixed) came from [86fdf8a](https://github.com/davidfowl/http11/commit/86fdf8a) on Linux 6.18.64 x86-64 with a four-CPU quota. The native adapters from [7e32914](https://github.com/davidfowl/http11/tree/7e32914) and [9ff9324](https://github.com/davidfowl/http11/tree/9ff9324) matched their verdict files. The latter's library and handler sources match [8024af2](https://github.com/davidfowl/http11/tree/8024af2). No fresh compilation. Each profile ran twice per build with tracing and twice without. The second block reversed the order. The nice-19 runs without competition were added separately in both orders.
+The [two blocks and extra nice-19 controls](../tests/server/shutdown/results/mixed) came from [1a12655](https://github.com/davidfowl/wirelab/commit/1a12655) on Linux 6.18.64 x86-64 with a four-CPU quota. The native adapters from [9e4358f](https://github.com/davidfowl/wirelab/tree/9e4358f) and [dcbaf0c](https://github.com/davidfowl/wirelab/tree/dcbaf0c) matched their verdict files. The latter's library and handler sources match [7fd0494](https://github.com/davidfowl/wirelab/tree/7fd0494). No fresh compilation. Each profile ran twice per build with tracing and twice without. The second block reversed the order. The nice-19 runs without competition were added separately in both orders.
 
 ```sh
 source env.sh

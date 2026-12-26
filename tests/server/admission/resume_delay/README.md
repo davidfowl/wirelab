@@ -1,14 +1,14 @@
-[Connection progress](../../../../spec/CONNECTIONS.md) / [#187](https://github.com/davidfowl/http11/issues/187)
+[Connection progress](../../../../spec/CONNECTIONS.md) / [#187](https://github.com/davidfowl/wirelab/issues/187)
 
 # Where did the client cross 100 ms?
 
 **569 of 574 long sleeps crossed 100 ms inside the interval around PyEval_RestoreThread.** The previous [wake marker](../sleep_return) could place that delay after native wakeup. The new markers narrow it to the call that restores the CPython thread state, including the two CPU samples and any scheduling delays. These clocks cannot isolate time waiting for the interpreter lock.
 
-In the original two captures all 167,936 incumbent replies and all 32 waiter replies verified. No retries or unattempted requests. The [earlier losses](../receipt_order) came from different connections. This experiment does not close [#4](https://github.com/davidfowl/http11/issues/4).
+In the original two captures all 167,936 incumbent replies and all 32 waiter replies verified. No retries or unattempted requests. The [earlier losses](../receipt_order) came from different connections. This experiment does not close [#4](https://github.com/davidfowl/wirelab/issues/4).
 
 ## What happened on the integrated server?
 
-At [e2fc183](https://github.com/davidfowl/http11/commit/e2fc183) on CPUs
+At [96bc9e2](https://github.com/davidfowl/wirelab/commit/96bc9e2) on CPUs
 2 and 4 the [first run](integration.jsonl) lost **seven whole GETs** in
 the wake-only arm. Client 32 lost follow-up 20 in block 1. Six peers
 lost follow-up 11 in block 3. These EOFs prevented 194 more attempts.
@@ -61,11 +61,11 @@ Medians per launch. Both drivers use receive timestamps and server event recordi
 - [Native controls](test_native.py) hold the lock from another thread for 120 ms inside or before the bracket. They also exercise interrupted sleep, errors and nested CPU samples. No holds run during capture.
 - [Replay](report.py) validates each sleep inside the original Python samples. Each retained row carries the client index, next request number, sample, previous verification and next attempt. The sample holds start, entry, deadline, wake, optional restore start, restore end and inner thread CPU delta, then finish, in nanoseconds. The retained set covers every pause of at least 100 ms and any failed follow-up with a sleep. Replaying short intervals and validating the original worker logs requires the raw directory.
 - [Lean](Restore.lean) checks the wall-time decomposition and the threshold premises on the original 569 crossings and 1,002 more at integration. If exact CPU time counts only a subset of running time, wall minus CPU gives an **upper** bound on off-CPU time. A lower bound needs an additional limit on unsampled running time. Neither an exact CPU total nor the bracket can distinguish blocking from runnable delay. The proof assumes comparable clocks and correctly associated samples. It does not verify CPython, the C helper or the recorder.
-- Reviewer `replay151` independently reproduced both raw replays and ran the native controls and Lean at [f0622d4](https://github.com/davidfowl/http11/commit/f0622d4). Replacing each CPU delta with its wall interval passed the initial individual checks. The retained subset alone then reported 20.76 CPU seconds in a 1.16 CPU-second process. Replay now requires the retained sum to fit the sum over all brackets including trailing sleeps, which must fit the process CPU counter.
+- Reviewer `replay151` independently reproduced both raw replays and ran the native controls and Lean at [b5ce52e](https://github.com/davidfowl/wirelab/commit/b5ce52e). Replacing each CPU delta with its wall interval passed the initial individual checks. The retained subset alone then reported 20.76 CPU seconds in a 1.16 CPU-second process. Replay now requires the retained sum to fit the sum over all brackets including trailing sleeps, which must fit the process CPU counter.
 
 ## Reproduce
 
-From the repository root at 6c78fd1 plus this directory. Use Linux with GIL-enabled CPython and matching headers, a C compiler with GNU linker wrapping for the tests, the pinned .NET SDK and Lean. Choose two available CPUs. The original runs used the shared port lock on 18096. Keep the raw directory to inspect every interval. Live capture and raw replay return failure on lost replies or incomplete pressure evidence.
+From the repository root at 1b3bf8c plus this directory. Use Linux with GIL-enabled CPython and matching headers, a C compiler with GNU linker wrapping for the tests, the pinned .NET SDK and Lean. Choose two available CPUs. The original runs used the shared port lock on 18096. Keep the raw directory to inspect every interval. Live capture and raw replay return failure on lost replies or incomplete pressure evidence.
 
 ```sh
 source env.sh
@@ -84,14 +84,14 @@ precedes follow-up 2. Each missing intermediate sleep takes at least
 30 ms because the native helper waits for its absolute deadline. Check
 that those sleeps fit between the preceding retained attempt (or launch
 start) and the next retained verification. For example, follow-up 40
-needs 38 preceding sleeps, at least 1,140 ms. At 9a0f8ce replay accepted
+needs 38 preceding sleeps, at least 1,140 ms. At dfed829 replay accepted
 that label just 423.638 ms into the first split restore launch. It also
 accepted swapping labels 25 and 26 for client 0 in the second such launch.
 These checks cannot identify a relabelled pause when the order and time
 budget still fit. Only raw replay can check the omitted samples.
 
 Reviewer `review139` independently reproduced the two saved captures
-at e2fc183 and the reversed labels. Extending a retained sleep to 300 ms
+at 96bc9e2 and the reversed labels. Extending a retained sleep to 300 ms
 also passed despite a maximum recorded pause of 134.704 ms. Replay now
 checks the enclosing pause and the sleep overshoot separately against
 the launch maxima, rounded to the same microsecond as the recorder.

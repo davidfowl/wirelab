@@ -7,7 +7,7 @@ payload. The last byte crosses the 64 KiB bucket boundary.
 
 [Stock capture](fixture/stock.csv) · [Private reservation change](fixture/aligned.csv) · [Build hashes](fixture/builds.json) · [Early return](fixture/early.txt)
 
-At [7b89b52](https://github.com/davidfowl/http11/commit/7b89b52e82545f75307be04510fdd046aa03e2d8)
+At [f67fac1](https://github.com/davidfowl/wirelab/commit/f67fac1abd07cec445ea3f95ddfe19f021151958)
 the [three rebuilt libraries](fixture/merged.json) had different assembly
 hashes. Both CSVs matched the originals byte for byte, and the early
 return control produced the same recorded failure. The two manifests
@@ -42,7 +42,7 @@ RSS or kernel memory. The original #178 comparison used a private change.
 
 ## Production reservation (#190)
 
-At [ae7e0a9](https://github.com/davidfowl/http11/commit/ae7e0a9c9a7494a5781ff7d3a6614e1c80e1bdcd)
+At [b140593](https://github.com/davidfowl/wirelab/commit/b140593d3bafbd495befc52c7cebc134c9e50ee5)
 the aligned build uses the production library. The runner reconstructs
 the former writer in the disposable stock copy. [These builds](production/builds.json)
 produced the same CSVs and early-return failure as the original experiment.
@@ -98,7 +98,7 @@ control returns the buffer immediately after starting the write. The
 observer rejected this build at the first hold.
 
 Reviewer replay151 reproduced both CSVs and all six assembly hashes at
-c070582. A return between the final content check and write completion
+cffb9b8. A return between the final content check and write completion
 escaped those snapshots. The observer now records the transport task for
 each sampled lease and checks completion when the pool reports a return.
 An additional control returns a rental after the last sample while that
@@ -135,7 +135,7 @@ does not verify the compiled allocator, runtime cancellation scheduling
 or transport. This experiment isolates storage during suspension. See
 [occupancy](../../occupancy) for separate TCP queue and progress measurements.
 
-Reviewer replay151 independently rebuilt ae7e0a9 in a separate checkout.
+Reviewer replay151 independently rebuilt b140593 in a separate checkout.
 Both builds passed the 96-reply setup, the seven harness tests passed and
 the 48 waves reproduced the original CSVs. The reviewer found that always
 reserving two extra bytes for fixed writes escaped the four original
@@ -146,7 +146,7 @@ and had eight successors on success and zero on cancellation. This extra
 case is a runtime observation outside the four-size Lean proof.
 
 Reviewer `review139` independently reproduced both replays and the
-65,536-byte fixed control at c6d2884. Changing the prefix addition to
+65,536-byte fixed control at 0a541ae. Changing the prefix addition to
 throw a different exception on overflow passed the two original
 extreme lengths. The new one-byte-over case detects it. The private
 control still guards the addition before any large rental.

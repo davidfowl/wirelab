@@ -22,7 +22,7 @@ to examine individual widths.
 
 The [raw results](whole.json) cover 20 measured processes on CPU 1 with
 no additional CPU quota throttling. Both rows show the scalar build
-(`df42ae0`) first in each comparison, regardless of launch order. Each
+(`fec3aeb`) first in each comparison, regardless of launch order. Each
 cell is a median across five processes. The percentage compares medians
 within a block.
 
@@ -31,7 +31,7 @@ within a block.
 | Scalar first | 1.519 → 1.204 | −20.7% | 1.513 → 1.199 | −20.8% |
 | Candidate first | 1.561 → 1.514 | −3.1% | 1.516 → 1.436 | −5.3% |
 
-The candidate (`aab48de`) finished sooner at the median in both blocks.
+The candidate (`175bd22`) finished sooner at the median in both blocks.
 The size of the gain varied widely. Two blocks cannot distinguish an
 order effect from background load. All processes reported the same peak
 RSS of 1,476 KiB, which may include the launcher's memory before exec.

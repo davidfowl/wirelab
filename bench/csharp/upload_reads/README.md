@@ -16,7 +16,7 @@ The numbers include one connection, one HTTP request, one handler and one empty 
 
 For a delayed block the transport waits for the server to register a continuation before returning the bytes. It counts both registrations and resumptions and fails if the measurement changes threads. The handler awaits every returned ValueTask exactly once. The runtime can recycle the state machine after the caller consumes the result. The application still owns its destination.
 
-The [driver](run.py) builds two temporary copies of the same source. A removes the async builder attribute from ConsumeAsync. B keeps it. There are four groups of fresh processes per tier setting, alternating ABBA and BAAB. Each process measures zero, one and eight waits, warming up with 1,024 requests per mode, then taking five samples of 4,096 requests. The [480 samples](samples.csv) cover 1,966,080 measured requests. We used Linux x64, AMD EPYC 9V74, a shared four-CPU quota, SDK 11.0.101 and Release code at [be40dc7](https://github.com/davidfowl/http11/commit/be40dc7).
+The [driver](run.py) builds two temporary copies of the same source. A removes the async builder attribute from ConsumeAsync. B keeps it. There are four groups of fresh processes per tier setting, alternating ABBA and BAAB. Each process measures zero, one and eight waits, warming up with 1,024 requests per mode, then taking five samples of 4,096 requests. The [480 samples](samples.csv) cover 1,966,080 measured requests. We used Linux x64, AMD EPYC 9V74, a shared four-CPU quota, SDK 11.0.101 and Release code at [5829d40](https://github.com/davidfowl/wirelab/commit/5829d40).
 
 ## Is it faster?
 

@@ -72,7 +72,7 @@ static class Loopback
                 }
                 catch (IOException e) when (ending == Ending.Truncated && e.InnerException is EndOfStreamException)
                 {
-                    // At af9426a the zero was suppressed but the peer still
+                    // At c1678da the zero was suppressed but the peer still
                     // received "after". Neither operation may now reach it.
                     try
                     {

@@ -1,6 +1,6 @@
 # Does the buffered request cost persist after warmup?
 
-The [first 16-request comparison](../README.md) saw higher buffered CPU after the cancellation check in all four groups, a median increase of 16.738 µs/request with ordinary .NET tiering. Only two increases exceeded the difference between identical launches. [#24](https://github.com/davidfowl/http11/issues/24) asks whether the effect persists.
+The [first 16-request comparison](../README.md) saw higher buffered CPU after the cancellation check in all four groups, a median increase of 16.738 µs/request with ordinary .NET tiering. Only two increases exceeded the difference between identical launches. [#24](https://github.com/davidfowl/wirelab/issues/24) asks whether the effect persists.
 
 **The buffered increase did not persist consistently.** In the extended run the change went from +15.943 µs/request in the first five trials to −0.127 in the last five. Two launches of identical code differed by a median 1.808 µs/request in that last window. Comparing each launch separately to Base even changes the sign (+0.734 and −0.838). The experiment gives no reason to relax the cancellation check and cannot establish a zero cost.
 
@@ -36,7 +36,7 @@ Every sample retained the [earlier allocation pattern](../README.md#managed-byte
 
 In trials 36–40 the streaming CPU change after #19 was +0.386 µs/request and after #22 it was +0.469. The median gap between identical launches was 1.004. Three increases in each comparison exceeded their own group's gap.
 
-An **exploratory** comparison taking the median of all 15 trials per process with tiering off found higher streaming CPU after #22 in eight of eight groups. Five increases exceeded the control gap. The median change was +1.265 µs/request and the median gap was 0.767. [#26](https://github.com/davidfowl/http11/issues/26) asks how this changes with the size of each application read. The [streaming reader](https://github.com/davidfowl/http11/blob/b0b11ad/src/csharp/Server.cs#L255-L263) samples time on both sides of the await. This comparison cannot isolate the cost of those samples.
+An **exploratory** comparison taking the median of all 15 trials per process with tiering off found higher streaming CPU after #22 in eight of eight groups. Five increases exceeded the control gap. The median change was +1.265 µs/request and the median gap was 0.767. [#26](https://github.com/davidfowl/wirelab/issues/26) asks how this changes with the size of each application read. The [streaming reader](https://github.com/davidfowl/wirelab/blob/b0b11ad/src/csharp/Server.cs#L255-L263) samples time on both sides of the await. This comparison cannot isolate the cost of those samples.
 
 ## What stayed the same?
 
@@ -50,7 +50,7 @@ Each process warms up with 16 connections per handler, or 256 requests each. It 
 | [Longer run](samples.csv) | 8 | Default and off | 15 | 64 | 1,920 |
 | [Extended run](extended.csv) | 8 | Default | 40 | 32 | 2,560 |
 
-The original CSV also contains the one-request workload. Filter it to `batch=16`. We added the extended run after observing JIT activity in trials 11–15 of the longer run. We [chose the last five trials](https://github.com/davidfowl/http11/issues/24#issuecomment-8050537269) before starting that run. Every group is included. None of the comparisons uses a threshold to throw out slow trials.
+The original CSV also contains the one-request workload. Filter it to `batch=16`. We added the extended run after observing JIT activity in trials 11–15 of the longer run. We [chose the last five trials](https://github.com/davidfowl/wirelab/issues/24#issuecomment-8050537269) before starting that run. Every group is included. None of the comparisons uses a threshold to throw out slow trials.
 
 ### How to read the numbers
 

@@ -1,4 +1,4 @@
-[Request header capacity](..) / [#198](https://github.com/davidfowl/http11/issues/198)
+[Request header capacity](..) / [#198](https://github.com/davidfowl/wirelab/issues/198)
 
 # How many fields can we count in two bytes?
 
@@ -79,7 +79,7 @@ control in that cell had a −6.61% median p99 change. Elsewhere even
 identical builds varied substantially, including +37.98% median p99 at
 four clients and 64 KiB.
 
-The [predeclared comparison](https://github.com/davidfowl/http11/issues/198)
+The [predeclared comparison](https://github.com/davidfowl/wirelab/issues/198)
 flags a workload if median paired CPU and wall changes both exceed 5%
 and both rise together in at least seven pairs. The separate p99 screen
 uses a median rise above 5% and at least seven increases. These are
@@ -107,7 +107,7 @@ The four-client median trial p99 rose from 2.41 to 6.64 ms in this
 repeat. Six higher pairs fall short of seven. The initial flag stands.
 These samples cannot isolate a causal effect from scheduling or runtime
 variation. A dedicated host with fixed binaries across repetitions would
-help distinguish the two. The [original CPU investigation](https://github.com/davidfowl/http11/issues/5)
+help distinguish the two. The [original CPU investigation](https://github.com/davidfowl/wirelab/issues/5)
 remains open.
 
 ## What can the verification see?
@@ -142,7 +142,7 @@ production source changed.
 
 ## Reproduce
 
-Run from the repository root. The [first capture](https://github.com/davidfowl/http11/tree/69778d0/bench/dotnet/header_capacity/single) at 69778d0 used Linux x64, SDK 11.0.101,
+Run from the repository root. The [first capture](https://github.com/davidfowl/wirelab/tree/70eee04/bench/dotnet/header_capacity/single) at 70eee04 used Linux x64, SDK 11.0.101,
 runtime 11.0.1 and two shared logical CPUs. Other builds and proof checks
 ran on separate CPUs under the same four-CPU quota. Namespace creation was
 unavailable. The runner used the shared loopback lock for port 18125.

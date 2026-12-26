@@ -1,14 +1,14 @@
 # Does the Host-only slowdown repeat on a socket?
 
-The [earlier in-process run](../field-names) saw higher CPU and elapsed time in five of eight default-tiering pairs. On Linux loopback both rose in three of eight pairs, then four of eight in an independent checkout. **The evidence is inconclusive.** A repeat on a quiet host remains open under [#5](https://github.com/davidfowl/http11/issues/5).
+The [earlier in-process run](../field-names) saw higher CPU and elapsed time in five of eight default-tiering pairs. On Linux loopback both rose in three of eight pairs, then four of eight in an independent checkout. **The evidence is inconclusive.** A repeat on a quiet host remains open under [#5](https://github.com/davidfowl/wirelab/issues/5).
 
 ## What did we compare?
 
-The [builder](build.py) compiles the same Store application once at 7331e8a against a506c3f. We deploy that application twice. Only Http11.dll differs. The second library at 23b5ceb recognizes common field names and splits coding lists over spans. The [binary hashes](builds.json) matched on the independent rebuild. Both runs used .NET SDK 11.0.101 and runtime 11.0.1.
+The [builder](build.py) compiles the same Store application once at 8ef1c4a against b80abd6. We deploy that application twice. Only Http11.dll differs. The second library at 3fddb28 recognizes common field names and splits coding lists over spans. The [binary hashes](builds.json) matched on the independent rebuild. Both runs used .NET SDK 11.0.101 and runtime 11.0.1.
 
 The [driver](run.py) pins one serial client to CPU 1 and the server to CPU 3. Each connection sends 63 Host-only GETs and one more with Connection: close. Every three-byte response must pass the [existing Store checks](../../library.py), including fields, date, framing, body and final EOF. Each process serves 32 warmup connections and 64 measured connections, or 2,048 and 4,096 requests. Eight pairs per tiering mode alternate which DLL runs first. Each capture contains 32 launches. All 262,144 measured requests passed across the two captures.
 
-Before measuring, [#153](https://github.com/davidfowl/http11/issues/153) retained the #149 decision rule. Flag a tier if CPU and elapsed time both increase in at least seven pairs **and** each median paired increase exceeds 5%. The reviewer repeat crossed both magnitude limits. It missed the repetition limit.
+Before measuring, [#153](https://github.com/davidfowl/wirelab/issues/153) retained the #149 decision rule. Flag a tier if CPU and elapsed time both increase in at least seven pairs **and** each median paired increase exceeds 5%. The reviewer repeat crossed both magnitude limits. It missed the repetition limit.
 
 | Capture | Tiering | Median paired CPU change | Elapsed change | Both higher | p99 change |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -17,7 +17,7 @@ Before measuring, [#153](https://github.com/davidfowl/http11/issues/153) retaine
 | First | Disabled | −13.507% | −7.388% | 2/8 | −3.8% |
 | Independent | Disabled | −12.330% | −11.523% | 2/8 | −12.5% |
 
-Reviewer `replay151` ran the independent capture from a separate checkout at 7ce4121. The two captures used the same meter source. Meter binary hashes differ between captures and stay fixed within each. A native compiler bootstrap shared this machine. We observed no cgroup throttling during the measured windows. Scheduler interference and differences in compilation timing remain possible.
+Reviewer `replay151` ran the independent capture from a separate checkout at f5481ca. The two captures used the same meter source. Meter binary hashes differ between captures and stay fixed within each. A native compiler bootstrap shared this machine. We observed no cgroup throttling during the measured windows. Scheduler interference and differences in compilation timing remain possible.
 
 ## Why do the p99 numbers look different?
 

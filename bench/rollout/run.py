@@ -28,7 +28,7 @@ CLIENTS, PAUSE = 24, 1.0
 # Too large for the socket buffers, so some replies are partly sent at a stop.
 LARGE = 512 * 16384
 # First native build with shared listener support, before #82's grace fix.
-RATTLE_ACTIVATION = "f591d22e5bef2b25f3120a4f2bcdfd1837470d66"
+RATTLE_ACTIVATION = "baf48c0c1880dbbcf8799440f2cbc5d883444c4c"
 
 
 def pinned(commit, path):

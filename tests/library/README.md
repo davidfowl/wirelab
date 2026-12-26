@@ -169,7 +169,7 @@ Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and em
 
 Run `python -m tests.library.rfc9112` to send the requirements of RFC 9112 and RFC 9110 that no other test held to the public examples. [Which test holds each requirement of the RFC?](../../evidence/RFC9112.md) lists every one. All three servers must give the same answer, and seven rules, such as the form of the status line and the date, are checked on every reply. Requirements the servers do not meet are in `GAPS` and `HANDLER_GAPS` with their issues. The test requires today's answer for those, so a fix must move the row. Add `--record` to print the answers without judging them. `python evidence/check-rfc9112.py` checks the list against the tests.
 
-Run `python -m tests.library.cve_public` to send the [CVE regressions that only ran on the fixtures](../../evidence/CVE-MATRIX.md) to the public examples: line endings, chunk delimiters, folded lines, trailer limits, coding lists and unused bodies. `python evidence/check-cve-public.py` requires eleven altered C# servers to fail it. The module lists the records it cannot show and one [recorded difference](https://github.com/davidfowl/http11/issues/109).
+Run `python -m tests.library.cve_public` to send the [CVE regressions that only ran on the fixtures](../../evidence/CVE-MATRIX.md) to the public examples: line endings, chunk delimiters, folded lines, trailer limits, coding lists and unused bodies. `python evidence/check-cve-public.py` requires eleven altered C# servers to fail it. The module lists the records it cannot show and one [recorded difference](https://github.com/davidfowl/wirelab/issues/109).
 
 Run `python -m tests.fuzz.differential --seed 1 --cases 4000` to send generated and damaged requests to all three servers and compare every reply. [The fuzzer's notes](../fuzz/README.md) say what it compares and what it has found. `python evidence/check-fuzz.py` requires it to catch seven altered C# parsers within that budget.
 
@@ -330,7 +330,7 @@ python evidence/check-trailer-separator.py
 
 The [current helper](../../src/rattle/declaration/src/lib.rt) checks the separator before the executable can be published. After the native build, run `python evidence/check-native-grant.py --declaration` to repeat the three negative controls.
 
-To reproduce the earlier gap, build an isolated copy of the [original writer](https://github.com/davidfowl/http11/blob/95757b2/src/rattle/src/lib.rs). This command uses the provisioned workspace layout. It leaves the original module and positive test executables unchanged. The native build can require substantial space for its own Bazel cache.
+To reproduce the earlier gap, build an isolated copy of the [original writer](https://github.com/davidfowl/wirelab/blob/95757b2/src/rattle/src/lib.rs). This command uses the provisioned workspace layout. It leaves the original module and positive test executables unchanged. The native build can require substantial space for its own Bazel cache.
 
 ```sh
 source env.sh
@@ -582,7 +582,7 @@ a flush error or a zero write. All three count as transport failures. An
 interrupted write that succeeds on retry counts as completion. Failure
 seven bytes into an error reply preserves the rejection.
 
-We ran [the adapter at 78a6602](https://github.com/davidfowl/http11/tree/78a6602/src/rattle/checks)
+We ran [the adapter at 53ed84e](https://github.com/davidfowl/wirelab/tree/53ed84e/src/rattle/checks)
 against the public library and the same library with all three faults.
 Both binaries matched their native verdicts. All 124 schedules passed on
 the original. Each control failed for the expected reason. We replayed the
@@ -599,21 +599,21 @@ An earlier run with concurrent builds saw EOF on the follow-up GET after an
 idle timeout. The [observer](outcomes.py) now reports the time from the
 start of the connection attempt to each client operation on failure. Holding
 the client for 850 ms before sending reproduced an empty reply under the
-300 ms budget. The [original failure](https://github.com/davidfowl/http11/issues/100)
+300 ms budget. The [original failure](https://github.com/davidfowl/wirelab/issues/100)
 has no timestamps and remains unexplained. We kept the same deadlines,
 required the same reply and added no retries.
 
-The [merged server sources](https://github.com/davidfowl/http11/tree/2104a98/src/rattle)
+The [merged server sources](https://github.com/davidfowl/wirelab/tree/3b00d15/src/rattle)
 produced handler verdict `4f8ad5d930509a34fff15e45c66e6ca5bb9675189017eb961b24f5d303376bb8`.
 In an isolated run the 124 schedules and five transport checks passed. Both
 modes also passed ten repetitions of the idle case followed by a fresh GET.
 We reused the three-fault control above. The separate [busy-client and
-pressure observations](https://github.com/davidfowl/http11/issues/103) remain open.
+pressure observations](https://github.com/davidfowl/wirelab/issues/103) remain open.
 
 ## Why did the next GET have no reply?
 
 An idle connection times out. The client opens a fresh connection, sends a GET
-and expects 200. In [#100](https://github.com/davidfowl/http11/issues/100)
+and expects 200. In [#100](https://github.com/davidfowl/wirelab/issues/100)
 the client saw EOF instead. No clock samples or server outcomes survive from
 that run. A later success cannot explain it.
 
@@ -655,11 +655,11 @@ unread input, handler calls, replies and all ten outcome counters. Three
 temporary builds discard a terminal result, retain a stale interruption or
 stop retrying interruptions. Each must fail its own named tests.
 
-All 18 native schedules passed at `8d14aa5` with handler SHA-256
+All 18 native schedules passed at `a5a258c` with handler SHA-256
 `e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`.
 In buffered mode the body timer was armed at 1.45 ms. EAGAIN at 312.76 ms
 led to BodyTimeout at 315.03 ms. In the controlled early return the timer
 was armed at 5.56 ms. EAGAIN at 6.30 ms led to TransportFailed at 6.57 ms.
 These are two possible outcomes for the same partial upload. An earlier
-[unexpected TransportFailed at `e73c938`](https://github.com/davidfowl/http11/issues/111)
+[unexpected TransportFailed at `66de9e1`](https://github.com/davidfowl/wirelab/issues/111)
 has no timing or error trace to identify the cause.

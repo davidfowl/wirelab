@@ -1,7 +1,7 @@
 # Can a queued pipeline run before the second worker starts?
 
 [Local progress policy](../../../../spec/CONNECTIONS.md#must-every-slot-start-before-the-first-handler)
-· [#174](https://github.com/davidfowl/http11/issues/174)
+· [#174](https://github.com/davidfowl/wirelab/issues/174)
 
 **Yes.** With 99 GETs waiting on A, all 99 callbacks ran before B's first
 callback in each of three public trials. Holding A's first callback on an
@@ -21,7 +21,7 @@ verification of its 204 head and request identifier. Dispatch runs from the
 listener call to B's handler entry. The separate traced build also records
 the time from the listener call to entry into the second ConnectionSlot.
 
-Medians of three trials in [the capture](results.jsonl) at 0797676, in ms.
+Medians of three trials in [the capture](results.jsonl) at 0aa610e, in ms.
 The first trial includes cold startup. Each arm uses one process.
 The compiler bootstrap shared this host. No performance threshold applies.
 
@@ -100,7 +100,7 @@ python tools/netns.py python -m "$pkg.control"
 
 ## Independent reproduction
 
-At 5d69626, `blood`, the C# probe author, replayed the Python checks in a
+At 04d03c9, `blood`, the C# probe author, replayed the Python checks in a
 separate checkout. All 48 fresh rows passed, both assembly hashes matched
 in each arm, and the Lean, TLC and extra-worker controls reproduced. Slot
 one took B on every traced run in that repeat. Review exposed two replay

@@ -47,7 +47,7 @@ Use the same benchmark code on both sides. To compare against the pre-scan libra
 
 ```sh
 base=$(mktemp -d)
-git archive 0c7c978 global.json src/csharp | tar -x -C "$base"
+git archive a103b53 global.json src/csharp | tar -x -C "$base"
 cd bench/dotnet
 Http11Project="$base/src/csharp/Http11/Http11.csproj" \
   dotnet run -c Release -- --filter '*' --job short --exporters json --artifacts "$base/results"
@@ -57,7 +57,7 @@ Compare the two reports by workload. Record the SDK, runtime, hardware, job and 
 
 ## First run against the scalar implementation
 
-We used the short job above with SDK 11.0.101, runtime 11.0.1 and `DOTNET_PROCESSOR_COUNT=2` on a shared Linux AMD EPYC 9V74 host. The [span library](results/97b7a97.json) ran first and the [earlier library](results/0c7c978.json) second. Each JSON export includes the individual measurements. The benchmark source was identical in both jobs.
+We used the short job above with SDK 11.0.101, runtime 11.0.1 and `DOTNET_PROCESSOR_COUNT=2` on a shared Linux AMD EPYC 9V74 host. The [span library](results/9a782ac.json) ran first and the [earlier library](results/a103b53.json) second. Each JSON export includes the individual measurements. The benchmark source was identical in both jobs.
 
 | Workload | Scalar µs | Span µs | Scalar B | Span B |
 | --- | ---: | ---: | ---: | ---: |
@@ -75,7 +75,7 @@ The times are medians of three measured iterations per workload. Several error i
 
 ## Did the two slower cases repeat?
 
-The [scalar library](results/0c7c978-repeat.json) ran first this time, followed by the [span library](results/97b7a97-repeat.json). Use the same project selection as above and run this command once per library, giving each a separate artifact directory.
+The [scalar library](results/a103b53-repeat.json) ran first this time, followed by the [span library](results/9a782ac-repeat.json). Use the same project selection as above and run this command once per library, giving each a separate artifact directory.
 
 ```sh
 out=$(mktemp -d)

@@ -1,6 +1,6 @@
 # Was the body cancelled early, or did we observe it late?
 
-[#160](https://github.com/davidfowl/http11/issues/160) follows [#10](https://github.com/davidfowl/http11/issues/10) and [the late observer experiment](../../../../docs/JOURNAL.md#162--was-the-observer-late). Both early and ordinary cancellation can produce the **same inconclusive observation**. Two different ordinary runs also missed the upper limit. Their traces place the delays in different intervals. The original historical failure has no corresponding trace and remains unexplained.
+[#160](https://github.com/davidfowl/wirelab/issues/160) follows [#10](https://github.com/davidfowl/wirelab/issues/10) and [the late observer experiment](../../../../docs/JOURNAL.md#162--was-the-observer-late). Both early and ordinary cancellation can produce the **same inconclusive observation**. Two different ordinary runs also missed the upper limit. Their traces place the delays in different intervals. The original historical failure has no corresponding trace and remains unexplained.
 
 ## Run the experiment
 
@@ -26,7 +26,7 @@ python -m "$pkg.plain" --keep "$work/plain.jsonl"
 python -m "$pkg.run" --keep "$work/traced.jsonl"
 ```
 
-The [plain driver](plain.py) runs the unchanged adapter and schedule. The [diagnostic](run.py) uses a [private build](probe.py) of the same sources at c1b069f. Both run three pairs per phase, alternating which member starts first. One member adds a runnable process on the same CPU. Observer and child inherit affinity to the first available CPU, here CPU 0. Other work, including the native compiler bootstrap, continued on this four-CPU quota host. The runs are consecutive, with no claim that external load was identical.
+The [plain driver](plain.py) runs the unchanged adapter and schedule. The [diagnostic](run.py) uses a [private build](probe.py) of the same sources at eefd62c. Both run three pairs per phase, alternating which member starts first. One member adds a runnable process on the same CPU. Observer and child inherit affinity to the first available CPU, here CPU 0. Other work, including the native compiler bootstrap, continued on this four-CPU quota host. The runs are consecutive, with no claim that external load was identical.
 
 ## Three clocks in one exchange
 
@@ -49,21 +49,21 @@ All times below are milliseconds from the observer's lower bracket for the upper
 
 Both had a competitor. In row 9, time after the catch contributed to the miss. The publication bracket spans the limit, so the exact side of the limit on which the write completed is unknown. Row 11 already exceeded the limit at the catch. Neither sample identifies the timer callback instant. Both failures aborted before restart. Ten other ordinary trials passed.
 
-All twelve [plain runs](plain.jsonl) passed. Reviewer `replay151` independently rebuilt 83d186c and matched both instrumented assembly hashes. All twelve [repeat trials](repeat.jsonl) passed, including 1,281.6 and 1,270.8 ms at the two positions above. Median runnable wait for the observer thread over each whole trial, sampled via Linux schedstat, was 12.9 and 20.5 ms without and with competition in the first run, 26.2 and 46.0 ms on repeat, and 23.7 and 39.2 ms in the plain run. This is neither server scheduling time nor a delay attributed to any one step.
+All twelve [plain runs](plain.jsonl) passed. Reviewer `replay151` independently rebuilt 0333b6e and matched both instrumented assembly hashes. All twelve [repeat trials](repeat.jsonl) passed, including 1,281.6 and 1,270.8 ms at the two positions above. Median runnable wait for the observer thread over each whole trial, sampled via Linux schedstat, was 12.9 and 20.5 ms without and with competition in the first run, 26.2 and 46.0 ms on repeat, and 23.7 and 39.2 ms in the plain run. This is neither server scheduling time nor a delay attributed to any one step.
 
 ## Eight controls in each instrumented capture
 
 For each phase the short timer alone produced an early readiness failure. The portable driver killed the process before the host trace was available. No catch time is inferred for those rows. Pausing the observer until send plus 1,100 ms gave an inconclusive lower-guard failure with **either** timer. The first run measured arm-to-catch intervals of 752.7 and 998.2 ms for fixed bodies and 759.4 and 1,007.9 ms for trailers. Finally, delaying consumption until 1,500 ms after `reading` exceeded the upper limit with the normal timer even though the completed line write was witnessed inside the limit. All eight controls reproduced.
 
-[Window.lean](Window.lean) proves the ambiguity with two histories, then establishes sufficient bounds for early cancellation and delayed observation. The argument assumes a common clock and one pending read. It does not verify the CLR timer or command pipe. The reviewer reproduced six Lean results and found impossible stop durations and conflicting diagnostics accepted at 83d186c. Replay now checks the stop interval, half-budget wait and timeout messages against the samples. Nine tests cover the retained failures and altered records. Replay cannot authenticate a capture.
+[Window.lean](Window.lean) proves the ambiguity with two histories, then establishes sufficient bounds for early cancellation and delayed observation. The argument assumes a common clock and one pending read. It does not verify the CLR timer or command pipe. The reviewer reproduced six Lean results and found impossible stop durations and conflicting diagnostics accepted at 0333b6e. Replay now checks the stop interval, half-budget wait and timeout messages against the samples. Nine tests cover the retained failures and altered records. Replay cannot authenticate a capture.
 
 ## Rechecking the reader change in #157
 
-The [plain](plain-refresh.jsonl) and [instrumented](refresh.jsonl) schedules ran again against 6cb6bce, using the drivers at d4b841b. Both sets of twelve ordinary trials passed and all eight diagnostic controls failed in the expected way. The body and trailer cases still distinguished an early catch from a late observation. The original two misses remain release evidence against the earlier build. These shutdown schedules do not run the repeated busy-client workload in #4. Two additional tests check the refreshed capture and both plain series.
+The [plain](plain-refresh.jsonl) and [instrumented](refresh.jsonl) schedules ran again against 5afc2ef, using the drivers at 3f034c8. Both sets of twelve ordinary trials passed and all eight diagnostic controls failed in the expected way. The body and trailer cases still distinguished an early catch from a late observation. The original two misses remain release evidence against the earlier build. These shutdown schedules do not run the repeated busy-client workload in #4. Two additional tests check the refreshed capture and both plain series.
 
 ## Integration replay
 
-At [0b43493](https://github.com/davidfowl/http11/commit/0b43493), all twelve
+At [9add127](https://github.com/davidfowl/wirelab/commit/9add127), all twelve
 [plain](plain-integration.jsonl) and twelve [traced](integration.jsonl)
 ordinary trials passed on CPU 0 while the compiler bootstrap ran. The plain
 library hash differed from both prior captures. Only the traced build maps

@@ -12,7 +12,7 @@ def check(legacy):
         app = listener.prepare(Path(folder))
         if legacy:
             old = subprocess.check_output(
-                ["git", "show", "9f07f5f:src/csharp/IdleSlots.cs"], cwd=listener.ROOT, text=True)
+                ["git", "show", "1cb40e6:src/csharp/IdleSlots.cs"], cwd=listener.ROOT, text=True)
             (app.parent / "IdleSlots.cs").write_text("using Socket = Simulation.ScriptedSocket;\n" + old)
         (app / "Directory.Build.props").write_text(
             "<Project><PropertyGroup><StartupObject>Schedule</StartupObject></PropertyGroup></Project>")

@@ -4,7 +4,7 @@ The private candidate saved **64 managed bytes per absolute URI** in all
 24 pairs. On a different input, the long origin-form target, one repeat
 crossed the investigation threshold. Its median paired CPU rose **14.2%**
 and elapsed time **13.6%**. Both increased in seven of eight pairs.
-We kept the original implementation. [#5](https://github.com/davidfowl/http11/issues/5)
+We kept the original implementation. [#5](https://github.com/davidfowl/wirelab/issues/5)
 remains open.
 
 [The candidate](capture.py) changes only the absolute-form branch of Target. After authority validation it checks the entire remaining span, locates the first literal question mark and copies just the path from the original string. Empty paths still become slash. Origin form retains its existing implementation, including reuse of the original string without a query. Sharing a method still allows different JIT decisions.
@@ -22,13 +22,13 @@ Each cell shows median paired relative CPU and elapsed changes, then the number 
 
 In this first experiment no row met the [prior investigation threshold](../report.py) of at least seven pairs slower on both metrics and both increases strictly above 5%. Median process peak working sets including startup were 70.12, 70.16, 70.16 and 70.15 MiB for same1, same2, stock and slice. Peak memory covers all four inputs together.
 
-[32 fresh launches](results/runs.jsonl) on [Linux CPU 2](results/host.json) at [0c84e27](https://github.com/davidfowl/http11/commit/0c84e27) used the same driver. The three baseline labels invoke exactly the same files. Eight blocks cover both orders within each pair crossed with both orders of pairs. Each process runs the [same four inputs](../Sample.cs.in) in order with tiering disabled and two reported processors. Each input has a 64-request setup, 4,096 warmups and 16,384 measured requests on in-memory connections. The shared machine also ran native compilation and other builds. Pinning does not provide isolation. These data do not estimate socket latency, deployment memory or the cause of earlier timing shifts. The original NuGet restore failed before sampling. Retrying with package access completed all blocks.
+[32 fresh launches](results/runs.jsonl) on [Linux CPU 2](results/host.json) at [e55906f](https://github.com/davidfowl/wirelab/commit/e55906f) used the same driver. The three baseline labels invoke exactly the same files. Eight blocks cover both orders within each pair crossed with both orders of pairs. Each process runs the [same four inputs](../Sample.cs.in) in order with tiering disabled and two reported processors. Each input has a 64-request setup, 4,096 warmups and 16,384 measured requests on in-memory connections. The shared machine also ran native compilation and other builds. Pinning does not provide isolation. These data do not estimate socket latency, deployment memory or the cause of earlier timing shifts. The original NuGet restore failed before sampling. Retrying with package access completed all blocks.
 
 ## What happened on the integrated server?
 
 The [merged](merged/runs.jsonl) and [repeat](repeat/runs.jsonl) captures
-used the server at [29b5623](https://github.com/davidfowl/http11/commit/29b5623)
-and the comparison at [0fc18d4](https://github.com/davidfowl/http11/commit/0fc18d4).
+used the server at [30c9fb2](https://github.com/davidfowl/wirelab/commit/30c9fb2)
+and the comparison at [66a423d](https://github.com/davidfowl/wirelab/commit/66a423d).
 Each group of 32 launches used one driver and two libraries. The temporary
 builds have different hashes across groups. Both used CPU 2 on a shared
 host ([merged settings](merged/host.json), [repeat settings](repeat/host.json)).
@@ -50,14 +50,14 @@ Only the last comparison triggered investigation. The candidate took
 more CPU and elapsed time in all four slice-first blocks and three of
 four stock-first blocks. The largest elapsed changes were +202.6% and
 +455.1%. Even the identical builds moved substantially. These results
-cannot identify a cause. [#192](https://github.com/davidfowl/http11/issues/192)
+cannot identify a cause. [#192](https://github.com/davidfowl/wirelab/issues/192)
 tracks a comparison that holds assembly identities fixed across runs.
 
 In same1, same2, stock and slice order, median process peaks were 69.91,
 69.85, 69.96 and 69.88 MiB on the merged run and 69.82, 69.84, 69.88 and
 69.92 MiB on repeat. All allocation differences matched the original
 comparison. Reviewer err_exchange independently recomputed the paired
-results from all 96 launches at 083fad7. The [tests](test_replay.py)
+results from all 96 launches at d1474ab. The [tests](test_replay.py)
 require replay to preserve the historical threshold crossing.
 
 ## What could detect a wrong slice?
@@ -90,4 +90,4 @@ taskset -c 2 python "$d/capture.py" "$out/results"
 python "$d/replay.py" "$out/results"
 ```
 
-Reviewer `replay151` independently checked the proof, replay, both builds and all paired byte differences at [7c55dfa](https://github.com/davidfowl/http11/commit/7c55dfa). Reversing one pair's byte difference left the medians unchanged. Replay now prints all eight savings in block order and a regression checks that reversal. The request oracle covers HTTP URIs only.
+Reviewer `replay151` independently checked the proof, replay, both builds and all paired byte differences at [16aa532](https://github.com/davidfowl/wirelab/commit/16aa532). Reversing one pair's byte difference left the medians unchanged. Replay now prints all eight savings in block order and a regression checks that reversal. The request oracle covers HTTP URIs only.

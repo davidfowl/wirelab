@@ -93,7 +93,7 @@ def evidence(cell, verify):
     tests, others, documents, issues = [], [], [], []
     for label, target in LINK.findall(cell):
         label = plain(label)
-        if issue := re.fullmatch(r"https://github\.com/davidfowl/http11/issues/(\d+)", target):
+        if issue := re.fullmatch(r"https://github\.com/davidfowl/wirelab/issues/(\d+)", target):
             assert label == "#" + issue[1], f"{label} links to #{issue[1]}"
             issues.append(int(issue[1]))
             continue

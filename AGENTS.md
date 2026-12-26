@@ -13,7 +13,7 @@ Build the most secure and fastest HTTP/1.1 server we can, using what the last 30
 - **Compare honestly.** Keep [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) current. Say where each server is better than, the same as or behind nginx, Kestrel and Go.
 - **HTTPS is out of scope for now.** A proxy in front terminates TLS.
 
-Work down the [burn-down list in #1](https://github.com/davidfowl/http11/issues/1). Merge to `main` without pull requests.
+Work down the [burn-down list in #1](https://github.com/davidfowl/wirelab/issues/1). Merge to `main` without pull requests.
 
 ## Working here
 

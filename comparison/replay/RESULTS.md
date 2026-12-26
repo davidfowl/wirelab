@@ -21,10 +21,10 @@ The first run found three and the third run one more. All four are fixed.
 
 | What | Cases in the first run | Issue |
 |---|---:|---|
-| **Fixed.** Every HTTP/1.0 request got 400. Go, nginx and Kestrel serve them. All three servers now [serve one request and close](../../spec/START-LINES.md#http10-clients). | 82 nginx, 5 Go | [#106](https://github.com/davidfowl/http11/issues/106) |
-| A `Host` with empty labels, such as `.` or `..example.com`, was served. nginx refuses it. This was hidden while HTTP/1.0 was refused. Now refused, and a leading dot too, which nginx accepts. | 8 nginx, 4 of them with CRLF | [#107](https://github.com/davidfowl/http11/issues/107) |
-| **Fixed.** A CRLF after a request body got its own 400, which a client could take for its next reply. Go's test client sends one. All three servers now skip exactly one. | 2 Go | [#105](https://github.com/davidfowl/http11/issues/105) |
-| **Fixed for the fields that decide framing and identity.** A repeated `Content-Length` with equal values was accepted, and so was a repeated `Authorization`. All three servers now refuse both. | 6 nginx, 1 Go | [#104](https://github.com/davidfowl/http11/issues/104) |
+| **Fixed.** Every HTTP/1.0 request got 400. Go, nginx and Kestrel serve them. All three servers now [serve one request and close](../../spec/START-LINES.md#http10-clients). | 82 nginx, 5 Go | [#106](https://github.com/davidfowl/wirelab/issues/106) |
+| A `Host` with empty labels, such as `.` or `..example.com`, was served. nginx refuses it. This was hidden while HTTP/1.0 was refused. Now refused, and a leading dot too, which nginx accepts. | 8 nginx, 4 of them with CRLF | [#107](https://github.com/davidfowl/wirelab/issues/107) |
+| **Fixed.** A CRLF after a request body got its own 400, which a client could take for its next reply. Go's test client sends one. All three servers now skip exactly one. | 2 Go | [#105](https://github.com/davidfowl/wirelab/issues/105) |
+| **Fixed for the fields that decide framing and identity.** A repeated `Content-Length` with equal values was accepted, and so was a repeated `Authorization`. All three servers now refuse both. | 6 nginx, 1 Go | [#104](https://github.com/davidfowl/wirelab/issues/104) |
 
 ## Differences we keep, and why
 

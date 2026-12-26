@@ -659,7 +659,7 @@ with 128 eligible idle peers and one client in the listen queue. One scan
 can choose 16 readers. If their workers have yet to release a slot at the
 next tick, the listener still looks full and the **same** client is still
 waiting. A per-scan limit alone permits another 14 choices from the 112
-remaining peers. That gives a possible schedule for [#145](https://github.com/davidfowl/http11/issues/145).
+remaining peers. That gives a possible schedule for [#145](https://github.com/davidfowl/wirelab/issues/145).
 There was no worker trace of the original 30 closures.
 
 The model counts original peers by state. A scan moves a batch from

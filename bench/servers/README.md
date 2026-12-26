@@ -4,7 +4,7 @@
 
 [Compare this run with other revisions](../history/RESULTS.md) · [Save a new measurement](../history#add-a-run)
 
-The following results use the [recorded builds](artifacts.txt) at c8d92264. Across 802,816 measured responses, **Blood had the highest median throughput, nginx used the least CPU per request and native Rattle had the smallest peak resident set** in both configurations. The CPU ranges of those three overlap. Blood beat nginx on throughput in three of seven corresponding single-client trials and all seven four-client trials. With four clients, Blood served 18,027 requests/s to nginx’s 13,782 and used 58.6 µs of CPU per request to nginx’s 43.4 µs. Which one wins depends on what the deployment runs out of first.
+The following results use the [recorded builds](artifacts.txt) at 3f14bd89. Across 802,816 measured responses, **Blood had the highest median throughput, nginx used the least CPU per request and native Rattle had the smallest peak resident set** in both configurations. The CPU ranges of those three overlap. Blood beat nginx on throughput in three of seven corresponding single-client trials and all seven four-client trials. With four clients, Blood served 18,027 requests/s to nginx’s 13,782 and used 58.6 µs of CPU per request to nginx’s 43.4 µs. Which one wins depends on what the deployment runs out of first.
 
 The C# application used less CPU per request than the Kestrel application at both medians. With four clients C# used about twice the CPU per request of Go. The wide ranges, shared host and different handlers limit what these numbers tell us about the libraries themselves.
 
@@ -66,9 +66,9 @@ The Kestrel handler reported its HTTP/1.1 trailer API unavailable. The three pro
 
 ## Reproduce
 
-The current project policy rejects request chunk extensions. The historical PUT comparison still expects 201 for that case ([#184](https://github.com/davidfowl/http11/issues/184)). Record that mismatch independently of the GET timings.
+The current project policy rejects request chunk extensions. The historical PUT comparison still expects 201 for that case ([#184](https://github.com/davidfowl/wirelab/issues/184)). Record that mismatch independently of the GET timings.
 
-Build the [seven stores](../../comparison/boundary#reproduce-the-run) and keep the same shell with `out` set. Run on a quiet host with the ports free. The recorded native Rattle run reused build dependencies and checked the store against its verdict. The [clean bootstrap](https://github.com/davidfowl/http11/issues/13) is tracked separately.
+Build the [seven stores](../../comparison/boundary#reproduce-the-run) and keep the same shell with `out` set. Run on a quiet host with the ports free. The recorded native Rattle run reused build dependencies and checked the store against its verdict. The [clean bootstrap](https://github.com/davidfowl/wirelab/issues/14) is tracked separately.
 
 ```sh
 python -m unittest bench.test_library

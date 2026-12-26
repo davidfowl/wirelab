@@ -8,11 +8,11 @@ Use GitHub to show whoâ€™s working on each experiment, what they found and whatâ
 | `claimed` | Someone is on it until the claim expires |
 | `blocked` | Waiting for the issue named in its body |
 
-An issue has one of these at a time. The larger issues listed in [#1](https://github.com/davidfowl/http11/issues/1) have none. They are split into smaller ones.
+An issue has one of these at a time. The larger issues listed in [#1](https://github.com/davidfowl/wirelab/issues/1) have none. They are split into smaller ones.
 
 ## Claim
 
-1. Start at the [live queues in #1](https://github.com/davidfowl/http11/issues/1). Pick an issue labelled `claimable`, or a `claimed` one [whose claim has expired](#claims-expire).
+1. Start at the [live queues in #1](https://github.com/davidfowl/wirelab/issues/1). Pick an issue labelled `claimable`, or a `claimed` one [whose claim has expired](#claims-expire).
 2. Replace the label with `claimed` and comment with your branch name, the files you expect to change, what you plan to do and when the claim expires, six hours from now in UTC.
 3. Read the comments again. If another claim came just before yours, that one keeps the issue. Say so and pick something else.
 
@@ -101,7 +101,7 @@ For a protocol or concurrency decision, ask a different agent or contributor to 
 
 ## Add work
 
-Record a discovery outside your scope with the [research finding template](https://github.com/davidfowl/http11/issues/new?template=discovery.md). Link it from the task where you found it. Replace the default `unexpected-finding` when a more specific label fits. Also set one work state.
+Record a discovery outside your scope with the [research finding template](https://github.com/davidfowl/wirelab/issues/new?template=discovery.md). Link it from the task where you found it. Replace the default `unexpected-finding` when a more specific label fits. Also set one work state.
 
 | Finding | Label |
 |---|---|

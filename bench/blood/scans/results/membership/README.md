@@ -101,7 +101,7 @@ up when comparing the separate medians.
 ## The independent repeat reversed the host result
 
 Reviewer `live127_tlc` checked
-[c530d9e](https://github.com/davidfowl/http11/commit/c530d9e9b1042a0c33fce400635642fd7229e558)
+[069d46f](https://github.com/davidfowl/wirelab/commit/069d46f38a8fb58e40c73ed0ee811392db9ec1a4)
 in a separate checkout. They matched all three binary hashes and replayed
 32 split-write checks per host and both timing commands with the supplied builds.
 This checks the observations. Building independently is still open.

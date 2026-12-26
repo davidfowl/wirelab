@@ -16,7 +16,7 @@ Each nonempty chunk used to require one write for its size line, one for its byt
 | Last chunk and any trailers | 1 | 1 |
 | Empty fixed response to the next GET | 1 | 1 |
 
-The [first version](https://github.com/davidfowl/http11/tree/f90ab5b/src/rattle) also used a vector for the empty fixed response. The [first trace](first-calls.csv) showed it replaced one ordinary send with one sendmsg call. The [current trace](calls.csv) confirms the ordinary send is back. Across ten connections per mode the fixed-length control used 40 sends on both builds. Each chunked mode fell from 90 to 50. These Linux traces used strace separately from the timed runs. A scalar transport or short write can require more calls.
+The [first version](https://github.com/davidfowl/wirelab/tree/f90ab5b/src/rattle) also used a vector for the empty fixed response. The [first trace](first-calls.csv) showed it replaced one ordinary send with one sendmsg call. The [current trace](calls.csv) confirms the ordinary send is back. Across ten connections per mode the fixed-length control used 40 sends on both builds. Each chunked mode fell from 90 to 50. These Linux traces used strace separately from the timed runs. A scalar transport or short write can require more calls.
 
 See the [cursor proof and counterexample](../../spec/OUTBOUND.md#when-is-the-last-slice-finished) for the distinction between delivering the right bytes and knowing the vector has drained. The [transport tests](../../src/rattle/checks/server_handoff.rs) force short writes across both boundaries and exercise a late final return even when the producer swallows the failure.
 
@@ -38,7 +38,7 @@ Two shorter comparisons used six pairs per mode with 128 warm-up and 512 measure
 
 ## Reproduce on Linux
 
-Start with the [native toolchain](../../src/rattle/README.md). Build the earlier checkout at [083f408](https://github.com/davidfowl/http11/tree/083f408/src/rattle) and the current checkout separately. Build target `:handler_checks` in each. Preserve both the executable and its adjacent `.verdict` file. For the first experiment use [f90ab5b](https://github.com/davidfowl/http11/tree/f90ab5b/src/rattle) as the later checkout. The driver requires byte equality with each verdict.
+Start with the [native toolchain](../../src/rattle/README.md). Build the earlier checkout at [083f408](https://github.com/davidfowl/wirelab/tree/083f408/src/rattle) and the current checkout separately. Build target `:handler_checks` in each. Preserve both the executable and its adjacent `.verdict` file. For the first experiment use [f90ab5b](https://github.com/davidfowl/wirelab/tree/f90ab5b/src/rattle) as the later checkout. The driver requires byte equality with each verdict.
 
 From the later repository root, with `before` set to the earlier absolute path ending in `bazel-bin/handler_checks`, run the following. The tracing command requires strace. Substitute two available CPUs if needed.
 
@@ -70,7 +70,7 @@ The [timed runs](flush.csv) use the same two-response workload as above. Eight p
 
 A [longer repeat](flush-repeat.csv) increased the measured connections per process to 4,096. Median paired CPU changes were −1.66, −19.61 and −18.72 µs respectively. Fixed and chunked switched direction. For trailers the paired differences spanned −93 to +37 µs on the repeat. The two runs do not establish a consistent CPU advantage. Median end RSS moved by at most 38 KiB in either run. This measures process residency, including shared pages, on a short workload.
 
-For both builds, use the test application at [cedc962](https://github.com/davidfowl/http11/commit/cedc962). For the baseline, restore only `src/rattle/src/lib.rs` and `src/rattle/src/server_handoff.rs` from [14821be](https://github.com/davidfowl/http11/commit/14821be) in a separate checkout. Build `:handler_checks` in each. The traces record both binary hashes. The measured binaries came from replaying the native Bazel actions with cached dependencies. Each matched its adjacent verdict.
+For both builds, use the test application at [63c8875](https://github.com/davidfowl/wirelab/commit/63c8875). For the baseline, restore only `src/rattle/src/lib.rs` and `src/rattle/src/server_handoff.rs` from [05a77b4](https://github.com/davidfowl/wirelab/commit/05a77b4) in a separate checkout. Build `:handler_checks` in each. The traces record both binary hashes. The measured binaries came from replaying the native Bazel actions with cached dependencies. Each matched its adjacent verdict.
 
 With `before` pointing to the baseline executable, run from the changed checkout after sourcing `env.sh`.
 

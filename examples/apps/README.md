@@ -1,4 +1,4 @@
-[Examples](../README.md) / [Application checks](https://github.com/davidfowl/http11/issues/84)
+[Examples](../README.md) / [Application checks](https://github.com/davidfowl/wirelab/issues/84)
 
 # Two applications on one HTTP/1.1 listener
 

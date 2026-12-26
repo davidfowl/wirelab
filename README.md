@@ -1,10 +1,10 @@
-# HTTP/1.1
+# WireLab
 
 This is a science project. How far can we get toward a bug-free HTTP/1.1 server if we write down the rules, prove what we can and deliberately break the code to see what we missed?
 
 We're building servers and clients from scratch over TCP in **C# (.NET 11), Blood and Rattle**. They share a [specification](spec) and a [conformance suite](conformance). Each library handles framing, connection reuse and request ordering. Applications supply the handlers.
 
-**Experimental.** The [production readiness checklist](docs/READINESS.md) and [issue tracker](https://github.com/davidfowl/http11/issues/1) show what's still open.
+**Experimental.** The [production readiness checklist](docs/READINESS.md) and [issue tracker](https://github.com/davidfowl/wirelab/issues/1) show what's still open.
 
 This project isn’t accepting contributions.
 

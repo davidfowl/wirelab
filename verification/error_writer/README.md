@@ -1,8 +1,8 @@
-[Error response measurements](../../bench/dotnet-error-writes) / [#166](https://github.com/davidfowl/http11/issues/166)
+[Error response measurements](../../bench/dotnet-error-writes) / [#166](https://github.com/davidfowl/wirelab/issues/166)
 
 # Can the compiled writer change an error response?
 
-The [server](../../src/csharp/ResponseBuffer.cs) writes an error directly to the connection buffer. It saved 504–592 managed bytes per measured failure. Its first implementation broke the connection between the compiled handler and Lean. The reader expected a string concatenation. [#166](https://github.com/davidfowl/http11/issues/166) checked the replacement in a temporary build. [#176](https://github.com/davidfowl/http11/issues/176) moved the checks to the actual Release assemblies.
+The [server](../../src/csharp/ResponseBuffer.cs) writes an error directly to the connection buffer. It saved 504–592 managed bytes per measured failure. Its first implementation broke the connection between the compiled handler and Lean. The reader expected a string concatenation. [#166](https://github.com/davidfowl/wirelab/issues/166) checked the replacement in a temporary build. [#176](https://github.com/davidfowl/wirelab/issues/176) moved the checks to the actual Release assemblies.
 
 Start with this exchange. Each line ends in CRLF except the single body byte.
 
@@ -59,15 +59,15 @@ The runner rebuilds each control separately. A compilation error or failure at a
 
 ### A control that passed the first proof
 
-At [cccfbbc](https://github.com/davidfowl/http11/commit/cccfbbc), reviewer `observer_review` changed the status getter in a separate Direct.dll build to return the stored value plus one. The call still referred to the correct method. EOFIL, HeadEOF and WriterIL all passed. Both the fresh and pipelined checks observed 418 in place of 417. A second change limited to the 417 case also escaped the proof.
+At [853cc8f](https://github.com/davidfowl/wirelab/commit/853cc8f), reviewer `observer_review` changed the status getter in a separate Direct.dll build to return the stored value plus one. The call still referred to the correct method. EOFIL, HeadEOF and WriterIL all passed. Both the fresh and pipelined checks observed 418 in place of 417. A second change limited to the 417 case also escaped the proof.
 
-At [46a7c49](https://github.com/davidfowl/http11/commit/46a7c49) the same plus-one assembly failed WriterIL.getter. The reader now binds the constructor's field store, the getter's field load and the actual method token in the handler. The incomplete upload still returns 400. Checking that response alone cannot expose this mistake.
+At [eb3423a](https://github.com/davidfowl/wirelab/commit/eb3423a) the same plus-one assembly failed WriterIL.getter. The reader now binds the constructor's field store, the getter's field load and the actual method token in the handler. The incomplete upload still returns 400. Checking that response alone cannot expose this mistake.
 
 ### When a control fails for the wrong reason
 
-The [admission control](../../evidence/check-head-eof.py) initializes the commitment flag from the number of requests already served. After two complete replies it suppresses the 400 owed for a partial third head. The changed assignment added eight IL bytes. At fae88d5 the reader rejected the dispatch target at offset 58 because it expected 50. That failure established nothing about the incorrect commitment flag.
+The [admission control](../../evidence/check-head-eof.py) initializes the commitment flag from the number of requests already served. After two complete replies it suppresses the 400 owed for a partial third head. The changed assignment added eight IL bytes. At 529abc9 the reader rejected the dispatch target at offset 58 because it expected 50. That failure established nothing about the incorrect commitment flag.
 
-At [7150f19](https://github.com/davidfowl/http11/commit/7150f19) the reader matches the dispatch block relative to the outer try. It checks both branch destinations and the reset of the same selector field used by the handler. The altered build now reaches the intended `HeadEOF.admitted` check, which fails. Loopback observed a silent close. The other five writer controls still failed where intended. The reader still depends on the compiler emitting the recognized instruction sequence.
+At [807e80b](https://github.com/davidfowl/wirelab/commit/807e80b) the reader matches the dispatch block relative to the outer try. It checks both branch destinations and the reset of the same selector field used by the handler. The altered build now reaches the intended `HeadEOF.admitted` check, which fails. Loopback observed a silent close. The other five writer controls still failed where intended. The reader still depends on the compiler emitting the recognized instruction sequence.
 
 ## Reproduce
 
@@ -84,6 +84,6 @@ The first command checks both Release DLLs and five altered Direct builds. Use `
 
 The decoder can reject a correct replacement if compiler output changes. Investigate the new instructions and rerun the controls before extending it. The runner prints each assembly hash. Build paths can affect the public library hash.
 
-Reviewer `err_lifetime` independently reproduced 46a7c49 from a fresh checkout with .NET SDK 11.0.101 and Lean 4.19.0. Both private Release assemblies passed all three modules. All five altered builds failed at their intended checks. The 20 loopback connections exercised Direct.dll only. The discarded task was checked statically.
+Reviewer `err_lifetime` independently reproduced eb3423a from a fresh checkout with .NET SDK 11.0.101 and Lean 4.19.0. Both private Release assemblies passed all three modules. All five altered builds failed at their intended checks. The 20 loopback connections exercised Direct.dll only. The discarded task was checked statically.
 
-Reviewer `observer_review` repeated the Release checks at [d4cafaf](https://github.com/davidfowl/http11/commit/d4cafaf) in a fresh archive with one build at a time. Both assemblies passed and all five altered builds failed at their intended check. An independent stream held the bytes across successful completion, cancellation and I/O failure. Together with inline completion that covered 28 cases. The [permanent check](../../bench/dotnet-error-writes/transport) also requires cancellation to reach the pending transport write.
+Reviewer `observer_review` repeated the Release checks at [5b209ab](https://github.com/davidfowl/wirelab/commit/5b209ab) in a fresh archive with one build at a time. Both assemblies passed and all five altered builds failed at their intended check. An independent stream held the bytes across successful completion, cancellation and I/O failure. Together with inline completion that covered 28 cases. The [permanent check](../../bench/dotnet-error-writes/transport) also requires cancellation to reach the pending transport write.

@@ -1,4 +1,4 @@
-[Activation](../../spec/ACTIVATION.md) / [Supervisor loss](https://github.com/davidfowl/http11/issues/199)
+[Activation](../../spec/ACTIVATION.md) / [Supervisor loss](https://github.com/davidfowl/wirelab/issues/199)
 
 # Can a healthy replacement lose both waiting clients?
 

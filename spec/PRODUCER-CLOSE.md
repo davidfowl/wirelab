@@ -1,6 +1,6 @@
 # What if the response producer fails after the first chunk?
 
-The client had already received the expected bytes. It discovered [#53](https://github.com/davidfowl/http11/issues/53) by reading **one more byte**. Sometimes that read returned EOF. Sometimes Linux reported a reset.
+The client had already received the expected bytes. It discovered [#53](https://github.com/davidfowl/wirelab/issues/53) by reading **one more byte**. Sometimes that read returned EOF. Sometimes Linux reported a reset.
 
 ```mermaid
 sequenceDiagram
@@ -50,7 +50,7 @@ The [controlled test](../tests/library/csharp/ProducerCloseChecks.cs) instead wa
 | Paused fixed producer, no successor | 32 clean EOFs in 32 | 32 in 32 |
 | Paused fixed producer, successor sent before release | 0 clean EOFs in 32 | 32 in 32 |
 
-The original adapter used the source at 16712cc. The new barrier also reproduced the reset after the drain change in 5053715. The independent replay used a precommit build with both changed source checksums matching e9cd9de. A separate rebuild at e9cd9de passed all six controlled cases and 2,000 further chunked repeats. See [the issue](https://github.com/davidfowl/http11/issues/53) for the repeat command.
+The original adapter used the source at 16712cc. The new barrier also reproduced the reset after the drain change in 5053715. The independent replay used a precommit build with both changed source checksums matching e9cd9de. A separate rebuild at e9cd9de passed all six controlled cases and 2,000 further chunked repeats. See [the issue](https://github.com/davidfowl/wirelab/issues/53) for the repeat command.
 
 These are observations. The client write completing does not prove kernel arrival or measure the number of discarded bytes. A peer can outlast a bounded drain. Existing [length and commitment proofs](OUTBOUND.md) do not verify exception routing in the listener or TCP delivery.
 

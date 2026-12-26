@@ -39,7 +39,7 @@ alone would be weak evidence for shipping.
 
 [First host](results/first/host.json) · [Repeat host](results/repeat/host.json) · [Driver and library hashes](results/jobs.json)
 
-The [capture revision](https://github.com/davidfowl/http11/commit/87145b2)
+The [capture revision](https://github.com/davidfowl/wirelab/commit/f741223)
 used a shared Linux host pinned to CPU 2, .NET 11.0.1, tiering disabled,
 and a reported processor count of two. The [schedule](../control/capture.py)
 balances both orders of the pairs and both orders within each pair.
