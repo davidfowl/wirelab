@@ -31,6 +31,12 @@ if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
     return;
 }
 
+if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait])
+{
+    await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait));
+    return;
+}
+
 if (args is ["--reuse", var reusePort, var reuseKind])
 {
     await PipelineChecks.Reuse(int.Parse(reusePort), reuseKind);
