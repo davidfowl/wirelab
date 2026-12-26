@@ -12,7 +12,10 @@ using System.Threading.Tasks;
 static class BufferedLine
 {
     const BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
-    delegate int Probe(ReadOnlySpan<byte> input, int cap);
+    delegate int Probe(ReadOnlySpan<byte> input, int cap, out int stop);
+
+    static bool Matches(Probe probe, ReadOnlySpan<byte> input, int cap, int length, int firstStop) =>
+        probe(input, cap, out int stop) == length && stop == firstStop;
 
     sealed class Cut(byte[] data, int first) : MemoryStream(data)
     {
@@ -61,17 +64,23 @@ static class BufferedLine
         {
             var data = new byte[width + 5];
             data.AsSpan(0, width).Fill(65);
+            if (!Matches(probe, data.AsSpan(0, width), width, -1, -1))
+                throw new InvalidDataException($"No stop in {width} bytes");
+            cases++;
             for (int i = 0; i < 256; i++)
             {
                 bool allowed = i == 9 || i is >= 32 and <= 126 or >= 128;
                 data[width] = (byte)i;
                 "\r\n\0\n"u8.CopyTo(data.AsSpan(width + 1));
-                if (probe(data, width + 1) != (allowed ? width + 1 : -1) ||
-                    probe(data, width) != -1 || probe(data.AsSpan(0, width + 2), width + 1) != -1)
+                // Over-cap and incomplete lines still report the first stop.
+                int firstStop = allowed ? width + 1 : width;
+                if (!Matches(probe, data, width + 1, allowed ? width + 1 : -1, firstStop) ||
+                    !Matches(probe, data, width, -1, firstStop) ||
+                    !Matches(probe, data.AsSpan(0, width + 2), width + 1, -1, firstStop))
                     throw new InvalidDataException($"First stop at {width}, byte {i}");
                 data[width] = 13;
                 data[width + 1] = (byte)i;
-                if (probe(data, width) != (i == 10 ? width : -1))
+                if (!Matches(probe, data, width, i == 10 ? width : -1, width))
                     throw new InvalidDataException($"After CR at {width}, byte {i}");
                 cases += 4;
             }

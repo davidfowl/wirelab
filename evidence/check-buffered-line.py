@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from verification.buffered_line import translate
+from verification.buffered_line import CAP_BRANCH, translate
 
 BIN = "bin/Release/net11.0"
 INSPECT = ROOT / "verification/inspect" / BIN / "Inspect.dll"
@@ -43,6 +43,15 @@ end LineBytes
     (work / "SearchBytes.lean").write_text(
         f"def SearchBytes.stops : List Bool := {json.dumps(data['stops'])}\n"
         f"abbrev SearchBytes.fits (n cap : Nat) := n {translate(body)} cap\n")
+
+
+def replace_opcode(body, pc, old, new, name):
+    changed = bytearray.fromhex(body["bytes"])
+    if changed[pc] != old:
+        raise ValueError(f"Unexpected opcode at {pc}")
+    changed[pc] = new
+    return dict(body, bytes=changed.hex(), rows=[
+        dict(row, name=name) if row["start"] == pc else row for row in body["rows"]])
 
 
 def check_field_names(work):
@@ -100,14 +109,21 @@ def main():
             for name in ("LineBytes", "StrictLineIL", "SearchBytes", "BufferedLine"):
                 compile_module(work, name)
 
+        # Export the cap instead of the search result, leaving the return
+        # value and every branch intact. The translator must reject the load.
+        altered = replace_opcode(body, 13, 0x06, 0x03, "ldarg.1")
+        try:
+            translate(altered)
+        except ValueError as error:
+            if str(error) != "Unexpected buffered line instruction at 13":
+                raise
+            print("Rejected exporting the cap as the first stop")
+        else:
+            raise RuntimeError("Accepted an incorrect first stop")
+
         # Use the actual branch decoder on an isolated bgt.s → bge.s change.
         # With a strict limit even an empty chunk delimiter misses at cap zero.
-        changed = bytearray.fromhex(body["bytes"])
-        if changed[18] != 0x30:
-            raise ValueError("Expected bgt.s at the cap guard")
-        changed[18] = 0x2f
-        altered = dict(body, bytes=changed.hex(), rows=[
-            dict(row, name="bge.s") if row["start"] == 18 else row for row in body["rows"]])
+        altered = replace_opcode(body, CAP_BRANCH, 0x30, 0x2f, "bge.s")
         write_inputs(work, data, altered)
         compile_module(work, "SearchBytes")
         compile_module(work, "BufferedLine", reject="BufferedLine.hit")
