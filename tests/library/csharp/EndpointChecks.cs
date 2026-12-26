@@ -126,6 +126,7 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
             await Send(plan, head + "5\r\nContent-Length: 05\r\n\r\n", 400);
             await Send(plan, head + "1 0\r\n\r\n", 400);
             await Send(plan, head + "16777217\r\n\r\n", 413);
+            await Send(plan, head + "18446744073709551616x\r\n\r\n", 400);
         }
     }
 

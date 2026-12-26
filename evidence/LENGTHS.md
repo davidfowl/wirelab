@@ -51,11 +51,18 @@ limit. Empty list members are rejected by the decimal model.
 The two CIL links cover digit classification and arithmetic. Field extraction,
 the caller's loop and range guards, the limit configuration, the runtime
 and the adapters' control flow remain outside that link. The dialect
-parser compares normalized decimal slices before conversion. The Blood
+parser in the original comparison used normalized decimal slices. The Blood
 package owns its [decimal reader](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/http/http.blood#L489-L503).
 Neither executable has an end-to-end length proof.
 
 ## Measured local behavior
+
+This table records an earlier adapter comparison. It has no revision label.
+The current libraries follow the strict repeat policies in [#104](https://github.com/davidfowl/wirelab/issues/104)
+and [#186](https://github.com/davidfowl/wirelab/issues/186). For the current
+libraries see the [framing rules](../spec/FRAMING.md#step-2--classify-the-fields)
+and the [request](../tests/library/framing_edges.py) and
+[response](../tests/library/client_framing.py) checks.
 
 | Input | Kestrel adapter | Blood | Dialect via rustc |
 |---|---|---|---|
