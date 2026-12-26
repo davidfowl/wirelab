@@ -3000,3 +3000,128 @@ at 1,404.9 and 1,423.8 ms against the unchanged 1,350 ms limit. In the
 second miss the server had already crossed the limit at the catch. In the
 first the publication interval straddled it. Replay now rejects a shortened
 silence interval and contradictory times for the same observation.
+
+## 294 · Can a proof see through a property getter?
+
+The [private UTF-8 writer](../bench/dotnet-error-writes/proof) calls a
+getter to recover an explicit rejection status. At cccfbbc a reviewer
+changed that getter to add one. All three Lean modules still passed.
+The server returned 418 instead of 417 on a fresh connection and after
+a 200. An incomplete upload still returned 400 because it bypassed the
+getter.
+
+Checking the call token established which method ran. We also needed
+to check what value it returned. At 46a7c49 the reader binds the
+constructor's store and the getter's load to the same field. Lean
+rejects that same altered assembly at WriterIL.getter. A second reviewer
+reproduced all five controls. This covers the private build under the
+documented assumptions about field lifetime, formatting, pooled storage
+and the runtime. The shipping writer is unchanged.
+
+## 295 · Where did 265 ms go between two GETs?
+
+In the [third Linux capture](../tests/server/admission/receive_stamps#integration-capture)
+the previous reply reached the client receive path within 1.281 ms.
+Verification took another 71.961 ms and the client waited 191.931 ms
+before its next attempt. The requested sleep was 30 ms. That attempt
+saw EOF. The earlier captures had at most 3.388 ms from receipt to
+verification among stamped losses. That observation did not generalize.
+
+All 16 waiters got replies. Four incumbent requests saw EOF and 105
+were never attempted. The original thresholds and failed exits stand.
+Lean checks the interval arithmetic given ordered events and a receipt
+inside the bounds. The clock conversion assumes a constant offset.
+We still lack the worker decision in this experiment.
+
+A reviewer placed a verified reply on the exact request a peer lost.
+The saved summary passed until we checked the request number against
+the peer's last attempt. A second review found a five-second waiter
+in a shorter launch could also pass. Replay now checks both constraints
+on the selected records. Reconstructing every exchange needs a raw trace.
+
+## 296 · What if we benchmark the same binary twice?
+
+The [throwing-handler comparison](../bench/dotnet-error-writes/handler)
+put a second copy of the stock measurement in each block. In the later
+tiered windows the private UTF-8 writer used 12.6% less elapsed time
+against the designated baseline. Against the very same stock binary
+run again, it used 2.2% more. The code did not change.
+
+The earlier six slower pairs out of eight became three in this new
+driver. The process compilation count rose in every later tiered group.
+A longer run still included runtime work. The counters say when methods
+were compiled but cannot assign the time difference to that activity.
+
+BenchmarkDotNet measured 1,712 and 1,208 bytes per failed exchange in
+both pairs. We can reproduce the allocation saving. We have no reliable
+speed ranking. The writer remains experimental and the successful
+small-response comparison stays open.
+
+## 297 · Which host still owns the bytes?
+
+[Two hosts sharing four bytes](../tests/server/admission/shared_refund)
+exposed two mistakes that passed narrower checks. Resetting the Blood
+budget on stop let a three-byte upload start with only one or two bytes
+free. Returning a .NET producer's charge after its write ended let another
+two bytes through while four were still held. Reversing the release order
+hid that mistake. TLC also missed both early refunds when checking only
+eventual recovery and a single refund.
+
+The .NET budget checker now alters the handler and the continuation after
+Early Hints separately. The budget suite missed a dropped continuation.
+The Early Hints suite caught it. Two new Blood captures matched each other
+and the earlier observations, with a different adapter hash from the earlier
+run. Native Rattle remains unverified for this schedule.
+
+## 298 · Which requirement of the RFC has no test?
+
+We had tests for past bugs and for what other servers taught us. Nobody could say which sentence of RFC 9112 had none. So we took every sentence with MUST, SHOULD or MAY from the published text, 267 in all, and asked who it binds. [118 bind our servers](../evidence/RFC9112.md). A public test holds 102 of them, three have only a fixture test, eight are deliberate exceptions and five are gaps with an issue. The largest gap was plain: a target too long for the request line gets 400 where the RFC says 414 ([#133](https://github.com/davidfowl/http11/issues/133)).
+
+[The new test](../tests/library/rfc9112.py) sends 110 requests to each server for the rows that had no public test, and all three gave the same answers. We then gave C# three faults: it took `http/1.1` in lower case, read `closed` as `close`, and skipped 17 empty list elements where the bound is 16. The two older request tests passed that build. The new one failed on exactly those three rows. [A checker](../evidence/check-rfc9112.py) refuses the list when a cited test is renamed. It cannot tell whether a test is a good test of its sentence.
+
+## 299 · When did the client actually send?
+
+The [sleep probe](../tests/server/admission/sleep_return) put a C timestamp
+between the native sleep and the return to Python. In two captures, 520 of
+530 whole-request sleeps lasting at least 100 ms reached that length only
+after the marker. Both measured losses followed that pattern.
+
+A third capture lost four replies in each whole-request arm. One client
+slept 30.031 ms, began its next attempt and reached the timestamp after
+sendall 324.241 ms later. EOF followed 0.116 ms after that. The interval
+includes scheduling and socket work. It gives no arrival time or server
+decision. All split requests completed. Keep the original thresholds and
+all three failing replays.
+
+## 300 · Can an EOF tell us who moved first?
+
+The [one-slot controls](../tests/server/admission/receipt_order) buffered
+a complete reply before a waiter arrived. One client verified immediately.
+The other waited until the server had logged send shutdown. Both saw EOF
+on their next GET. Only the joined timestamps distinguished the two orders.
+
+We delayed one follow-up among 128 clients. The server logged send shutdown
+74,542 ns before that client's next attempt marker. This is a difference
+between observations. Neither marker dates the arrival of a TCP segment.
+Lean checks the claimed order for all receipt and retirement times within
+the observed intervals. A tie can invalidate a strict claim.
+
+All 83,968 incumbent replies completed in the separate 16 instrumented
+launches without a deliberate delay. The median wait for acceptance
+exceeded one second in every group. The medians from acceptance to
+verification were under 1.5 ms. These busy slots do not exercise the
+idle admission target. The observer changes scheduling, and the older
+unlogged losses still have no matching server history.
+
+## 301 · Must the second worker start before a queued pipeline?
+
+[Two free slots](../tests/server/admission/startup) allowed 99 immediate
+callbacks on A before B entered its handler. In the private trace the
+second worker started after all 99. Suspending A's first callback let B
+finish while A remained held. The local promise is eventual service under
+finite work and fair scheduling. TLC refuted a one-turn bound at two GETs.
+
+A third worker escaped the control when B stopped admission from inside
+its callback. Keeping two callbacks outstanding until the listener call
+returned exposed the third. With two workers the host recovered the queued
+third request intact. These finite schedules give no wall-clock bound.

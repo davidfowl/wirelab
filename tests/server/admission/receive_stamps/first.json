@@ -1,0 +1,11 @@
+{
+  "client": 2,
+  "other": 4,
+  "python": "3.12.14",
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "builds": {
+    "Example.dll": "2c251e3534553d32abd8bd09cf52b9703792346e41d6c702e55de0d1cf83b695",
+    "Http11.dll": "b7a919fdc236ffd4e3fd7e7163ca792e440967428a14090efd0be9e8301ef4d7",
+    "Meter.dll": "dcf83107c55aa5bb17d875d10b5a121fc782d271d5315b1bdc952f7099854d3a"
+  }
+}
