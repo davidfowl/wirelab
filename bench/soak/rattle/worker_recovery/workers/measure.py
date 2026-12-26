@@ -15,6 +15,7 @@ from ..pool.measure import PLAN as PREVIOUS, SMALL
 ORDER = ("baseline", "visits", "visits", "baseline")
 PLAN = {"empty": SMALL["empty"], "primed": SMALL["empty"],
         "reconnect": PREVIOUS["reconnect"], "mixed": PREVIOUS["mixed"]}
+PAIRED = {"reuse": PLAN["empty"], "primed": PLAN["empty"]}
 # A graceful listener has one worker more than its connection capacity.
 COUNT = run.WORKERS + 1
 PRIME = 2 * COUNT
@@ -50,6 +51,21 @@ async def query(port, path):
         peer.close()
 
 
+async def repeat(port):
+    # Two independent sockets keep each group below the 100-request limit.
+    for _ in range(2):
+        peer = run.Peer(port)
+        try:
+            await peer.open()
+            original = peer.writer
+            for _ in range(COUNT):
+                await peer.get(b"/free", str(run.BUDGET).encode())
+                if peer.writer is not original:
+                    raise ValueError("setup replaced the connection")
+        finally:
+            peer.close()
+
+
 def prepare(writer, work, start, build, scenario):
     factory, periods, seconds = scenario
 
@@ -70,6 +86,8 @@ def prepare(writer, work, start, build, scenario):
             for _ in range(PRIME):
                 if await query(port, b"/free") != str(run.BUDGET).encode():
                     raise ValueError("credit unavailable before traffic")
+        elif work == "reuse":
+            await repeat(port)
         await snapshot(port, -1)
 
     def create(port, period):
@@ -91,7 +109,7 @@ def prepare(writer, work, start, build, scenario):
     return (create, periods, seconds), settle
 
 
-def main(baseline, visits, out):
+def main(baseline, visits, out, plan=PLAN):
     with ExitStack() as files:
         writer = None
 
@@ -104,7 +122,7 @@ def main(baseline, visits, out):
             return prepare(writer, *args)
 
         return compare({"baseline": baseline, "visits": visits}, out, order=ORDER,
-                       observe=Window, work=PLAN, prepare=begin)
+                       observe=Window, work=plan, prepare=begin)
 
 
 if __name__ == "__main__":
@@ -112,5 +130,6 @@ if __name__ == "__main__":
     parser.add_argument("baseline", type=Path)
     parser.add_argument("visits", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--paired", action="store_true", help="compare equal setup work on 2 or 130 sockets")
     args = parser.parse_args()
-    raise SystemExit(main(args.baseline, args.visits, args.output))
+    raise SystemExit(main(args.baseline, args.visits, args.output, PAIRED if args.paired else PLAN))
