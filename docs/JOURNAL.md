@@ -3928,3 +3928,17 @@ await. The extractor now checks the new exception regions and verifies that
 the filter excludes EOF. The same three Lean modules passed on the tested
 library. This links specific checks to the served bytes. [#11](https://github.com/davidfowl/wirelab/issues/11)
 still needs a complete candidate build and independent review.
+
+## 375 · Can a reusable worker be observed twice?
+
+The [pooled worker experiment](../tests/server/shutdown/slot_start/front/POOL.md)
+made the first handler clearly faster in only one of twelve full-queue
+comparisons. At one queued request and 128 slots it allocated 13–17 KiB
+more per cycle. Keep the current C# listener.
+
+[Lean](../tests/server/shutdown/slot_start/front/model/PoolJoin.lean)
+proved exactly one consumption per registered index in the model. Counting
+completed awaits in C# still misses a status check after a worker has been
+returned to the pool. Following independent review, the compiled test
+checks those accesses as well. It caught all three altered joins.
+[#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
