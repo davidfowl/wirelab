@@ -1,0 +1,17 @@
+build,cause,wait,error,pool,held_us,prefix,completed,outcome,probes,window_ms,complete,pending,send_us,recovery_us
+default,close,async,IOException,1,2001447,,18,TransportFailed,8,2000,8,0,157,460
+default,close,sync,IOException,1,2003128,,18,TransportFailed,8,2000,8,0,97,6276
+default,cancel,async,OperationCanceledException,1,2000698,3768320,18,ApplicationFailed,8,2000,8,0,1406,464
+default,cancel,sync,OperationCanceledException,1,2002260,3768320,18,ApplicationFailed,8,2000,8,0,311,755
+inline,close,async,IOException,0,2000818,,18,TransportFailed,8,2000,8,0,116,275
+inline,close,sync,IOException,0,2003882,,18,TransportFailed,8,2000,0,8,107,75463
+inline,cancel,async,OperationCanceledException,1,2000588,3768320,18,ApplicationFailed,8,2000,8,0,116,345
+inline,cancel,sync,OperationCanceledException,1,2000175,3768320,18,ApplicationFailed,8,2000,8,0,111,251
+success,close,async,IOException,0,2000571,,18,TransportFailed,8,2000,8,0,86,582
+success,close,sync,IOException,0,2008193,,18,TransportFailed,8,2000,0,8,151,71165
+success,cancel,async,OperationCanceledException,1,2000134,3768320,18,ApplicationFailed,8,2000,8,0,82,39
+success,cancel,sync,OperationCanceledException,1,2001985,3768320,18,ApplicationFailed,8,2000,8,0,98,2125
+both,close,async,IOException,1,2001910,,18,TransportFailed,8,2000,8,0,115,2472
+both,close,sync,IOException,1,2000425,,18,TransportFailed,8,2000,8,0,337,408
+both,cancel,async,OperationCanceledException,1,2000245,3768320,18,ApplicationFailed,8,2000,8,0,127,29
+both,cancel,sync,OperationCanceledException,1,2001687,3768320,18,ApplicationFailed,8,2000,8,0,2259,161
