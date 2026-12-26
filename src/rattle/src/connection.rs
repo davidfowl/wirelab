@@ -73,11 +73,15 @@ pub struct ClientRequest<'a> {
     pub headers: Fields,
     pub body: &'a [u8],
     pub expect_continue: bool,
+    /// Send Connection: close. The client closes the connection after the
+    /// final response to this request and refuses another send, whatever the
+    /// response says. In a pipeline, set it on the last request only.
+    pub close: bool,
 }
 
 impl<'a> ClientRequest<'a> {
     pub fn new(method: &'a str, target: &'a str) -> Self {
-        Self { method, target, forward_authority: None, headers: Vec::new(), body: &[], expect_continue: false }
+        Self { method, target, forward_authority: None, headers: Vec::new(), body: &[], expect_continue: false, close: false }
     }
 
     fn encode(&self, authority: &str, upload: Option<&ClientUpload<'_>>, limit: usize) -> Option<Vec<u8>> {
@@ -97,7 +101,7 @@ impl<'a> ClientRequest<'a> {
         if path != "*" && !target::origin(path) { return None; }
         if self.expect_continue && !content { return None; }
         let sized = upload.is_some() || content || matches!(method, "POST" | "PUT" | "PATCH");
-        if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize - self.expect_continue as usize { return None; }
+        if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize - self.expect_continue as usize - self.close as usize { return None; }
         // RFC 9112 §§3.2.2, 3.2.4. Bind Host and absolute-form to one origin.
         // An empty path lets the last proxy restore server-wide OPTIONS *.
         let form = outbound::target_form(self.forward_authority.is_some(), path == "*", method == "OPTIONS");
@@ -125,6 +129,9 @@ impl<'a> ClientRequest<'a> {
                 "expect", "upgrade", "keep-alive", "proxy-connection"].iter()
                 .any(|owned| name.eq_ignore_ascii_case(owned)) { return None; }
             Response::append_field(&mut head, name, value, 0)?;
+        }
+        if self.close {
+            Response::append_field(&mut head, "Connection", b"close", 0)?;
         }
         if self.expect_continue {
             Response::append_field(&mut head, "Expect", b"100-continue", 0)?;
@@ -296,7 +303,11 @@ impl<T: ClientTransport> ClientConnection<T> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut heads = Vec::new();
-        for request in requests {
+        for (i, request) in requests.iter().enumerate() {
+            // RFC 9112 §9.6. Nothing may follow a request that says close.
+            if request.close && i + 1 < requests.len() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
             if !matches!(request.method, "GET" | "HEAD" | "OPTIONS") {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
@@ -328,7 +339,11 @@ impl<T: ClientTransport> ClientConnection<T> {
             match outbound::pipeline_action(close, more, !reader.buffer().is_empty()) {
                 2 => continue,
                 3 => return Err(io::ErrorKind::UnexpectedEof.into()),
-                1 => { self.reader = Some(reader); return Ok(()); }
+                1 => {
+                    // Without the reader the connection closes here.
+                    if !request.close { self.reader = Some(reader); }
+                    return Ok(());
+                }
                 _ => return Ok(()),
             }
         }
@@ -379,7 +394,8 @@ impl<T: ClientTransport> ClientConnection<T> {
         };
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
-        if outbound::client_reuse(close, reader.buffer().len()) == 1 {
+        // RFC 9112 §9.6. After a request that said close nothing may follow.
+        if !request.close && outbound::client_reuse(close, reader.buffer().len()) == 1 {
             self.reader = Some(reader);
         }
         Ok(response)

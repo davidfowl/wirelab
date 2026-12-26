@@ -151,6 +151,7 @@ if [[ ${1:-native} == native ]]; then
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
   python -u -m tests.library.client_reuse
+  python -u -m tests.library.client_close
   python -u -m tests.library.client_framing
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime

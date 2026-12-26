@@ -37,6 +37,12 @@ if (args is ["--reuse", var reusePort, var reuseKind])
     return;
 }
 
+if (args is ["--close", var closePort, var closeKind])
+{
+    await PipelineChecks.Close(int.Parse(closePort), closeKind);
+    return;
+}
+
 if (args is ["--pipeline-write"])
 {
     await PipelineWriteChecks.Observe();

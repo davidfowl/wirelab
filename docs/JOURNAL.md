@@ -3881,3 +3881,9 @@ Waking groups of workers raised a new question. Who wakes the next group if the 
 Send `GET ? HTTP/1.1` and nothing more. C# and Blood answered 400 at once. Rattle said nothing for up to ten seconds, because it read the whole head before it looked at any of it. All our tests sent complete requests, so they saw the same answers. Rattle now [judges each line as it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused), and a new test stops at the bad line on all three.
 
 The same test found that Rattle put its faults in a different order. A body over the limit with an unknown expectation got 413 from Rattle and 417 from the others. The order is now the same and written down. All three also refuse [an encoded NUL](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) in a target.
+
+## 370 · Can a client say goodbye?
+
+Our clients own the `Connection` field, so a caller could not send `Connection: close` and the server waited for its idle limit ([#226](https://github.com/davidfowl/wirelab/issues/226)). Each request now has a close option. The library writes the field, reads the final response, ends the connection and refuses another send, even if the response says `keep-alive`.
+
+A pipeline takes the option on its last request only. The [test](../tests/library/client_close.py) uses a peer that never closes first, because a peer that closes would hide a client that does not. Fourteen altered builds fail it.
