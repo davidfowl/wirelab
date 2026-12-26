@@ -1,12 +1,11 @@
 # Request cases read from nginx-tests
 
-[cases.json](cases.json) holds 211 raw requests taken from nginx's own Perl test suite, with what each test asserts about nginx's reply. They are the input for replaying the same bytes against the C#, Blood and Rattle servers ([#76](https://github.com/davidfowl/http11/issues/76)). The file also holds 172 adapted copies, so it has 383 entries. The [shared runner](../README.md) reads it as it is.
+[cases.json](cases.json) holds 211 requests from the nginx Perl test suite and 172 adapted copies. We replayed all 383 against our C#, Blood and Rattle servers. See the [summary](../RESULTS.md) and [per-case results](results/).
 
-## What was and was not done
+## Sources and expectations
 
-- The cases were read from [nginx-tests](https://github.com/nginx/nginx-tests/tree/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b) at the pinned commit `a4a6bbd1163ea0dc833ef5d22dcbe635c505833b`.
-- nginx was not built or run. No nginx test was run. The `nginx` field of a case is what the test source says nginx should do, not something we observed.
-- Our three servers were not run. The replay had not been run when this directory landed. There are no results here yet.
+- The cases come from [nginx-tests at a4a6bbd1](https://github.com/nginx/nginx-tests/tree/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b). See the [source and license notice](../../../THIRD-PARTY-NOTICES.md#nginx-tests).
+- The `nginx` field records what each upstream test expects. We did not run nginx or its Perl suite for this comparison.
 - The nginx version at the pinned nginx commit `52f869bc2629281372a8cf5756881d467afec23b` is 1.31.12, read from `src/core/nginx.h`. Every version gate in the cited tests is at or below that, so the gated expectations apply. Each gated case records the gate in `nginx.since`.
 
 [extract.py](extract.py) built the file. The requests are written out in it by hand, following each test's Perl. For each case it checks that the test's name and its quoted Perl argument appear in the cited lines, and stops if one does not. That ties each case to its lines. It does not run Perl, so a mistake in how a helper was read would not be caught. To rebuild:
@@ -18,7 +17,7 @@ python comparison/replay/nginx/extract.py
 
 ## Replay it
 
-Not done yet. When the test ports are free, from the repository root, one server at a time:
+Run the [shared runner](../README.md#run-it) from the repository root, one server at a time.
 
 ```
 python comparison/replay/replay.py --server csharp comparison/replay/nginx/cases.json

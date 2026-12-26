@@ -7,13 +7,17 @@ dotnet --list-runtimes
 case "${1:-native}" in
   native)
     test -x ../.tools/rattle/rattle/build/rattle || {
-      echo "Native Rattle compiler missing. Finish its bootstrap, or explicitly choose ./verify.sh compat." >&2
+      echo "Native Rattle compiler missing. Run scripts/setup-toolchains.sh --rattle to bootstrap it." >&2
       exit 1
     }
     ;;
   compat) echo "Compatibility run using rustc. No native Rattle verdict." ;;
   *) exit 2 ;;
 esac
+test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
+  echo "Both verification modes need AnTT. Run scripts/setup-toolchains.sh --rattle." >&2
+  exit 1
+}
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
 python evidence/check-rattle-startup.py
