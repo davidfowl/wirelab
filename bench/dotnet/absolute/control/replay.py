@@ -51,17 +51,21 @@ def compare(pairs):
     return cpu, wall, slower, slower >= 7 and min(cpu, wall) > Fraction(5, 100)
 
 
+def savings(pairs):
+    return [Fraction(a["bytes"] - b["bytes"], a["count"]) for a, b in pairs]
+
+
 def report(folder):
     with (folder / "runs.jsonl").open() as log:
         data = validate(map(json.loads, log))
     for left, right in (ARMS[:2], ARMS[2:]):
-        print(right, "vs", left, "CPU / elapsed / slower both / thread B per request")
+        print(right, "vs", left, "CPU / elapsed / slower both / thread B per request / bytes saved in block order")
         for name in CASES:
             pairs = [(data[i, left][name], data[i, right][name]) for i in range(1, 9)]
             cpu, wall, slower, flag = compare(pairs)
             a, b = [median(s["bytes"] / s["count"] for s in arm) for arm in zip(*pairs)]
             print(name, f"{float(cpu):+.1%} {float(wall):+.1%} {slower}/8 {a:.2f}/{b:.2f}",
-                  "investigate" if flag else "")
+                  [str(value) for value in savings(pairs)], "investigate" if flag else "")
     for arm in ARMS:
         peaks = [data[i, arm][CASES[-1]]["peakBytes"] for i in range(1, 9)]
         print(arm, "median process peak MiB", round(median(peaks) / 2**20, 2))

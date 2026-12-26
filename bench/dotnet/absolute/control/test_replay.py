@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
-from replay import compare, validate
+from replay import compare, savings, validate
 
 
 class Evidence(unittest.TestCase):
@@ -12,6 +12,14 @@ class Evidence(unittest.TestCase):
 
     def test_saved(self):
         self.assertEqual(len(validate(self.rows)), 32)
+
+    def test_reversed_saving(self):
+        data = validate(self.rows)
+        pairs = [(data[i, "stock"]["absolute"], data[i, "slice"]["absolute"]) for i in range(1, 9)]
+        self.assertEqual(savings(pairs), [64] * 8)
+        a, b = pairs[0]
+        a["bytes"], b["bytes"] = b["bytes"], a["bytes"]
+        self.assertEqual(savings(pairs), [-64] + [64] * 7)
 
     def test_schedule(self):
         for rows in (self.rows[:-1], self.rows + self.rows[:1], self.rows[::-1]):
