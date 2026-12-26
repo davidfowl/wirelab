@@ -44,8 +44,8 @@ def capture(work, mode, folder):
     shutil.copytree(ROOT / "src/csharp", lib, ignore=shutil.ignore_patterns("obj", "bin"))
     if mode == "early":
         change(lib / "HttpResponseBody.cs",
-               "await deadline.WriteAsync(destination, buffer.Written);",
-               """var operation = deadline.WriteAsync(destination, buffer.Written);
+               "await WriteSegmentAsync(destination, buffer.Written, link);",
+               """var operation = WriteSegmentAsync(destination, buffer.Written, link);
                     buffer.Dispose();
                     await operation;""", 2)
     elif mode == "stock":
