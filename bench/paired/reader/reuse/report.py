@@ -19,8 +19,10 @@ def recount(samples):
                 or registered not in (0, 1) or (not registered and caller != resumed)):
             raise ValueError("invalid box, thread or continuation")
         if box in previous:
-            result["same" if previous[box] == caller else "other"] += 1
-        previous[box] = caller
+            last_caller, last_consumer = previous[box]
+            result["same" if last_caller == caller else "other"] += 1
+            result["cross_consumer"] += last_consumer != caller
+        previous[box] = caller, resumed
         result["migrated"] += caller != resumed
         result["registrations"] += registered
     result["distinct"] = len(previous)
@@ -35,6 +37,7 @@ def validate(row, key):
             row["waves"] != WAVES or row["rounds"] != ROUNDS or
             row["connections"] != WAVES * lanes or row["replies"] != WAVES * lanes * ROUNDS):
         raise ValueError("unexpected schedule or incomplete connections")
+    stages = {}
     for name, probe in zip(STAGES, row["probes"], strict=True):
         calls = probe["calls"]
         replies = row["replies"]
@@ -55,7 +58,15 @@ def validate(row, key):
         elif kind is not None:
             raise ValueError("unexpected backing type")
         data["calls"] = calls
-        yield name, data
+        stages[name] = data
+    fill, lines, heads = (stages[name] for name in STAGES)
+    # Every GET starts with a Fill. Only a further Fill inside ReadLineBytes
+    # can suspend it. RequestLine awaits the initial Fill and then the line.
+    if (fill["calls"] < row["replies"] + lines["backed"] or
+            fill["registrations"] < lines["backed"] or
+            not fill["registrations"] >= heads["backed"] >= lines["registrations"]):
+        raise ValueError("inconsistent nested reads")
+    return stages.items()
 
 
 def prove(prefixes):
@@ -95,6 +106,6 @@ def replay(folder):
             if key[0] == 1:
                 prefixes.extend(p["samples"][:12] for p in row["probes"] if p["samples"])
     prove(prefixes)
-    print("lanes split pooled stage calls backed distinct same other registered migrated")
+    print("lanes split pooled stage calls backed distinct same other registered migrated cross_consumer")
     for key, values in counts.items():
-        print(*key, *(values[k] for k in ("calls", "backed", "distinct", "same", "other", "registrations", "migrated")))
+        print(*key, *(values[k] for k in ("calls", "backed", "distinct", "same", "other", "registrations", "migrated", "cross_consumer")))
