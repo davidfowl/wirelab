@@ -8,20 +8,66 @@
 
 ## Current store policy
 
-[Issue #184](https://github.com/davidfowl/wirelab/issues/184) separates what a successful PUT must store from what a refused PUT must leave absent.
-[The earlier six-store run](https://github.com/davidfowl/wirelab/tree/a602ed34/comparison/boundary) completed 510 cases and stopped at the missing native Rattle binary. The full command below requires all seven.
+**595 cases passed on seven servers** in the [#184](https://github.com/davidfowl/wirelab/issues/184)
+[replay at cc5d33bd](https://github.com/davidfowl/wirelab/tree/cc5d33bd/comparison/boundary).
+Each server ran 35 sequential cases and 50 other cases. The same
+valid PUT has two expected outcomes. [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1)
+allows the chunk extension `;id=1`. The four reference stores must
+ignore it and store the three payload bytes. Our [local request
+policy](../../spec/EXTENSIONS.md) refuses every chunk extension.
 
 | Store | PUT 201 then GET 200 on one connection | Extension PUT | Other cases |
 |---|---:|---|---:|
 | Kestrel, Go, Node, nginx | 35 each | Included in the 35 | 50 each |
-| Project C# and Blood | 34 each | 400, EOF, fresh GET 404 | 50 each |
-| Project native Rattle | Pending | Expect the same refusal as C# and Blood | Pending |
+| Project C#, Blood, native Rattle | 34 each | 400, EOF, fresh GET 404 | 50 each |
 
-[RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) permits the extension. The [local request policy](../../spec/EXTENSIONS.md) refuses it. The original expectation failed with 400 on both C# and Blood. The current check requires an empty 400 with Connection close, no trailer signal and EOF. An explicit new connection must return an empty 404 for that key. That checks what the application exposes afterwards. It cannot establish whether a handler ever ran. The probe belongs to the same case. The remaining 34 successful exchanges have 28 trailer matches and six absences on each of these two stores.
+The [driver](run.py) selects the policy before sending the PUT. After
+a refusal it must see an empty 400, then use a new connection to GET
+the same key. That response must be an empty 404. Both require a complete
+response head, a single `Connection: close`, zero Content-Length,
+no Transfer-Encoding or trailer signal, and EOF. The lookup counts as
+part of the refusal case. It checks visibility after refusal and cannot
+tell whether a handler ran. The 34 successful cases on each project
+store include 28 trailer matches and six absences.
 
-The [policy tests](test_store_policy.py) feed synthetic replies to the driver. They reject a reference returning 400, a project store accepting the extension, an ordinary chunked PUT returning 400, extra bytes after refusal, truncated response heads and a key visible after rejection. They do not qualify a live server.
+### What changed since the first replay?
 
-Reviewer `replay151` independently reproduced all 35 C# outcomes in the earlier run. A fresh fixed-length PUT on the rejected key succeeded. The reviewer also found that dropping the final blank line on either the 400 or the 404 passed. The buffered reader now requires that line. Both controls failed as expected and all six available servers passed again. The older successful GET check still stops after the declared payload. It does not check for extra bytes after that response.
+The old 201 expectation failed on C# and Blood. [The six-store run](https://github.com/davidfowl/wirelab/tree/a602ed34/comparison/boundary)
+completed 510 cases and stopped at the missing native Rattle binary.
+Reviewer `replay151` reproduced the 35 C# outcomes and successfully
+wrote the rejected key with a fixed-length PUT. Dropping the final blank
+line on either the 400 or the 404 passed that earlier check. The
+buffered reader now requires both terminators. The separate successful
+GET check still stops at the declared payload and can miss extra bytes.
+
+The [four policy tests](test_store_policy.py) cover the expected status,
+key, connection use and exact empty responses. Reviewer `independent_wave`
+replayed 245 synthetic cases and checked that forcing one policy on
+every engine or skipping checks for EOF, length, close or unwanted
+fields failed. A second live run on the same binaries produced identical
+output. Neither run included the optional client replay.
+
+### What did we run?
+
+We used ASP.NET Core 11.0.1, Go 1.27.5, Node 24.22.3 and nginx
+[1.31.12](https://github.com/nginx/nginx/tree/52f869bc2629281372a8cf5756881d467afec23b).
+The project stores used .NET SDK 11.0.101 in Release, Blood 0.0.19
+and native Rattle 3237c149. The [store sources](https://github.com/davidfowl/wirelab/tree/9e15a007/src)
+were unchanged. For Rattle, `native_build` replayed the audited Bazel
+actions from 828041bc with the identical Rattle source tree. The public
+library and store were rebuilt with the cached standard library and
+eight unchanged components. The executable matched its verdict byte for
+byte (SHA-256 `ab0f197fa6388fde31631184716a977e25046464f218bcd6a5331db94447e4d5`).
+A clean toolchain rebuild remains separate. The host denied network
+namespaces, so both runs used the port locks on loopback in sequence.
+
+Each store passed 16 [Lean histories](histories.py) and four [TLC
+offer pairs](../../tla/offers.py). Lean 4.19 rejected keeping the old
+value after replacement. TLC visited 1,008 states in the ordinary model.
+Reusing the first offer passed with the per-request invariant removed
+and failed with it enabled. These checks cover serial replacement and
+two-request trailer negotiation. The extension refusal is checked
+directly on the wire. No timing or release claim follows.
 
 ## Historical seven-server result
 
@@ -266,7 +312,7 @@ bash comparison/boundary/build-nginx.sh comparison/sources/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
-The command above runs 65 cases per production engine. For all 595 cases, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains). The [TLA+ model](../../tla#can-the-second-get-inherit-the-first-offer) requires Java and the pinned TLC jar. The first Python command below provisions the jar and checks the base models.
+The command above runs 65 cases per production engine. For the recorded versions use Go 1.27.5, Node 24.22.3 and .NET SDK 11.0.101. For all 595 cases, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains). The [TLA+ model](../../tla#can-the-second-get-inherit-the-first-offer) requires Java and the pinned TLC jar. The first Python command below provisions the jar and checks the base models.
 
 ```sh
 source env.sh
