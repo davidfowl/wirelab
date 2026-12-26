@@ -65,8 +65,8 @@ internal sealed partial class FixtureApplication : ServerApplication
         };
     }
 
-    public override async Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
-        BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
+    public override async Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
+        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
     {
         if (routing != 0)
             await MethodReply(wire, routing, resource, head.Close, tagged);

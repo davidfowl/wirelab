@@ -44,7 +44,7 @@ CHANGES = {
         ("src/csharp/Application.cs", " - (required != null ? 1 : 0);", ";"),
     ],
     "blood": [
-        ("src/blood/application.blood", "            req.request.authority.push_bytes(req.host.view_of())\n",
+        ("src/blood/application.blood", "            req.request.authority = std.mem.replace<std.bytes.Bytes>(mut req.host, std.bytes.Bytes.new())\n",
          '            for i in 0..req.request.headers.len() {\n                if same(req.request.headers[i].name.view_of(), "host") { req.request.authority.push_bytes(req.request.headers[i].value.view_of()) }\n            }\n'),
         ("src/blood/application.blood", "            one_authority(mut req.request)\n", ""),
         ("src/blood/application.blood", "        if status == 0 && misdirected(req.request.target.view_of()) { status = 421 }\n", ""),

@@ -78,6 +78,36 @@ To change a revision deliberately, claim the affected citations and submodule fi
 - `python evidence/check-citations.py --pins-only` checks staged Git links and configured URLs without a download.
 - `python evidence/check-citations.py` also needs every pinned working tree to verify the cited files and line ranges. Review the meaning of the changed lines separately.
 
+### How should I research a performance change?
+
+Leave a readable account in the issue as you go. Someone deciding whether
+to reuse a design should be able to follow the reasoning without opening
+a log or reconstructing it from the commits. Link the research from the
+parent issue and add the result when the change lands.
+
+- **Start with the workload.** Say who pays today, what they use, and how
+  long they keep it. Include the case that never uses the feature. Look
+  for ways to do work once, such as reusing a decision made during parsing.
+  State which validation, ordering, ownership and resource limits must hold.
+- **Compare designs.** Sketch the API and where the bytes live. Cite the
+  relevant lines in pinned implementations and explain what transfers to
+  this project. Include an alternative you tried and why it lost or where
+  it still wins. Distinguish reading source from measuring it.
+- **Measure both CPU and memory.** Use matched inputs and check the outputs.
+  Try small and large cases, first and repeated use, and retained data.
+  Report before and after in units per operation. Separate bytes allocated
+  from bytes kept alive. Include latency under load when claiming a server
+  speedup. Repeat in varied order and describe noise or reversals.
+- **Explain the decision.** Put the key numbers, tradeoffs, rejected ideas,
+  remaining uncertainty and next experiment in the issue itself. Link the
+  revisions, commands, toolchains, raw samples and correctness checks.
+  Identify compatibility builds and skipped checks. Keep earlier observations
+  visible when a later run changes the conclusion.
+
+See [the field layout experiments](https://github.com/davidfowl/wirelab/issues/242)
+for an example. Apply the [publication rule](AGENTS.md#protect-unpublished-findings)
+to research notes and attachments as well as code.
+
 ### What does the evidence establish?
 
 Use the terms that apply. Each claim has its own scope. A single change can carry several kinds of evidence.

@@ -80,7 +80,10 @@ impl<'a> ClientRequest<'a> {
         Self { method, target, forward_authority: None, headers: Vec::new(), body: &[], expect_continue: false }
     }
 
-    fn encode(&self, authority: &str, upload: Option<&ClientUpload<'_>>, limit: usize) -> Option<Vec<u8>> {
+    // The caller owns the entire uncommitted batch. An error discards it
+    // before the transport is touched, even after a partially encoded field.
+    fn encode_into(&self, head: &mut Vec<u8>, authority: &str, upload: Option<&ClientUpload<'_>>,
+                   limit: usize) -> Option<()> {
         let length = match upload {
             Some(source) if self.body.is_empty() => source.length,
             Some(_) => return None,
@@ -112,32 +115,34 @@ impl<'a> ClientRequest<'a> {
         };
         let line = method.len() + prefix.len() + origin.len() + path.len() + b"  HTTP/1.1\r\n".len();
         if line > message::LINE_WIRE { return None; }
-        let mut head = Vec::with_capacity(line + authority.len() + b"Host: \r\n\r\n".len());
+        let base = line + authority.len() + b"Host: \r\n\r\n".len();
+        if base > message::SECTION - head.len() { return None; }
+        head.reserve(base);
         head.extend_from_slice(method.as_bytes());
         head.push(b' ');
         head.extend_from_slice(prefix.as_bytes());
         head.extend_from_slice(origin.as_bytes());
         head.extend_from_slice(path.as_bytes());
         head.extend_from_slice(b" HTTP/1.1\r\n");
-        Response::append_field(&mut head, "Host", authority.as_bytes(), 0)?;
+        Response::append_field(head, "Host", authority.as_bytes(), 0)?;
         for (name, value) in &self.headers {
             if ["host", "content-length", "transfer-encoding", "connection", "te", "trailer",
                 "expect", "upgrade", "keep-alive", "proxy-connection"].iter()
                 .any(|owned| name.eq_ignore_ascii_case(owned)) { return None; }
-            Response::append_field(&mut head, name, value, 0)?;
+            Response::append_field(head, name, value, 0)?;
         }
         if self.expect_continue {
-            Response::append_field(&mut head, "Expect", b"100-continue", 0)?;
+            Response::append_field(head, "Expect", b"100-continue", 0)?;
         }
         if sized {
             match length {
-                Some(n) => Response::append_field(&mut head, "Content-Length", n.to_string().as_bytes(), 0)?,
-                None => Response::append_field(&mut head, "Transfer-Encoding", b"chunked", 0)?,
+                Some(n) => Response::append_field(head, "Content-Length", n.to_string().as_bytes(), 0)?,
+                None => Response::append_field(head, "Transfer-Encoding", b"chunked", 0)?,
             }
         }
         head.extend_from_slice(b"\r\n");
         if head.len() > message::SECTION { return None; }
-        Some(head)
+        Some(())
     }
 }
 
@@ -300,12 +305,8 @@ impl<T: ClientTransport> ClientConnection<T> {
             if !matches!(request.method, "GET" | "HEAD" | "OPTIONS") {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            let head = request.encode(&self.authority, None, self.options.max_request_body_bytes)
+            request.encode_into(&mut heads, &self.authority, None, self.options.max_request_body_bytes)
                 .ok_or(io::ErrorKind::InvalidInput)?;
-            if head.len() > message::SECTION - heads.len() {
-                return Err(io::ErrorKind::InvalidInput.into());
-            }
-            heads.extend_from_slice(&head);
         }
         // Local validation leaves the transport untouched. From this point
         // only a successfully drained queue can restore the idle reader.
@@ -360,7 +361,9 @@ impl<T: ClientTransport> ClientConnection<T> {
     }
 
     fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>) -> io::Result<ClientDownload> {
-        let head = request.encode(&self.authority, upload.as_ref(), self.options.max_request_body_bytes).ok_or(io::ErrorKind::InvalidInput)?;
+        let mut head = Vec::new();
+        request.encode_into(&mut head, &self.authority, upload.as_ref(), self.options.max_request_body_bytes)
+            .ok_or(io::ErrorKind::InvalidInput)?;
         // Take before writing. Every failure drops the socket, including a
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
         let mut reader = self.take_reader()?;

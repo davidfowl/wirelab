@@ -2,6 +2,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -94,7 +95,7 @@ def case(tmp, reader, change):
         verify(tmp / "library", reader, build(src / "Http11", "Http11"), change)
 
 
-def run(tmp, jobs):
+def run(tmp, jobs, tested=None):
     shutil.copy(ROOT / "global.json", tmp)
     ignore = shutil.ignore_patterns("bin", "obj")
     inspector = shutil.copytree(ROOT / "verification/inspect", tmp / "inspect", ignore=ignore)
@@ -104,6 +105,15 @@ def run(tmp, jobs):
     for module in ("Chunks", "Writes", "ChunkStream"):
         shutil.copy(ROOT / "lean" / f"{module}.lean", tmp)
         lean(tmp, module)
+    if tested is not None:
+        # Keep the server bytes from the conformance run. Only build the
+        # metadata readers and proof dependencies in this mode.
+        from evidence.dotnet_build.check import tested_library
+        root, record = tested
+        dll = tested_library(root, record)
+        verify(tmp / "library", reader, dll, "baseline")
+        tested_library(root, record)
+        return
     case(tmp, reader, "baseline")
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         tasks = [pool.submit(case, tmp, reader, change) for change in CHANGES]
@@ -114,6 +124,11 @@ def run(tmp, jobs):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=2, choices=range(1, 5))
+    parser.add_argument("--tested-kit", type=Path, help="check only the saved .NET server library")
+    parser.add_argument("--record", type=Path, help="result from evidence/dotnet_build/check.py --servers")
     args = parser.parse_args()
+    if bool(args.tested_kit) != bool(args.record):
+        parser.error("use --tested-kit and --record together")
+    tested = (args.tested_kit.resolve(), json.loads(args.record.read_bytes())) if args.tested_kit else None
     with tempfile.TemporaryDirectory() as folder:
-        run(Path(folder).resolve(), args.jobs)
+        run(Path(folder).resolve(), args.jobs, tested)

@@ -3,7 +3,7 @@ import csv
 import json
 from pathlib import Path
 
-from . import chart
+from . import chart, fast
 from .record import LANES, REPO
 
 BASE = f"https://github.com/{REPO}"
@@ -56,6 +56,38 @@ def export(folder, items):
                                  ", ".join(lane["reasons"]), len(lane["rows"]), *(metrics.get(k) for k in METRICS)])
 
 
+def fast_panel(items):
+    lines = ["## Fast checks", ""]
+    if not items:
+        return lines + ["No completed fast runs recorded.", ""]
+    latest = items[-1]
+    seconds = latest["seconds"]
+    elapsed = f"{seconds} s" if seconds is not None else "unknown duration"
+    lines += [
+        f'[Latest attempt]({link(latest)}) · {latest["started"]} · '
+        f'[`{latest["sha"][:8]}`]({BASE}/commit/{latest["sha"]}) · '
+        f'workflow **{latest["conclusion"]}** · job {elapsed}', "",
+        "| Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |",
+        "|---|---|---:|---|---|",
+    ]
+    for key, (label, _) in fast.STEPS.items():
+        check = latest["checks"][key]
+        elapsed = f'{check["seconds"]} s' if check["seconds"] is not None else "—"
+        previous = next((i for i in reversed(items)
+                         if i["checks"][key]["status"] in ("success", "failure")), None)
+        evidence = "— | —"
+        if previous:
+            status = previous["checks"][key]["status"].upper()
+            evidence = (f'[{status}]({link(previous)}) · {previous["started"][:16].replace("T", " ")} UTC | '
+                        f'[`{previous["sha"][:8]}`]({BASE}/commit/{previous["sha"]})')
+        lines.append(f'| {label} | **{check["status"].upper()}** | {elapsed} | {evidence} |')
+    return lines + ["", f"[All fast results]({BASE}/blob/soak-history/checks.csv) · "
+                    f"[Workflow runs]({BASE}/actions/workflows/{fast.WORKFLOW}) · "
+                    f"[Scope]({BASE}/blob/main/docs/guide.md#fast-checks-on-main)", "",
+                    "Skipped and missing checks provide no new evidence. The Rattle check uses rustc only. "
+                    "Lean and TLC check shared models. None of these checks grants release approval.", ""]
+
+
 def build(folder):
     items = sorted((json.loads(p.read_text()) for p in (folder / "runs").glob("*.json")),
                    key=lambda i: (i["started"], i["run"], i["attempt"]))
@@ -71,8 +103,8 @@ def build(folder):
         f'[Latest soak]({link(latest)}) · {latest["started"]} · {latest["event"]} · '
         f'[`{latest["sha"][:8]}`]({BASE}/commit/{latest["sha"]}) · attempt {latest["attempt"]} · '
         f'workflow **{latest["conclusion"]}**', "",
-        f"[Dashboard]({HOME}) · [All attempts]({BASE}/blob/soak-history/history.csv) · "
-        f"[CI runs]({BASE}/actions/workflows/nightly-soak.yml) · "
+        f"[Dashboard]({HOME}) · [Soak history]({BASE}/blob/soak-history/history.csv) · "
+        f"[Soak runs]({BASE}/actions/workflows/nightly-soak.yml) · "
         f"[Recording status]({BASE}/actions/workflows/soak-dashboard.yml) · "
         f"[Limits and method]({BASE}/tree/main/bench/soak)", "",
         "## Latest recovery check", "",
@@ -92,6 +124,7 @@ def build(folder):
                "Each job runs 20 × 30 s on loopback. A pass requires all checks including shutdown. "
                "Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth "
                "above 10% fail the check. Missing evidence cannot pass.", ""]
+    header += fast_panel(fast.history(folder))
     lines = header + [Path(__file__).with_name("gates.md").read_text().strip(), "",
                       "## Changes over time", "",
                       "Up to 30 attempts with the latest workload profile, oldest first. Each chart uses its own scales. "
@@ -109,7 +142,7 @@ def build(folder):
             summary = f'**{last["served"]:,} served** · {summary}'
         lines += [f"### {name}", "", summary, "",
                   f"![{name} recovery trends]({key}.svg)", ""]
-    lines += ["## Recent attempts", "",
+    lines += ["## Recent soak attempts", "",
               f"[Download full history]({BASE}/raw/refs/heads/soak-history/history.csv) · "
               "[All numeric samples](runs/)", "",
               "| Started (UTC) | Revision | Attempt | C# | Blood | Data |", "|---|---|---|---|---|---|"]

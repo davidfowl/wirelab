@@ -16,6 +16,17 @@ public sealed record HttpRequest(
     /// request before accepting it. The handler can always decline.</summary>
     public string? UpgradeProtocol { get; internal init; }
 
+    /// <summary>The raw query including its leading question mark, or an empty span.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReadOnlySpan<char> QuerySpan
+    {
+        get
+        {
+            int start = Target.IndexOf('?');
+            return start < 0 ? default : Target.AsSpan(start);
+        }
+    }
+
     public string QueryString
     {
         get
@@ -38,25 +49,66 @@ public delegate ValueTask DuplexResponseWriter(HttpRequestBody input, HttpRespon
 
 public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = default)
 {
-    public List<HttpField> Headers { get; } = [];
+    // Ordinary responses can be serialized without creating either list.
+    // Concurrent readers must see the same instance. As before, finish all
+    // mutations before submitting a response to the server.
+    List<HttpField>? headers, trailers;
+    public List<HttpField> Headers => LazyInitializer.EnsureInitialized(ref headers, static () => []);
+    public List<HttpField> Trailers => LazyInitializer.EnsureInitialized(ref trailers, static () => []);
+    internal int HeaderCount => headers?.Count ?? 0;
+    internal int TrailerCount => trailers?.Count ?? 0;
 
-    /// <summary>Optional ordered metadata, sent only when the peer accepts trailers.</summary>
-    public List<HttpField> Trailers { get; } = [];
+    // A record copy used to share both list identities, even before the
+    // first Add. Establish those identities on copy, comparison or hashing.
+    // Reading a property must never change equality or a dictionary key.
+    private HttpResponse(HttpResponse other)
+    {
+        StatusCode = other.StatusCode;
+        Body = other.Body;
+        source = other.source;
+        kind = other.kind;
+        generatedLength = other.generatedLength;
+        headers = other.Headers;
+        trailers = other.Trailers;
+    }
 
+    public bool Equals(HttpResponse? other) => ReferenceEquals(this, other) ||
+        (other != null && StatusCode == other.StatusCode && Body.Equals(other.Body) &&
+         Headers == other.Headers && Trailers == other.Trailers &&
+         Equals(source, other.source) && generatedLength == other.generatedLength);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(StatusCode, Body, Headers, Trailers, source, generatedLength);
+
+    // Only the private constructors select the mode. A with-expression
+    // cannot turn a producer into a memory response by changing Body.
+    enum Kind : byte { Memory, Text, Fill, Stream, Duplex, Hints, Handoff }
+    readonly Kind kind;
     readonly object? source;
     readonly int? generatedLength;
-    internal AsyncResponseBodyWriter? Producer => source as AsyncResponseBodyWriter;
-
-    internal DuplexResponseWriter? DuplexWriter => source as DuplexResponseWriter;
+    internal AsyncResponseBodyWriter? Producer =>
+        kind == Kind.Stream ? (AsyncResponseBodyWriter)source! : null;
+    internal DuplexResponseWriter? DuplexWriter =>
+        kind == Kind.Duplex ? (DuplexResponseWriter)source! : null;
 
     private HttpResponse(int status, int? length, object source) : this(status)
     {
+        kind = source switch
+        {
+            string => Kind.Text,
+            ResponseBodyWriter => Kind.Fill,
+            AsyncResponseBodyWriter => Kind.Stream,
+            DuplexResponseWriter => Kind.Duplex,
+            Func<CancellationToken, ValueTask<HttpResponse>> => Kind.Hints,
+            Switch => Kind.Handoff,
+            _ => throw new ArgumentException("Unknown response source", nameof(source))
+        };
         generatedLength = length;
         this.source = source;
     }
 
     internal sealed record Switch(bool Tunnel, ServerHandoffHandler Handler);
-    internal Switch? Handoff => source as Switch;
+    internal Switch? Handoff => kind == Kind.Handoff ? (Switch)source! : null;
 
     /// <summary>Accept a CONNECT to the listener's configured destination.</summary>
     public static HttpResponse AcceptTunnel(ServerHandoffHandler handler) =>
@@ -67,7 +119,7 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
         new(101, null, new Switch(false, handler ?? throw new ArgumentNullException(nameof(handler))));
 
     internal Func<CancellationToken, ValueTask<HttpResponse>>? AfterHints =>
-        source as Func<CancellationToken, ValueTask<HttpResponse>>;
+        kind == Kind.Hints ? (Func<CancellationToken, ValueTask<HttpResponse>>)source! : null;
 
     /// <summary>Send a 103 with a Link field. For HTTP/1.1 the server flushes this head before invoking next.
     /// HTTP/1.0 suppresses the head but still invokes next and consumes one interim slot.
@@ -81,7 +133,7 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     }
 
     /// <summary>Representation length in bytes, or null for an unknown-length stream.</summary>
-    public int? ContentLength => source is null ? Body.Length : generatedLength;
+    public int? ContentLength => kind == Kind.Memory ? Body.Length : generatedLength;
 
     /// <summary>Produce the body asynchronously. Without a length the server frames each write as a chunk.</summary>
     public static HttpResponse Stream(AsyncResponseBodyWriter writer, int? contentLength = null, int statusCode = 200)
@@ -116,7 +168,7 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
             Headers = { new("Content-Type", "text/plain; charset=utf-8") }
         };
 
-    internal bool GeneratesBody => source != null;
+    internal bool GeneratesBody => kind != Kind.Memory;
 
     internal int Fill(Span<byte> destination)
     {

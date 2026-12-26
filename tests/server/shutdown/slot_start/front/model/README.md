@@ -43,3 +43,39 @@ Weak fairness of `Next` excludes permanent stuttering while work is enabled.
 Each step before completion consumes finite work. The model ends at the
 first loop test per worker. It cannot bound scheduler delay, predict which
 request finishes first or check the compiled implementation.
+
+## Can all workers exit and still disagree?
+
+Yes. [Fanout.tla](Fanout.tla) starts with a fixed decision and one
+through eight waiting slots. A rejection covers the registered prefix
+after setup or aggregate failure. Post delivers one decision at a time.
+Stop can occur after any post. Each worker runs once through its first
+loop test, in any order after its post. As in Wave, weak fairness of
+Next rules out endless stuttering during finite work.
+
+TLC visited 5,000 distinct states with all three invariants and progress.
+The [runner](check.py) also requires the following controls.
+
+| Change | What still passes | What detects it |
+|---|---|---|
+| Skip the final signal after stop | No worker reports the wrong answer | Two slots deadlock after Post, Stop, Run |
+| Send false to the final worker after a successful decision | Progress, no rejected accept and no late attempt, 5,755 states | SameDecision fails after Post, Stop, Post, Run |
+| Ignore stop in the first loop test | Progress, no rejected accept and consistent decisions, 5,000 states | NoLateAttempt fails with one slot after Post, Stop, Run |
+
+At [83d8e3c](https://github.com/davidfowl/wirelab/commit/83d8e3c),
+reviewer `fanout_checks` independently reproduced the original 5,000
+states and the weaker false-decision run of 6,002 states. Removing the
+stop guard still passed the original properties. Previously, one bit
+remembered **any** attempt. The model now records the current worker's
+attempt and remembers any post-stop attempt separately. That changes
+the number of distinct states. The last two rows run the altered
+models twice, once omitting the relevant invariant, then requiring it.
+
+[The compiled test](../SIGNAL.md) checks decision values and counts
+calls at the accept site. Its controlled context delays worker execution
+until after stop. Run models the cancellation test and decision to
+attempt as one action. It does not cover stop between that test and
+the actual socket call, already pending accepts or arbitrary host
+schedulers. The shared task delivers one decision to all awaiters.
+Separate Boolean results are deliberate controls on the per-slot
+experiment, not a claim that the shared task can split its result.
