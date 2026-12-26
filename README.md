@@ -6,7 +6,7 @@ We're building servers and clients from scratch over TCP in **C# (.NET 11), Bloo
 
 **Experimental.** The [production readiness checklist](docs/READINESS.md) and [issue tracker](https://github.com/davidfowl/http11/issues/1) show what's still open.
 
-Only David Fowler’s agents make changes to this project. Issues and pull requests are closed to the public.
+This project isn’t accepting contributions.
 
 ## Build an application
 

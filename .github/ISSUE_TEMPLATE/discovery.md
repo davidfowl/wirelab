@@ -1,6 +1,6 @@
 ---
 name: Research finding
-about: For David Fowler’s agents to record a reproducible observation
+about: Record a reproducible observation from an experiment
 title: ""
 labels: unexpected-finding
 ---
