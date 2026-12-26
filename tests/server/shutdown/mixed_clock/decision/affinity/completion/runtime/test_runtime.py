@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from .replay import HERE, check, replay
+from .replay import HERE, check, classify, clocks, replay
 
 
 def load(name):
@@ -36,6 +36,24 @@ class Clocks(unittest.TestCase):
         self.assertIsNone(gap["cpu"])
         self.assertIsNotNone(reset["cpu"])
 
+    def test_shared_bracket_cannot_pay_twice(self):
+        a, b, c = (self.row["runtime"]["3"][k] for k in ("check", "before", "after"))
+        b["cpu"] = a["cpu"] + b["end"] - a["begin"]
+        c["cpu"] = b["cpu"] + c["end"] - b["begin"]
+        with self.assertRaisesRegex(ValueError, "impossible thread CPU"):
+            check(self.row, [])
+
+    def test_skipped_token(self):
+        self.trace["check"]["worker"] = 100000
+        with self.assertRaisesRegex(ValueError, "missing thread token"):
+            check(self.row, [])
+
+    def test_clock_labels_alone_do_not_prove_delay(self):
+        sleep, spin = self.controls[-2:]
+        spin["delay"], sleep["delay"] = "sleep", "cpu"
+        with self.assertRaisesRegex(ValueError, "delay controls"):
+            clocks([spin, sleep], controls=True)
+
     def test_marker_outside_bracket(self):
         self.trace["before"]["end"] = self.row["completion"]["2"]["resetStart"] + 1
         with self.assertRaisesRegex(ValueError, "unordered"):
@@ -67,3 +85,19 @@ class Clocks(unittest.TestCase):
         gap = check(self.row, [])["2"][0]
         self.trace["check"]["cpu"] += 1
         self.assertEqual(check(self.row, [])["2"][0]["cpu"][0], gap["cpu"][0] - 1)
+
+    def test_missing_overlap(self):
+        rows = load("missed.jsonl")
+        with self.assertRaisesRegex(ValueError, "no compiler progress around read"):
+            replay(rows)
+        self.assertEqual([classify(r) for r in rows[:-1]], ["passed"] * 8)
+        self.assertEqual(len(clocks(rows[:-1])), 8)
+        read = rows[4]["portable"]["3"]
+        self.assertEqual((read["before"]["rattle"], read["after"]["rattle"]), (448, 448))
+
+    def test_review(self):
+        data = load("review.jsonl")
+        results = replay(data)
+        self.assertEqual([classify(r) for r in data[:-1]], ["passed"] * 8)
+        self.assertEqual(sum(parts[1]["cpu"][0] == 0 for row in results
+                             for parts in row.values()), 4)

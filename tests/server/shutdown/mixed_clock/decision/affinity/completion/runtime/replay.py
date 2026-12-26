@@ -1,6 +1,7 @@
 """Separate worker clock bounds, scheduler charges and client observations."""
 import argparse
 from collections import defaultdict
+from itertools import combinations
 import json
 from pathlib import Path
 import subprocess
@@ -60,9 +61,14 @@ def check(row, cases):
         ordered(a["end"], b["begin"], b["end"], start, end, c["begin"], c["end"], t["clearing"])
         results[key] = (interval(a, b, d["checked"], start, False, cases),
                         interval(b, c, start, end, True, cases))
+    # Prepare consumed token 1. All subsequent assignments are sampled
+    # here, but threads can pause before incrementing the token counter.
+    seen = set(visits) | {1}
+    require(seen == set(range(1, len(seen) + 1)), "missing thread token")
     for samples in visits.values():
         samples.sort(key=lambda s: s["begin"])
-        for a, b in zip(samples, samples[1:]):
+        # Adjacent pairs alone could use the same middle bracket twice.
+        for a, b in combinations(samples, 2):
             ordered(a["end"], b["begin"])
             require(all(a[k] <= b[k] for k in ("cpu", "charged", "wait", "slices")),
                     "thread counter reversed")
@@ -75,19 +81,28 @@ def replay(data, controls=False):
         rows = data
         require([r["delay"] for r in rows] == ["none"] * 5 + list(DELAYS), "control order")
         parent.replay(rows[:5], forced=True)
-        for row in rows[5:]:
+        for prev, row in zip(rows[4:6], rows[5:], strict=True):
+            ordered(prev["lines"][-1][1], row["start"])
             require(row["hold"] == "none" and classify(row) == "passed", "delay control failed")
             parent.check(row)
     else:
         rows = data[:-1]
         require(all(r["delay"] == "none" for r in rows), "forced native trial")
         parent.replay(data)
+    return clocks(rows, controls)
+
+
+def clocks(rows, controls=False):
     cases = []
     results = [check(row, cases) for row in rows]
     output = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", HERE / "Worker.lean",
                                       *(",".join(map(str, args)) for args, _ in cases)],
                                      text=True, timeout=60)
     require(output.splitlines() == [f"{lo} {hi}" for _, (lo, hi) in cases], "Lean CPU bounds")
+    if controls:
+        sleep, spin = (r["2"][1] for r in results[-2:])
+        require(sleep["wall"] >= 20_000_000 and sleep["cpu"][1] < 20_000_000
+                <= spin["cpu"][0], "delay controls did not separate CPU")
     return results
 
 
