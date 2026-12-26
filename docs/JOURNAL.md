@@ -3407,3 +3407,19 @@ both BenchmarkDotNet pairs took longer. The process median rose 13.5%
 with five of eight pairs slower on both clocks. That falls short of our
 seven-pair threshold. Keep the implementation unchanged and compare a
 first-field check that never scans the rest of the section.
+
+## 322 · Six wins against Rattle, three against the field
+
+The [seven-server refresh](../bench/history#did-blood-lead-at-c9c125f)
+at c9c125f kept the same binaries at both loads. With four clients Blood
+beat Rattle in six of seven rounds. Other servers also led, so Blood won
+three rounds overall. Rattle used less memory and had lower p99 latency.
+At one client nginx again led the field.
+
+The unchanged Rattle binary's four-client median moved by 4,512 GETs/s
+between captures. A historical chart alone cannot explain a CPU change.
+We now retain the CPU model and group throttling counters when available
+and check matching manifests before comparing loads. The counters cover
+the client and other processes too. The nine stored runs preserve
+3,055,616 measured responses, with trial percentiles and no individual
+latency samples.

@@ -6,6 +6,34 @@
 
 Each row in the comparison answers one question. How many **validated GETs** could these builds complete per second, with this number of clients and this warmup? Compare the rows within a run before comparing different commits. The fastest server changes across the saved trials.
 
+## Did Blood lead at c9c125f?
+
+**Yes for four-client median throughput.** nginx led with one client.
+The [one-client](RESULTS.md#2026-12-26-refresh-1) and [four-client](RESULTS.md#2026-12-26-refresh-4) runs
+used the same ten artifact hashes. Each server handled 8,192 measured GETs
+in each of seven rotating rounds at each load. All 802,816 responses passed
+the driver checks. Reviewer `batch_review` independently recomputed the
+medians and lead counts from all 98 trials and checked both manifests.
+
+| Clients | nginx GETs/s | Blood GETs/s | Rattle GETs/s | Faster of Blood and Rattle by round |
+|---|---:|---:|---:|---|
+| 1 | **15,638** | 12,452 | 12,474 | Rattle 4, Blood 3 |
+| 4 | 12,804 | **23,673** | 18,518 | Blood 6, Rattle 1 |
+
+Blood's four-client median was 27.8% above Rattle's. It led the seven-server
+field in three rounds. Go led twice, nginx and Rattle once each. Rattle
+had a lower median p99 (1.35 vs 1.77 ms) and lower median peak resident
+memory (1.29 vs 2.23 MiB). The throughput ranges overlap. At one client
+the Blood and Rattle medians differed by only 22 GETs/s. nginx led five
+rounds and had the lowest median p99 and CPU per GET.
+
+The shared cgroup recorded no throttling at one client and two throttled
+periods out of 682 at four. We rebuilt Blood, C# and Kestrel. The native
+Rattle store matched its verdict and the same 60 source inputs as before.
+Even that unchanged Rattle binary moved from 23,030 to 18,518 GETs/s at
+four clients across captures. A change in historical rank or rate alone
+cannot establish a regression or attribute a gain to a code change.
+
 ## Did Blood lead at 154b661?
 
 [One client](RESULTS.md#2026-12-26-store-1) put nginx first at 16,228 GETs/s. Blood and native Rattle were 23 GETs/s apart at their medians. [Four clients](RESULTS.md#2026-12-26-store-4) put Blood first at 23,774 and Rattle second at 23,030. Blood beat Rattle in four of seven corresponding rounds and nginx in five. Across all seven servers, Blood and Rattle each led three rounds and nginx led one. Each server runs separately within a round. Rattle had a lower median p99 than Blood in both runs. The four-client ranges overlapped substantially. With this variation we cannot establish a stable speed ranking.
