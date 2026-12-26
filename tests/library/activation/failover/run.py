@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import runpy
 import signal
 import socket
@@ -96,7 +97,7 @@ def reset_before_rebind(peer):
     raise ValueError(f"expected a reset with no reply bytes, got {data!r}")
 
 
-def trial(probe, retain):
+def trial(probe, replacement, retain):
     with ExitStack() as stack:
         listener = bind(stack, ("127.0.0.1", 0))
         address = listener.getsockname()
@@ -127,7 +128,7 @@ def trial(probe, retain):
         if (current == original) != retain or listener.getsockname() != address:
             raise ValueError("listener identity disagrees with recovery mode")
         pending = check_queue(listener, 2 if retain else 0)
-        new = api.Worker(stack, listener, probe, "B")
+        new = api.Worker(stack, listener, replacement, "B")
         if retain:
             outcomes = []
             for peer in peers:
@@ -156,30 +157,36 @@ def adapters(work, only, rattle):
 
 
 def capture(probes, rounds, log):
-    for name, probe in probes:
+    apps = dict(probes)
+    builds = {}
+    for name, probe in apps.items():
         binary = Path(probe.command[-1])
         files = [binary]
         if name == "csharp":
             files.append(binary.with_name("Http11.dll"))
-        hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-        for i in range(rounds):
-            for retain in ((True, False) if i % 2 == 0 else (False, True)):
-                row = dict(adapter=name, trial=i + 1, builds=hashes)
-                try:
-                    row.update(trial(probe, retain))
-                except Exception as exc:
-                    row.update(mode="retain" if retain else "rebind", failure=repr(exc))
-                    raise
-                finally:
-                    print(json.dumps(row), file=log, flush=True)
-        print(f"{name}: {rounds} retained and {rounds} rebound listeners", flush=True)
+        builds[name] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+    header = dict(kernel=platform.release(), arch=platform.machine(), rounds=rounds, builds=builds)
+    print(json.dumps(header), file=log, flush=True)
+    for old, first in apps.items():
+        for new, second in apps.items():
+            for i in range(rounds):
+                for retain in ((True, False) if i % 2 == 0 else (False, True)):
+                    row = dict(old=old, new=new, trial=i + 1)
+                    try:
+                        row.update(trial(first, second, retain))
+                    except Exception as exc:
+                        row.update(mode="retain" if retain else "rebind", failure=repr(exc))
+                        raise
+                    finally:
+                        print(json.dumps(row), file=log, flush=True)
+            print(f"{old} -> {new}: {rounds} retained and {rounds} rebound listeners", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", choices=["blood", "csharp", "rattle"])
     parser.add_argument("--rattle", type=Path, help="native activation path with adjacent .verdict")
-    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--out", required=True, type=Path, help="new JSON lines file")
     args = parser.parse_args()
     if args.rounds < 1 or bool(args.rattle) != (args.only in (None, "rattle")):
