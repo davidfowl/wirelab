@@ -26,6 +26,7 @@ def verify_start(start, attempt, samples, waves, uploads, gets, probes):
     require(len(waves) == ROUNDS * WAVES and len(probes) == 2 * len(waves), "missing probes")
     previous = 0
     for period, sample in enumerate(samples):
+        require(sample["cut"] == sample["reset"] == 0, "interrupted exchange")
         high = 0
         latencies = []
         fixed = {}
@@ -73,6 +74,10 @@ def verify_start(start, attempt, samples, waves, uploads, gets, probes):
             high = max(high, w["high_kib"])
             previous = w["finish"]
             elapsed += previous - w["begin"]
+        # The sampler starts before any socket and finishes after the
+        # final probe. Include connection setup and gaps between waves.
+        first = min(up[period, 0, lane]["connect"] for lane in range(SLOTS))
+        require(elapsed <= previous - first <= sample["span_ns"], "turnover span")
         ports = set(fixed.values())
         require(len(ports) == run.STEADY + 1 and not ports & used, "socket collision")
         require(elapsed <= sample["active_ns"] and high == sample["wave_peak_kib"], "period bounds")
