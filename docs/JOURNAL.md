@@ -4112,3 +4112,9 @@ Registration cost alone cannot justify changing the listener.
 A [separate check](../tests/server/shutdown/slot_start/front/identity/)
 associated the socket with its accepting worker before calling Serve.
 It caught a rotated index and slot even when the two agreed with each other.
+
+## 390 · Which small mistakes in the C# server would no test notice?
+
+We changed one small thing at a time in the [C# connection loop](../src/csharp/Server.cs) and ran the tests, 421 times. The tests caught 343 of the altered servers. For the other 78 [we wrote down why](../evidence/mutation/server-survivors.csv): 60 behave the same, 10 sit on a path that only our own test fixture uses, and the rest are settings or paths that other tests look at. In the request body reader every one of 14 faults was caught.
+
+Earlier survivors showed missing tests, so the framing test, the simulation and two new checks now cover exact size limits, over-long request lines, bytes that arrive at the deadline and a stopped listener. No server bug turned up. The file that writes responses is [still to do](../evidence/MUTATION.md#not-done).
