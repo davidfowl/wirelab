@@ -32,7 +32,7 @@ class Peer:
         send.append(monotonic_ns())
 
 
-def trial(dll, path, hold, server_cpu, *, arguments=()):
+def trial(dll, path, hold, server_cpu, *, arguments=(), after_rejection=None):
     row = dict(hold=hold, peers=[], reports=[])
     barrier, control = shutdown.reader_barrier, shutdown.control_line
     original, finish = shutdown.staggered_result, shutdown.finish
@@ -78,6 +78,8 @@ def trial(dll, path, hold, server_cpu, *, arguments=()):
                         break
             except (ValueError, OSError):
                 pass
+            if after_rejection is not None:
+                after_rejection(active, cutoff)
             raise
 
     env = dict(WIRELAB_READER_TRACE=str(path), WIRELAB_HOLD_FIRST=str(int(hold == "server")))

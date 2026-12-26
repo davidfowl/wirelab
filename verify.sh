@@ -36,6 +36,7 @@ python -m unittest tests.server.shutdown.mixed_clock.test_stop_results
 python -m unittest tests.server.shutdown.reader_clock.test_replay
 lean -DwarningAsError=true tests/server/shutdown/reader_clock/Observation.lean
 python -m unittest tests.server.shutdown.reader_clock.grace.test_replay
+python -m unittest tests.server.shutdown.reader_clock.reports.test_socket tests.server.shutdown.reader_clock.reports.test_replay
 lean -DwarningAsError=true tests/server/shutdown/reader_clock/grace/Grace.lean
 python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
@@ -196,6 +197,7 @@ if [[ ${1:-native} == native ]]; then
   python -u tests/server/simulation/listener.py --controls
   python -m tests.server.shutdown.reader_clock.build
   python -m tests.server.shutdown.reader_clock.grace.build
+  python -m tests.server.shutdown.reader_clock.reports.build
   dotnet run --project tests/server/shutdown/handover -c Release
   python -u -m tests.server.shutdown.handover.process
   python -u -m tests.server.shutdown.slot_start.run Start
