@@ -4214,3 +4214,23 @@ passed that case. Lean gave us a two-byte example. Send 1 and 2 in
 separate chunks. The correct result is 31 × 1 + 2. The altered native
 adapter returned 2. We kept the original timing input for comparisons
 and added nonuniform uploads and exact successor checks.
+
+## 396 · Do eight grants mean eight bodies overlap?
+
+[The native comparison](../bench/soak/rattle/worker_recovery/turnover/)
+gave all eight clients permission to upload before the first body
+byte arrived. One request could finish and return its buffer before
+another needed storage. With two idle slots, 67 of 72 waves showed
+this kind of reuse. When all eight callbacks waited for each other,
+none did. The number of grants was the same.
+
+TLC found a three-client trace that refutes the assumption of full
+overlap. Lean proved the hit rule under the missing ordering condition
+and a separate bound for arbitrary orders. A socket test confirmed
+three concurrent grants, one reuse and two idle buffers.
+
+The pool lowered the observed peak in all 16 comparisons. It raised
+CPU per success in six. All eight starts with forced overlap passed
+quiet growth. Three of eight under normal scheduling missed. The
+next comparison needs an identical borrowing handler with zero idle
+slots to separate the effect of preallocation from the effect of reuse.
