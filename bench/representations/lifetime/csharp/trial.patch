@@ -1,0 +1,57 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -682,6 +682,10 @@
+         return state == 0 && !quoted;
+     }
+
++    // The one-element array can only reach a synchronous BorrowedRequest.
++    // A connection finishes one dispatch before starting the next.
++    HttpField[]? borrowedHeader;
++
+     // Keep a lone Host inline. A larger section borrows scratch space only
+     // during parsing. The application may retain the exact array indefinitely.
+     struct HeaderScratch
+@@ -710,10 +714,12 @@
+             count++;
+         }
+
+-        public HttpField[] Finish()
++        public HttpField[] Finish(Wire? borrower)
+         {
+             if (count == 0) return [];
+-            var result = new HttpField[count];
++            var result = count == 1 && borrower != null
++                ? borrower.borrowedHeader ??= new HttpField[1]
++                : new HttpField[count];
+             result[0] = first;
+             if (more != null) more.AsSpan(0, count - 1).CopyTo(result.AsSpan(1));
+             Clear();
+@@ -854,7 +860,7 @@
+                             break;
+                     }
+                 }
+-                var headers = capture ? fields.Finish() : null;
++                var headers = capture ? fields.Finish(app is BorrowedApplication ? this : null) : null;
+                 close |= negotiation.Closing;
+                 var coding = chain.Finish();
+                 servingRequest = true;
+@@ -985,6 +991,8 @@
+             }
+             finally
+             {
++                // Also cover exits before the callback or a throwing callback.
++                if (borrowedHeader != null) borrowedHeader[0] = default;
+                 fields.Clear();
+                 reservation.Release(PendingApplication);
+                 PendingApplication = null;
+--- a/src/csharp/Application.cs
++++ b/src/csharp/Application.cs
+@@ -85,6 +85,8 @@
+                 phase = ExchangeOutcome.HandlerTimeout;
+                 lifetime.CancelAfter(options.HandlerTimeout);
+                 response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
++                // Release the selected strings before a write can suspend.
++                if (ReferenceEquals(headers, borrowedHeader)) headers[0] = default;
+             }
+             else if (app is BufferedApplication buffered)
+             {

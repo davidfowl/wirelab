@@ -1,0 +1,42 @@
+--- a/src/blood/application.blood
++++ b/src/blood/application.blood
+@@ -494,6 +494,7 @@
+     flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+     let rx = std.bytes.Bytes.new()
+     let tx = std.bytes.Bytes.new()
++    let head_line = std.bytes.Bytes.new()
+     let selection = Handler.projection(app)
+     let protocol = configured_protocol(options)
+     let began = std.sys.Clock.now()
+@@ -515,7 +516,7 @@
+         }
+         // Resolve from the original plan on every exchange, including pipelined heads.
+         let policy = Buffered { protocol, selection }
+-        let status = read_fields(mut policy, peer, mut rx, mut req, false, exchange.until, slot) catch {
++        let status = initial_fields(mut policy, peer, mut rx, mut req, exchange.until, slot, mut head_line) catch {
+             std.sys.IoError { kind, path } => {
+                 // Without a byte of the next request there is no exchange to fail.
+                 exchange.active = rx.len() != 0 || req.request.method.len() != 0
+--- a/src/blood/server.blood
++++ b/src/blood/server.blood
+@@ -152,6 +152,20 @@
+
+ priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+     let buf = std.bytes.Bytes.new()
++    read_fields_into(mut policy, peer, mut rx, mut req, trailer, until, slot, mut buf)?
++}
++
++// Only the initial head of a server exchange borrows connection scratch.
++// Drop large lines before dispatch. Keep all capture and framing state local.
++priv fn initial_fields(mut policy: Buffered, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, until: u64, slot: Option<view HeadWait>, mut buf: std.bytes.Bytes) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
++    defer {
++        if buf.cap() > 64 { buf = std.bytes.Bytes.new() }
++        else { buf.clear() }
++    }
++    read_fields_into(mut policy, peer, mut rx, mut req, false, until, slot, mut buf)?
++}
++
++priv fn read_fields_into<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>, mut buf: std.bytes.Bytes) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+     let budget: u64 = MAX_SECTION_BYTES
+     let legacy = false
+     if !trailer {
