@@ -25,15 +25,15 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 ## Fast checks
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26T12:02:15Z · [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) · workflow **success** · job 84 s
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/51951145853/attempts/1) · 2026-12-26T12:59:30Z · [`0b7c3cab`](https://github.com/davidfowl/wirelab/commit/0b7c3cab97ed593148cb7f1cd42c4195fff6c270) · workflow **success** · job 25 s
 
 | Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
 |---|---|---:|---|---|
-| C# · .NET 11 | **SUCCESS** | 12 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
-| Blood · native | **SUCCESS** | 41 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
-| Rattle · rustc compatibility | **SUCCESS** | 9 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
-| Lean · body credit | **SUCCESS** | 5 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
-| TLC · admission | **SUCCESS** | 5 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
+| C# · .NET 11 | **SUCCESS** | 13 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51951145853/attempts/1) · 2026-12-26 12:59 UTC | [`0b7c3cab`](https://github.com/davidfowl/wirelab/commit/0b7c3cab97ed593148cb7f1cd42c4195fff6c270) |
+| Blood · native | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
+| Rattle · rustc compatibility | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
+| Lean · body credit | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
+| TLC · admission | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/51944826951/attempts/1) · 2026-12-26 12:02 UTC | [`f5a2c7f1`](https://github.com/davidfowl/wirelab/commit/f5a2c7f1126c01a13233b8b1676491c509b2af19) |
 
 [All fast results](https://github.com/davidfowl/wirelab/blob/soak-history/checks.csv) · [Workflow runs](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml) · [Scope](https://github.com/davidfowl/wirelab/blob/main/docs/guide.md#fast-checks-on-main)
 
@@ -50,6 +50,13 @@ requires investigation even if a later run passes.
 | C# · .NET 11 | [151 of 460 shutdowns](https://github.com/davidfowl/wirelab/blob/main/tests/server/shutdown/mixed_clock/CONTENTION.md) missed under varying CPU contention. 77 finished late, 71 returned partial replies and 3 reported results out of order. | [Trace writer 2](https://github.com/davidfowl/wirelab/issues/235) under the intended CPU limit. The [follow-up](https://github.com/davidfowl/wirelab/blob/main/tests/server/shutdown/mixed_clock/OUTCOMES.md) saw partial replies on writer 3 and left the original failure unexplained. |
 | Blood | [3 of 8 launches](https://github.com/davidfowl/wirelab/tree/main/tests/server/admission/qualification) missed the busy-client target. A [hosted rerun](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed all 8. | Check 41 replies per existing client plus the waiting client's reply. Match each send to the worker's decision to keep or retire that connection. |
 | Native Rattle | [All 112 periods](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle/worker_recovery/fixed_length) recovered upload credit. All 20 ordinary starts and 16 of 20 experimental starts missed growth or peak memory limits. | [Repeat on the ordinary server](https://github.com/davidfowl/wirelab/issues/257) without pausing workers. Check both peak memory during traffic and recovery between bursts. |
+
+**Why the warmup matters.** In [four native Rattle pairs](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle/worker_recovery/workers),
+130 setup queries on fresh connections moved enough memory use into
+startup to change all four growth misses to passes. Final memory stayed
+within 12 KiB of the paired runs using two connections. In a separate
+mixed workload all four starts missed the 10% growth limit and three
+exceeded the peak allowance. Keep both cold and warm measurements.
 
 ### Evidence still needed on one build and deployment
 
