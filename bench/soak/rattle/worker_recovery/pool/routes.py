@@ -58,6 +58,11 @@ async def exercise(port, child):
         await peer.upload(other, run.checksum(other), True)
         await peer.get(b"/echo?chunked", b"?chunked")
         await state(2, 2, 0)
+        # The empty chunked control receives Continue but never takes a
+        # vector, even though the budget charged a full grant.
+        await peer.upload(b"", 0, True)
+        await peer.get(b"/echo?empty", b"?empty")
+        await state(2, 2, 0)
         # A small fixed request never takes a vector. A tiny chunked
         # request takes one on positive data but cannot return it.
         await peer.upload(b"y", ord("y"), False)

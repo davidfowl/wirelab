@@ -5,14 +5,14 @@ from pathlib import Path
 from bench.soak import run
 from ..burst.replay import replay
 from ..report import read, require
-from .measure import ORDER, PLAN
+from .measure import ORDER, PLAN, SMALL
 
 
-def summarize(attempts, samples):
-    rows = replay(attempts, samples, order=ORDER, work_plan=PLAN)
+def summarize(attempts, samples, plan=PLAN):
+    rows = replay(attempts, samples, order=ORDER, work_plan=plan)
     offset = 0
     for row in rows:
-        end = offset + PLAN[row["work"]][1]
+        end = offset + plan[row["work"]][1]
         periods = samples[offset:end]
         offset = end
         for period in periods:
@@ -29,11 +29,23 @@ def summarize(attempts, samples):
     return rows
 
 
+def small(folder):
+    attempts = list(read(folder / "small", "attempts.csv"))
+    original = {}
+    for row in read(folder, "attempts.csv"):
+        require(original.setdefault(row["build"], row["sha256"]) == row["sha256"], "changed baseline")
+    require(all(r["sha256"] == original.get(r["build"]) for r in attempts), "different control binary")
+    return summarize(attempts, list(read(folder / "small", "samples.csv")), SMALL)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    folder = parser.parse_args().folder
-    records = summarize(list(read(folder, "attempts.csv")), list(read(folder, "samples.csv")))
+    parser.add_argument("--small", action="store_true", help="check the small/ subdirectory against the main series")
+    args = parser.parse_args()
+    folder = args.folder
+    records = small(folder) if args.small else summarize(
+        list(read(folder, "attempts.csv")), list(read(folder, "samples.csv")))
     print(*records[0])
     for row in records:
         print(*row.values())

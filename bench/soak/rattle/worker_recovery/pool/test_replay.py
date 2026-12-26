@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest import TestCase
 
 from ..report import read
-from .replay import summarize
+from .replay import small, summarize
 
 
 class PoolReplay(TestCase):
@@ -49,3 +49,10 @@ class PoolReplay(TestCase):
             self.attempts[0]["misses"] += extra
             first = self.check()[0]
             self.assertEqual((first["growth"], first["growth_miss"]), (10.0, extra))
+
+    def test_empty_upload_control(self):
+        rows = small(Path(__file__).parent)
+        self.assertEqual([r["work"] for r in rows], ["echo"] * 4 + ["empty"] * 4)
+        for row in rows:
+            self.assertEqual((row["served"], row["refused"]), (144, 24))
+            self.assertEqual((row["growth_miss"], row["misses"], row["over"]), (1, 1, 0))

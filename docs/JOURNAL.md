@@ -4169,3 +4169,9 @@ The pool build missed memory targets on four of twelve starts. The
 ordinary build missed on ten. Full uploads improved, but tiny chunked
 uploads still exceeded the growth threshold even with short replies.
 The patch stays outside the public library.
+
+[Eight additional starts](../bench/soak/rattle/worker_recovery/pool/#does-the-small-body-miss-require-a-buffer-checkout)
+kept the grants and connection schedule fixed. Even an empty chunked
+body, which never takes a vector, reproduced the growth miss. The largest
+resident reading in this follow-up was 5,044 KiB. Worker activity remains
+a hypothesis to measure.

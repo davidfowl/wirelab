@@ -45,8 +45,31 @@ process. [Replay](replay.py) prints all trial metrics and clocks.
 * **Small transfers** still grew from a low initial reading. The GET-only
   control opened 960 connections per start, used no body pool and had
   flat quiet memory. Its CPU and p99 differences reversed between pairs.
-  The client counts and work also differ from Echo. A matched follow-up
-  should change just the upload and keep the connection schedule fixed.
+  The client counts and work also differ from Echo.
+
+## Does the small-body miss require a buffer checkout?
+
+**No.** A [separate control](small/attempts.csv) repeated the Echo schedule
+with the same binaries. Eight chunked grants still exhaust the 32 MiB
+budget. The only change to the requests is sending the chunk terminator
+immediately instead of sending one data byte first. In the empty case
+the callback receives an empty body without a checkout. An extra step
+in [the loopback test](routes.py) confirmed that an empty chunked upload
+left two available vectors and the hit count unchanged on three starts.
+
+| Upload | Ordinary quiet growth | Pool quiet growth |
+| --- | ---: | ---: |
+| One byte | 29.6% / 29.4% | 29.5% / 29.5% |
+| Empty | 29.6% / 29.2% | 29.4% / 27.8% |
+
+All eight starts missed quiet growth. None exceeded the absolute peak
+plan. The [24 periods](small/samples.csv) completed 1,152 checked
+requests with 192 required refusals and zero recorded errors. The
+largest observed RSS was 5,044 KiB. Reproducing the increase without
+any payload leaves the cause open. Next, hold the request schedule
+fixed and count how many different workers have served a request by
+each quiet sample. That would help distinguish the cost of touching
+new workers from repeated work on already active ones.
 
 ## Who owns the bytes?
 
@@ -150,6 +173,7 @@ dir=bench/soak/rattle/worker_recovery/pool
 pkg=bench.soak.rattle.worker_recovery.pool
 python -B -m unittest "$pkg.test_replay"
 python -B -m "$pkg.replay" "$dir"
+python -B -m "$pkg.replay" "$dir" --small
 ```
 
 To repeat on Linux use fresh sibling worktrees alongside the pinned tools.
@@ -166,6 +190,8 @@ python -B tools/netns.py python -B -m bench.soak.rattle.worker_recovery.fixed_le
 python -B tools/netns.py python -B -m "$pkg.routes" "$pool"
 python -B tools/netns.py python -B -m "$pkg.measure" "$base" "$pool" ../pool-results
 python -B -m "$pkg.replay" ../pool-results
+python -B tools/netns.py python -B -m "$pkg.measure" "$base" "$pool" ../pool-results/small --small
+python -B -m "$pkg.replay" ../pool-results --small
 ```
 
 The live driver exits with failure on any miss. Replay verifies internal
