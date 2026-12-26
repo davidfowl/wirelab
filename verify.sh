@@ -20,6 +20,8 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
 }
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
+# The recorder refuses a soak workload that nobody reviewed. It reads the commit, not uncommitted edits.
+python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
 python -m unittest bench.csharp.runtime_async.test_report
 python -m bench.csharp.runtime_async.report
 python evidence/check-rattle-startup.py
