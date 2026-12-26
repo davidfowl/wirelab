@@ -1,0 +1,88 @@
+--- a/src/room.rs
++++ b/src/room.rs
+@@ -124,6 +124,7 @@
+
+ /// The connection a worker is serving, as its session sees it.
+ pub struct Slot<'a> {
++    pub(super) port: u16,
+     room: &'a Room,
+     index: usize,
+     queue: &'a TcpListener,
+@@ -170,6 +171,18 @@
+
+ /// Whether bytes, an end or an error are ready. Never waits.
+ pub(super) fn readable(socket: &TcpStream) -> bool { !matches!(unread(socket), Ok(false)) }
++
++// Linux x86-64 CLOCK_MONOTONIC, as in time.monotonic_ns(). Write
++// one line per syscall to the single redirected stdout descriptor.
++pub(super) fn trace(kind: &str, port: u16) {
++    let mut bytes = [0; 16];
++    if linux::clock_gettime(1, &mut bytes) != 0 { panic!("trace clock"); }
++    let [a, b, c, d, e, f, g, h, i, j, k, l, _, _, _, _] = bytes;
++    let seconds = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
++    let stamp = seconds * 1_000_000_000 + u32::from_le_bytes([i, j, k, l]) as u64;
++    let line = format!("{} {} {}\n", kind, port, stamp);
++    if linux::write(1, line.as_bytes()) != line.len() as isize { panic!("trace write"); }
++}
+
+ impl Slot<'_> {
+     pub(super) fn used(&self) -> usize { self.used.get() }
+@@ -221,6 +234,7 @@
+         if !waiting || !silent() { return false; }
+         if room.claim.compare_exchange(held, claim_word(now, self.index), ORDER, ORDER).is_err() { return false; }
+         room.moved.store(now, ORDER);
++        trace("handover", self.port);
+         true
+     }
+ }
+@@ -268,7 +282,7 @@
+     /// A slot for a scripted transport, with `free` other workers.
+     pub(super) fn script<'a>(&'a self, queue: &'a TcpListener, free: u64, budget: Option<Budget>) -> Slot<'a> {
+         self.free.store(free, ORDER);
+-        Slot { room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
++        Slot { port: 0, room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
+                budget: Cell::new(budget), leaving: Cell::new(false) }
+     }
+ }
+@@ -283,6 +297,7 @@
+             budget = Some(Budget::start(room.rules.header_timeout));
+         }
+         Slot {
++            port: self.socket.peer_addr().map_or(0, |peer| peer.port()),
+             room, index, queue, began: self.began, since: Cell::new(self.since),
+             used: Cell::new(self.used), budget: Cell::new(budget), leaving: Cell::new(false),
+         }
+@@ -422,6 +437,7 @@
+                     return last;
+                 }
+             };
++            trace("accept", peer.port());
+             // Check the address before anybody gives up a place for this client.
+             let Some(lease) = AddressLimit::admit(addresses, peer.ip(), &socket) else { continue; };
+             let now = self.now();
+@@ -431,6 +447,7 @@
+                 if self.open.load(ORDER) >= self.rules.connections as u64 {
+                     inside.held = Some(Held { socket, second, lease, since: now });
+                     self.holding.store(1, ORDER);
++                    trace("held", peer.port());
+                     self.tell(&mut inside);
+                     return last;
+                 }
+@@ -596,6 +613,7 @@
+             let Some(guest) = &mut inside.seats[index].guest else { return soon; };
+             // Its next request is here. It waits for a worker, not we for it.
+             if readable(&guest.socket) { guest.since = NEVER; continue; }
++            trace("evict", guest.socket.peer_addr().map_or(0, |peer| peer.port()));
+             self.close(guest, now);
+             return soon.min(guest.deadline);
+         }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1197,6 +1197,7 @@
+             // RFC 9112 §9.3.2. Dispatch is sequential even when a successor
+             // is already buffered (spec/PIPELINING.md).
+             exchange.outcome = ExchangeOutcome::ApplicationFailed;
++            if let Some((slot, _)) = idle { room::trace("request", slot.port); }
+             let response = handler(Request {
+                 method: h.method, target: h.target, authority: h.authority,
+                 headers: h.fields, body, trailers,
