@@ -42,6 +42,18 @@ class WaveControls(TestCase):
 
 
 class Saved(TestCase):
+    def test_streaming_credit(self):
+        here = Path(__file__).parent / "paired"
+        attempts, samples, waves = (list(read(here, name)) for name in ("attempts.csv", "samples.csv", "waves.csv"))
+        records = summarize(attempts, samples, waves, streaming=True)
+        self.assertEqual((len(records), len(samples), len(waves)), (12, 36, 108))
+        with self.assertRaisesRegex(ValueError, "trial order"):
+            summarize(attempts, samples, waves)
+        stream = next(w for w in waves if w["build"] == "stream")
+        stream["free_before"] = 0
+        with self.assertRaisesRegex(ValueError, "wave credit"):
+            summarize(attempts, samples, waves, streaming=True)
+
     def test_complete_records(self):
         here = Path(__file__).parent
         attempts, samples, waves = (list(read(here, name)) for name in ("attempts.csv", "samples.csv", "waves.csv"))

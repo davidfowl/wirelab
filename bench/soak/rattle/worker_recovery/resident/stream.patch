@@ -1,0 +1,50 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -1,5 +1,5 @@
+ // Mixed traffic and recovery checks for bench/soak/run.py (#250).
+-use http11::{Request, RequestBodyBudget, Response, Server, ServerOptions, ShutdownResult};
+-use std::io;
++use http11::{Request, RequestBody, RequestBodyBudget, Response, Server, ServerOptions, ShutdownResult};
++use std::io::{self, Read};
+ use std::time::Duration;
+
+@@ -22,5 +22,5 @@
+ }
+
+-fn handle(request: Request, budget: &RequestBodyBudget) -> Response {
++fn handle(request: Request, body: &mut RequestBody<'_>, budget: &RequestBodyBudget) -> Response {
+     let path = request.path();
+     if path == "/free" {
+@@ -28,9 +28,22 @@
+     }
+     if path == "/sum" {
++        // #257. Fold over decoded bytes in order. RFC 9112 §7.1.3
++        // requires the chunk terminator and trailers before completion.
++        let mut block = [0u8; 16_384];
++        let mut size = 0usize;
+         let mut sum = 0u32;
+-        for &byte in &request.body {
+-            sum = sum.wrapping_mul(31).wrapping_add(u32::from(byte));
++        loop {
++            match body.read(&mut block) {
++                Ok(0) if body.is_complete() => break,
++                Ok(0) | Err(_) => return Response::new(400, Vec::new()),
++                Ok(n) => {
++                    size += n;
++                    for &byte in &block[..n] {
++                        sum = sum.wrapping_mul(31).wrapping_add(u32::from(byte));
++                    }
++                }
++            }
+         }
+-        return Response::text(200, &format!("{} {sum}", request.body.len()));
++        return Response::text(200, &format!("{size} {sum}"));
+     }
+     if let Some(size) = path.strip_prefix("/bytes/").and_then(|s| s.parse::<usize>().ok()) {
+@@ -58,5 +71,5 @@
+     let control = server.shutdown_handle();
+     std::thread::scope(|scope| {
+-        let serving = scope.spawn(|| server.serve(|request| handle(request, &budget)));
++        let serving = scope.spawn(|| server.serve_streaming(|request, body| handle(request, body, &budget)));
+         let read = io::copy(&mut io::stdin(), &mut io::sink());
+         control.stop()?;

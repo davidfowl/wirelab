@@ -15,6 +15,7 @@ from ..fixed_length.measure import ClientClock
 from ..report import require
 
 ORDER = ("baseline", "held", "held", "baseline")
+STREAM = ("baseline", "stream", "stream", "baseline")
 WAVES = 3
 PLAN = {name: (kind, ROUNDS, WATCHDOG) for name, kind in
         (("tiny", Tiny), ("chunks", Chunks), ("fixed", Fixed))}
@@ -54,7 +55,7 @@ class Cohort:
         start = monotonic_ns()
         size = len(getattr(self, "payload", run.BIG))
         await asyncio.gather(*(self.reserve(p) for p in uploads))
-        await probe.get(b"/free", b"0")
+        await probe.get(b"/free", str(self.free_before).encode())
         held = returned = -1  # The ordinary binary exposes no live payload count.
         polls = held_kib = 0
         if self.diagnostic:
@@ -90,7 +91,7 @@ class Cohort:
         await probe.get(b"/free", str(run.BUDGET).encode())
         after = self.rss()
         return dict(wave=wave, size=size, grants=len(uploads), echoes=len(clients),
-                    markers=len(uploads), free_before=0, free_after=run.BUDGET, held=held,
+                    markers=len(uploads), free_before=self.free_before, free_after=run.BUDGET, held=held,
                     returned=returned, polls=polls, held_kib=held_kib, after_kib=after,
                     elapsed_ns=monotonic_ns() - start)
 
@@ -129,6 +130,8 @@ def prepare(work, start, build, scenario, emit):
 
     class Persistent(Cohort, kind):
         diagnostic = build == "held"
+        # A streaming callback skips the buffered request reservation.
+        free_before = run.BUDGET if build == "stream" else 0
 
         def __init__(self, port, period):
             super().__init__(port, period)
@@ -146,14 +149,16 @@ def preflight(build):
         return
     # The standard adapter check sends a single upload, which cannot
     # satisfy the diagnostic barrier. Exercise one complete period.
+    # Streaming also differs from the route check in its credit policy.
     (factory, _, seconds), _ = prepare("tiny", 0, build, PLAN["tiny"], lambda row: None)
     rows, misses = run.soak("Rattle", 1, seconds, lambda row: None, resources=True,
                             traffic_factory=factory, observe=Sample())
     check_counts("tiny", rows[0])
-    require(not misses, f"diagnostic preflight failed {misses}")
+    require(not misses, f"{build} preflight failed {misses}")
 
 
-def main(baseline, held, output):
+def main(baseline, variant, output, streaming=False):
+    order = STREAM if streaming else ORDER
     with ExitStack() as files:
         writer = None
 
@@ -165,7 +170,7 @@ def main(baseline, held, output):
                 writer.writeheader()
             writer.writerow(row)
 
-        return compare({"baseline": baseline, "held": held}, output, order=ORDER, work=PLAN,
+        return compare({"baseline": baseline, order[1]: variant}, output, order=order, work=PLAN,
                        observe=Sample, check_counts=check_counts, preflight=preflight,
                        prepare=lambda *args: prepare(*args, emit))
 
@@ -173,7 +178,8 @@ def main(baseline, held, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
-    parser.add_argument("held", type=Path)
+    parser.add_argument("variant", type=Path)
+    parser.add_argument("--stream", action="store_true", help="compare streaming to ordinary buffering")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    raise SystemExit(main(args.baseline, args.held, args.output))
+    raise SystemExit(main(args.baseline, args.variant, args.output, args.stream))
