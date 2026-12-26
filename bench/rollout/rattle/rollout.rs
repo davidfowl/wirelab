@@ -1,10 +1,25 @@
-//! Rollout probe: port, generation, optional supervisor-owned listener descriptor.
+//! Rollout probe: port, generation, optional inherited listener and receipts mode.
 use http11::{GracefulServer, Request, Response, Server, ServerOptions};
-use std::io;
+use std::io::{self, Write};
 use std::net::TcpListener;
 use std::os::fd::FromRawFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
+
+// Only the synthetic rollout uses this ledger. Appending is the application
+// effect. A lost reply alone cannot justify retrying it (RFC 9110 §9.2.2).
+// Preserve duplicates through drain so the driver can detect them.
+const MAX_POSTS: usize = 1_000_000;
+
+fn post_id(request: &Request) -> Option<u32> {
+    let digits = request.target.strip_prefix("/?")?.strip_suffix('-')?;
+    if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit())
+        || request.body.len() != 9000 || request.body.iter().any(|&b| b != b'p') {
+        return None;
+    }
+    digits.parse::<u32>().ok().filter(|&n| n > 0 && n <= MAX_POSTS as u32)
+}
 
 fn reply(request: Request, name: u8) -> Response {
     if request.path() == "/large" {
@@ -32,6 +47,11 @@ fn main() -> io::Result<()> {
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let inherited = args.next();
+    let receipts = match args.next().as_deref() {
+        None => false,
+        Some("receipts") if inherited.is_some() => true,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
     if port == 0 || args.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
 
     let options = ServerOptions { workers: 64, ..ServerOptions::default() };
@@ -54,11 +74,26 @@ fn main() -> io::Result<()> {
         eof
     });
     let calls = AtomicUsize::new(0);
+    let posts = Mutex::new(Vec::new());
     let result = server.serve(|request| {
         calls.fetch_add(1, Ordering::Relaxed);
+        if receipts && request.method == "POST" {
+            let Some(id) = post_id(&request) else { return Response::new(400, Vec::new()) };
+            let mut ledger = posts.lock().unwrap();
+            if ledger.len() == MAX_POSTS { return Response::new(503, Vec::new()); }
+            ledger.push(id);
+        }
         reply(request, name)
     })?;
     stopping.join().unwrap()?;
     println!("{result:?} {}", calls.load(Ordering::Relaxed));
+    if receipts {
+        let posts = posts.into_inner().unwrap();
+        let mut output = io::BufWriter::new(io::stdout());
+        write!(output, "Posts {}", posts.len())?;
+        for id in posts { write!(output, " {id}")?; }
+        writeln!(output)?;
+        output.flush()?;
+    }
     Ok(())
 }

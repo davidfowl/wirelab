@@ -81,6 +81,7 @@ def revision(name, commit, folder):
 class Traffic:
     def __init__(self, port):
         self.port, self.running = port, True
+        self.receipts = None
         # The only version that may answer. None while a swap is under way.
         self.expected = None
         self.connections = self.fresh_unanswered = self.gap_connections = 0
@@ -104,6 +105,9 @@ class Traffic:
                 try:
                     reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
                     self.connections += 1
+                    connection = self.connections
+                    if self.receipts is not None:
+                        self.receipts.connected(seed, connection)
                     if in_gap:
                         self.gap_connections += 1
                 except OSError as error:
@@ -114,6 +118,10 @@ class Traffic:
                     continue
             mark, kind = b"?%d-" % pick.getrandbits(50), pick.random()
             method = "GET" if kind < .8 else "POST"
+            post = None
+            if self.receipts is not None and method == "POST":
+                post = self.receipts.begin(connection)
+                mark = b"?%d-" % post
             head = b""
             try:
                 if kind < .75:
@@ -146,10 +154,14 @@ class Traffic:
                 elif owner and who != owner:
                     self.wrong.append(f"{method}: connection changed from {owner} to {who}")
                 else:
+                    if self.receipts is not None and fresh:
+                        self.receipts.first_reply(connection, who)
                     owner = who
                     self.replies[who] += 1
                     self.last_reply[who] = time.monotonic()
                     self.answered.append((self.last_reply[who], who))
+                    if post is not None:
+                        self.receipts.end(post, who)
                 if b"connection: close" in fields:
                     writer.close()
                     writer = None
@@ -164,6 +176,8 @@ class Traffic:
                 partial = getattr(error, "partial", b"")
                 if head or partial:
                     self.wrong.append(f"{method}: cut off after {len(head)} + {len(partial)} bytes")
+                if post is not None:
+                    self.receipts.end(post, None)
                 self.closed[method] += 1
                 writer.close()
                 writer = None
@@ -202,18 +216,20 @@ def mismatches(ran, traffic):
             for who in ran if ran[who] != traffic.replies[who]]
 
 
-async def roll(name, commands, swaps, note, *, inherited=False):
+async def roll(name, commands, swaps, note, *, inherited=False, receipts=None):
     with socket.create_server(("127.0.0.1", 0), backlog=1024) as listener:
         port = listener.getsockname()[1]
         if inherited:
             listener.setblocking(False)
         else:
             listener.close()
-        return await exercise(name, commands, swaps, note, port, listener if inherited else None)
+        return await exercise(name, commands, swaps, note, port, listener if inherited else None, receipts=receipts)
 
 
-async def exercise(name, commands, swaps, note, port, listener):
+async def exercise(name, commands, swaps, note, port, listener, *, receipts=None):
     traffic, rows, missed, ran, server = Traffic(port), [], [], dict.fromkeys("on", 0), None
+
+    traffic.receipts = receipts
 
     async def start(who):
         args = [*commands[who], str(port), who]
@@ -226,6 +242,11 @@ async def exercise(name, commands, swaps, note, port, listener):
             options["pass_fds"] = (fd,)
             reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 5)
             writer.write(b"GET /?ready HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+        if receipts is not None:
+            if not listener:
+                raise ValueError("POST recording requires an inherited listener")
+            args.append("receipts")
+            receipts.start(who)
         child = None
         try:
             child = await asyncio.create_subprocess_exec(*args, stdin=subprocess.PIPE,
@@ -258,8 +279,13 @@ async def exercise(name, commands, swaps, note, port, listener):
                 writer.close()
 
     async def stop(child, who):
+        if receipts is not None:
+            receipts.stop()
         child.stdin.close()
         output = (await asyncio.wait_for(child.communicate(), 15))[0].decode().split()
+        if receipts is not None:
+            receipts.report(who, output[2:])
+            output = output[:2]
         if child.returncode or len(output) != 2 or not output[1].isdecimal():
             raise RuntimeError(f"{who}: unexpected exit {child.returncode} or stop report {output!r}")
         result, calls = output

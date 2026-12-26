@@ -42,6 +42,8 @@ python -m unittest tests.server.shutdown.slot_start.front.test_report tests.serv
 python -m unittest tests.server.shutdown.slot_start.front.cold.test_replay
 python -u bench/rollout/overlap/model/check.py
 python -m unittest bench.rollout.overlap.test_replay
+python -m unittest bench.rollout.rattle.test_accounting bench.rollout.receipts.test_replay
+lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
 python -m unittest tests.server.admission.startup.test_run
 python -u -m tests.server.admission.startup.run --replay tests/server/admission/startup/gated.jsonl
 python -u -m tests.server.admission.startup.model
@@ -246,6 +248,8 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u evidence/check-rollout.py
+  dotnet build bench/rollout/csharp -c Release
+  python -u -m bench.rollout.receipts.control bench/rollout/csharp/bin/Release/net11.0/Probe.dll
   dotnet build bench/rollout/overlap -c Release
   python -u -m bench.rollout.overlap.live
   python evidence/check-stop-window.py
