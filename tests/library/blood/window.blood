@@ -203,6 +203,9 @@ priv fn window_row(row: str, download: bool) needs { std.sys.Stdio, std.sys.Cloc
         let before = sent_bytes(state)
         if before == 0 { fail unused() }
         let ready = wire.ClientConnection.can_send(client)
+        // The connection closes itself when it may not send again. The deferred close must not repeat it.
+        let closed = std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool { s.closed })
+        if closed == ready { fail unused() }
         if !ready {
             let next = wire.ClientRequest { method: "GET", target: "/2" }
             if wire.ClientConnection.send(mut client, next)? is .Some(_) || wire.ClientConnection.can_send(client) || sent_bytes(state) != before { fail unused() }

@@ -31,9 +31,27 @@ if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
     return;
 }
 
+if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait, .. var poolStream])
+{
+    await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream is ["wrapped"]);
+    return;
+}
+
 if (args is ["--reuse", var reusePort, var reuseKind])
 {
     await PipelineChecks.Reuse(int.Parse(reusePort), reuseKind);
+    return;
+}
+
+if (args is ["--hold", var holdPort, var holdKind, var holdMs])
+{
+    await PipelineChecks.Hold(int.Parse(holdPort), holdKind, int.Parse(holdMs));
+    return;
+}
+
+if (args is ["--fields", var fieldsPort])
+{
+    await PipelineChecks.Fields(int.Parse(fieldsPort));
     return;
 }
 

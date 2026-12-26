@@ -4297,7 +4297,15 @@ This connects the model to a specific server behavior. An allocator
 can still keep memory after the last vector is gone. The release
 decision depends on what the process holds after repeated work.
 
-## 401 · Can Blood and Rattle ask someone to leave politely too?
+## 401 · Does the client hang up?
+
+We gave every rule for a client in the two HTTP/1.1 RFCs [a row of its own](../evidence/RFC9112.md): what C#, Blood and Rattle do, and the test that shows it. Six rows said that a client closes a connection it will not use again. A reviewer compared them with the code. The Blood client refused a second send but left the socket open until its caller closed it, and no cited test could tell ([#261](https://github.com/davidfowl/wirelab/issues/261)).
+
+[A test that never closes the socket itself](../tests/library/client_hold.py) now shows it. Its first version was weak too. The client gave up after one second in every case, so a timeout could pass for a reaction to a bad reply. Another reviewer found that by sending no reply at all.
+
+Nobody had written a connection pool either. [All three libraries have one now](../spec/CLIENT-POOL.md), with one shared test ([#266](https://github.com/davidfowl/wirelab/issues/266)). A request that may have reached the peer is never sent again. Review found one real bug: the Rattle pool kept a new connection whose first request had been refused locally, and later reused it without a look. 34 deliberately broken pools must each fail the test.
+
+## 402 · Can Blood and Rattle ask someone to leave politely too?
 
 Yes, and both needed more than a copy of the [C# rule](#392--can-a-full-server-ask-someone-to-leave-politely). With 10 ms of delay each way and 8 slots, twelve short runs of the old builds [lost 18 requests in Blood and 8 in Rattle](../tests/server/admission/handover/README.md#blood-and-rattle-8-slots). The new builds lost none, and the longest wait fell from 3.4 s to 0.6 s ([#268](https://github.com/davidfowl/wirelab/issues/268)).
 

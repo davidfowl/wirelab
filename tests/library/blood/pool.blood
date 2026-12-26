@@ -1,0 +1,72 @@
+namespace checks
+
+// One pool driven by lines on standard input, for tests/library/client_pool.py.
+@derive(Copy)
+priv struct Local { port: u16 }
+
+impl wire.ClientOrigin for Local {
+    fn connect(origin: Local, dial: (std.sys.SocketAddr, Option<std.os.Timespec>) -> bool) {
+        let _ = dial(std.sys.SocketAddr.localhost(origin.port), .Some(std.os.Timespec { sec: 2, nsec: 0 }))
+    }
+}
+
+priv struct PoolCommand { post: bool, path: str }
+
+priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<PoolCommand>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let next = commands.recv() catch { std.sync.ChannelClosed {} => return }
+    let path = next.path.clone()
+    let req = wire.ClientRequest { method: if next.post { "POST" } else { "GET" }, target: path.clone() }
+    if next.post { req.body.push_str("ok") }
+    let line = match move pool.send(req) {
+        .Reply { response } => { let status = response.status; "$path $status\n" },
+        .Full => "$path full\n",
+        .Closed => "$path refused\n",
+        _ if std.tasks.scope_cancelled() => "$path cancelled\n",
+        _ => "$path failed\n",
+    }
+    std.sys.Stdio.write_out(line) ?? ()
+}
+
+// Send, and cancel after half a second.
+priv fn pool_cancel(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<PoolCommand>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    scope {
+        let token = std.tasks.scope_token()
+        let sending = fork { pool_send(pool, commands) }
+        std.tasks.sleep(std.time.millis(500)) ?? ()
+        token.cancel()
+        std.tasks.Task.join_ok(move sending)
+    }
+}
+
+priv fn pool_close(pool: view wire.ClientPool<Local>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    if pool.close() { std.sys.Stdio.write_out("closed\n") ?? () }
+}
+
+priv fn pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let pool = wire.ClientPool.new(Local { port }, "127.0.0.1:$port", options)?
+    defer { pool.release() }
+    let commands = std.sync.Channel.new<PoolCommand>(0)
+    defer { commands.release() }
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    scope {
+        let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        while (input.next_line() ?? .None) is .Some(line) {
+            if line == "close" {
+                tasks.push_linear(fork { pool_close(pool) })
+                continue
+            }
+            if line.starts_with("cancel ") {
+                let _ = commands.try_send(PoolCommand { post: false, path: line.replace("cancel ", "") })
+                tasks.push_linear(fork { pool_cancel(pool, commands) })
+                continue
+            }
+            let post = line.starts_with("post ")
+            if !post && !line.starts_with("send ") { continue }
+            let _ = commands.try_send(PoolCommand { post, path: line.replace(if post { "post " } else { "send " }, "") })
+            tasks.push_linear(fork { pool_send(pool, commands) })
+        }
+        tasks.drain_with { move task => std.tasks.Task.join_ok(move task) }
+    }
+}

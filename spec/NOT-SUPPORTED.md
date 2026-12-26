@@ -26,6 +26,16 @@ This is a decision, not a list of missing work. A request that uses one of these
 | An absolute target with the `https` scheme | [RFC 9110 §7.4](https://www.rfc-editor.org/rfc/rfc9110#section-7.4): refuse it on a connection that is not secured, unless a trusted gateway sent it | No record. We cannot tell who is a trusted gateway, so there is [no exception](TARGETS.md#what-does-an-https-target-get) | 421 | [targets](../tests/library/targets.py) |
 | `%00` anywhere in a target or in `Host` | [RFC 3986 §7.3](https://www.rfc-editor.org/rfc/rfc3986#section-7.3): it may need special handling | No record cited. A zero byte can [end a string early](TARGETS.md#can-a-target-hold-an-encoded-nul) | 400 | [targets](../tests/library/targets.py) |
 
+## Refused in a reply
+
+Our clients take the same view of a server.
+
+| Not supported in a reply | What the RFC says | Our answer | Test |
+|---|---|---|---|
+| A field or trailer folded over several lines | [RFC 9112 §5.2](https://www.rfc-editor.org/rfc/rfc9112#section-5.2): a user agent **must** replace the fold with spaces, except inside `message/http` | The call fails and the connection is not used again | [client_rules](../tests/library/client_rules.py) |
+
+This one breaks a requirement. The RFC lets a server refuse a fold but not a user agent. We refuse it anyway, because a reader that joins lines and a reader that does not can see two different lengths, and Rattle reads requests and replies with the same code. The cost is that a reply from a server that still folds is lost. The caller gets an error, never a wrong value.
+
 ## Limits instead of patience
 
 These are supported, within bounds that do not stretch for a slow or large client.

@@ -4,6 +4,8 @@ mod endpoints;
 pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
 use endpoints::{Capture, Matched};
 mod connection;
+mod client_pool;
+pub use client_pool::{ClientPool, ClientPoolError, ClientPoolOptions};
 mod duplex;
 mod request_body;
 pub use request_body::RequestBody;
