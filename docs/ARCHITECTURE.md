@@ -236,6 +236,10 @@ What we can say about speed:
   - C# is **ahead of** Kestrel and **behind** Go, at about twice Go's CPU. It took about as much memory as Kestrel. Most of that CPU is [.NET handing work between threads](../bench/csharp/threadpool). A process whose handlers never block can turn on inline completions, which brought C# to 30 µs and about 54,500 requests per second in a separate run. Kestrel was not measured that way.
   - The clients ran on the same four CPUs, so they limit the fastest servers. CPU per request says more than requests per second. nginx answers from a configured `return`, and the others run a handler.
 - That is one tiny reply, for seconds, on loopback. Large bodies, many connections and sustained load beside nginx and Kestrel are not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
+- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 18, hyper 19, Blood 20, Go 71, C# 92, `HttpClient` 94.
+  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies Rattle is **behind** hyper.
+  - C# is **the same as** `HttpClient` on a small GET, **ahead** on 64 KiB and **behind** on a small POST. It does less work per call, so level is not good enough.
+  - Many connections at once are not measured.
 - Rattle's thread per connection will lose to an event loop at high connection counts. We expect that and have not measured it.
 
 The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.
