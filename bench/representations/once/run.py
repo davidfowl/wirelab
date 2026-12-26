@@ -22,14 +22,16 @@ CASES = {
     "wide": b"X-Pad: " + b"x" * 4096 + b"\r\n",
     "echo": b"Transfer-Encoding: chunked\r\nTrailer: X-Note\r\n",
 }
+FIXED_PATHS = {"fixed": b"/echo"}
 CHUNKED = b"3\r\nabc\r\n0\r\nX-Note: end\r\n\r\n"
 
 
 def drive(case, rounds):
-    echo = case in ("echo", "fixed")
+    echo = case == "echo" or case in FIXED_PATHS
+    path = FIXED_PATHS.get(case, b"/echo" if echo else b"/")
     body = b"abc" if echo else HELLO
     payload = CHUNKED if case == "echo" else (body if echo else b"")
-    packets = [request(b"POST" if echo else b"GET", b"/echo" if echo else b"/",
+    packets = [request(b"POST" if echo else b"GET", path,
                        CASES[case] + close) + payload
                for close in (b"", b"Connection: close\r\n")]
     samples = []
