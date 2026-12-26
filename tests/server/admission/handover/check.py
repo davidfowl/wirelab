@@ -7,6 +7,7 @@ The scripted listener in tests/server/simulation covers the C# rules in an
 exact order of events. Over real sockets we can only check what clients see.
 """
 import argparse
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,24 +56,49 @@ BUILDS = {
 }
 
 
-def fault(program, slots):
-    """Return the first rule that clients saw broken."""
-    # Every client pauses for less than a second, so replies keep making room
-    # and no connection is silent for long enough to lose it without warning.
-    crowded = trial(program, 2 * slots, 3, .05, 1)
-    if crowded["lost"] or crowded["lost_new"] or crowded["noticed"]:
-        return SILENT
-    if not crowded["announced"]:
-        return "no close at all"
-    # The client starts its clock before the server accepts it.
-    if crowded["shortest_ms"] < 100:
-        return EARLY
-    # As many clients as slots, and too few requests to reach the limit of 100.
-    if trial(program, slots, 1.5, 0, 2)["announced"]:
-        return NOBODY
-    paired = trial(program, 2 * slots, 1.5, .05, 3, batch=2)
-    if paired["cut"] or paired["lost"] or paired["lost_new"]:
-        return CUT
+def violation(phase, row):
+    if phase == "crowded":
+        # A noticed EOF happened before sending. Only lost and lost_new
+        # count failed sends or reads, on reused and fresh connections.
+        if row["lost"] or row["lost_new"] or row["noticed"]:
+            return SILENT
+        if not row["announced"]:
+            return "no close at all"
+        # The client starts its clock before the server accepts it.
+        if row["shortest_ms"] < 100:
+            return EARLY
+    elif phase == "full":
+        # As many clients as slots, too few requests to reach the limit of 100.
+        if row["announced"]:
+            return NOBODY
+    elif phase == "paired":
+        if row["cut"] or row["lost"] or row["lost_new"]:
+            return CUT
+    else:
+        raise ValueError(f"unknown workload {phase}")
+
+
+def fault(program, slots, *, server=None, change=None):
+    """Keep the first failure and the exact trial that produced it."""
+    for phase, clients, seconds, slow, seed, batch in (
+        ("crowded", 2 * slots, 3, .05, 1, 1),
+        ("full", slots, 1.5, 0, 2, 1),
+        ("paired", 2 * slots, 1.5, .05, 3, 2),
+    ):
+        workload = dict(clients=clients, seconds=seconds, slow=slow, seed=seed, batch=batch)
+        row = trial(program, **workload)
+        seen = violation(phase, row)
+        if seen or change:
+            print(json.dumps(dict(server=server, change=change, phase=phase, slots=slots,
+                                  workload=workload, observed=row, violation=seen)), flush=True)
+        if seen:
+            # Keep the original verdict for every loss. Credit a deliberate
+            # change only when its specific effect was actually observed.
+            if change and seen == SILENT and not (row["lost"] or row["noticed"]):
+                raise AssertionError(f"{server}: {change}: only a fresh request was lost")
+            if change and seen == CUT and not row["cut"]:
+                raise AssertionError(f"{server}: {change}: no close on the first paired reply")
+            return seen
 
 
 def controls(name):
@@ -96,7 +122,7 @@ def controls(name):
                                       capture_output=True, text=True, timeout=60)
                 seen = ORDER if done.returncode and "FAILED" in done.stdout else None
             else:
-                seen = fault(str(work / PROGRAMS[name]), SLOTS[name])
+                seen = fault(str(work / PROGRAMS[name]), SLOTS[name], server=name, change=change)
             if seen != expected:
                 raise AssertionError(f"{name}: {change}: saw {seen}, expected {expected}")
             print(f"{name}: caught {change}: {seen}", flush=True)
@@ -108,7 +134,7 @@ def main():
     parser.add_argument("--controls", action="store_true", help="also require each altered build to fail")
     args = parser.parse_args()
     for name in args.name:
-        if seen := fault(str(ROOT / PROGRAMS[name]), SLOTS[name]):
+        if seen := fault(str(ROOT / PROGRAMS[name]), SLOTS[name], server=name):
             raise AssertionError(f"{name}: {seen}")
         print(f"{name}: a full listener announced each close, and nobody lost a request", flush=True)
         if args.controls and name in CONTROLS:
