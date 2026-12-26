@@ -5249,7 +5249,20 @@ replies improved in two and regressed in two. Client CPU also rose
 with the helper. Keep the current gate and the original reader order
 as a control.
 
-## 464 · When does the last upload matter?
+## 464 · Can every client succeed while requests go unanswered?
+
+[With 10 ms of packet delay each way](../tests/server/admission/handover/comparison/trace/network/),
+all 100 native Rattle client runs got a first reply. Two reuses got
+no bytes and five fresh requests were still pending. Three waited
+for a slot and two had no recorded accept. One empty reuse drained
+locally before retirement. Delivery order remains unknown.
+
+An independent repeat also exposed a flaw in our clock readings.
+Sampling one completion twice made the trace disagree with the
+summary by 3.13 ms. We kept the failed capture and the 1 ms check,
+shared one sample and repeated both runs.
+
+## 465 · When does the last upload matter?
 
 [Seven full uploads and one byte](../bench/soak/rattle/worker_recovery/room/eight/refund/overlap/)
 returned all 32 MiB in 216 native Rattle waves. With the capped
