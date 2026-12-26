@@ -3955,3 +3955,47 @@ report came after the paused writer's. Holding only that report gave the
 same result six times without load. The original failure was at the second
 writer, which we have not reproduced. [#235](https://github.com/davidfowl/wirelab/issues/235)
 and [#10](https://github.com/davidfowl/wirelab/issues/10) stay open.
+
+## 377 · When does a spare byte become available?
+
+A final balance of four bytes can hide a premature refund. While a
+response was paused we tried to reserve one byte, then two. With three
+decoded bytes in a four-byte budget, only the fixed-length request left
+one byte available. All three libraries kept the full chunked reservation
+through both successful and failed output. [Six pairs of builds](../tests/server/admission/short_chunks/)
+show the same result before and after request field selection.
+
+Returning one byte early changed only the paused one-byte decision.
+Lean explains why adjacent observations distinguish the balances under
+the stated assumptions. TLC accepts the altered model when that probe
+is omitted. The socket checks caught it in each altered library.
+[#158](https://github.com/davidfowl/wirelab/issues/158) measures credit
+at specific instants. Process memory and busy-client progress remain open.
+
+## 378 · Can a server return every byte of credit and still miss the memory plan?
+
+Yes. [Native Rattle under mixed load](../bench/soak/rattle/) returned
+32 MiB of upload credit twice. All 20 steady clients made progress in
+each period. The driver checked 9,526 successes and recorded 80 upload
+refusals. No reply errors appeared. A control with 1,900 successes on
+19 clients and zero on the last one fails the new progress check.
+
+The rehearsal failed. Peak RSS was 6,564 KiB above plan and quiet RSS
+grew 37.1% against a 10% allowance. The second period completed more work.
+[#254](https://github.com/davidfowl/wirelab/issues/254) will compare
+matched work across periods. These samples cannot establish a leak or
+qualify sustained traffic under [#9](https://github.com/davidfowl/wirelab/issues/9).
+
+## 379 · How much quiet memory is reclaimable?
+
+[Equal rounds](../bench/soak/rattle/retention/) still grew quiet RSS
+on three fresh native Rattle starts. In six further starts we compared
+a no-op with a diagnostic call to return unused allocator memory.
+RSS fell by a median 24,544 KiB across the call and by zero across the
+no-op. Every start still missed the 10% growth limit.
+
+The allocator can give back freed large blocks. One worker cannot
+trim all the others. We have no live-object counts and no basis for
+adding a trim to the server. [#254](https://github.com/davidfowl/wirelab/issues/254)
+remains open. The harness now checks every RSS sample against the peak
+plan because a later high-water reading sometimes fell below a prior sample.

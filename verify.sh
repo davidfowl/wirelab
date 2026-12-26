@@ -56,6 +56,9 @@ lean lean/IdleSweep.lean
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
 python -u -m tests.server.admission.recheck.model
+lean tests/server/admission/short_chunks/Residual.lean
+python -m unittest tests.server.admission.short_chunks.test_run
+python -u -m tests.server.admission.short_chunks.model
 lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
