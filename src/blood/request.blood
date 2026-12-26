@@ -62,7 +62,6 @@ priv trait RequestPolicy {
     fn header(mut policy: Self, name: [u8], value: [u8], mut req: Incoming);
 }
 
-@derive(Copy)
 priv struct Buffered {
     protocol: view str,
     selection: Option<HeaderSelection> = .None,
@@ -71,6 +70,16 @@ priv struct Buffered {
 impl RequestPolicy for Buffered {
     fn offer(policy: Self) -> view str { policy.protocol }
     fn select_path(mut policy: Self, req: Request) {
+        if policy.selection is .Some(key) && key.endpoints is .Some(table) {
+            let path = projected_path(req)
+            for i in 0..table.plans.len() {
+                let plan: view EndpointPlan = table.plans[i]
+                if std.bytes.eq(req.method.view_of(), plan.method) && std.bytes.eq(path, plan.path) {
+                    policy.selection = .Some(HeaderSelection { name: plan.name, endpoints: .Some(table), matched: .Some(plan) })
+                    return
+                }
+            }
+        }
         if policy.selection is .Some(plan) && plan.paths is .Some(paths) && paths.len() != 0 {
             let path = projected_path(req)
             for i in 0..paths.len() {

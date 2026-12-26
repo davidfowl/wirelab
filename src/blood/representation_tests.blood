@@ -164,3 +164,60 @@ test "message path projection chooses a fresh name for every pipelined head" {
         assert rx.len() == 0
     }
 }
+
+test "message endpoint registration rejects invalid or ambiguous declarations" {
+    for method in ["", "GET ", "CONNECT"] {
+        assert endpoints<ProjectionTest>([
+            Endpoint<ProjectionTest> { method: method.clone(), path: "/", handler: ProjectionTest {} },
+        ], 0) is .None
+    }
+    for path in ["", "a", "/a?q", "/a#", "/%xx"] {
+        assert endpoints<ProjectionTest>([
+            Endpoint<ProjectionTest> { method: "GET", path: path.clone(), handler: ProjectionTest {} },
+        ], 0) is .None
+    }
+    assert endpoints<ProjectionTest>([
+        Endpoint<ProjectionTest> { method: "GET", path: "/", handler: ProjectionTest {}, header: .Some("bad name") },
+    ], 0) is .None
+    assert endpoints<ProjectionTest>([
+        Endpoint<ProjectionTest> { method: "GET", path: "/", handler: ProjectionTest {} },
+        Endpoint<ProjectionTest> { method: "GET", path: "/", handler: ProjectionTest {}, streaming: true },
+    ], 0) is .None
+}
+
+test "message endpoint admission shares one match and rolls back both gates" {
+    let .Some(app) = endpoints<ProjectionTest>([
+        Endpoint<ProjectionTest> { method: "GET", path: "/a", handler: ProjectionTest {},
+            header: .Some("X-A"), max_body_bytes: 1, max_concurrent: 1 },
+        Endpoint<ProjectionTest> { method: "POST", path: "/a", handler: ProjectionTest {},
+            header: .Some("X-B"), streaming: true, max_concurrent: 1 },
+    ], 1) else { assert false; return }
+    let selection = Handler.projection(app)
+    let a = Buffered { protocol: "", selection }
+    let b = Buffered { protocol: "", selection }
+    let get = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    let post = Incoming { capture: .Message, max_body: 4, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(a, b"GET /a?q HTTP/1.1", mut get) == 0
+    assert start_line(b, b"POST /a HTTP/1.1", mut post) == 0
+    RequestPolicy.select_path(mut a, get.request)
+    RequestPolicy.select_path(mut b, post.request)
+    assert a.selection is .Some(first) && first.name == "X-A" && first.matched is .Some(plan) && !plan.streaming
+    assert b.selection is .Some(second) && second.name == "X-B" && second.matched is .Some(stream) && stream.streaming
+    get.length = 2
+    assert admit_endpoint(a.selection, mut get) == 413
+    get.length = 1
+    assert admit_endpoint(a.selection, mut get) == 0 && get.max_body == 1
+    assert admit_endpoint(a.selection, mut get) == 503
+    assert admit_endpoint(b.selection, mut post) == 503
+    release_endpoint(a.selection)
+    assert admit_endpoint(b.selection, mut post) == 0 && post.max_body == 4
+    release_endpoint(b.selection)
+    assert app.table.slots.gate.available_permits() == 1
+    for i in 0..2 { assert app.table.plans[i].slots.gate.available_permits() == 1 }
+
+    let miss = Buffered { protocol: "", selection }
+    let lower = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(miss, b"get /a HTTP/1.1", mut lower) == 0
+    RequestPolicy.select_path(mut miss, lower.request)
+    assert admit_endpoint(miss.selection, mut lower) == 404
+}

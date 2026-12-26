@@ -16,7 +16,9 @@ stateDiagram-v2
     Idle --> Closing: listener full, client waiting, idle 100 ms
     Idle --> Closing: client closes or 10 s pass
     Head --> Rejected: bad syntax, too large, or 10 s pass
-    Head --> Body: head valid
+    Head --> Admission: head valid
+    Admission --> Rejected: body limit or capacity exceeded
+    Admission --> Body: admitted before Continue
     Body --> Rejected: bad framing, or 30 s plus 1 s per 64 KiB received pass
     Body --> Handler: body complete, or handler reads it
     Handler --> Writing
@@ -29,6 +31,25 @@ stateDiagram-v2
 ```
 
 Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
+
+### Endpoint plans and shared admission
+
+**The application declares what each endpoint needs. The server decides what it can admit.** A listener can mix a bodyless health check, a small buffered operation and a streaming upload. Register their requirements once. The protocol still owns validation, framing, connection reuse, deadlines and the final response on the wire.
+
+| Example workload | Initial fields kept for the handler | Decoded body limit | Buffered bytes reserved | In-flight limit |
+|---|---|---:|---|---|
+| `GET /` | None | 0 | 0 | Shared |
+| `POST /echo` | Every `X-Trace` value in order | 4 KiB | Declared length, or 4 KiB for chunked | Shared |
+| `POST /upload` | None | 6 KiB | 0, read as a stream | One upload, also counted against the shared limit |
+
+These are the [example plans](../bench/representations/endpoints/), with an 8 KiB listener body limit, an 8 KiB shared buffer budget and room for four active requests. Two chunked echoes can reserve the entire pool. A third buffered byte gets 503. One upload and a health check can still run if connection slots are available. A second upload gets 503 even when there is shared capacity. A concurrency cap alone does not reserve a worker for health checks.
+
+1. **Match once per request.** After parsing the request line, look up the exact method and path. Both are case sensitive. The path excludes the query and keeps escapes intact. The matching entry supplies the field selection, body mode, byte ceiling, concurrency limit and handler. A pipelined successor starts with a fresh lookup.
+2. **Validate every field.** The selection controls what the application keeps. The protocol still checks all fields and applies its own rules for authority, framing, credentials and limits. Declare every field needed for application policy. Authorization remains the application's responsibility. Trailers stay separate.
+3. **Admit before sending 100 Continue.** The smaller of the listener and endpoint body limits applies. Check a known length before dispatch. Acquire any required endpoint and shared permits and [buffer credit](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) without queueing. A valid unmatched upload receives 404 and closes without Continue. An oversized request gets 413. Exhausted capacity gets 503.
+4. **Dispatch and release.** Buffered handlers receive the completed message. Streaming handlers read through the server's bounded decoder. The same decoded limit applies when draining. A streaming handler must reach the verified end before relying on a complete message. Keep grants through output and return them on completion or abort. In C#, a callback still running after cancellation retains its grant until it finishes.
+
+[C#](../src/csharp/Endpoints.cs) binds an ordinal method/path dictionary to the plan. [Blood](../src/blood/endpoints.blood) scans a small table and borrows at most one declared field name per endpoint. [Rattle](../src/rattle/src/endpoints.rs) binary searches a sorted table. All three keep the full handler and [path-only projection](../bench/representations/paths/) APIs for applications that own dispatch. The endpoint layer lives in the libraries. The workload declarations and measurement code live in their consumers.
 
 ### Parsing
 

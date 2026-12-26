@@ -287,6 +287,11 @@ pub struct ProjectedRequest {
 
 pub trait ProjectedHandler {
     fn handle(app: Self, req: ProjectedRequest, mut res: Response);
+
+    /// Only an endpoint marked streaming receives this callback. The reader
+    /// owns body framing and returns trailers when it reaches the end.
+    fn handle_stream(_app: Self, _req: ProjectedRequest, mut res: Response, _length: Option<u64>,
+        _read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) { res.status = 500 }
 }
 
 /// A single exact path and its initial header. The path excludes the query.
@@ -317,18 +322,27 @@ pub fn project<H: ProjectedHandler>(move app: H, move header: Option<str>) -> Op
 pub fn project_paths<H: ProjectedHandler>(move app: H, move paths: Vec<PathHeader>) -> Option<Projected<H>> {
     for i in 0..paths.len() {
         let entry = paths[i]
-        if !entry.path.starts_with("/") || entry.path.len > MAX_LINE_BYTES ||
-            !component(entry.path, true) || entry.header.len >= MAX_LINE_BYTES || !send_token(entry.header) { return .None }
-        let bytes: [u8] = entry.path
-        for c in bytes { if c == 63 { return .None } }
+        if !projection_path(entry.path) || entry.header.len >= MAX_LINE_BYTES || !send_token(entry.header) { return .None }
         for j in 0..i { if paths[j].path == entry.path { return .None } }
     }
     .Some(Projected<H> { app: move app, header: "", paths: move paths })
 }
 
-/// Only the projected adapter constructs a selection.
+priv fn projection_path(path: str) -> bool {
+    if !path.starts_with("/") || path.len > MAX_LINE_BYTES || !component(path, true) { return false }
+    let bytes: [u8] = path
+    for c in bytes { if c == 63 { return false } }
+    true
+}
+
+/// Only the projected adapters construct a selection.
 @derive(Copy)
-pub struct HeaderSelection { priv name: view str, priv paths: Option<view Vec<PathHeader>> = .None }
+pub struct HeaderSelection {
+    priv name: view str,
+    priv paths: Option<view Vec<PathHeader>> = .None,
+    priv endpoints: Option<view EndpointTable> = .None,
+    priv matched: Option<view EndpointPlan> = .None,
+}
 
 impl<H: ?Discard + ProjectedHandler> Handler for Projected<H> {
     fn projection(app: Self) -> Option<HeaderSelection> {
@@ -340,18 +354,26 @@ impl<H: ?Discard + ProjectedHandler> Handler for Projected<H> {
         Handler.handle_selected(app, req, policy.selection, mut res)
     }
     fn handle_selected(app: Self, req: Request, selection: Option<HeaderSelection>, mut res: Response) {
-        let name: Option<view str> = if selection is .Some(key) && key.name.len != 0 { .Some(key.name) } else { .None }
-        let view_req = ProjectedRequest {
-            method: req.method.view_of(), target: req.target.view_of(),
-            path: projected_path(req), authority: req.authority.view_of(),
-            selected: SelectedValues { fields: req.headers.view_of(), name }, trailers: req.trailers.view_of(),
-            body: req.body.view_of(),
-        }
-        ProjectedHandler.handle(app.app, view_req, mut res)
+        ProjectedHandler.handle(app.app, projected_request(req, selection), mut res)
+    }
+}
+
+priv fn projected_request(req: Request, selection: Option<HeaderSelection>) -> ProjectedRequest {
+    let name: Option<view str> = if selection is .Some(key) && key.name.len != 0 { .Some(key.name) } else { .None }
+    ProjectedRequest {
+        method: req.method.view_of(), target: req.target.view_of(),
+        path: projected_path(req), authority: req.authority.view_of(),
+        selected: SelectedValues { fields: req.headers.view_of(), name }, trailers: req.trailers.view_of(),
+        body: req.body.view_of(),
     }
 }
 
 pub trait Handler {
+    fn handle_stream_selected(app: Self, req: Request, _selection: Option<HeaderSelection>, mut res: Response,
+        length: Option<u64>, read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) {
+        Handler.handle_stream(app, req, mut res, length, read)
+    }
+
     /// Adapter hook for Projected. Ordinary handlers receive all fields.
     fn projection(_app: Self) -> Option<HeaderSelection> { .None }
 
@@ -479,8 +501,15 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             req.request.authority = std.mem.replace<std.bytes.Bytes>(mut req.host, std.bytes.Bytes.new())
             one_authority(mut req.request)
         }
-        let pull = status == 0 && Handler.stream_request(app, req.request)
-        let charge = if pull { 0 } else if req.chunked { options.max_body_bytes } else { req.length }
+        // Use the very same match for capture, body limits and dispatch.
+        let chosen = policy.selection
+        if status == 0 { status = admit_endpoint(chosen, mut req) }
+        let admitted = status == 0
+        defer { if admitted { release_endpoint(chosen) } }
+        let pull = if chosen is .Some(key) && key.matched is .Some(plan) {
+            plan.streaming
+        } else { status == 0 && Handler.stream_request(app, req.request) }
+        let charge = if pull { 0 } else if req.chunked { req.max_body } else { req.length }
         let held = status == 0 && charge != 0 && budget.try_acquire(charge)
         defer { if held { budget.release(charge) } }
         if status == 0 && charge != 0 && !held { status = 503 }
@@ -517,10 +546,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             if pull {
-                status = handle_input(peer, mut rx, mut req, app, mut res, mut cursor, mut exchange)?
+                status = handle_input(peer, mut rx, mut req, app, chosen, mut res, mut cursor, mut exchange)?
                 // The upload may have earned time for a duplex reply (#101).
                 body_until = exchange.until
-            } else { Handler.handle_selected(app, req.request, policy.selection, mut res) }
+            } else { Handler.handle_selected(app, req.request, chosen, mut res) }
             if std.tasks.scope_cancelled() { return }
             if status == 0 && res.hints {
                 // RFC 9112 §9.2. A 103 keeps this request outstanding. Its
