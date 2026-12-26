@@ -18,11 +18,12 @@ GET = b"GET / HTTP/1.1\r\nHost: local\r\n\r\n"
 
 
 @contextmanager
-def listener(program, *, output=subprocess.DEVNULL):
+def listener(program, *, output=subprocess.DEVNULL, arguments=()):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    process = subprocess.Popen((["dotnet"] if program.endswith(".dll") else []) + [program, str(port)], stdout=output)
+    host = ["dotnet"] if program.endswith(".dll") else []
+    process = subprocess.Popen([*host, program, str(port), *arguments], stdout=output)
     try:
         for _ in range(200):
             try:

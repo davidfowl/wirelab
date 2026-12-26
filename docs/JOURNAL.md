@@ -4783,3 +4783,17 @@ the original unexpected report even though the write later succeeded.
 Lean bounds when publication was possible. TLC shows why a producer
 waiting for the buffer may resume before the writer leaves its lock.
 We still lack a trace of the original failure under compiler load.
+
+## 432 · A different idle threshold rarely changed eligibility
+
+[Lean replay of eight crowded Blood launches](../tests/server/admission/handover/window/attribution/)
+found 19 eligibility differences in 6,482 checks. One became a first
+selection. None led to the final read. The returning-client controls
+still caught both expected retirements with the shorter wait.
+
+We ran 100 more processes with worker logging off. All 64,000 replies
+passed. With a competing job the two separate builds went from +13.9%
+server CPU to −6.3% in reverse order. Changing the wait on one executable
+moved the median less than the variation between identical baselines.
+The traces cannot explain the CPU cost of another process. The longer
+queue wait remains a reason to keep this change experimental.

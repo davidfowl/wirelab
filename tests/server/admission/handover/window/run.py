@@ -54,10 +54,13 @@ def workload(case, port, log, row):
         seconds, age = idle_slots.started(port, 8, 0)
         row.update(waiter_ms=seconds * 1000, idle_ms=age)
     else:
-        options = {"fixed": (16, 10, .05, 1, 1), "crowded": (16, 3, .05, 1, 1), "paired": (16, 1.5, .05, 3, 2),
-                   "full": (8, 1.5, 0, 2, 1)}
+        options = {
+            "spare": (6, 10, .05, 1, 1), "fixed": (16, 10, .05, 1, 1),
+            "crowded": (16, 3, .05, 1, 1), "paired": (16, 1.5, .05, 3, 2),
+            "full": (8, 1.5, 0, 2, 1),
+        }
         clients = [] if log is not None else None
-        limit = 40 if case == "fixed" else None
+        limit = 40 if case in ("fixed", "spare") else None
         tally = asyncio.run(drive(port, *options[case], trace=clients, limit=limit))
         row.update({k: tally[k] for k in ("cut", "lost", "lost_new", "noticed", "announced")})
         row.update(batches=sum(tally["done"]), least=min(tally["done"]),
@@ -68,23 +71,28 @@ def workload(case, port, log, row):
             # Never change the child's shared file offset.
             lines = os.pread(log.fileno(), os.fstat(log.fileno()).st_size, 0).decode().splitlines()
             row.update(join(lines, clients))
-        if case == "fixed":
+        if limit is not None:
             row["last_announced"] = tally["last_announced"]
             row["reconnects"] = tally["reconnects"]
-            if row["least"] != limit or row["batches"] != limit * 16:
+            if row["least"] != limit or row["batches"] != limit * options[case][0]:
                 raise ValueError("incomplete fixed workload")
+        if case == "spare":
+            if any(row[key] for key in ("lost", "lost_new", "noticed", "announced")):
+                raise ValueError("unexpected close below capacity")
+            return
         if error := check.violation("crowded" if case == "fixed" else case, row):
             raise ValueError(error)
 
 
-def launch(binary, point, cpus):
+def launch(binary, point, cpus, *, arguments=(), output=None):
     block, case, load, kind, policy = point
     row = dict(block=block, case=case, load=load, kind=kind, policy=policy, passed=False)
     client, server = cpus[0], cpus[int(load == "apart")]
     try:
         with competition(load == "competing"), (TemporaryFile() if kind == "probe" else nullcontext()) as log:
             os.sched_setaffinity(0, {server})
-            with listener(str(binary), **({"output": log} if log else {})) as (process, port):
+            target = log if log is not None else output
+            with listener(str(binary), arguments=arguments, **({"output": target} if target is not None else {})) as (process, port):
                 os.sched_setaffinity(0, {client})
                 pid = process.pid
                 clock = process_clock(pid)
@@ -97,7 +105,7 @@ def launch(binary, point, cpus):
                                elapsed_ns=monotonic_ns() - start,
                                after_kib=memory(pid, "smaps_rollup", "Rss"),
                                peak_kib=memory(pid, "status", "VmHWM"))
-        if case == "fixed" and row["elapsed_ns"] >= 10_000_000_000:
+        if case in ("fixed", "spare") and row["elapsed_ns"] >= 10_000_000_000:
             raise ValueError("fixed workload exceeded ten seconds")
         row["passed"] = True
     except (AssertionError, KeyError, OSError, ValueError, RuntimeError) as error:
