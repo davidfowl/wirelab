@@ -1,4 +1,4 @@
-"""Replay the eight blocks without a .NET SDK or live benchmark."""
+"""Replay each eight-block experiment without a .NET SDK or live benchmark."""
 from fractions import Fraction
 import json
 from pathlib import Path
@@ -6,6 +6,7 @@ import re
 from statistics import median
 import sys
 
+SAVED = ("results", "merged", "repeat")
 CASES = ("links", "absolute", "escaped", "long-target")
 ARMS = ("same1", "same2", "stock", "slice")
 ORDER = ("0123", "0132", "1023", "1032", "2301", "3201", "2310", "3210")
@@ -55,9 +56,21 @@ def savings(pairs):
     return [Fraction(a["bytes"] - b["bytes"], a["count"]) for a, b in pairs]
 
 
-def report(folder):
+def read(folder):
+    host = json.loads((folder / "host.json").read_text())
+    if (type(host["cpu"]) is not int or host["cpu"] < 0 or
+            type(host["tiering"]) is not int or host["tiering"] != 0 or
+            type(host["processors"]) is not int or host["processors"] != 2 or
+            not host["sdk"].startswith("11.") or
+            not any(line.startswith("Microsoft.NETCore.App 11.") for line in host["runtime"])):
+        raise ValueError("unexpected benchmark host settings")
     with (folder / "runs.jsonl").open() as log:
-        data = validate(map(json.loads, log))
+        return validate(map(json.loads, log))
+
+
+def report(folder):
+    data = read(folder)
+    print(folder.name)
     for left, right in (ARMS[:2], ARMS[2:]):
         print(right, "vs", left, "CPU / elapsed / slower both / thread B per request / bytes saved in block order")
         for name in CASES:
@@ -72,4 +85,9 @@ def report(folder):
 
 
 if __name__ == "__main__":
-    report(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "results")
+    if sys.argv[1:]:
+        for path in sys.argv[1:]:
+            report(Path(path))
+    else:
+        for name in SAVED:
+            report(Path(__file__).parent / name)
