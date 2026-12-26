@@ -1,0 +1,10 @@
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -299,4 +299,7 @@
+                     if full_body {
+                         std::alloc::release_kept();
++                        use std::io::Write;
++                        println!("released");
++                        std::io::stdout().flush().unwrap();
+                     }
+                 }

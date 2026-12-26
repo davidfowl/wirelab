@@ -1,0 +1,29 @@
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -273,6 +273,15 @@
+                         open
+                     };
++                    let mut full_body = false;
+                     if admitted {
+-                        let _ = server.drive(socket, buffer, handler, Some(self), Some(&shared.door.slot(self.index)));
++                        let limit = server.protocol.options.max_body_bytes;
++                        let _ = server.drive(socket, buffer, |request, input| {
++                            // #257. A short chunked upload can use the whole admission
++                            // grant. Test actual delivered bytes (RFC 9112 §7.1).
++                            if buffer && limit > 0 && request.body.len() == limit {
++                                full_body = true;
++                            }
++                            handler(request, input)
++                        }, Some(self), Some(&shared.door.slot(self.index)));
+                         let mut state = shared.state.lock().unwrap();
+                         state.retire(self.index);
+@@ -286,4 +295,9 @@
+                     }
+                     if !admitted { break; }
++                    // Once per qualifying connection, after the address lease,
++                    // slot and listener locks have been released (Retire.lean).
++                    if full_body {
++                        std::alloc::release_kept();
++                    }
+                 }
+                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
