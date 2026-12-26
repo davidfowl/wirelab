@@ -32,7 +32,7 @@ def change(text, old, new):
     return text.replace(old, new)
 
 
-def build(work, old):
+def build(work, old, short=False):
     for part in ("src/blood", "examples/blood"):
         (work / part).mkdir(parents=True)
         for source in (ROOT / part).glob("[!.]*.blood"):
@@ -61,6 +61,10 @@ def build(work, old):
                 std.sys.Stdio.write_out("received $n\\n")?
                 return next
             }''')
+    if short:
+        # Bound the idle helper only. The request reader retains its real
+        # refill width when it consumes the suffix already in the socket.
+        text = change(text, "recv_upto(peer, mut rx, IO_BLOCK_BYTES)", "recv_upto(peer, mut rx, 1)")
     text = text.replace("-> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock }",
                         "-> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }")
     path.write_text(text + GATE)
@@ -77,6 +81,8 @@ def event(proc, expected):
         if age < IDLE_MS * 1_000_000:
             raise AssertionError(f"selected after only {age} ns")
         return age
+    if expected == "received" and line.startswith(b"received "):
+        return int(line.split()[1])
     if line != (expected + "\n").encode():
         raise ValueError((line, expected))
 
@@ -92,7 +98,7 @@ def connect(proc):
     raise TimeoutError("listener startup")
 
 
-def check(app, old, count, late=False):
+def check(app, old, count, late=False, short=False):
     with port_lock(PORT), subprocess.Popen([app, str(PORT)], stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, bufsize=0) as proc:
         first = waiter = None
@@ -108,8 +114,11 @@ def check(app, old, count, late=False):
                 first.peer.sendall(GET[:count])
             proc.stdin.write(b"x")
             kept = count and not old and not late
+            received = None
             if kept:
-                event(proc, f"received {count}")
+                received = event(proc, "received")
+                if not 1 <= received <= count or (short and received != 1):
+                    raise ValueError("unexpected idle read width")
                 if count < len(GET):
                     first.peer.sendall(GET[count:])
                 first.reply()
@@ -132,7 +141,7 @@ def check(app, old, count, late=False):
             done = time.monotonic_ns()
             if not count and (done - start) / 1e9 >= LIMIT:
                 raise AssertionError("silent admission missed one second")
-            return dict(old=old, count=count, late=late, result=result,
+            return dict(old=old, count=count, late=late, result=result, received=received,
                         idle_ns=age, selection_ns=selected - start, waiter_ns=done - start)
         finally:
             if first:
@@ -147,10 +156,13 @@ def check(app, old, count, late=False):
                     proc.kill()
 
 
-def run(old):
+def run(old, short):
     with tempfile.TemporaryDirectory() as temp:
-        app = build(Path(temp), old)
-        print(json.dumps(dict(old=old, sha256=hashlib.sha256(app.read_bytes()).hexdigest())))
+        app = build(Path(temp), old, short)
+        print(json.dumps(dict(old=old, short=short, sha256=hashlib.sha256(app.read_bytes()).hexdigest())))
+        if short:
+            print(json.dumps(check(app, old, len(GET), short=True)), flush=True)
+            return
         for count in (0, 1, len(GET)):
             print(json.dumps(check(app, old, count)), flush=True)
         if not old:
@@ -159,7 +171,10 @@ def run(old):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--old", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--old", action="store_true")
+    group.add_argument("--short", action="store_true")
     if not __debug__:
         parser.error("enable assertions")
-    run(parser.parse_args().old)
+    args = parser.parse_args()
+    run(args.old, args.short)
