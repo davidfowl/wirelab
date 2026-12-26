@@ -1,0 +1,17 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -94,3 +94,4 @@
+         let watch = budget.filter(|_| self.length == Some(4 << 20));
++        let mut pending = self.length;
+         while !self.is_complete() {
+             let waiting = watch.filter(|_| body.len() == (4 << 20) - 1);
+@@ -102,3 +103,8 @@
+-            let result = self.step(usize::MAX, |part| body.extend_from_slice(part));
++            let result = self.step(usize::MAX, |part| {
++                if let Some(size) = pending.take() {
++                    *body = Vec::with_capacity(size);
++                }
++                body.extend_from_slice(part);
++            });
+             if let Some(b) = waiting {
+                 b.shared.paused.fetch_sub(1, SeqCst);

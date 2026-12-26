@@ -110,27 +110,43 @@ def factory(start, build, waves, uploads, gets, probes):
     return Traffic
 
 
-def capture(binary, folder):
-    payloads()
+def series(binary, folder, files):
+    """Return a callable that records one fresh process at a time."""
     folder.mkdir()
-    failed = False
-    with (patch.dict(run.SERVERS, Rattle=[str(binary.absolute())]),
-          patch.object(run, "Peer", Peer), ExitStack() as files):
-        def log(name):
-            return recorder(files.enter_context((folder / (name + ".csv")).open("x")))
-        sample, attempt = log("samples"), log("attempts")
-        logs = [log(name) for name in ("waves", "uploads", "gets", "probes")]
+
+    def log(name):
+        return recorder(files.enter_context((folder / (name + ".csv")).open("x")))
+
+    sample, attempt = log("samples"), log("attempts")
+    logs = [log(name) for name in ("waves", "uploads", "gets", "probes")]
+    command = [str(binary.absolute())]
+    with patch.dict(run.SERVERS, Rattle=command):
         digest = run.require_native()
-        for start, build in enumerate(ORDER):
-            tag = dict(work=WORK, start=start, build=build)
-            plan = (factory(start, build, *logs), ROUNDS, WATCHDOG)
+
+    def record(start):
+        build = ORDER[start]
+        tag = dict(work=WORK, start=start, build=build)
+        plan = (factory(start, build, *logs), ROUNDS, WATCHDOG)
+        with patch.dict(run.SERVERS, Rattle=command), patch.object(run, "Peer", Peer):
+            require(run.require_native() == digest, "changed executable")
             cpu, misses, over = trial(WORK, lambda row: sample(dict(**tag, **row)),
                                       plan, Sample(), check_counts=check_counts)
             require(run.require_native() == digest, "changed executable")
-            attempt(dict(**tag, sha256=digest, process_cpu_us=cpu,
-                         misses=len(misses), over_peak=int(over)))
-            print(start, build, misses, "over peak", over, flush=True)
-            failed |= bool(misses or over)
+        attempt(dict(**tag, sha256=digest, process_cpu_us=cpu,
+                     misses=len(misses), over_peak=int(over)))
+        print(folder.name, start, build, misses, "over peak", over, flush=True)
+        return bool(misses or over)
+
+    return digest, record
+
+
+def capture(binary, folder):
+    payloads()
+    failed = False
+    with ExitStack() as files:
+        _, record = series(binary, folder, files)
+        for start in range(len(ORDER)):
+            failed |= record(start)
     return int(failed)
 
 
