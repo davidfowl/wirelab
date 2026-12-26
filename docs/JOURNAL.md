@@ -5325,3 +5325,18 @@ Independent review found a grant could lose the bit and the next full
 return would restore it. A tiny intervening upload exposes that mistake.
 Lean checks the projected updates. TLC retains fair overlap that never
 restores all credit. Neither result promises eventual reclamation.
+
+## 469 · Can a smaller reader improve p99?
+
+[Starting at 512 bytes](../bench/csharp/idle_buffers/input/adaptive/)
+cut proportional memory in all 24 runtime-async comparisons. Median
+paired p99 fell 24.1% for steady 1 KiB replies and rose 15.5% for
+three-byte replies. On bursts of 1,000 senders it fell 36.0% and
+34.2% in opposite orders. The clients also started writing earlier.
+Keep the current reader. A faster load generator can look like a
+faster server on the completion clock.
+
+The [alternative that returns the array while idle](../bench/csharp/idle_buffers/input/cleanup/)
+needed an independent disposal rule. A failed replacement rent left
+two other arrays leased. The corrected experiment returns each once
+even if disposal runs twice.
