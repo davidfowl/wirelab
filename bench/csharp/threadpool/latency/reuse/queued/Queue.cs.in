@@ -1,0 +1,94 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Http11;
+using Simulation;
+
+// The driver stays on the main thread while the worker waits. Only the
+// watchdogs use real time. Each process admits one buffered POST.
+string action = args[0];
+int length = int.Parse(args[1]);
+var elapsed = TimeSpan.FromTicks(long.Parse(args[2]));
+var clock = new ManualClock();
+var budget = new RequestBodyBudget(65536);
+var metrics = new ServerMetrics();
+var options = new ServerOptions
+{
+    MaxConnections = 2, MaxBodyBytes = (int)budget.Capacity, BodyBudget = budget,
+    TimeProvider = clock, Metrics = metrics, BodyTimeout = TimeSpan.FromSeconds(8),
+    ShutdownTimeout = TimeSpan.FromSeconds(1)
+};
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+using var stop = new CancellationTokenSource();
+bool hard = action is "abort" or "late";
+if (action == "late") QueueGate.BeforeHandler = stop.Cancel;
+int calls = 0, cancelled = 0;
+var payload = new byte[length];
+Array.Fill(payload, (byte)'q');
+Task serving = hard
+    ? HttpServer.ListenAsync(listener.Server, options, Handle, stop.Token)
+    : HttpServer.ListenGracefullyAsync(listener.Server, options, Handle, stop.Token);
+using var client = new TcpClient { ReceiveTimeout = 5000, SendTimeout = 5000 };
+client.Connect((IPEndPoint)listener.LocalEndpoint);
+var stream = client.GetStream();
+string close = action == "elapsed" ? "Connection: close\r\n" : "";
+stream.Write(Encoding.ASCII.GetBytes($"POST / HTTP/1.1\r\nHost: localhost\r\n{close}Content-Length: {length}\r\n\r\n"));
+stream.Write(payload);
+client.Client.Shutdown(SocketShutdown.Send);
+if (!QueueGate.Entered.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("No queued turn");
+
+long before = budget.Available;
+long held;
+var outcomes = Enum.GetValues<ExchangeOutcome>();
+try
+{
+    switch (action)
+    {
+        case "abort": case "drain": stop.Cancel(); break;
+        case "expire": stop.Cancel(); clock.Advance(options.ShutdownTimeout); break;
+        case "late": break; // Cancel at the call site, after the token sample.
+        case "elapsed": clock.HoldTimers = true; clock.Advance(elapsed); break;
+        default: throw new ArgumentException(action);
+    }
+    held = budget.Available;
+    if (serving.IsCompleted || Volatile.Read(ref calls) != 0 || outcomes.Any(o => metrics[o] != 0))
+        throw new InvalidOperationException("Advanced past worker barrier");
+}
+finally { QueueGate.Release.Set(); }
+
+byte[] reply = new byte[1024];
+int used = 0;
+while (true)
+{
+    if (used == reply.Length) throw new InvalidDataException("Reply too large");
+    int count = stream.Read(reply.AsSpan(used));
+    if (count == 0) break;
+    used += count;
+}
+if (action == "elapsed") stop.Cancel();
+string result;
+try
+{
+    serving.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+    result = ((Task<ShutdownResult>)serving).Result.ToString();
+}
+catch (OperationCanceledException ex) when (hard && ex.CancellationToken == stop.Token)
+{
+    result = "Aborted";
+}
+string wire = Encoding.ASCII.GetString(reply, 0, used);
+if (used != 0 && !(wire.StartsWith("HTTP/1.1 200 OK\r\n", StringComparison.Ordinal)
+    && wire.Contains("\r\nConnection: close\r\n") && wire.Contains("\r\nContent-Length: 2\r\n")
+    && wire.Split("\r\n\r\n") is [_, "ok"])) throw new InvalidDataException(wire);
+var outcome = outcomes.Single(o => metrics[o] != 0);
+if (metrics[outcome] != 1) throw new InvalidOperationException("Outcome count");
+Console.WriteLine($"{before},{held},{budget.Available},{calls},{cancelled},{outcome},{result},{(used == 0 ? "empty" : "ok")}");
+
+ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+{
+    Interlocked.Increment(ref calls);
+    if (token.IsCancellationRequested) Interlocked.Increment(ref cancelled);
+    if (!request.Body.Span.SequenceEqual(payload)) throw new InvalidDataException("Body changed");
+    return ValueTask.FromResult(new HttpResponse(200, "ok"u8.ToArray()));
+}
