@@ -101,3 +101,27 @@ All 48 policy answers agreed with Lean. The first conformance invocation
 lacked the example and store executables. After those builds finished,
 all 3,908 selected cases passed. The idle run's longest busy-client
 pause was 52.79 ms. That does not resolve the earlier loss.
+
+The direct wire binary also matched this host's **pre-change** build.
+Its [fixture](../../../src/blood/fixture.blood) runs its own session.
+Neither that digest nor the policy answers distinguish this change.
+The [producer checks](../../library/blood/response_writes.blood) do.
+The integrated checks executable had SHA-256
+`4e41f4076c5e02f1d3c3c1b757724c612e6ecbfe9c68644833a60a370f12d460`.
+Removing both post-send checks preserved all 26 original cases but
+failed the new producer assertion at line 180. The equality-only and
+omitted-cancellation changes each failed there independently.
+
+The wider run then lost Blood client 5's follow-up 6. The isolated
+repeat lost client 7's follow-up 18. Both saw EOF.
+
+| Run | Previous verification to send | Send to failure | Between sends |
+|---|---:|---:|---:|
+| Wider | 60.24 ms | 80.27 ms | 314.21 ms |
+| Isolated repeat | 81.92 ms | 3.23 ms | 129.82 ms |
+
+These intervals bracket client work. There is no worker stamp or queue
+sample on these connections. The buffered GET never invokes this
+producer. Keep [#4](https://github.com/davidfowl/http11/issues/4) open
+and distinguish the controlled selection window in
+[#191](https://github.com/davidfowl/http11/issues/191).
