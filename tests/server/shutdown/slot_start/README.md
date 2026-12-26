@@ -221,6 +221,37 @@ The first capture staged the source directory and built only the
 library project and probe. The repeat staged only library inputs and
 the probe. Both use the same library source list.
 
+## Is the first client waiting for the server or for a thread?
+
+[The first measurement on the shipping gate](shipping.jsonl) used the
+same Cost command as before with the listener at `802c477`. During
+concurrent builds, the two 128-client runs gave these process medians.
+Durations are in ms. CPU and allocation cover the entire cycle, including
+the clients, as above.
+
+| Launch | Front reply | Last handler | CPU ms | Managed MB |
+|---|---:|---:|---:|---:|
+| Previous loop | 0.24–0.26 | 19.98–25.21 | 94.0–102.0 | 3.05–3.06 |
+| Inline | 3.08–3.82 | 9.93–11.19 | 69.6–105.0 | 3.06–3.07 |
+| Async | 2.87–3.74 | 12.04–16.32 | 67.3–93.7 | 3.06–3.07 |
+
+The front client completed later even when the last handler ran sooner.
+The [observer comparison](readers.jsonl) tags only that client's Host
+with a different four-byte name. It records entry to its own handler.
+One arm uses the usual asynchronous read. The other arms a blocking
+read on a dedicated client thread before timing the launch. Both
+timestamp the complete reply before checking the bytes. The server
+still uses asynchronous I/O in both arms.
+
+With 128 queued clients, the async gate's two shared-reader medians
+were 0.35 and 1.33 ms. The dedicated reader recorded 0.87 and 1.95 ms.
+The old loop ranged from 0.26 to 0.27 ms shared and 0.30 to 2.57 ms
+dedicated. Moving the read off the pool did not consistently recover
+the delay. The interval after handler entry includes response production,
+transport and reader scheduling. Its median is computed from paired
+observations in each cycle. These timings cannot isolate a kernel send
+time or establish a steady-state throughput change.
+
 ## Run the slot startup checks from the repository root
 
 Use the pinned .NET and Lean tools, Java and the TLC jar checked by
@@ -239,7 +270,11 @@ python -B -m "$m.run" Join
 python -B -m "$m.report"
 python -B -m "$m.report" "$d/repeat.jsonl"
 python -B -m "$m.report" "$d/recheck.jsonl"
+python -B -m "$m.report" "$d/shipping.jsonl"
+python -B -m "$m.report" --observers "$d/readers.jsonl"
 out=$(mktemp -d)
 python -B -m "$m.run" Cost >"$out/cost.jsonl"
 python -B -m "$m.report" "$out/cost.jsonl"
+python -B -m "$m.run" Observe >"$out/readers.jsonl"
+python -B -m "$m.report" --observers "$out/readers.jsonl"
 ```
