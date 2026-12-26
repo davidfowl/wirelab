@@ -11,7 +11,7 @@ from .. import capture as parent
 from ..capture import affinity, build, decisions, instrument
 
 HERE = Path(__file__).parent
-FIELDS = "worker begin cpu charged wait slices end".split()
+FIELDS = "worker begin cpu charged wait slices end cpuBegin cpuEnd".split()
 POINTS = ("check", "before", "after")
 DELAYS = ("sleep", "cpu")
 

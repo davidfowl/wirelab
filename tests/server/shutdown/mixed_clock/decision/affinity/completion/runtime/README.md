@@ -56,7 +56,7 @@ open. That client was still expecting `written 2` when it received
 
 The [probe](WorkerClock.cs) uses a process-local thread token and
 brackets each synchronous sample with the nanosecond stopwatch.
-It reads Linux thread scheduler counters and then calls
+The initial version reads Linux scheduler counters and then calls
 `clock_gettime(CLOCK_THREAD_CPUTIME_ID)`. The two counters have
 different read times. Scheduler charges can lag. For example, the
 [baseline control](controls.jsonl#L1) reported 1.527 ms more charged
@@ -135,9 +135,28 @@ The client and server intervals overlap and cannot be summed.
 
 All 47 successful resets used the same token as their deadline check.
 In four independent reset brackets the CPU lower bound was zero.
-Next bracket just the CPU call separately from reading scheduler
-counters and compare with a probe that makes no scheduler reads.
+The follow-up below brackets the CPU call separately. A comparison
+without scheduler reads is still open.
 Keep the existing diagnostic and the ordinary workload separate.
+
+## A slow probe can hide a known delay
+
+After the C# update in [6c69676d](https://github.com/davidfowl/wirelab/commit/6c69676d)
+we built the earlier probe again. Both delayed stops passed. The
+[combined clock bracket](wide.jsonl#L6) left a 2.081–22.221 ms CPU
+interval for the 20 ms sleep. The unchanged separation check failed.
+The two clock reads around reset could have been 49.043 ms apart.
+
+In [a new build](narrow.jsonl) the CPU clock comes **after** reading
+scheduler counters at the start of reset and **before** them at the
+end. Record two additional timestamps around the CPU call itself,
+also at the post-check sample. Replay checks nesting and uses those
+timestamps only when present. Earlier records keep their original
+uncertainty. The new sleep took 23.184 ms with 3.084–3.740 ms CPU.
+The spin took 24.052 ms with 24.049–24.052 ms CPU. All four forced
+mismatches recurred. This comparison tests observability. It cannot
+attribute the earlier failure to the intervening C# change or establish
+precision under build load. No unforced series used the revised probe.
 
 ## Reproduction and limits
 
@@ -150,13 +169,16 @@ d=tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime
 python -B -m unittest "$p.test_runtime"
 python -B -m "$p.model.check"
 python -B -m "$p.replay" "$d/controls.jsonl" --controls
+python -B -m "$p.replay" "$d/narrow.jsonl" --controls
+# Expected to exit 1 because the two CPU intervals do not separate.
+python -B -m "$p.replay" "$d/wide.jsonl" --controls
 python -B -m "$p.replay" "$d/review.jsonl"
 python -B -m "$p.replay" "$d/repeat.jsonl"
 # Expected to exit 1 with "no compiler progress around read".
 python -B -m "$p.replay" "$d/missed.jsonl"
 ```
 
-All observations used the [capture at 067c37e6](https://github.com/davidfowl/wirelab/tree/067c37e6/tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/)
+The initial controls and all three unforced series used the [capture at 067c37e6](https://github.com/davidfowl/wirelab/tree/067c37e6/tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/)
 and the .NET sources at 7f7e2271. Each process reported server GC.
 Reviewer independent_wave compiled a fresh probe in another checkout
 on this host and verified the revised clock checks. The three builds

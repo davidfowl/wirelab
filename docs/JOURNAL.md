@@ -4934,3 +4934,8 @@ its stops but missed a required compiler counter advance. Keep both
 failures. The original interruption while waiting for writer 2 remains
 unexplained. Use a smaller timing probe before assigning cost to the
 ordinary server.
+
+The earlier probe could not always distinguish a 20 ms sleep from
+a 20 ms CPU loop. Taking the CPU readings closer to reset separated
+them again in the short controls. Keep the wider original intervals
+and check the revised probe under build load before attributing cost.

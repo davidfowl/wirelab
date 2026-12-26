@@ -27,26 +27,40 @@ public sealed class WorkerClock
     }
 
     readonly record struct Sample(int Worker, long Begin, long CpuNs, long Charged,
-                                  long Wait, long Slices, long End)
+                                  long Wait, long Slices, long End, long CpuBegin, long CpuEnd)
     {
         public override string ToString() =>
-            $"worker={Worker} begin={Begin} cpu={CpuNs} charged={Charged} wait={Wait} slices={Slices} end={End}";
+            $"worker={Worker} begin={Begin} cpu={CpuNs} charged={Charged} wait={Wait} slices={Slices} end={End} " +
+            $"cpuBegin={CpuBegin} cpuEnd={CpuEnd}";
     }
 
-    static Sample Read()
+    // Keep scheduler file I/O outside the pair of CPU reads around reset.
+    static Sample Read(bool late = false)
     {
         long begin = Stopwatch.GetTimestamp();
         if (token == 0) token = Interlocked.Increment(ref next);
+        long first = 0, cpu = 0, last = 0;
+        if (!late)
+        {
+            first = Stopwatch.GetTimestamp();
+            cpu = Cpu();
+            last = Stopwatch.GetTimestamp();
+        }
         var fields = File.ReadAllText("/proc/thread-self/schedstat").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         long charged = long.Parse(fields[0]), wait = long.Parse(fields[1]), slices = long.Parse(fields[2]);
-        long cpu = Cpu();
-        return new(token, begin, cpu, charged, wait, slices, Stopwatch.GetTimestamp());
+        if (late)
+        {
+            first = Stopwatch.GetTimestamp();
+            cpu = Cpu();
+            last = Stopwatch.GetTimestamp();
+        }
+        return new(token, begin, cpu, charged, wait, slices, Stopwatch.GetTimestamp(), first, last);
     }
 
     Sample check, before, after;
     public static void Prepare() => Read();
     public void Checked() => check = Read();
-    public void Before() => before = Read();
+    public void Before() => before = Read(late: true);
     public void After() => after = Read();
 
     public void Delay()

@@ -115,3 +115,21 @@ class Clocks(unittest.TestCase):
         self.assertEqual(set(results[1]), {"2"})
         lo, hi = results[1]["2"][1]["cpu"]
         self.assertEqual((lo, hi), (254445569, 358617280))
+
+    def test_wide_delay_bracket(self):
+        rows = load("wide.jsonl")
+        with self.assertRaisesRegex(ValueError, "delay controls did not separate CPU"):
+            replay(rows, controls=True)
+        low, high = clocks(rows)[-2]["2"][1]["cpu"]
+        self.assertLess(low, 20_000_000)
+        self.assertGreater(high, 20_000_000)
+
+    def test_nested_cpu_reads(self):
+        rows = load("narrow.jsonl")
+        results = replay(rows, controls=True)
+        self.assertLess(results[-2]["2"][1]["cpu"][1], 20_000_000)
+        self.assertGreaterEqual(results[-1]["2"][1]["cpu"][0], 20_000_000)
+        after = rows[0]["runtime"]["2"]["after"]
+        after["cpuBegin"] = after["begin"] - 1
+        with self.assertRaisesRegex(ValueError, "unordered"):
+            check(rows[0], [])

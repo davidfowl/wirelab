@@ -37,21 +37,27 @@ def check(row, cases):
     visits = defaultdict(list)
     require(row["runtime"].keys() == {"2", "3"}, "wrong writers")
     results = {}
+    detailed = "cpuBegin" in row["runtime"]["2"]["check"]
+    fields = set(FIELDS if detailed else FIELDS[:-2])
     for key in ("2", "3"):
         trace = row["runtime"][key]
         d = row["decision" if key == "2" else "third"]
         t = row["completion"][key]
         require(trace.keys() == set(POINTS), "missing sample")
+        cpu = {}
         for name in POINTS:
             s = trace[name]
-            require(s.keys() == set(FIELDS) and all(type(v) is int and v >= 0 for v in s.values()),
+            require(s.keys() == fields and all(type(v) is int and v >= 0 for v in s.values()),
                     "invalid clock fields")
             if not (d["checked"] if name == "check" else d["passed"]):
                 require(not any(s.values()), "sample on skipped path")
                 continue
             require(s["worker"] > 0, "missing thread token")
-            ordered(s["begin"], s["end"])
-            visits[s["worker"]].append(s)
+            # Older runs only bounded the combined scheduler and CPU read.
+            first, last = s.get("cpuBegin", s["begin"]), s.get("cpuEnd", s["end"])
+            ordered(s["begin"], first, last, s["end"])
+            cpu[name] = dict(s, begin=first, end=last)
+            visits[s["worker"]].append((s, cpu[name]))
         a, b, c = (trace[name] for name in POINTS)
         if d["checked"]:
             ordered(d["checked"], a["begin"], a["end"], t["clearing"])
@@ -59,17 +65,17 @@ def check(row, cases):
             continue
         start, end = t["resetStart"], t["resetEnd"]
         ordered(a["end"], b["begin"], b["end"], start, end, c["begin"], c["end"], t["clearing"])
-        results[key] = (interval(a, b, d["checked"], start, False, cases),
-                        interval(b, c, start, end, True, cases))
+        results[key] = (interval(cpu["check"], cpu["before"], d["checked"], start, False, cases),
+                        interval(cpu["before"], cpu["after"], start, end, True, cases))
     # Prepare consumed token 1. All subsequent assignments are sampled
     # here, but threads can pause before incrementing the token counter.
     seen = set(visits) | {1}
     require(seen == set(range(1, len(seen) + 1)), "missing thread token")
     for samples in visits.values():
-        samples.sort(key=lambda s: s["begin"])
+        samples.sort(key=lambda pair: pair[0]["begin"])
         # Adjacent pairs alone could use the same middle bracket twice.
-        for a, b in combinations(samples, 2):
-            ordered(a["end"], b["begin"])
+        for (sa, a), (sb, b) in combinations(samples, 2):
+            ordered(sa["end"], sb["begin"])
             require(all(a[k] <= b[k] for k in ("cpu", "charged", "wait", "slices")),
                     "thread counter reversed")
             require(b["cpu"] - a["cpu"] <= b["end"] - a["begin"], "impossible thread CPU")
