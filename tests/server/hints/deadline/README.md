@@ -1,7 +1,7 @@
 # Does the final response inherit the 103 deadline?
 
 A client pipelines two GETs. The first response starts with a 103 and
-has three ticks to finish. The callback consumes one tick. If generation
+has three ticks to finish. One tick goes to the hint write, its flush or the callback. If generation
 takes another two ticks, the first final write is already too late.
 Renewing the deadline at the end of the callback would let the server
 send both finals and enter the second handler.
@@ -29,7 +29,8 @@ hint and passes it to the output helper for normal and refused responses.
 [The source check](rattle.py) recognizes the carry and the
 [documented reset control](../../../../evidence/check-rattle-hints.py).
 It pins four source ranges, rejects bypassing the normal handoff and
-selects the model's clock rule. Review each range before refreshing its
+selects carry or renewal after the callback in the model. The two earlier
+renewals are additional .NET controls. Review each range before refreshing its
 digest. This manual mapping does not establish native execution, clock
 accuracy or equivalence of the complete writers. The model charges work
 after the clock choice. In Rattle this can represent time in a streaming
@@ -38,19 +39,19 @@ wire prefix as the .NET replay.
 
 [Deadline.tla](Deadline.tla) bounds the run to two GETs, one 103, a FIFO
 proxy in each direction and generation costs 1, 2 or 3. Relay and receive
-steps can interleave with the callback. Messages are atomic and only
-callback and generation steps advance time. The successor has a fresh
+steps can interleave with the callback. Messages are atomic. Exactly one of the three
+early steps advances time by one tick before generation. The successor has a fresh
 budget. The proxy forwards EOF and the client consumes it. No real network,
 retries, partial writes or proxy timeouts are modeled.
 
-TLC found 129 distinct states with unrestricted forwarding and 81 with
+TLC found 387 distinct states with unrestricted forwarding and 243 with
 both requests buffered before the hint. Both shared-clock runs passed
 deadline, actor order, successor, exact terminal sequence, deadlock and
 progress checks. Every work step advances a finite schedule. Weak fairness
 of their union excludes indefinite idling. Removing it lets stuttering
 violate progress.
 
-With both requests buffered and the clock reset, TLC violates
+With both requests buffered and a reset after the charged step, TLC violates
 `NoLateWrite` at elapsed 3, origin 1. The runner checks this action sequence
 and takes the generation cost from the failing state.
 
@@ -64,22 +65,30 @@ Pipeline → ForwardRequest → ForwardRequest → WriteHint → FlushHint
 [The probe](Program.cs.in) supplies both requests on an in-memory stream
 to the public .NET server. One tick is one second on a manual clock with
 timer callbacks held. The response writer generates the body before
-committing the final head. The runner builds the original and two temporary variants. The first
-starts a new deadline just before final response preparation. The table
-shows the modeled schedule and this first control.
+committing the final head. The runner builds the original and three
+temporary variants. Each variant renews the deadline at a different
+point. The write-delay schedule yields during the first write and
+charges its tick before appending the hint bytes. All schedules require
+one tick elapsed at entry to the final body generator.
 
-| Generation ticks | Shared clock | Reset control |
-|---|---|---|
-| 1 | 103, 200, 200 | 103, 200, 200 |
-| 2 | 103, timeout | 103, 200, 200 |
-| 3 | 103, timeout | 103, timeout |
+At generation cost two, only a reset that discards the early tick lets
+both GETs complete. Each cell gives the outcome observed in .NET and
+checked against TLC. Timeout leaves just the 103. Completion sends
+103, 200, 200.
 
-A second control resets the clock immediately after flushing the hint,
-before the callback. This escapes all three modeled schedules because
-the flush takes no time. In an extra .NET schedule the same one-second
-delay moves from the callback to the flush. Only then does this second
-control change the cost-two outcome. The original and first control
-still give the outcomes above.
+| Clock policy | Delay in write | Delay in flush | Delay in callback |
+|---|---|---|---|
+| Shared | Timeout | Timeout | Timeout |
+| Renew after write | Complete | Timeout | Timeout |
+| Renew after flush | Complete | Complete | Timeout |
+| Renew after callback | Complete | Complete | Complete |
+
+The reset immediately before the flush escaped the earlier schedules
+in revision `344672e`. Charging the write exposes it. TLC checks each
+altered pair separately so one counterexample cannot hide another.
+The runner checks elapsed time and clock origin at each early stage
+of all six counterexamples. At generation cost one every run completes.
+At cost three every run times out, for 36 runtime observations in total.
 
 Timeout requires one handler, one response timeout and no final bytes.
 Success requires both handlers and two completed exchanges. At entry

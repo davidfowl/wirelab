@@ -3,7 +3,7 @@ using System.Text;
 using Http11;
 using Simulation;
 
-foreach (bool delayFlush in new[] { false, true })
+foreach (string mode in new[] { "callback", "flush", "write" })
 foreach (string arg in args)
 {
     int cost = int.Parse(arg, CultureInfo.InvariantCulture);
@@ -14,7 +14,7 @@ foreach (string arg in args)
     {
         TimeProvider = clock, Metrics = metrics, WriteTimeout = TimeSpan.FromSeconds(3)
     };
-    using var peer = new Peer(delayFlush ? clock : null);
+    using var peer = new Peer(clock, mode);
     int handlers = 0, callbacks = 0, generators = 0;
     ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
     {
@@ -32,9 +32,11 @@ foreach (string arg in args)
         {
             callbacks++;
             if (!peer.HintFlushed) throw new InvalidDataException("Hint not flushed");
-            if (!delayFlush) clock.Advance(TimeSpan.FromSeconds(1));
+            if (mode == "callback") clock.Advance(TimeSpan.FromSeconds(1));
             return new(HttpResponse.Write(3, destination =>
             {
+                if (clock.Elapsed != TimeSpan.FromSeconds(1))
+                    throw new InvalidDataException("Unexpected time at generator entry");
                 generators++;
                 clock.Advance(TimeSpan.FromSeconds(cost));
                 "one"u8.CopyTo(destination);
@@ -78,7 +80,7 @@ foreach (string arg in args)
         };
         if (metrics[outcome] != expected) throw new InvalidDataException($"Wrong count for {outcome}");
     }
-    Console.WriteLine($"{(delayFlush ? "flush" : "callback")} {cost} {(timeout ? "103" : "103,200,200")} {handlers} {(timeout ? "timeout" : "completed")}");
+    Console.WriteLine($"{mode} {cost} {(timeout ? "103" : "103,200,200")} {handlers} {(timeout ? "timeout" : "completed")}");
 }
 
 static string Final(string wire, string suffix)
@@ -93,7 +95,7 @@ static string Final(string wire, string suffix)
     return wire[(end + suffix.Length)..];
 }
 
-sealed class Peer(ManualClock? flushClock) : MemoryStream
+sealed class Peer(ManualClock clock, string mode) : MemoryStream
 {
     public const string Hint = "HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n";
     public bool HintFlushed { get; private set; }
@@ -110,12 +112,28 @@ sealed class Peer(ManualClock? flushClock) : MemoryStream
         return new(n);
     }
 
+    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (Length == 0)
+        {
+            if (mode == "write")
+            {
+                await Task.Yield();
+                clock.Advance(TimeSpan.FromSeconds(1));
+            }
+            if (Encoding.Latin1.GetString(data.Span) != Hint)
+                throw new InvalidDataException("Expected one complete hint write");
+        }
+        await base.WriteAsync(data, token);
+    }
+
     public override Task FlushAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (Encoding.Latin1.GetString(ToArray()) == Hint)
         {
-            flushClock?.Advance(TimeSpan.FromSeconds(1));
+            if (mode == "flush") clock.Advance(TimeSpan.FromSeconds(1));
             HintFlushed = true;
         }
         return Task.CompletedTask;

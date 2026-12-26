@@ -13,14 +13,17 @@ from .rattle import RESET, reset
 HERE = Path(__file__).resolve().parent
 
 
-def model(renew, buffered=False, fair=True):
+STEPS = ("write", "flush", "callback")
+
+
+def model(renew, delay="any", buffered=False, fair=True):
     config = (HERE / "Deadline.cfg").read_text()
-    if config.count("Reset = FALSE") != 1:
-        raise ValueError("expected one clock policy")
-    if buffered:
-        config = config.replace("Buffered = FALSE", "Buffered = TRUE")
-    if renew:
-        config = config.replace("Reset = FALSE", "Reset = TRUE")
+    for key, value in (('Renew = "never"', f'Renew = "{renew}"'),
+                       ('Delay = "any"', f'Delay = "{delay}"'),
+                       ('Buffered = FALSE', f'Buffered = {str(buffered).upper()}')):
+        if config.count(key) != 1:
+            raise ValueError(f"expected one {key}")
+        config = config.replace(key, value)
     with tempfile.TemporaryDirectory() as folder:
         text = (HERE / "Deadline.tla").read_text()
         if not fair:
@@ -37,14 +40,16 @@ def model(renew, buffered=False, fair=True):
             raise RuntimeError(log[-3000:])
         print("Without weak fairness, stuttering violates Progress.")
         return log
-    expected = "Invariant NoLateWrite is violated" if renew else "No error has been found"
-    if expected not in log or (result.returncode != 0) != renew:
+    late = renew != "never" and STEPS.index(delay) <= STEPS.index(renew)
+    expected = "Invariant NoLateWrite is violated" if late else "No error has been found"
+    if expected not in log or (result.returncode != 0) != late:
         raise RuntimeError(log[-3000:])
-    print(expected, [line for line in log.splitlines() if "distinct states found" in line][-1])
-    return log
+    stats = [line for line in log.splitlines() if "distinct states found" in line][-1]
+    print(renew, delay, expected, stats)
+    return boundary(log, delay, renew) if late else None
 
 
-def boundary(log):
+def boundary(log, delay, renew):
     states = re.split(r"^State \d+: <", log, flags=re.M)[1:]
     actions = [s.split()[0] for s in states]
     decision = states[-1]
@@ -55,20 +60,30 @@ def boundary(log):
               re.findall(r"\b(cost|origin|elapsed|forwarded) = (\d+)", decision)}
     if values != {"cost": 2, "elapsed": 3, "origin": 1, "forwarded": 2}:
         raise ValueError(decision)
+    for i, state in enumerate(states[4:7]):
+        tick = int(i >= STEPS.index(delay))
+        origin = int(i >= STEPS.index(renew))
+        if (f'delay = "{delay}"' not in state or f"elapsed = {tick}" not in state or
+                f"origin = {origin}" not in state):
+            raise ValueError(state)
     print(" -> ".join(actions), values)
     return values["cost"]
 
 
-def replay(work, mode, costs):
+def replay(work, mode, costs, violations):
     shutil.copy(ROOT / "global.json", work)
     library = work / "src/csharp"
     shutil.copytree(ROOT / "src/csharp", library, ignore=shutil.ignore_patterns("bin", "obj"))
-    if mode == "after-flush":
+    if mode == "write":
+        anchor = "await deadline.WriteAsync(transport, output.Written);"
+        change(library / "Application.cs", anchor, anchor + "\n"
+               "                        deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);")
+    elif mode == "flush":
         anchor = "var operation = response.AfterHints(token);"
         change(library / "Application.cs", anchor,
                "deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);\n"
                "                    " + anchor)
-    elif mode == "after-callback":
+    elif mode == "callback":
         anchor = "if (response.DuplexWriter != null) throw new InvalidDataException();"
         change(library / "Application.cs", anchor,
                "if (hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);\n"
@@ -84,8 +99,8 @@ def replay(work, mode, costs):
     rows = subprocess.check_output(["dotnet", probe, *map(str, costs)],
                                    cwd=project, text=True, timeout=60).splitlines()
     expected = []
-    for delay in ("callback", "flush"):
-        renewed = mode == "after-callback" or (mode == "after-flush" and delay == "flush")
+    for delay in reversed(STEPS):
+        renewed = (mode, delay) in violations
         for n in costs:
             outcome = "103,200,200 2 completed" if n + (0 if renewed else 1) < 3 else "103 1 timeout"
             expected.append(f"{delay} {n} {outcome}")
@@ -111,15 +126,23 @@ def main():
             raise
     else:
         raise AssertionError("Rattle handoff bypass accepted")
-    model(original)
-    model(original, fair=False)
-    # Match the in-memory transport: both requests are available before
-    # the first hint. Check both policies under that same restriction.
-    model(original, buffered=True)
-    cost = boundary(model(altered, buffered=True))
-    for mode in ("shared", "after-callback", "after-flush"):
+    shared, restart = ("callback" if flag else "never" for flag in (original, altered))
+    model(shared)
+    model(shared, fair=False)
+    model(shared, buffered=True)
+    # Restrict each altered run to one delay location. Otherwise TLC
+    # stops at the first violation and can hide the other two schedules.
+    modes = (shared, restart, "flush", "write")
+    violations = {}
+    for mode in modes[1:]:
+        for delay in STEPS:
+            cost = model(mode, delay, buffered=True)
+            if cost is not None:
+                violations[mode, delay] = cost
+    cost = violations[restart, restart]
+    for mode in modes:
         with tempfile.TemporaryDirectory() as folder:
-            replay(Path(folder), mode, (cost - 1, cost, cost + 1))
+            replay(Path(folder), mode, (cost - 1, cost, cost + 1), violations)
 
 
 if __name__ == "__main__":
