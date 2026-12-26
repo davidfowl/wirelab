@@ -1,0 +1,167 @@
+"""A wave of checked GETs on the original connections, without retries."""
+import argparse
+import json
+from pathlib import Path
+import random
+import select
+import socket
+import subprocess
+import tempfile
+import time
+from unittest.mock import patch
+
+from bench.library import memory, process_clock
+from bench.scale.run import BLOOD_MOST, NGINX, command, store
+from comparison.boundary.run import PORTS, programs
+from tests.interop import server
+
+CONTROL = "nginx x4 repeat"
+ENGINES = (*NGINX, CONTROL, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle")
+SIZES = (100, 1000)
+WAVES = 20
+SAMPLE_SECONDS = .025
+
+
+def plan(rounds, engines=ENGINES, sizes=SIZES):
+    for trial in range(1, rounds + 1):
+        for size in sizes:
+            names = list(engines)
+            random.Random(f"active {trial} {size}").shuffle(names)
+            for name in names:
+                yield trial, size, name
+
+
+def quantiles(values):
+    values = sorted(values)
+    # Nearest rank, in microseconds. Keep the slowest client visible.
+    return [round(values[(p * len(values) - 1) // 100] / 1000, 2) for p in (50, 99, 100)]
+
+
+def summarize(trace, size, waves):
+    wall = trace["wall_ns"]
+    if len(trace["waves"]) != waves or len(trace["released_ns"]) != waves or wall <= 0:
+        raise ValueError("incomplete trial")
+    dispatch, write, exchange, total, peaks, spans = [], [], [], [], [], []
+    previous = 0
+    for release, group in zip(trace["released_ns"], trace["waves"]):
+        if release < previous or len(group) != size:
+            raise ValueError("overlapping or incomplete wave")
+        events = []
+        for start, sent, end in group:
+            if not release <= start <= sent <= end <= wall:
+                raise ValueError("invalid client clocks")
+            dispatch.append(start - release)
+            write.append(sent - start)
+            exchange.append(end - start)
+            total.append(end - release)
+            if end > sent:
+                events.extend(((sent, 1), (end, -1)))
+        # Half-open intervals. A reply at t leaves before a write at t joins.
+        peak = live = 0
+        for _, delta in sorted(events):
+            live += delta
+            peak = max(peak, live)
+        peaks.append(peak)
+        previous = max(end for _, _, end in group)
+        spans.append(previous - release)
+    return dict(wall_ns=wall, checked=len(total), peak_waiters=peaks, wave_ns=spans,
+                dispatch_us=quantiles(dispatch), write_us=quantiles(write),
+                exchange_us=quantiles(exchange), release_us=quantiles(total))
+
+
+def processes(pid):
+    # Some kernels omit /proc/PID/task/PID/children. Read PPid outside
+    # the timed interval and include all four nginx workers in both sums.
+    children = []
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = path.read_text().rsplit(")", 1)[1].split()
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+        if int(fields[1]) == pid:
+            children.append(int(path.parent.name))
+    return [pid, *children]
+
+
+def resident(pids):
+    return sum(memory(pid, "smaps_rollup", "Pss") for pid in pids)
+
+
+def measure(proc, load, port, size, engine):
+    store(port, bytes(range(3)))
+    pids = processes(proc.pid)
+    workers = NGINX.get(engine, 1)
+    if len(pids) != (1 if workers == 1 else workers + 1):
+        raise RuntimeError("unexpected process count")
+    clocks = [process_clock(pid) for pid in pids]
+    idle = resident(pids)
+    # Keep stderr local. Even an interrupted run should identify the failed phase.
+    with subprocess.Popen([load, str(port), str(size), str(WAVES)], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as client:
+        try:
+            if client.stdout.readline() != "ready\n":
+                return dict(status="warmup failed")
+            warm = resident(pids)
+            samples = []
+            start = time.monotonic()
+            before = sum(clock() for clock in clocks)
+            client.stdin.write("go\n")
+            client.stdin.flush()
+            while not select.select([client.stdout], [], [], SAMPLE_SECONDS)[0]:
+                if time.monotonic() - start > 90:
+                    return dict(status="trial timeout")
+                samples.append(resident(pids))
+            if client.stdout.readline() != "done\n":
+                return dict(status="wave failed")
+            spent = sum(clock() for clock in clocks) - before
+            end = resident(pids)
+            trace = json.loads(client.stdout.readline())
+            client.stdin.close()
+            if client.wait(timeout=10) or proc.poll() is not None or sorted(processes(proc.pid)) != sorted(pids):
+                return dict(status="process changed")
+        finally:
+            if client.poll() is None:
+                client.kill()
+                client.wait()
+    return dict(status="ok", cpu_ns=spent, idle_kib=idle, warm_kib=warm,
+                samples_kib=samples, end_kib=end, **summarize(trace, size, WAVES))
+
+
+def trial(name, size, load, go, nginx):
+    if name == "Blood" and size > BLOOD_MOST:
+        return dict(status="worker limit")
+    engine = "nginx x4" if name == CONTROL else name
+    host = "nginx" if engine in NGINX else engine
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder)
+        # Avoid collisions with fixed-port suites in a shared namespace.
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        with patch.dict(PORTS, {host: port}):
+            cmd = command(engine, programs(work, go, nginx)[host], work, size)
+        with server(cmd, port) as proc:
+            return measure(proc, load, port, size, engine)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--go-origin", required=True, type=Path)
+    parser.add_argument("--nginx", required=True, type=Path)
+    parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--server", choices=ENGINES, action="append")
+    parser.add_argument("--size", type=int, choices=SIZES, action="append")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("store checks require assertions")
+    with tempfile.TemporaryDirectory() as folder:
+        load = Path(folder) / "active"
+        subprocess.run(["go", "build", "-o", load, Path(__file__).with_name("main.go")], check=True)
+        for number, size, engine in plan(args.rounds, args.server or ENGINES, args.size or SIZES):
+            row = dict(round=number, clients=size, server=engine)
+            print(json.dumps(dict(**row, **trial(engine, size, load, args.go_origin, args.nginx)),
+                             separators=(",", ":")), flush=True)
+
+
+if __name__ == "__main__":
+    main()
