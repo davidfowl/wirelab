@@ -1,4 +1,4 @@
-"""Check the retained witnesses and summarize both sets of paired launches."""
+"""Check the retained witnesses and summarize all three sets of paired launches."""
 from collections import Counter
 import hashlib
 import json
@@ -116,7 +116,7 @@ def report(rows):
 
 if __name__ == "__main__":
     control.check(json.loads((HERE / "controls.json").read_text()))
-    for label in ("first", "repeat"):
+    for label in ("first", "repeat", "merged"):
         data = json.loads((HERE / f"{label}.json").read_text())
         metadata(data)
         raw = (HERE / f"{label}.jsonl").read_bytes()

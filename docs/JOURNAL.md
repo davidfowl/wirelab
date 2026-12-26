@@ -3191,3 +3191,16 @@ All seven servers used the same validated GET workload. The host was shared
 and the native Rattle build reused dependencies. The [separate PUT check](https://github.com/davidfowl/http11/issues/184)
 stopped at the C# rejection of a request chunk extension. A throughput
 sample can pass while an independent interoperability check fails.
+
+## 306 · Did a send attempt beat idle retirement?
+
+A client can mark an attempt, lose its turn and transmit later. In the
+[paired Linux runs](../tests/server/admission/transmit_time), two clients
+marked a GET before retirement. Linux timestamped each final byte at least
+15.94 and 28.26 ms respectively after the server logged send shutdown.
+We cannot locate the first byte or establish receipt from those stamps.
+
+The merged build lost 17 replies across five launches. One attempt fell
+between the two shutdown markers. Lean checks the interval arithmetic
+under the clock and byte mapping assumptions. The workload still fails
+even when replay and the proof both pass their consistency checks.
