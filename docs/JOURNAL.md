@@ -4797,3 +4797,17 @@ server CPU to −6.3% in reverse order. Changing the wait on one executable
 moved the median less than the variation between identical baselines.
 The traces cannot explain the CPU cost of another process. The longer
 queue wait remains a reason to keep this change experimental.
+
+## 433 · A head start for the worker seldom reached the client
+
+[Deferring the other 127 workers](../tests/server/shutdown/slot_start/front/first_accept/followers/)
+let the first .NET worker resume before the broadcast in 530 of 600
+full-queue launches. Only 165 complete replies arrived by then. Across
+24 comparisons the first reply improved three times, regressed eight
+times and stayed within the control spread thirteen times.
+
+The experimental continuation also escaped the simulator's queue.
+Two runs failed the accept capacity check. Returning to the captured
+context passed all 1,000 schedules. A separate stop control gave every
+follower the wrong decision and still returned the expected public
+result. Checking each decision caught it. Keep the shipping gate.

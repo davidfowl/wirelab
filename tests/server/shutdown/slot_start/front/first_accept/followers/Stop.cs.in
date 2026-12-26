@@ -1,0 +1,57 @@
+using Http11;
+using System.Net;
+using System.Net.Sockets;
+
+// Local launch policy in spec/SHUTDOWN.md. Once the first worker sees
+// success every follower must see success, even if stop prevents all work.
+int count = int.Parse(args[0]);
+bool graceful = args[1] == "graceful";
+StopProbe.Mode = args[2];
+StopProbe.Decisions = new bool?[count];
+using var stop = new CancellationTokenSource();
+using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+socket.Listen(4);
+var options = new ServerOptions { MaxConnections = count };
+RequestHandler handler = (_, _) => throw new InvalidOperationException("unexpected request");
+Task listener = graceful
+    ? HttpServer.ListenGracefullyAsync(socket, options, handler, stop.Token)
+    : HttpServer.ListenAsync(socket, options, handler, stop.Token);
+
+var (slots, gate) = await StopProbe.Gap.Task.WaitAsync(limit.Token);
+await StopProbe.Pending.Task.WaitAsync(limit.Token);
+if (slots.Length != count || slots.Any(t => t.IsCompleted) || gate.Task.IsCompleted ||
+    StopProbe.Decisions[0] != true || StopProbe.Decisions.Skip(1).Any(d => d.HasValue))
+    throw new InvalidDataException("missed the stop window");
+
+stop.Cancel();
+await slots[0].WaitAsync(limit.Token);
+StopProbe.Continue.SetResult();
+await StopProbe.Past.Task.WaitAsync(limit.Token);
+
+// Observe omission after the only publication site. A timeout is a test
+// failure. Never leave followers waiting after detecting the mutation.
+bool omitted = !gate.Task.IsCompleted;
+if (omitted)
+{
+    if (listener.IsCompleted || slots.Skip(1).Any(t => t.IsCompleted) ||
+        StopProbe.Decisions.Skip(1).Any(d => d.HasValue))
+        throw new InvalidDataException("expected stranded followers");
+    gate.SetResult(true);
+}
+
+try { await listener.WaitAsync(limit.Token); }
+catch (OperationCanceledException) when (!graceful && listener.IsCanceled) { }
+if (graceful ? await (Task<ShutdownResult>)listener != ShutdownResult.Drained : !listener.IsCanceled)
+    throw new InvalidDataException("unexpected stop outcome");
+if (StopProbe.Attempts != 1 || slots.Any(t => !t.IsCompletedSuccessfully))
+    throw new InvalidDataException("unexpected accept or incomplete cleanup");
+
+bool decision = await gate.Task;
+if (StopProbe.Decisions.Skip(1).Any(d => d != decision))
+    throw new InvalidDataException("follower missed the decision");
+string observed = omitted ? "omit" : decision ? "normal" : "wrong";
+if (observed != StopProbe.Mode)
+    throw new InvalidDataException($"unexpected publication {observed}");
+Console.WriteLine($"slots={count} {args[1]} observed={observed}");
