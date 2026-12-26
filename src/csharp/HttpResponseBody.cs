@@ -36,10 +36,12 @@ internal readonly struct ResponseDeadline
         Token = token;
     }
 
+    internal bool Expired => clock.GetElapsedTime(start) >= limit;
+
     internal void Check()
     {
         Token.ThrowIfCancellationRequested();
-        if (clock.GetElapsedTime(start) >= limit)
+        if (Expired)
             throw new OperationCanceledException("Response write deadline elapsed", Token);
     }
 
@@ -173,6 +175,7 @@ public sealed class HttpResponseBody
         CancellationTokenSource lifetime, HttpRequestBody? input = null)
     {
         bool producerCancelled = false;
+        bool expired = false;
         try
         {
             deadline.Check();
@@ -193,10 +196,12 @@ public sealed class HttpResponseBody
             deadline.Check();
         }
         catch (OperationCanceledException error) when (input == null &&
-            error.CancellationToken != deadline.Token && !deadline.Token.IsCancellationRequested)
+            !deadline.Token.IsCancellationRequested)
         {
-            // Preserve producer cancellation across cleanup without replacing
-            // the exception observed by the owner of a borrowed stream.
+            // The producer can throw with the live response token. Check()
+            // uses that same token when the clock beats the timer callback.
+            // Sample before joining a pending write, then rethrow unchanged.
+            expired = error.CancellationToken == deadline.Token && deadline.Expired;
             producerCancelled = true;
             throw;
         }
@@ -235,7 +240,8 @@ public sealed class HttpResponseBody
             {
                 if (drain != null) await drain;
                 buffer.Dispose();
-                if (producerCancelled) wire.Settle(ExchangeOutcome.ApplicationFailed);
+                if (producerCancelled)
+                    wire.Settle(expired ? ExchangeOutcome.ResponseTimeout : ExchangeOutcome.ApplicationFailed);
             }
         }
         // A normal producer return with a write still in flight broke the

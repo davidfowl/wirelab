@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+
+// Diagnostic build only. Preserve a single consumption of each ValueTask.
+// Inspect the private .NET 11 backing field before GetResult can recycle it.
+public static class ReaderProbe
+{
+    // Read a boxed copy only in the diagnostic build. Fail on runtime layout
+    // changes rather than classifying an unknown representation as inline.
+    static class Backing<T> where T : struct
+    {
+        static readonly FieldInfo field = typeof(T).GetField("_obj", BindingFlags.NonPublic | BindingFlags.Instance)
+            is { FieldType: var type } info && type == typeof(object)
+            ? info : throw new MissingFieldException(typeof(T).FullName, "_obj");
+
+        public static object? Read(T task) => field.GetValue(task);
+    }
+
+    internal readonly record struct Ticket(int Caller, int Index);
+
+    internal sealed class Counts(string name)
+    {
+        readonly Dictionary<object, (int Id, int Caller)> previous = new(ReferenceEqualityComparer.Instance);
+        // Retain the order in which this observer saw the boxes. There
+        // is one consumer per ValueTask. Inline calls need no trace row.
+        readonly List<int[]> samples = [];
+        int calls, same, other, registrations, migrated, completed;
+        string? backingType;
+
+        public Ticket Begin(object? box)
+        {
+            int thread = Environment.CurrentManagedThreadId;
+            lock (previous)
+            {
+                calls++;
+                if (box == null) return new(thread, -1);
+                string kind = box.GetType().FullName!;
+                backingType ??= kind;
+                if (kind != backingType) throw new InvalidOperationException("Mixed backing types");
+                int id = previous.Count;
+                if (previous.TryGetValue(box, out var last))
+                {
+                    id = last.Id;
+                    if (thread == last.Caller) same++;
+                    else other++;
+                }
+                previous[box] = (id, thread);
+                samples.Add([id, thread, 0, 0]);
+                return new(thread, samples.Count - 1);
+            }
+        }
+
+        public void Register(Ticket ticket)
+        {
+            lock (previous)
+            {
+                registrations++;
+                samples[ticket.Index][3]++;
+            }
+        }
+
+        public void End(Ticket ticket)
+        {
+            lock (previous)
+            {
+                completed++;
+                int thread = Environment.CurrentManagedThreadId;
+                if (ticket.Index >= 0) samples[ticket.Index][2] = thread;
+                if (ticket.Caller != thread) migrated++;
+            }
+        }
+
+        public object Snapshot()
+        {
+            lock (previous)
+                return new { name, calls, completed, registrations, migrated,
+                    distinct = previous.Count, same, other, backingType, samples };
+        }
+    }
+
+    static readonly Counts fills = new("Fill");
+    static readonly Counts lines = new("ReadLineBytes");
+    static readonly Counts heads = new("RequestLine");
+
+    internal static Pending Fill(ValueTask operation) =>
+        new(operation.GetAwaiter(), fills.Begin(Backing<ValueTask>.Read(operation)));
+    internal static Read Line(ValueTask<ReadOnlyMemory<byte>> operation) =>
+        new(operation.GetAwaiter(), lines, lines.Begin(Backing<ValueTask<ReadOnlyMemory<byte>>>.Read(operation)));
+    internal static Read Head(ValueTask<ReadOnlyMemory<byte>> operation) =>
+        new(operation.GetAwaiter(), heads, heads.Begin(Backing<ValueTask<ReadOnlyMemory<byte>>>.Read(operation)));
+
+    // Count actual registrations. An operation may acquire a box and then
+    // finish before this caller tests IsCompleted.
+    internal readonly struct Pending(ValueTaskAwaiter awaiter, Ticket ticket) : ICriticalNotifyCompletion
+    {
+        public Pending GetAwaiter() => this;
+        public bool IsCompleted => awaiter.IsCompleted;
+        public void GetResult() { fills.End(ticket); awaiter.GetResult(); }
+        public void OnCompleted(Action continuation) { fills.Register(ticket); awaiter.OnCompleted(continuation); }
+        public void UnsafeOnCompleted(Action continuation) { fills.Register(ticket); awaiter.UnsafeOnCompleted(continuation); }
+    }
+
+    internal readonly struct Read(ValueTaskAwaiter<ReadOnlyMemory<byte>> awaiter,
+        Counts counts, Ticket ticket) : ICriticalNotifyCompletion
+    {
+        public Read GetAwaiter() => this;
+        public bool IsCompleted => awaiter.IsCompleted;
+        public ReadOnlyMemory<byte> GetResult() { counts.End(ticket); return awaiter.GetResult(); }
+        public void OnCompleted(Action continuation) { counts.Register(ticket); awaiter.OnCompleted(continuation); }
+        public void UnsafeOnCompleted(Action continuation) { counts.Register(ticket); awaiter.UnsafeOnCompleted(continuation); }
+    }
+
+    public static object Report() => new[] { fills.Snapshot(), lines.Snapshot(), heads.Snapshot() };
+}

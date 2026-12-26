@@ -24,17 +24,21 @@ var options = new ServerOptions"""),
     ])
     # Wait below exposes the same sample used to compute the stamp.
     # Fail on drift in the time source, rounding or policy used by Lean.
-    clock = "static long Now(TimeProvider clock) => clock.GetTimestamp() / (clock.TimestampFrequency / 1000);"
+    clock = "internal long Now() => Milliseconds(provider.GetTimestamp());"
     interval = "const int IntervalMs = 100;"
     instrument(lib / "IdleSlots.cs", [
-        (clock, clock),
+        (clock, clock + """
+        internal long Sample(out long ns)
+        {
+            if (provider != TimeProvider.System) throw new InvalidOperationException("Unexpected clock");
+            ns = provider.GetTimestamp();
+            return Milliseconds(ns);
+        }"""),
         # #120. Only the negative control changes the interval. The
         # observer and its 100-tick rule are identical for both builds.
         (interval, "const int IntervalMs = 10;" if short_timer else interval),
         ("internal Socket? Peer;", "internal Socket? Peer;\n        internal BusyTrace Trace = null!;"),
-        ("Volatile.Write(ref since, Now(clock));", """if (clock != TimeProvider.System) throw new InvalidOperationException("Unexpected clock");
-            long ns = clock.GetTimestamp();
-            long stamp = ns / (clock.TimestampFrequency / 1000);
+        ("Volatile.Write(ref since, stamps.Now());", """long stamp = stamps.Sample(out long ns);
             Volatile.Write(ref since, stamp);
             Trace.Mark(ns, stamp);"""),
         ("internal bool Close(long seen)", "internal bool Close(long seen, long scan)"),
