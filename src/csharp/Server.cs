@@ -839,6 +839,9 @@ sealed partial class Wire
                 // An unmatched endpoint never needs an upload. End HTTP before
                 // Continue, leaving no unread content on a reusable connection.
                 if (app.Endpoints != null && (mode == Mode.Chunks || length > 0)) throw new Rejection(404);
+                // Count selected initial field lines only, after the protocol
+                // checks but before reserving capacity or sending Continue.
+                if (app.Field != null && !app.Field.Accepts(headers!.Length)) throw new Rejection(400);
                 var handling = app.Prepare(head);
                 if (handling == BodyHandling.Handoff)
                 {

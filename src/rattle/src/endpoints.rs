@@ -1,6 +1,6 @@
 //! Immutable endpoint declarations. The parser chooses the policy and the
 //! handler together. No application code runs while headers are being read.
-use super::{message::{self, HeaderNames}, request_body::Upload, HeaderSelection,
+use super::{message::{self, HeaderNames, Slot}, request_body::Upload, HeaderSelection,
             Request, Reservation, Response, SelectedRequest};
 use std::io::{self, Read};
 use std::sync::atomic::AtomicUsize;
@@ -20,7 +20,43 @@ impl Read for EndpointBody<'_> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.0.pull(dst) }
 }
 
+/// A view valid only for the synchronous callback. The selected field is
+/// supplied separately with its declared multiplicity. Trailer names are
+/// lowercase. No request storage aliases a later exchange.
+pub struct BorrowedRequest<'a> {
+    pub method: &'a str,
+    pub target: &'a str,
+    pub authority: &'a str,
+    pub upgrade_protocol: Option<&'a str>,
+    pub trailers: &'a [(String, Vec<u8>)],
+    body: &'a mut Vec<u8>,
+}
+
+impl<'a> BorrowedRequest<'a> {
+    fn new(request: &'a mut Request) -> Self {
+        Self {
+            method: &request.method, target: &request.target, authority: &request.authority,
+            upgrade_protocol: request.upgrade_protocol.as_deref(),
+            trailers: &request.trailers, body: &mut request.body,
+        }
+    }
+
+    pub fn path(&self) -> &str { message::request_path(self.target) }
+
+    /// Text after the first '?', without percent decoding or '+' conversion.
+    pub fn raw_query(&self) -> Option<&str> { self.target.split_once('?').map(|(_, query)| query) }
+
+    pub fn body(&self) -> &[u8] { self.body }
+
+    /// Transfer the original decoded buffer, for example to Response::new.
+    pub fn into_body(self) -> Vec<u8> { std::mem::take(self.body) }
+}
+
 enum Action {
+    Fixed(&'static str),
+    Required(Box<dyn Fn(BorrowedRequest<'_>, &[u8]) -> Response + Send + Sync>),
+    Optional(Box<dyn Fn(BorrowedRequest<'_>, Option<&[u8]>) -> Response + Send + Sync>),
+    Repeated(Box<dyn Fn(BorrowedRequest<'_>, &[Vec<u8>]) -> Response + Send + Sync>),
     Buffered(Box<dyn Fn(SelectedRequest<'_>) -> Response + Send + Sync>),
     Streaming(Box<dyn Fn(SelectedRequest<'_>, &mut EndpointBody<'_>) -> Response + Send + Sync>),
     NotFound,
@@ -67,13 +103,45 @@ impl Endpoints {
         Ok(self)
     }
 
+    /// Prepare an immutable 200 text reply. The normal writer still owns Date,
+    /// framing, HEAD suppression and connection lifetime on every exchange.
+    pub fn fixed_text(self, method: &str, path: &str, text: &'static str,
+                      max_body_bytes: usize, concurrent: Option<usize>) -> io::Result<Self> {
+        self.register(method, path, HeaderNames::empty(), max_body_bytes, concurrent, Action::Fixed(text))
+    }
+
+    /// Require exactly one initial field line. Reject missing or duplicate
+    /// lines before Continue. The trimmed value may be empty or contain commas.
+    pub fn required(self, method: &str, path: &str, name: &str, max_body_bytes: usize, concurrent: Option<usize>,
+                    handler: impl Fn(BorrowedRequest<'_>, &[u8]) -> Response + Send + Sync + 'static)
+        -> io::Result<Self> {
+        self.register(method, path, HeaderNames::slot(name, false)?, max_body_bytes, concurrent,
+                      Action::Required(Box::new(handler)))
+    }
+
+    /// Like required, but None means that no such line was sent.
+    pub fn optional(self, method: &str, path: &str, name: &str, max_body_bytes: usize, concurrent: Option<usize>,
+                    handler: impl Fn(BorrowedRequest<'_>, Option<&[u8]>) -> Response + Send + Sync + 'static)
+        -> io::Result<Self> {
+        self.register(method, path, HeaderNames::slot(name, false)?, max_body_bytes, concurrent,
+                      Action::Optional(Box::new(handler)))
+    }
+
+    /// Deliver zero or more initial field lines in wire order. No comma splitting.
+    pub fn repeated(self, method: &str, path: &str, name: &str, max_body_bytes: usize, concurrent: Option<usize>,
+                    handler: impl Fn(BorrowedRequest<'_>, &[Vec<u8>]) -> Response + Send + Sync + 'static)
+        -> io::Result<Self> {
+        self.register(method, path, HeaderNames::slot(name, true)?, max_body_bytes, concurrent,
+                      Action::Repeated(Box::new(handler)))
+    }
+
     /// Limit decoded bytes and optionally active exchanges on this endpoint.
     /// The listener's body limit always applies. All buffered handlers draw
     /// from its shared body budget, including while writing responses.
     pub fn buffered(self, method: &str, path: &str, names: &[&str], max_body_bytes: usize,
                     concurrent: Option<usize>, handler: impl Fn(SelectedRequest<'_>) -> Response + Send + Sync + 'static)
         -> io::Result<Self> {
-        self.register(method, path, names, max_body_bytes, concurrent, Action::Buffered(Box::new(handler)))
+        self.register(method, path, HeaderNames::new(names)?, max_body_bytes, concurrent, Action::Buffered(Box::new(handler)))
     }
 
     /// As buffered, but read through the supplied cursor without reserving
@@ -82,10 +150,10 @@ impl Endpoints {
                      concurrent: Option<usize>,
                      handler: impl Fn(SelectedRequest<'_>, &mut EndpointBody<'_>) -> Response + Send + Sync + 'static)
         -> io::Result<Self> {
-        self.register(method, path, names, max_body_bytes, concurrent, Action::Streaming(Box::new(handler)))
+        self.register(method, path, HeaderNames::new(names)?, max_body_bytes, concurrent, Action::Streaming(Box::new(handler)))
     }
 
-    fn register(mut self, method: &str, path: &str, names: &[&str], limit: usize,
+    fn register(mut self, method: &str, path: &str, names: HeaderNames, limit: usize,
                 concurrent: Option<usize>, action: Action) -> io::Result<Self> {
         if method.is_empty() || method == "CONNECT" || !method.bytes().all(message::token)
             || path.contains('?') || !crate::target::origin(path)
@@ -93,7 +161,7 @@ impl Endpoints {
             || limit > message::MAX_BODY || concurrent == Some(0) { return Err(invalid()); }
         let index = self.lookup(method, path).err().ok_or_else(invalid)?;
         self.entries.insert(index, Endpoint {
-            method: method.to_owned(), path: path.to_owned(), names: HeaderNames::new(names)?,
+            method: method.to_owned(), path: path.to_owned(), names,
             limit, slots: concurrent.map(|count| AtomicUsize::new(count)), action,
         });
         Ok(self)
@@ -165,12 +233,38 @@ impl<'a> Matched<'a> {
         }
     }
 
-    pub(super) fn dispatch(self, request: Request, input: &mut dyn Upload) -> Option<Response> {
+    pub(super) fn accepts(self, slot: &Slot) -> bool {
+        !matches!(slot, Slot::Excess) && !matches!(self, Self::Route(_, endpoint)
+            if matches!(endpoint.action, Action::Required(_)) && matches!(slot, Slot::Empty))
+    }
+
+    pub(super) fn dispatch(self, mut request: Request, input: &mut dyn Upload, slot: &Slot) -> Option<Response> {
         let Self::Route(_, endpoint) = self else { return None; };
-        let request = SelectedRequest::new(&endpoint.names, request);
         Some(match &endpoint.action {
-            Action::Buffered(handler) => handler(request),
-            Action::Streaming(handler) => handler(request, &mut EndpointBody(input)),
+            Action::Fixed(text) => Response::static_text(200, text),
+            Action::Required(handler) => {
+                let Slot::One(value) = slot else { return None; };
+                handler(BorrowedRequest::new(&mut request), value)
+            }
+            Action::Optional(handler) => {
+                let value = match slot {
+                    Slot::Empty => None,
+                    Slot::One(value) => Some(value.as_slice()),
+                    _ => return None,
+                };
+                handler(BorrowedRequest::new(&mut request), value)
+            }
+            Action::Repeated(handler) => {
+                let values = match slot {
+                    Slot::Empty => &[][..],
+                    Slot::Many(values) => values.as_slice(),
+                    _ => return None,
+                };
+                handler(BorrowedRequest::new(&mut request), values)
+            }
+            Action::Buffered(handler) => handler(SelectedRequest::new(&endpoint.names, request)),
+            Action::Streaming(handler) =>
+                handler(SelectedRequest::new(&endpoint.names, request), &mut EndpointBody(input)),
             Action::NotFound => Response::static_text(404, "Not found"),
         })
     }

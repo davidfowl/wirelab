@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,11 +19,14 @@ public sealed class Endpoint
     readonly HeaderProjection headers;
     readonly RequestHandler? buffered;
     readonly StreamingRequestHandler? streaming;
+    readonly EndpointField? field;
+    readonly BorrowedRequestHandler? borrowed;
     readonly int? bodyLimit;
     readonly int? concurrency;
 
     Endpoint(string method, string path, HeaderProjection headers, int? maxBodyBytes,
-        int? maxConcurrentRequests, RequestHandler? buffered, StreamingRequestHandler? streaming)
+        int? maxConcurrentRequests, RequestHandler? buffered, StreamingRequestHandler? streaming,
+        EndpointField? field = null, BorrowedRequestHandler? borrowed = null)
     {
         if (!Wire.ValidHeaderName(method) || method == "CONNECT")
             throw new ArgumentException("Expected a method token for a path endpoint.", nameof(method));
@@ -37,6 +41,8 @@ public sealed class Endpoint
         this.headers = headers;
         this.buffered = buffered;
         this.streaming = streaming;
+        this.field = field;
+        this.borrowed = borrowed;
         bodyLimit = maxBodyBytes;
         concurrency = maxConcurrentRequests;
     }
@@ -49,6 +55,28 @@ public sealed class Endpoint
         ArgumentNullException.ThrowIfNull(handler);
         return new(method, path, headers, maxBodyBytes, maxConcurrentRequests,
             (request, token) => handler(new ProjectedRequest(request, headers), token), null);
+    }
+
+    /// <summary>Validate field multiplicity before admission and Continue.
+    /// Invoke the synchronous handler with borrowed buffered content.</summary>
+    public static Endpoint Borrowed(string method, string path, EndpointField field, BorrowedRequestHandler handler,
+        int? maxBodyBytes = null, int? maxConcurrentRequests = null)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(handler);
+        return new(method, path, field.Projection, maxBodyBytes, maxConcurrentRequests, null, null, field, handler);
+    }
+
+    /// <summary>Prepare one private UTF-8 representation at registration. The ordinary
+    /// writer still owns Date, Connection, length and HEAD suppression.</summary>
+    public static Endpoint FixedText(string method, string path, string text,
+        int? maxBodyBytes = null, int? maxConcurrentRequests = null)
+    {
+        var response = new HttpResponse(200, Encoding.UTF8.GetBytes(text))
+        {
+            Headers = { new("Content-Type", "text/plain; charset=utf-8") }
+        };
+        return Borrowed(method, path, EndpointField.None, _ => response, maxBodyBytes, maxConcurrentRequests);
     }
 
     /// <summary>Dispatch after head validation and admission. Read or drain to the
@@ -65,9 +93,10 @@ public sealed class Endpoint
     {
         int limit = Math.Min(options.MaxBodyBytes, bodyLimit ?? options.MaxBodyBytes);
         var slots = concurrency is int count ? new EndpointSlots(count, shared) : shared;
-        return buffered != null
-            ? new BufferedApplication(buffered, options) { Projection = headers, BodyLimit = limit, Slots = slots }
-            : new StreamingApplication(streaming!, options) { Projection = headers, BodyLimit = limit, Slots = slots };
+        return streaming == null
+            ? new BufferedApplication(buffered, options, borrowed)
+                { Projection = headers, Field = field, BodyLimit = limit, Slots = slots }
+            : new StreamingApplication(streaming, options) { Projection = headers, BodyLimit = limit, Slots = slots };
     }
 }
 

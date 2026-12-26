@@ -16,6 +16,7 @@ internal abstract class ServerApplication
 {
     public virtual string? TunnelAuthority => null;
     public virtual string? UpgradeProtocol => null;
+    public EndpointField? Field { get; init; }
     public HeaderProjection? Projection { get; init; }
     public IReadOnlyDictionary<string, BufferedApplication>? Paths { get; init; }
     public Dictionary<(string Method, string Path), ServerApplication>? Endpoints { get; init; }
@@ -69,7 +70,8 @@ internal abstract class ServerApplication
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime);
 }
 
-internal sealed class BufferedApplication(RequestHandler handler, ServerOptions options) : ServerApplication
+internal sealed class BufferedApplication(RequestHandler? handler, ServerOptions options,
+    BorrowedRequestHandler? borrowed = null) : ServerApplication
 {
     public override string? TunnelAuthority => options.TunnelAuthority;
     public override string? UpgradeProtocol => options.UpgradeProtocol;
@@ -81,13 +83,7 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
     {
         Wire.OneAuthority(headers!, head);
-        var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,
-            body?.Retain() ?? ReadOnlyMemory<byte>.Empty,
-            trailers)
-        {
-            UpgradeProtocol = head.UpgradeProtocol
-        };
-        return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, head.Continue, lifetime);
+        return wire.DispatchAsync(handler, head, headers!, body, trailers, lifetime, borrowed: borrowed);
     }
 }
 
@@ -102,11 +98,7 @@ internal sealed class StreamingApplication(StreamingRequestHandler handler, Serv
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
     {
         Wire.OneAuthority(headers!, head);
-        var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!, default, [])
-        {
-            UpgradeProtocol = head.UpgradeProtocol
-        };
-        return wire.DispatchAsync(null, request, head.Close, head.Te, head.Willing, head.Continue, lifetime, handler);
+        return wire.DispatchAsync(null, head, headers!, null, [], lifetime, reader: handler);
     }
 }
 
