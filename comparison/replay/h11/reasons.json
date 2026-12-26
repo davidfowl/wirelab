@@ -1,0 +1,52 @@
+[
+ {
+  "sort": "rule",
+  "what": "A chunk extension in a request gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). Kestrel's default is the same. Its tests turn on `EnableChunkedExtensions`.",
+  "cases": [
+   "test_io.py::test_ChunkedReader line 447 (\"5; hello=there\\r\\nxxxxx\\r...\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "White space after a chunk size gets 400",
+  "why": "[Refused](../../spec/FRAMING.md#what-about-values-that-almost-parse).",
+  "cases": [
+   "test_io.py::test_ChunkedReader line 456 (\"5   \\t \\r\\n01234\\r\\n0\\r\\n...\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A transfer coding that does not end in `chunked` gets 400, not 501",
+  "why": "[RFC 9112 \u00a76.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) says the server MUST answer 400. [Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "test_headers.py::test_normalize_and_validate (Transfer-Encoding: gzip)",
+   "test_headers.py::test_normalize_and_validate (Transfer-Encoding: chunked, Transfer-Encoding: gzip)"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "The same `Content-Length` twice, or as a list, gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "test_headers.py::test_normalize_and_validate (Content-Length: 0, Content-Length: 0)",
+   "test_headers.py::test_normalize_and_validate (Content-Length: 0 , 0)"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A control character in a field value gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "test_io.py::test_allow_some_garbage_in_cookies"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A folded field line gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "test_io.py::test_readers_unusual (\"HEAD /foo HTTP/1.1\\r\\nHost: example...\")"
+  ]
+ }
+]

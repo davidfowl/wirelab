@@ -3773,3 +3773,9 @@ Our replay initially stopped on three successful GETs. Each client paused for le
 The simpler two-slot case surprised us. If the first retirement clears in time for the 110 ms poll, the second client gets in 90 ms sooner. Miss that poll by one tick and the watcher waits another 100 ms, admitting at 210 instead of 200. Lean proves this reversal repeats for any number of pending polls under exact timers. The scripted listeners matched all 18 measured boundary cases.
 
 We kept the shipping listener unchanged. A busy client on the experimental build attempted its next GET 0.410 ms after receive shutdown. The shorter timer had yet to run. Changing the next poll cannot rescue a connection lost on the first claim.
+
+## 354 · What did three more test suites ask us?
+
+We took [1,054 requests](../comparison/replay/RESULTS.md#kestrel-llhttp-and-h11) from the public tests of Kestrel, llhttp and h11 and sent them to our three servers. We did not run those projects. Their expected answers were read from their tests. Every difference now has one written reason, and a script fails when a case has none. Most are things we [refuse on purpose](../spec/NOT-SUPPORTED.md). C# and Blood were ordinary builds. Rattle was a rustc build, so the native program still has to give the same answers.
+
+Two questions came out of it. All three servers accept `%00` in a path, which RFC 3986 suggests refusing ([#229](https://github.com/davidfowl/wirelab/issues/229)). And when a client sends a bad request line and then stops, C# and Blood answer at once while Rattle waits for the rest of the head ([#230](https://github.com/davidfowl/wirelab/issues/230)). The first draft of the case list also described some skipped tests wrongly. The scripts for Kestrel and h11 now stop if an upstream test is neither used nor explained.
