@@ -20,11 +20,18 @@ def clients(trace):
     summary, failures = busy_progress.summarize(trace, slots=SLOTS)
     start, end = trace["start_ns"], trace["end_ns"]
     waiter = trace["waiter"]
-    ordered(start, waiter["start"], waiter.get("received", waiter.get("failed")), end)
+    require(("received" in waiter) != ("error" in waiter) and
+            ("failed" in waiter) == ("error" in waiter), "contradictory waiter result")
+    # busy() starts the waiter after all initial replies, submitting the
+    # eight worker jobs and requesting another 200 ms of sleep.
+    ready = max(row["replies"][0] for row in trace["clients"])
+    ordered(start, ready + 200 * MS, waiter["start"], waiter.get("received", waiter.get("failed")), end)
     require(bool(failures or "error" in waiter) == ("exception" in trace), "wrong failure status")
     for row in trace["clients"]:
         last = row["failure"]["failed"] if "failure" in row else row["sleep"][-1][1]
         ordered(start, row["sends"][0], last, end)
+        if row.get("failure", {}).get("error") == "AssertionError(b'')":
+            require(len(row["sent"]) == len(row["sends"]) - 1, "EOF without send completion")
         if trace["hold_ms"]:
             pauses = row["peeks"]
             require(len(pauses) == len(row["sends"]) - 1 and all(t is None for t in pauses[1:]),
@@ -47,13 +54,16 @@ def worker_counts(trace):
     require(len(group | {ready, waiter["port"]}) == SLOTS + 2 and
             set(peers) == group | {ready, waiter["port"]}, "worker and client identities differ")
     for own in peers.values():
-        for e in own:
+        for prev, e in zip(own, own[1:]):
+            if e.name == "buffered":
+                require(prev.name in INPUT, "buffered without prior input")
             if e.name in {"selected", "retire"}:
                 require(e.ns - e.value >= idle_slots.IDLE_MS * MS, "early idle decision")
     counts = dict(starts=0, before_suffix=0, retired=0, retired_before_attempt=0)
     for row in trace["clients"]:
         port = row["port"]
         own = peers[port]
+        ordered(trace["start_ns"], stamp(own, "accept"), stamp(own, "enter"))
         starts = [e.ns for e in own if e.name in INPUT]
         done = row["replies"]
         attempts = row["sends"]
