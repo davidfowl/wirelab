@@ -43,7 +43,7 @@ CHECKS = ["simulation 500", "chunk-line", "request-line", "span-checks", "server
           "client", "metrics", "body-budget", "response-deadline"]
 # Stage 2. The fast public tests, cheapest first, then the fuzzer. (module arguments, seconds allowed)
 PUBLIC = ["framing_edges", "consumers", "teardown", "legacy", "response_injection", "address_limit", "response_fields",
-          "separation", "boundaries", "handlers", "early_hints", "response_limits", "chunk_metadata", "startup",
+          "targets", "upgrade_required", "boundaries", "handlers", "early_hints", "response_limits", "chunk_metadata", "startup",
           "response_trailers", "rfc9112", "cve_public", "body_budget", "duplex"]
 SOCKET_CHECKS = [(["python3", "-m", f"tests.library.{name}", ".NET 11" if name == "body_budget" else "csharp"], 60) for name in PUBLIC]
 # The fuzzer compares the three servers once, on the unchanged sources. Each fault is then held
@@ -56,7 +56,7 @@ SOCKET_CHECKS.append(([*FUZZ, "csharp", "--against", "../replies.json"], 120))
 SLOW_CHECKS = [(["python3", "conformance/suite.py", "conformance/project.json", "--servers-only", ".NET 11"], 600),
                (["python3", "-m", "tests.library.deadlines", "csharp"], 240),
                (["python3", "-m", "tests.library.idle_slots", "csharp"], 120)]
-PARTS = ["src/csharp", "tests", "conformance", "examples/csharp", "examples/client/csharp", "comparison/boundary/csharp"]
+PARTS = ["src/csharp", "tests", "conformance", "examples/csharp", "examples/client/csharp", "comparison/boundary"]
 LIBRARY = "src/csharp/Http11"
 # Programs that load the library. The first two serve stages 1 and 2. The third stage needs all four.
 CONSUMERS = ["tests/library/csharp", "examples/csharp", "examples/client/csharp", "comparison/boundary/csharp"]
@@ -209,6 +209,7 @@ class Worker:
                     return name + (" (hung)" if again is None else "")
                 time.sleep(60)
             else:
+                print(f"{name} fails on the unchanged sources too", flush=True)
                 return UNMEASURED
         return None
 

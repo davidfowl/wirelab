@@ -62,7 +62,8 @@ sealed class RequestLineChecks(byte[] input, int width) : TestConnection(input, 
             // The local 8192-byte line limit excludes CRLF.
             var limit = await Exchange(width, "GET " + longest + version + Fields + Next, 204, 204);
             if (limit[0].Target != longest) throw new InvalidDataException("Truncated request target");
-            await Exchange(width, "GET " + longest + "a" + version + Fields + Next, 400);
+            // RFC 9112 §3 asks for 414 when the target is too long (#133).
+            await Exchange(width, "GET " + longest + "a" + version + Fields + Next, 414);
 
             await Exchange(width, "");
             await Exchange(width, "G", 400);
