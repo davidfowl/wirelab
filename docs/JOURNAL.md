@@ -3709,3 +3709,41 @@ Our first version was wrong at exactly one byte over the limit. There the cut fa
 Servers usually keep accepting odd input so that old clients go on working. We have no old clients, so where the RFC allows a lenient and a strict reading we take the strict one. Until now that choice was spread over many rows and issues. [One page](../spec/NOT-SUPPORTED.md) now lists what we do not support, the published CVEs that show why the feature is risky, and the test that holds each refusal. It also says what the list does not claim: refusing a feature removes code, and that is not a proof about the code that is left.
 
 The [differential fuzzer](../tests/fuzz/README.md) now compares our three servers only with each other. A mistake that all three share is left to the RFC and CVE tests, which hold them to an outside standard.
+
+## 345 · How much of the client's wait came before retirement?
+
+Linux charged a busy client 22.244 ms of runnable wait while it returned to Python. The server was already choosing a connection to retire. If all the recorded wait fell inside our clock readings, at most 0.516 ms of it came before selection. In an earlier run another client had at least 22.392 ms before selection. The same counter can tell two very different stories.
+
+[The experiment](../tests/server/admission/client_runqueue/) keeps both outcomes and a third case where two candidate events made the order ambiguous. Lean checks every possible selection time between the worker's readings. Moving the calculated lower bound by one nanosecond failed even with both endpoint checks unchanged. A reviewer also moved a recorded attempt so late that the remaining sleeps could never fit. Replay now rejects that change.
+
+All 16 waiters in the new run received replies. Three whole GETs failed and another 38 went unattempted. Every split GET completed. Sending the first byte before sleeping changes the workload. [Busy progress](https://github.com/davidfowl/wirelab/issues/4) remains open.
+
+## 346 · How many idle peers can we spare?
+
+An isolated arrival at a full 128-slot listener can displace 16 idle connections. [Limiting the first successful scan to one](../tests/server/admission/first_claim/) spared the other 15. Then we tried two arrivals. At the second poll the server knows someone is waiting. It cannot tell whether one client remains or fifteen. The experimental build displaced 16 for two.
+
+Lean puts a number on the tradeoff. For a fixed queue of arrivals, with successful claims, settled batches and no returning peers, the worst excess falls from 15 to 14 across any number of scans and watcher restarts. The scripted .NET listener reached both bounds. Changing the model's first budget to two broke the isolated and burst examples.
+
+The new busy run verified all 167,936 scheduled replies but saw just one retirement selection. The first run lost three replies. We kept both results and left the shipping policy unchanged. One isolated launch also illustrates why we check the experiment separately from the service target. Its reply took 48 ms, yet its send marker missed the first poll by 21 microseconds. The repeat met both conditions.
+
+## 347 · How much time can a deadline reset give back?
+
+Imagine a three-tick budget. Writing a 103 costs one tick and flushing costs another. Generating the final body takes two. At tick four, renewing the deadline after the write would still time out. Renewing it after the flush lets both the late final response and the queued request through.
+
+[The deadline replay](../tests/server/hints/deadline/) began with one delay per run. Pairing delays exposed four ways to write a whole tick past expiry that the single-delay cases could never reach. TLC stops at its first violation, so the runner checks each late cost separately. The .NET server matched all 84 observations across four builds. The shared deadline admitted no late write. The three temporary clock resets admitted 3, 6 and 9.
+
+The budget is local policy. RFC 9112 §9.2 keeps the 103 associated with the current request. TLC modeled an ordered proxy, while the .NET replay used a manual clock and an in-memory transport. We checked Rattle's handoff in source. Its streaming producer can run after the final head, so we cannot infer identical bytes from the common budget rule.
+
+## 348 · Expiring the grace period does not guarantee a slot
+
+We tried giving recently active peers on a full listener an extra 200 ms for the first 500 ms of observed pressure. With a reply every 150 ms, that [experimental policy](../tests/server/admission/pressure_window/) admitted a waiter at 600 ms. With a reply every 75 ms through tick 600, the grace period expired at the same instant but the last idle mark was only 75 ms old. The ordinary 100 ms floor still applied. Lean predicted eligibility at 700 ms. The scripted .NET listener admitted the waiter then.
+
+We also checked the recorded timestamps for eight retirements after the last response. Their ages met the policy. None could tell us whether a later GET would have survived, because there was no later attempt. The next capture verified all 167,936 incumbent replies but left one stock retirement unmatched. We kept the incomplete verdict and left the shipping watcher unchanged.
+
+## 349 · Did the first idle claim end the connection?
+
+A watcher selects an idle connection. The worker reads another GET and answers it. The watcher selects the same connection again, and this time the worker stops reading. Did the first claim succeed?
+
+[We forced both orders](../tests/server/admission/repeat_selection/) on one .NET slot. The first swap either failed against a new idle timestamp or succeeded while the worker already held the GET bytes. Both yielded two verified replies, EOF on a deliberately late third GET and a reply for the queued client. Lean proves the final outcome alone cannot distinguish those first decisions in the model.
+
+The observer used to accept a missing read for the queued client. It now checks which connection owned the slot, starting with the readiness check. The three builds reproduced both histories, but the older #220 loss still lacks the worker log needed to identify its history.
