@@ -101,6 +101,39 @@ Medians of two counts can be fractional. The 4 KiB controls collected
 That does not account for the extra RSS. These observations cannot
 attribute the remaining difference to a particular mapping.
 
+## Which guards run on the direct path?
+
+On the integration branch the [compiled check](dispatch.py) reads the
+release Session method from both assemblies. The direct path starts
+the fixed payload and advances it by the declared length. Both paths
+store trailers and leave through the same block. From each path and
+each method or handler entry, removing either the cancellation or
+body clock call from the graph must make both dispatch calls and
+their shared await unreachable. Two controls add an edge around one
+call at a time in a copy of the graph and require the check to fail.
+
+This is a structural check of normal control flow. It assumes the
+inspector's decoding and runtime await semantics. It complements
+[ReadCompletion](../../../../lean/ReadCompletion.lean), which checks
+the extracted cancellation guard after the pump. It does not prove
+the eligibility test or the lifetime of the input slice. The held-write
+test covers the latter with a split successor. It also requires that
+cancellation propagate after the transport resumes and prevents a
+second read in that case.
+
+Run these commands on the integrated source, separately from the
+historical comparisons below.
+
+```sh
+source env.sh
+for project in verification/inspect src/csharp src/csharp/Http11 tests/library/csharp; do
+    dotnet build "$project" -c Release
+done
+python -B -m bench.representations.ownership.integration.dispatch \
+    src/csharp/bin/Release/net11.0/Direct.dll src/csharp/Http11/bin/Release/net11.0/Http11.dll
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll field-names
+```
+
 ## Does runtime async change the decision?
 
 Yes. [The repeat](runtime/repeat.csv) used c123372, which includes #283,
