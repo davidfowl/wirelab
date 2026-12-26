@@ -1,0 +1,90 @@
+// load PORT OUTPUT. Keep the same FIFO of original peers through all phases.
+const peers, senders, warm, measured = 1000, 4, 12000, 20000
+
+type socket struct {
+	c             *conn
+	port, ordinal int
+}
+
+type sample struct {
+	port, ordinal, phase int
+	setup, exchange      int64
+}
+
+func main() {
+	if len(os.Args) != 3 {
+		panic("usage: load PORT OUTPUT")
+	}
+	port := os.Args[1]
+	request := []byte("GET / HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n")
+	want := []byte{0, 1, 2}
+	idle := make(chan *socket, peers)
+	for range peers {
+		c := dial(port)
+		idle <- &socket{c: c, port: c.peer.LocalAddr().(*net.TCPAddr).Port}
+	}
+
+	rows := make([]sample, warm+measured+peers)
+	var buffers [senders][64 << 10]byte
+	run := func(phase int, out []sample) {
+		var next atomic.Int64
+		var all sync.WaitGroup
+		for i := range senders {
+			all.Go(func() {
+				for {
+					index := int(next.Add(1) - 1)
+					if index >= len(out) {
+						return
+					}
+					// Reservation order can differ from socket order. The
+					// channel grants sole ownership until the checked reply.
+					s := <-idle
+					start := time.Now()
+					keep, sent := exchange(s.c, request, want, buffers[i][:])
+					end := time.Now()
+					if !keep {
+						panic("unexpected connection close")
+					}
+					s.ordinal++
+					out[index] = sample{s.port, s.ordinal, phase,
+						sent.Sub(start).Nanoseconds(), end.Sub(sent).Nanoseconds()}
+					idle <- s
+				}
+			})
+		}
+		all.Wait()
+		if len(idle) != peers || dials.Load() != peers {
+			panic("original peer count changed")
+		}
+	}
+
+	in := bufio.NewReader(os.Stdin)
+	wait := func(command string) {
+		line, err := in.ReadString('\n')
+		must(err)
+		if line != command+"\n" {
+			panic("unexpected control message")
+		}
+	}
+	run(0, rows[:warm])
+	fmt.Println("ready")
+	wait("go")
+	run(1, rows[warm:warm+measured])
+	fmt.Println(measured)
+	wait("done")
+	// With every peer queued, the first 1000 pops visit each exactly once.
+	run(2, rows[warm+measured:])
+	for range peers {
+		must((<-idle).c.peer.Close())
+	}
+
+	file, err := os.OpenFile(os.Args[2], os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	must(err)
+	out := bufio.NewWriter(file)
+	for _, r := range rows {
+		_, err := fmt.Fprintln(out, r.port, r.ordinal, r.phase, r.setup, r.exchange)
+		must(err)
+	}
+	must(out.Flush())
+	must(file.Close())
+}
