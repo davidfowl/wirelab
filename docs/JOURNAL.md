@@ -3725,3 +3725,11 @@ An isolated arrival at a full 128-slot listener can displace 16 idle connections
 Lean puts a number on the tradeoff. For a fixed queue of arrivals, with successful claims, settled batches and no returning peers, the worst excess falls from 15 to 14 across any number of scans and watcher restarts. The scripted .NET listener reached both bounds. Changing the model's first budget to two broke the isolated and burst examples.
 
 The new busy run verified all 167,936 scheduled replies but saw just one retirement selection. The first run lost three replies. We kept both results and left the shipping policy unchanged. One isolated launch also illustrates why we check the experiment separately from the service target. Its reply took 48 ms, yet its send marker missed the first poll by 21 microseconds. The repeat met both conditions.
+
+## 347 · How much time can a deadline reset give back?
+
+Imagine a three-tick budget. Writing a 103 costs one tick and flushing costs another. Generating the final body takes two. At tick four, renewing the deadline after the write would still time out. Renewing it after the flush lets both the late final response and the queued request through.
+
+[The deadline replay](../tests/server/hints/deadline/) began with one delay per run. Pairing delays exposed four ways to write a whole tick past expiry that the single-delay cases could never reach. TLC stops at its first violation, so the runner checks each late cost separately. The .NET server matched all 84 observations across four builds. The shared deadline admitted no late write. The three temporary clock resets admitted 3, 6 and 9.
+
+The budget is local policy. RFC 9112 §9.2 keeps the 103 associated with the current request. TLC modeled an ordered proxy, while the .NET replay used a manual clock and an in-memory transport. We checked Rattle's handoff in source. Its streaming producer can run after the final head, so we cannot infer identical bytes from the common budget rule.
