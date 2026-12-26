@@ -1,4 +1,5 @@
 """Extra route controls and projected atomic updates for the carry diagnostic."""
+import argparse
 from pathlib import Path
 import subprocess
 from unittest.mock import patch
@@ -14,17 +15,17 @@ HERE = Path(__file__).parent
 
 
 async def controls(port):
-    """Hold a tiny chunked grant across two full refunds and check both edges."""
+    """Hold a tiny chunked grant across full and tiny refunds."""
     tiny, other = run.Peer(port), run.Peer(port)
     observations = []
 
-    async def check(full, small, held, calls):
+    async def check(full, small, held, last, calls):
         free = run.BUDGET - held * run.LARGEST
         await other.get(b"/free", str(free).encode())
         totals = await counts.totals(port)
         require(totals["trim"] == 1, "carry controls need trim")
         expected = (full + small, full * run.LARGEST + small, full * run.LARGEST + 8 * small,
-                    full + small, small, calls)
+                    full + small, last, calls)
         actual = tuple(sum(totals[k] - initial[k] for k in totals if k.startswith(field + "_"))
                        for field in counts.FIELDS)
         require(actual == expected, f"carry controls expected {expected}, got {actual}")
@@ -34,20 +35,32 @@ async def controls(port):
         initial = await counts.totals(port)
         require(not any(v for k, v in initial.items() if k.startswith("released_")), "small route cleanup")
         await other.upload(*payloads(1)[0], True)
-        await check(0, 1, 0, 0)
+        await check(0, 1, 0, 1, 0)
 
         driver = Chunks(port, 0)
         await driver.reserve(tiny)
-        await check(0, 1, 1, 0)
+        await check(0, 1, 1, 1, 0)
         for i in range(2):
             await other.upload(*payloads()[i], False)
-            await check(i + 1, 1, 1, 0)
+            await check(i + 1, 1, 1, 1, 0)
         driver.payload, driver.total = payloads(1)[1]
         await driver.finish(tiny)
         await tiny.get(b"/echo?held", b"?held")
-        await check(2, 2, 0, 1)
+        await check(2, 2, 0, 2, 1)
         await other.upload(*payloads(1)[2], True)
-        await check(2, 3, 0, 1)
+        await check(2, 3, 0, 3, 1)
+
+        # A full refund after every intervening grant could hide a take
+        # that clears the bit. Here only tiny refunds follow the last take.
+        await driver.reserve(tiny)
+        await other.upload(*payloads()[2], False)
+        await check(3, 3, 1, 3, 1)
+        await other.upload(*payloads(1)[0], True)
+        await check(3, 4, 1, 3, 1)
+        driver.payload, driver.total = payloads(1)[2]
+        await driver.finish(tiny)
+        await tiny.get(b"/echo?carry", b"?carry")
+        await check(3, 5, 0, 4, 2)
         print("carry controls (free, collected, bytes, slots, refunded, last, released)", observations)
     finally:
         tiny.close()
@@ -97,3 +110,14 @@ def check_lean(events):
     output = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", HERE / "Carry.lean",
                                       *(arg for arg, _ in cases)], text=True)
     require(output.splitlines() == [expected for _, expected in cases], "Lean carry updates")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run the packed trim route controls without timed trials.")
+    parser.add_argument("diagnostic", type=Path)
+    app = parser.parse_args().diagnostic.resolve()
+    with (patch.dict(run.SERVERS, Rattle=[str(app), "trim"]), patch.object(run, "WORKERS", 8)):
+        require(run.require_native() == (HERE / "sha256").read_text().strip(), "unexpected carry binary")
+        payloads()
+        payloads(1)
+        preflight()

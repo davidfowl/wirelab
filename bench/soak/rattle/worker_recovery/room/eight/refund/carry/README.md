@@ -110,3 +110,42 @@ record, preserving failures. The fixed-count comparison changes no
 shipping server or CI job.
 
 ## Results
+
+The [first run](first/) and [independent reverse order](review/) at
+4f462447 used the same pinned executables. Each exited 1 with four
+growth misses. Across 24 starts all 7,776 replies passed. All 216
+waves restored 32 MiB. Both peak checks passed. The longest small GET
+took 43.33 ms. Sampling gaps reached 110.32 and 133.19 ms, so short
+peaks can escape detection.
+
+| Last body | Arm | Calls in 36 waves | Growth misses | Final quiet KiB | First / reverse server µs per reply | Driver ms | Runnable wait ms | Worst GET ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | last | 36 | 0/4 | 1,504–3,492 | 6,641 / 5,413 | 1,422 / 1,236 | 107 / 98 | 15.99 |
+| Full | keep | 0 | 1/4 | 26,112–29,836 | 5,692 / 3,819 | 1,161 / 921 | 114 / 119 | 21.88 |
+| Full | trim | 36 | 0/4 | 1,516–3,500 | 5,595 / 6,961 | 1,327 / 1,513 | 75 / 133 | 23.45 |
+| Tiny | last | 0 | 2/4 | 23,480–27,048 | 4,252 / 4,266 | 1,012 / 1,277 | 89 / 77 | 8.81 |
+| Tiny | keep | 0 | 3/4 | 26,116–28,572 | 6,559 / 4,993 | 1,294 / 1,559 | 130 / 111 | 35.77 |
+| Tiny | trim | 36 | 1/4 | 1,512–3,504 | 7,139 / 6,009 | 1,428 / 1,428 | 114 / 47 | 43.33 |
+
+For each order, divide whole process CPU by 648 counted replies across
+the fixed and chunked pair. Driver execution and runnable wait sum the
+active windows in that order. These clocks do not locate a GET delay.
+With the tiny upload last, trim ended lower in memory and higher in CPU
+than last in all four pairs. Against keep, CPU rose in three of four.
+In reverse start 2 it still grew from 3,168 to 3,504 KiB (10.6%).
+Leave the policy experimental. The ordinary listener and its handlers
+still need independent recovery evidence.
+
+## Could a grant erase the pending bit?
+
+Yes, without the original tests noticing. The next full refund sets
+the bit again. Independent review found that losing it at each grant
+preserved all five observed balances and all call totals. The
+[additional native control](extra.txt) holds one tiny request through
+a full refund and then another tiny upload. Only tiny refunds follow
+that last grant. The final refund made the second cumulative call.
+A [simulated grant that loses the bit](test_policy.py) makes only one.
+Repeat just the expanded preflight on the pinned binary with
+`python -B -m "$p.carry.policy" "$carry"`. Both archived timed series
+retain their original shorter preflights. The counter totals still
+cannot identify the order of individual atomic operations.

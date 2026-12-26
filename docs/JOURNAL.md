@@ -5288,3 +5288,17 @@ bursts, paired median PSS fell 13.7% after the replies, while CPU per
 GET rose 6.8%. The identical controls varied too much to establish
 CPU parity. Keep the current reader. Record client scheduling separately
 and check completion percentiles against the bounds in Burst.lean.
+
+## 467 · Can a later grant hide a lost cleanup decision?
+
+[Native Rattle](../bench/soak/rattle/worker_recovery/room/eight/refund/carry/)
+remembered earlier full bodies in the low bit of a disposable adapter's
+credit counter. All 72 enabled waves requested cleanup. When one byte
+finished last, final quiet RSS fell against the last-body guard in
+four of four pairs. CPU rose in all four. One packed trim start still
+missed 10% growth. Keep the ordinary implementation and #257 open.
+
+Independent review found a grant could lose the bit and the next full
+return would restore it. A tiny intervening upload exposes that mistake.
+Lean checks the projected updates. TLC retains fair overlap that never
+restores all credit. Neither result promises eventual reclamation.

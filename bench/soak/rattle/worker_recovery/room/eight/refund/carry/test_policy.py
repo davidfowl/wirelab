@@ -72,3 +72,72 @@ class Carry(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrong cleanup mode"):
             series[1][0]["trim"] = 0
             replay.verify(*series, *pins, carry=True)
+
+
+class Grants(unittest.IsolatedAsyncioTestCase):
+    async def exercise(self, lose_bit):
+        limit = measure.run.LARGEST
+        state = dict.fromkeys(measure.counts.FIELDS, 0)
+        active = 0
+        pending = False
+
+        class Peer:
+            def __init__(self, port):
+                self.held = False
+
+            def take(self):
+                nonlocal active, pending
+                if lose_bit:
+                    pending = False
+                active += 1
+                self.held = True
+
+            def refund(self, size):
+                nonlocal active, pending
+                if not self.held:
+                    raise AssertionError("missing grant")
+                self.held = False
+                active -= 1
+                pending |= size == limit
+                state["collected"] += 1
+                state["bytes"] += size
+                state["slots"] += max(8, size)
+                state["refunded"] += 1
+                if not active:
+                    state["last"] += 1
+                    state["released"] += pending
+                    pending = False
+
+            async def upload(self, size, total, chunked):
+                self.take()
+                self.refund(size)
+
+            async def get(self, target, expected):
+                if target == b"/free" and int(expected) != (8 - active) * limit:
+                    raise AssertionError("wrong free credit")
+
+            def close(self):
+                pass
+
+        class Driver:
+            def __init__(self, port, seed):
+                pass
+
+            async def reserve(self, peer):
+                peer.take()
+
+            async def finish(self, peer):
+                peer.refund(self.payload)
+
+        async def totals(port):
+            return dict(trim=1, **{f"{key}_0": value for key, value in state.items()})
+
+        with (patch.object(policy.run, "Peer", Peer), patch.object(policy, "Chunks", Driver),
+              patch.object(policy, "payloads", lambda size=limit: [(size, 0)] * 3),
+              patch.object(policy.counts, "totals", totals), patch("builtins.print")):
+            await policy.controls(0)
+
+    async def test_intervening_tiny_grant(self):
+        await self.exercise(False)
+        with self.assertRaisesRegex(ValueError, r"expected \(8, .* 4, 2\), got \(8, .* 4, 1\)"):
+            await self.exercise(True)
