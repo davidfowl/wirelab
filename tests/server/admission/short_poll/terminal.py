@@ -34,9 +34,28 @@ def check(data, item):
     row, = [r for r in data[item["arm"]]["launches"] if r["name"] == item["launch"]]
     own = [timeline.Event(*e) for e in item["events"]]
     peer = timeline.connection(own, progress.SLOTS)
+    pressure = row["pressure"]
+    start, end = row["server"]["start_ns"], row["server"]["end_ns"]
+    polls = item["polls"]
+    if (polls != sorted(set(polls)) or any(e.port != peer.port for e in own)
+            or not 0 < peer.port <= 65535 or peer.ns >= pressure["poll_ns"]):
+        raise ValueError("ambiguous terminal connection or poll")
+    timeline.ordered(start, *(e.ns for e in own), end)
+    timeline.ordered(start, *polls, end)
+    waiter = pressure["accept_ns"] - round(row["start_to_accept_ms"] * timeline.MS)
+    if next((p for p in polls if p >= waiter), None) != pressure["poll_ns"]:
+        raise ValueError("different first poll during admission")
+    # Split GETs can keep the worker busy between replies. Only the
+    # initial read and the final wait are required to be idle reads.
+    dispatch = min(e.ns for e in own if e.name == "respond")
+    first = [e for e in own if e.ns <= dispatch]
+    read = timeline.one(first, "read")
+    if read.value <= 0:
+        raise ValueError("missing initial input")
+    timeline.ordered(peer.ns, timeline.one(first, "idle").ns, read.ns, timeline.one(first, "resume").ns)
     worker_count = len(row["survivors"]) + sum("worker" in m for m in row["misses"])
     if (peer.port != item["port"] or not 0 <= item["index"] < progress.SLOTS
-            or row["retirements"] <= worker_count or row["pressure"]["poll_ns"] not in item["polls"]):
+            or row["retirements"] <= worker_count):
         raise ValueError("expected an unmatched incumbent")
     mark, poll, candidate, cas = timeline.decision(own, item["polls"])
     writes = sorted(e.ns for e in own if e.name == "replied")

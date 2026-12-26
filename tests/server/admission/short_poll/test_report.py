@@ -130,3 +130,30 @@ class Capture(TestCase):
         item["replies"].pop()
         with self.assertRaisesRegex(ValueError, "final reply"):
             terminal.check(data, item)
+
+    def test_terminal_provenance(self):
+        import json
+        from pathlib import Path
+        from . import terminal
+
+        here = Path(__file__).parent
+        data = json.loads((here / "busy.json").read_text())
+        item, = json.loads((here / "terminal.json").read_text())
+        row, = [r for r in data[item["arm"]]["launches"] if r["name"] == item["launch"]]
+
+        def change(name, field, value):
+            events = [e.copy() for e in item["events"]]
+            next(e for e in events if e[3] == name)[field] = value
+            return dict(item, events=events)
+
+        polls = item["polls"]
+        for bad in (change("respond", 2, item["port"] + 1),
+                    change("read", 4, -1),
+                    change("accept", 0, row["server"]["start_ns"] - 1),
+                    change("cancelled", 0, row["server"]["end_ns"] + 1),
+                    dict(item, polls=polls + polls[-1:]),
+                    dict(item, polls=polls[::-1]),
+                    dict(item, polls=[row["server"]["start_ns"] - 1] + polls),
+                    dict(item, events=[e for e in item["events"] if e[3] != "resume"])):
+            with self.subTest(), self.assertRaises(ValueError):
+                terminal.check(data, bad)

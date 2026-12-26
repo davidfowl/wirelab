@@ -6,11 +6,14 @@ static class Schedule
     static void Main()
     {
         foreach (int size in new[] { 1, 2, 16, 17 }) Run("burst", 128, size);
-        foreach (string name in new[] { "negative", "age99", "age100", "drain" }) Run(name, 2, 2);
-        Console.WriteLine("8 listener schedules passed for @ARM@");
+        foreach (string name in new[] { "negative", "age99", "age100" }) Run(name, 2, 2);
+        // Complete the first drain *after* callbacks for the named tick.
+        foreach (int tick in new[] { 111, 109, 110, 199, 200, 209, 210, 299, 300 })
+            Run("drain", 2, 2, tick);
+        Console.WriteLine("16 listener schedules passed for @ARM@");
     }
 
-    static void Run(string name, int slots, int size)
+    static void Run(string name, int slots, int size, int drainEnd = 0)
     {
         bool fast = "@ARM@" == "short";
         var clock = new ManualClock { HoldTimers = false };
@@ -57,8 +60,15 @@ static class Schedule
         // 110 the short poll sees no backlog, age 99, age 100 or a pending
         // retirement. Only age 100 can take the second slot on that scan.
         int second = !fast ? 200 : name == "age100" ? 110 : 210;
+        // A pending retirement keeps both slots occupied. Once the first
+        // claim resolves, the next poll can claim the second idle peer.
+        if (name == "drain")
+        {
+            second = fast ? 110 : 200;
+            while (second <= drainEnd) second += 100;
+        }
         var times = new List<int>();
-        for (int ms = 0; ms <= 300; ms++)
+        for (int ms = 0; ms <= Math.Max(300, second); ms++)
         {
             if (ms > 0) Step(() => clock.Advance(TimeSpan.FromMilliseconds(1)));
             if ((ms == 10 && name == "age100") || (ms == 11 && name == "age99"))
@@ -67,7 +77,7 @@ static class Schedule
                 Require(peers[1].Stream.Written.AsSpan().EndsWith("\r\n\r\n/warm"u8), "lost warmup reply");
             }
             if (ms == 111 && name == "negative") Queue();
-            if (ms == 111 && name == "drain") Step(peers[0].Stream.End);
+            if (ms == drainEnd && name == "drain") Step(peers[0].Stream.End);
 
             int retired = ms < 100 ? 0 : ms < second ? 1 : 2;
             if (name == "burst")
@@ -75,7 +85,7 @@ static class Schedule
                 if (fast) retired = ms < 100 ? 0 : Math.Min(size, 1 + (ms - 100) / 10);
                 else retired = ms < 100 ? 0 : size == 17 && ms >= 200 ? 30 : 16;
             }
-            int released = name == "drain" && ms < 111 ? 0 : retired;
+            int released = name == "drain" && ms < drainEnd ? 0 : retired;
             int admitted = Math.Min(released, arrivals.Count);
             Require(peers.Sum(p => p.Retirements) == retired &&
                 peers.Count(p => p.Disposals == 1) == released, $"expected {retired} retired, {released} released");
@@ -86,6 +96,9 @@ static class Schedule
         }
         Console.WriteLine($"@ARM@ {name} size={size} admitted ms=[{string.Join(",", times)}]" +
             $" retired={peers.Sum(p => p.Retirements)}");
+
+        if (name == "drain")
+            Console.WriteLine($"@ARM@ visible={drainEnd + 1} admitted={times[1]}");
 
         Step(() =>
         {

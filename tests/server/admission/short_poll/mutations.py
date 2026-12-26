@@ -37,11 +37,11 @@ def main():
     }
 
     static void CheckAll()""")])
-        listener.run(app, 8)
+        listener.run(app, 16)
         for before, after, failure in CHANGES:
             path.write_text(original)
             busy_probe.instrument(path, [(before, after)])
-            listener.run(app, 8, failure)
+            listener.run(app, 16, failure)
 
 
 if __name__ == "__main__":

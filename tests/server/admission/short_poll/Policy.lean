@@ -65,9 +65,38 @@ theorem scansBy250 (n : Nat) :
 -- The first claim stays outstanding until 120. The short watcher spends
 -- a scan at 110 blocked by that claim. Even with another eligible peer,
 -- its second success can be later than the fixed watcher's second success.
-def second (rule : Rule) (resolved : Fin 211) : Nat :=
-  let poll := nextPoll rule [.claim]
-  if poll < resolved.val then nextPoll rule [.claim, .outstanding] else poll
+-- Once the first claim succeeds, every outstanding observation adds
+-- 100 ms. Resolution is visible at the start of tick 'resolved'.
+def second (rule : Rule) (resolved : Nat) : Nat :=
+  let first := nextPoll rule [.claim]
+  first + 100 * ((resolved + 99 - first) / 100)
+
+theorem opportunity (rule : Rule) (n : Nat) :
+    nextPoll rule (.claim :: List.replicate n .outstanding) =
+      nextPoll rule [.claim] + 100 * n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    simp only [List.replicate_succ, nextPoll, delay] at *
+    omega
+
+-- This is exactly the first poll that can make another claim.
+theorem earliest (rule : Rule) (resolved : Nat) :
+    resolved ≤ second rule resolved ∧
+    (∃ n, second rule resolved = nextPoll rule (.claim :: List.replicate n .outstanding)) ∧
+    ∀ n, resolved ≤ nextPoll rule (.claim :: List.replicate n .outstanding) →
+      second rule resolved ≤ nextPoll rule (.claim :: List.replicate n .outstanding) := by
+  simp only [opportunity, second]
+  exact ⟨by omega, ⟨_, rfl⟩, by intro n h; omega⟩
+
+-- For each 100-tick cycle after the initial poll, visibility on ticks
+-- 1..10 saves 90 ms. Visibility on ticks 11..100 costs 10 ms.
+theorem reversal (resolved : Nat) (afterFirst : 100 < resolved) :
+    if (resolved - 101) % 100 < 10 then
+      second .short resolved + 90 = second .fixed resolved
+    else second .short resolved = second .fixed resolved + 10 := by
+  simp only [second, nextPoll, delay]
+  split <;> omega
 
 theorem blocked :
     ideal .short 2 = 110 ∧ second .short 120 = 210 ∧
@@ -78,5 +107,7 @@ theorem blocked :
 #print axioms timing
 #print axioms burst
 #print axioms scansBy250
+#print axioms earliest
+#print axioms reversal
 #print axioms blocked
 end ShortPoll
