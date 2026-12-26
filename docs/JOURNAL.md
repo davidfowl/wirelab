@@ -4193,3 +4193,59 @@ regular workers handled traffic in the first wave. With no new worker
 in the second wave, quiet memory still rose 22.1% and 19.0%. The counters
 can rule out that explanation as a requirement for growth. They cannot
 tell us which allocations kept pages resident.
+
+## 395 · What can four megabytes of zeroes hide?
+
+[Eight uploads on the same connections](../bench/soak/rattle/worker_recovery/resident/)
+let us separate live handler data from memory left after replies.
+When eight handlers released 32 MiB of bodies, RSS never fell between
+the two observations in 36 waves. The other clients also did work
+between those readings. With no barrier, the largest increase from
+wave one to wave three was 6,156 KiB. No connection had changed.
+
+We rewrote the checksum handler using Rattle’s public streaming reader.
+Full-upload peaks fell 86–89%. One-byte uploads cost more CPU and memory.
+All streaming starts still missed the 10% quiet growth limit after we
+closed and reopened connections. The streaming handler skips the buffered
+reservation and cannot stand in for an application that keeps the body.
+
+The timed 4 MiB upload uses zeroes. A [deliberate reset on each read](../bench/soak/rattle/worker_recovery/resident/#which-mistake-did-the-benchmark-miss)
+passed that case. Lean gave us a two-byte example. Send 1 and 2 in
+separate chunks. The correct result is 31 × 1 + 2. The altered native
+adapter returned 2. We kept the original timing input for comparisons
+and added nonuniform uploads and exact successor checks.
+
+## 396 · Do eight grants mean eight bodies overlap?
+
+[The native comparison](../bench/soak/rattle/worker_recovery/turnover/)
+gave all eight clients permission to upload before the first body
+byte arrived. One request could finish and return its buffer before
+another needed storage. With two idle slots, 67 of 72 waves showed
+this kind of reuse. When all eight callbacks waited for each other,
+none did. The number of grants was the same.
+
+TLC found a three-client trace that refutes the assumption of full
+overlap. Lean proved the hit rule under the missing ordering condition
+and a separate bound for arbitrary orders. A socket test confirmed
+three concurrent grants, one reuse and two idle buffers.
+
+The pool lowered the observed peak in all 16 comparisons. It raised
+CPU per success in six. All eight starts with forced overlap passed
+quiet growth. Three of eight under normal scheduling missed. The
+next comparison needs an identical borrowing handler with zero idle
+slots to separate the effect of preallocation from the effect of reuse.
+
+## 397 · Did the pool deserve the credit?
+
+[The control](../bench/soak/rattle/worker_recovery/turnover/#did-reuse-itself-reduce-the-peak)
+kept the borrowing handler and the allocation strategy. We changed
+one number, the idle limit. The two-slot pool reused half of the
+576 requested vectors. It reduced peak RSS in zero of eight pairs
+against the zero-slot build. Four peaks tied. CPU per success split
+evenly. Both builds missed quiet growth five times.
+
+The first comparison was accurate about the two builds. It could
+not tell us which change mattered. Keep the simpler public API
+while we test allocation timing separately. The proof that a pool
+stays bounded and the measurement of whether it helps answer
+different questions.

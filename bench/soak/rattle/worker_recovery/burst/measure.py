@@ -41,7 +41,7 @@ WORK = {"fixed": (Fixed, ROUNDS, 15), "chunks": (Chunks, ROUNDS, 15),
         "tiny": (Tiny, ROUNDS, 15), "mixed": (run.Traffic, 2, 5)}
 
 
-def trial(name, record, scenario, observer, *, settle=None):
+def trial(name, record, scenario, observer, *, settle=None, check_counts=check_work):
     factory, periods, seconds = scenario
     high = 0
 
@@ -51,11 +51,11 @@ def trial(name, record, scenario, observer, *, settle=None):
         if row["period"] != sample["period"]:
             raise ValueError("wrong observation interval")
         high = max(high, row["quiet_kib"], row["before_settle_kib"], row["peak_kib"],
-                   sample.get("initial_kib", 0))
+                   sample.get("initial_kib", 0), sample.get("wave_peak_kib", 0))
         if "samples" in sample:
             high = max(high, sample["rss_kib"], sample["hwm_kib"], sample["rollup_kib"])
         record(dict(row, **sample, high_kib=high))
-        check_work(name if name in ("mixed", "reconnect") else "fixed", row)
+        check_counts(name if name in ("mixed", "reconnect") else "fixed", row)
 
     before = child_cpu_us()
     rows, misses = run.soak("Rattle", periods, seconds, measured, resources=True,
@@ -66,7 +66,8 @@ def trial(name, record, scenario, observer, *, settle=None):
     return cpu, misses, high > rows[0]["ceiling_kib"]
 
 
-def compare(builds, output, *, order=ORDER, observe=Observe, work=WORK, prepare=None):
+def compare(builds, output, *, order=ORDER, observe=Observe, work=WORK, prepare=None,
+            check_counts=check_work, preflight=None):
     output.mkdir()
     failed = False
     original = run.SERVERS["Rattle"]
@@ -75,7 +76,10 @@ def compare(builds, output, *, order=ORDER, observe=Observe, work=WORK, prepare=
         for name, binary in builds.items():
             run.SERVERS["Rattle"] = [str(binary)]
             hashes[name] = run.require_native()
-            routes.main()
+            if preflight is None:
+                routes.main()
+            else:
+                preflight(name)
         if len(set(hashes.values())) != 2:
             raise ValueError("expected distinct binaries")
         with (output / "samples.csv").open("x") as stream, (output / "attempts.csv").open("x") as log:
@@ -99,7 +103,8 @@ def compare(builds, output, *, order=ORDER, observe=Observe, work=WORK, prepare=
 
                     plan, settle = (prepare(name, start, build, scenario) if prepare
                                     else (scenario, None))
-                    cpu, misses, over = trial(name, record, plan, observe(), settle=settle)
+                    cpu, misses, over = trial(name, record, plan, observe(), settle=settle,
+                                              check_counts=check_counts)
                     if run.require_native() != hashes[build]:
                         raise ValueError("build changed during measurement")
                     summary.writerow((name, start, build, hashes[build], cpu, len(misses), int(over)))
