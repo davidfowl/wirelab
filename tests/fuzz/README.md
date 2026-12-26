@@ -28,6 +28,8 @@ After those fixes, 15,000 inputs from each of seeds 1 and 2 gave no difference.
 
 ## Does it catch a broken parser?
 
+`python -m tests.fuzz.differential csharp --record FILE` saves the replies of one server, once it agrees with the other two. `--against FILE` then compares a later build with them in a few seconds. [The blind faults](../../evidence/MUTATION.md) use this.
+
 `python evidence/check-fuzz.py` removes one parsing rule from a copy of one library, builds it, and runs the fuzzer against that build and the two unaltered servers. It does this for 13 rules in each of C#, Blood and Rattle: a bare LF as a line end, any two bytes after chunk data, codings after `chunked` ignored, a field line that starts with a space, a body that ends at the last chunk size, a second `Transfer-Encoding` line, an empty `Transfer-Encoding` element, a chunk extension, a repeated `Content-Length`, a 505 with no text, 400 for a target that is too long, two credentials in one field, and quotes ignored in credentials.
 
 The fuzzer reports each of the 39 within 4,000 inputs of seed 1. For each one the checker requires that the altered server is the odd one out, and that the shortened input breaks the rule that was removed. The unaltered copy of each language gives no difference. [The table](../../evidence/MUTATION.md#altered-builds-in-three-languages) lists every altered build and what caught it.

@@ -26,7 +26,7 @@ The driver also suspends each final write, checks that the caller is waiting and
 
 The [regular transport check](transport/Program.cs) runs without BenchmarkDotNet. For each of the seven rows it also delays an I/O failure and cancels a pending write. Cancellation must reach the transport while the server is still waiting. The stream checks the bytes again before completing with the injected error or cancellation. The caller must observe the failure. The test checks these schedules and does not prove pool ownership for every interleaving.
 
-One [historical mutation](../../evidence/mutation/server-socket-free.csv#L196) increased the 505 length from 18 to 19. It survived the original [socket-free suite](../../evidence/MUTATION.md). Repeating it in the [current writer](../../src/csharp/ResponseBuffer.cs) failed the GET comparison. Omitting the HEAD guard failed the HEAD comparison. The [control runner](run.py) checks the scenario as well as the error. This replays one survivor and leaves the original sweep intact.
+One [historical mutation](https://github.com/davidfowl/wirelab/blob/817c5c151105d0c7b69832fb8fc608558b0a1f0b/evidence/mutation/server-socket-free.csv#L196) increased the 505 length from 18 to 19. It survived the original [socket-free suite](../../evidence/MUTATION.md). Repeating it in the [current writer](../../src/csharp/ResponseBuffer.cs) failed the GET comparison. Omitting the HEAD guard failed the HEAD comparison. The [control runner](run.py) checks the scenario as well as the error. This replays one survivor and leaves the original sweep intact.
 
 ## Where does the proof stop?
 

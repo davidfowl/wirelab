@@ -1,0 +1,79 @@
+line,column,fault,tried,verdict,why,source
+109,42,false to true,2 stages,same behaviour,A 503 of 74 bytes on a fresh socket cannot block,socket.Blocking = false;
+117,60,true to false,2 stages,same behaviour,An accepted socket is already blocking on Linux,if (!socket.Blocking) socket.Blocking = true;
+118,37,true to false,3 stages,no test,NoDelay changes when small writes leave. No test measures it,socket.NoDelay = true;
+137,81,true to false,2 stages,hygiene,Clears a rented array before it goes back. Nothing reads it before it is overwritten,"finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }"
+143,23,0 to 1,3 stages,same behaviour,The extra or missing wait is for a slot whose error is already being returned,int launched = 0;
+159,0,statement removed,2 stages,other test,Runs only when a slot fails to start. tests/server/shutdown/slot_start covers that path with its own build and is not part of these stages,ready.SetResult(false);
+159,28,false to true,3 stages,other test,Runs only when a slot fails to start. tests/server/shutdown/slot_start covers that path with its own build and is not part of these stages,ready.SetResult(false);
+160,25,0 to 1,2 stages,same behaviour,The extra or missing wait is for a slot whose error is already being returned,for (int i = 0; i < launched; i++) await slots[i];
+160,29,< to <=,2 stages,same behaviour,The extra or missing wait is for a slot whose error is already being returned,for (int i = 0; i < launched; i++) await slots[i];
+180,8,2 to 3,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"2 when Ascii.EqualsIgnoreCase(name, ""te""u8) => ""te"","
+181,8,4 to 5,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"4 when Ascii.EqualsIgnoreCase(name, ""host""u8) => ""host"","
+182,8,6 to 7,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"6 when Ascii.EqualsIgnoreCase(name, ""accept""u8) => ""accept"","
+183,8,6 to 7,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"6 when Ascii.EqualsIgnoreCase(name, ""expect""u8) => ""expect"","
+184,8,7 to 8,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"7 when Ascii.EqualsIgnoreCase(name, ""upgrade""u8) => ""upgrade"","
+185,8,10 to 11,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"10 when Ascii.EqualsIgnoreCase(name, ""connection""u8) => ""connection"","
+186,8,10 to 11,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"10 when Ascii.EqualsIgnoreCase(name, ""user-agent""u8) => ""user-agent"","
+187,8,14 to 15,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"14 when Ascii.EqualsIgnoreCase(name, ""content-length""u8) => ""content-length"","
+188,8,15 to 16,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"15 when Ascii.EqualsIgnoreCase(name, ""accept-encoding""u8) => ""accept-encoding"","
+189,8,15 to 16,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"15 when Ascii.EqualsIgnoreCase(name, ""accept-language""u8) => ""accept-language"","
+190,8,17 to 18,2 stages,same behaviour,Skips a cached spelling. The general path returns the same name,"17 when Ascii.EqualsIgnoreCase(name, ""transfer-encoding""u8) => ""transfer-encoding"","
+253,25,9 to 10,2 stages,same behaviour,"The error state never leaves 9, and the check after the loop refuses it",if (state == 9) throw new InvalidDataException();
+275,80,413 to 414,2 stages,same behaviour,"Client only here, and the client does not report the status. The server checks the size earlier",if (payloadLeft < 0 || payloadLeft > payloadBudget) throw new Rejection(413);
+285,39,0 to 1,2 stages,same behaviour,No caller asks again after the end of a body,if (payloadEnd != null) return 0;
+316,35,&& to ||,2 stages,same behaviour,Only a body that ends at the close can get here with nothing left,if (payloadMode == Mode.Eof && payloadLeft == 0)
+329,65,413 to 414,2 stages,same behaviour,"Client only here, and the client does not report the status. The server checks the size earlier",if (payloadLeft > payloadBudget) throw new Rejection(413);
+385,16,> to >=,2 stages,same behaviour,Rounding inside one timer tick,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+385,19,0 to 1,2 stages,same behaviour,Rounding inside one timer tick,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+385,105,1 to 2,2 stages,same behaviour,Rounding inside one timer tick,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+406,0,statement removed,2 stages,same behaviour,"The same check runs again after the next read or write, before anything is published",token.ThrowIfCancellationRequested();
+410,27,!= to ==,2 stages,same behaviour,"The same check runs again after the next read or write, before anything is published",if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+410,41,|| to &&,2 stages,same behaviour,"The same check runs again after the next read or write, before anything is published",if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+410,48,>= to >,2 stages,same behaviour,"The same check runs again after the next read or write, before anything is published",if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+425,15,0 to 1,2 stages,same behaviour,DrainAsync ignores the number,return 0;
+439,0,statement removed,2 stages,same behaviour,"The same check runs again after the next read or write, before anything is published",token.ThrowIfCancellationRequested();
+444,75,== to !=,2 stages,same behaviour,Only a size hint for the buffer,"else if (stage != null) stage.Append(input.AsSpan(pos, n), mode == Mode.Fixed ? size : 0);"
+452,36,== to !=,2 stages,same behaviour,The reason phrase. No client may use it (RFC 9112 §4),"$""HTTP/1.1 {status} {(status == 200 ? ""OK"" : """")}\r\nDate: {DateTime.UtcNow:R}\r\n"" +"
+452,40,200 to 201,2 stages,same behaviour,The reason phrase. No client may use it (RFC 9112 §4),"$""HTTP/1.1 {status} {(status == 200 ? ""OK"" : """")}\r\nDate: {DateTime.UtcNow:R}\r\n"" +"
+466,27,|| to &&,2 stages,same behaviour,The version check after it refuses the same line with the same 400,if (version.IsEmpty || version.Contains((byte)' ')) throw new InvalidDataException();
+489,12,3 to 4,2 stages,same behaviour,Skips a cached method name. The general path returns the same name,"3 when method.SequenceEqual(""GET""u8) => ""GET"","
+490,12,4 to 5,2 stages,same behaviour,Skips a cached method name. The general path returns the same name,"4 when method.SequenceEqual(""HEAD""u8) => ""HEAD"","
+491,12,4 to 5,2 stages,same behaviour,Skips a cached method name. The general path returns the same name,"4 when method.SequenceEqual(""POST""u8) => ""POST"","
+492,12,3 to 4,2 stages,same behaviour,Skips a cached method name. The general path returns the same name,"3 when method.SequenceEqual(""PUT""u8) => ""PUT"","
+493,12,6 to 7,2 stages,same behaviour,Skips a cached method name. The general path returns the same name,"6 when method.SequenceEqual(""DELETE""u8) => ""DELETE"","
+494,12,7 to 8,2 stages,same behaviour,Skips a cached method name. The general path returns the same name,"7 when method.SequenceEqual(""OPTIONS""u8) => ""OPTIONS"","
+495,12,7 to 8,2 stages,same behaviour,Skips a cached method name. The general path returns the same name,"7 when method.SequenceEqual(""CONNECT""u8) => ""CONNECT"","
+496,12,5 to 6,2 stages,same behaviour,Skips a cached method name. The general path returns the same name,"5 when method.SequenceEqual(""TRACE""u8) => ""TRACE"","
+535,15,>= to >,2 stages,same behaviour,An empty target is refused with 400 on either path,if (end >= 0)
+535,19,0 to 1,2 stages,same behaviour,An empty target is refused with 400 on either path,if (end >= 0)
+594,41,> to >=,2 stages,same behaviour,Rents a larger array one field earlier,if (more == null || count > more.Length)
+600,77,true to false,2 stages,hygiene,Clears a rented array before it goes back. Nothing reads it before it is overwritten,"ArrayPool<HttpField>.Shared.Return(more, clearArray: true);"
+615,0,statement removed,2 stages,same behaviour,The caller clears the same fields when the request ends,Clear();
+621,83,true to false,2 stages,hygiene,Clears a rented array before it goes back. Nothing reads it before it is overwritten,"if (more != null) ArrayPool<HttpField>.Shared.Return(more, clearArray: true);"
+629,48,&& to ||,3 stages,same behaviour,The close decision after the last request and the cancelled wait for the next head stop the loop too,while (!draining.IsCancellationRequested && Quota.Admit(used))
+652,32,true to false,2 stages,same behaviour,"The method returns next, and the outcome is settled again as Rejected",committed = true;
+653,0,statement removed,2 stages,same behaviour,"The method returns next, and the outcome is settled again as Rejected",Settle(ExchangeOutcome.Rejected);
+674,30,1 to 2,2 stages,same behaviour,Only the sign of the length counts,"int length = -1, budget = Limits.SectionBytes - line.Length - 2;"
+766,0,statement removed,2 stages,other test,The connection closes either way. Only the recorded outcome differs. evidence/check-stop-window.py covers it with its own build,Settle(ExchangeOutcome.Cancelled);
+772,31,false to true,3 stages,same behaviour,"Only a switch with no protocol name would see it, and no application asks for one",bool allowed = false;
+778,108,> to >=,3 stages,same behaviour,Without a body the two checks that use this value give the same answer,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+781,56,&& to ||,3 stages,same behaviour,The two values differ only when a body is refused by the next argument anyway,"expectations.Pending && !(upload && expect),"
+792,0,statement removed,3 stages,fixture only,"A switch by the test fixture gets the handler's time limit. Public handlers switch in ServerHandoff.cs, which sets its own",timeout.CancelAfter(options.HandoffTimeout);
+793,32,true to false,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,committed = true;
+794,48,200 to 201,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,"await Write(connect ? Start(200, false) + ""\r\n"" :"
+794,53,false to true,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,"await Write(connect ? Start(200, false) + ""\r\n"" :"
+795,35,101 to 102,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,"$""HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: {app.UpgradeProtocol}\r\n\r\n"");"
+801,0,statement removed,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,timeout.CancelAfter(options.WriteTimeout);
+802,32,true to false,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,committed = true;
+803,69,true to false,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,"await app.RespondAsync(this, head with { Close = true }, headers, null, [], timeout);"
+815,63,> to >=,3 stages,same behaviour,An empty body starts a timer and a buffer that stay unused,bool hasPayload = mode == Mode.Chunks || length > 0;
+820,79,< to <=,3 stages,same behaviour,Names one of two equal time limits,phase = handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
+835,0,statement removed,2 stages,same behaviour,"The same check runs again after the next read or write, before anything is published",token.ThrowIfCancellationRequested();
+837,0,statement removed,2 stages,same behaviour,"The same check runs again after the next read or write, before anything is published",token.ThrowIfCancellationRequested();
+838,0,statement removed,2 stages,same behaviour,"The same check runs again after the next read or write, before anything is published",CheckBodyClock();
+841,56,== to !=,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,Stream? destination = buffer || handling == BodyHandling.Pull ? null : Stream.Null;
+844,32,true to false,3 stages,fixture only,Only the application in src/csharp/FixtureApplication.cs takes this path. The public API never does,committed = true;
+875,0,statement removed,3 stages,same behaviour,The dispatcher sets the handler's own limit before it does anything else,timeout.CancelAfter(options.WriteTimeout);
+877,28,true to false,3 stages,same behaviour,"A guard. Every failure after the head has left arrives as an IOException or a cancellation, which gets no second reply",committed = true;
+888,0,statement removed,2 stages,hygiene,After a refusal the array is not returned to the pool. It costs one allocation,fields.Clear();

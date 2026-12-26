@@ -2,43 +2,64 @@
 
 `python evidence/mutate.py FILE` changes one small thing in a C# source file, builds, and runs the tests. It repeats for every fault it can make: a flipped comparison, `&&` for `||`, a number raised by one, `true` for `false`, a removed call, a removed `throw`. A fault that no test notices is a missing test, or code that does nothing.
 
-This is [#89](https://github.com/davidfowl/wirelab/issues/89). **It is not finished.** The numbers below use only the checks that need no socket. The suites that start servers have seen only a few of the survivors.
+This is [#89](https://github.com/davidfowl/wirelab/issues/89). `Server.cs` and `HttpRequestBody.cs` are done, and every survivor has a reason. **`Application.cs` is not finished.**
 
 We also [remove named rules by hand](#altered-builds-in-three-languages), in C#, Blood and Rattle.
 
-## First stage: checks with no socket
+## Results
 
-Fifteen checks, including the [simulation](../tests/library/csharp/SimulationChecks.cs) and both [seeded schedules](../tests/library/csharp/ScheduleChecks.cs). Run on 25 December 2026.
+Run on 26 December 2026 on the C# source at [817c5c1](https://github.com/davidfowl/wirelab/tree/817c5c151105d0c7b69832fb8fc608558b0a1f0b/src/csharp). Line numbers in the reports refer to that commit. The source has changed since, so this says nothing about newer lines.
 
 | File | Faults | Did not compile | Caught | Survived | Rows |
 |---|---:|---:|---:|---:|---|
-| `src/csharp/Server.cs` | 321 | 15 | 138 | 168 | [server-socket-free.csv](mutation/server-socket-free.csv) |
-| `src/csharp/HttpRequestBody.cs` | 19 | 5 | 9 | 5 | [request-body-socket-free.csv](mutation/request-body-socket-free.csv) |
-| `src/csharp/Application.cs` | 228 | 17 | 97 | 114 | [application-socket-free.csv](mutation/application-socket-free.csv) |
+| `src/csharp/Server.cs` | 440 | 19 | 343 | 78 | [stage 1](mutation/server-socket-free.csv), [stage 2](mutation/server-sockets.csv), [stage 3](mutation/server-slow.csv), [survivors](mutation/server-survivors.csv) |
+| `src/csharp/HttpRequestBody.cs` | 19 | 5 | 14 | 0 | [stage 1](mutation/request-body-socket-free.csv) |
 
-What caught the 138 in `Server.cs`: the simulation 64, the chunk line check 23, the handoff lifetime check 10, the request line check 9, the buffered schedule 8, and others 24. In `HttpRequestBody.cs` the streaming schedule caught 7 of the 9. In `Application.cs`, which writes responses, the buffered schedule caught 29 of the 97, the asynchronous response check 18, and the simulation, the read publication check and the response writer check 10 each. That run used sixteen checks, with the streaming schedule added.
+| Stage for `Server.cs` | Tried | Caught |
+|---|---:|---:|
+| 1. C# checks that call the library in process | 421 | 232 |
+| 2. Fast public tests that start a server, then the [fuzzer](../tests/fuzz/README.md) | 189 | 102 |
+| 3. The switch program, the fixture tests, the server gate, the idle slot and deadline tests | 30 | 9 |
 
-The 168 survivors are **not** 168 missing tests. This stage never starts a listener, so all 21 faults in the listener code survive it. It never runs the client paths that share this file, and it does not include the conformance gate. By area: listener 21 of 22 survive, parser helpers 39 of 93, body reads 18 of 44, the request line 12 of 23, the request loop 78 of 139.
+In stage 1 the simulation caught 130 of the 232. In stage 2 [framing_edges.py](../tests/library/framing_edges.py) caught 76 of the 102. Stage 3 takes two to three minutes for each survivor. It ran on 30 of the 87 left after stage 2. For the other 57 we relied on reading the code.
 
-## Second stage: suites that start servers
+A failure counts only if it repeats and an unchanged copy then passes the same check twice. A check that runs out of time gets a third run with three times the limit. One fault was caught only that way in each file, and the report says "(hung)". Both make a loop that never ends.
 
-`--again REPORT --sockets` retries the survivors with the framing test, the consumer, teardown and idle tests, the .NET 11 server gate and the deadline test. It takes about a minute per fault and needs the fixed ports to itself.
+## Why 78 faults survive
 
-It was stopped after the first 25 or so survivors, to free the ports for other work. In that stretch the server gate and the teardown test caught most of the listener faults. Eleven survived both stages:
+Each row of [server-survivors.csv](mutation/server-survivors.csv) has a verdict and a reason. The verdicts come from reading the code. No proof backs them.
 
-| Line | Fault | Reading |
-|---|---|---|
-| `idle.Take(slot, accepted);` | removed | **Missing test in the gate.** The idle watcher never learns of the connection. The idle slot test catches this, and the tool's socket list now includes it. |
-| `socket.NoDelay = true;` | `false` | **No test.** A performance setting. |
-| `if (k < 1) throw` in the field parser | `k <= 1`, `k < 2` | **Missing test.** A field name of one letter would be refused and nothing notices. |
-| The hex digit bounds in `Count` | three faults | Probably dead code. Chunk sizes moved to another parser, and lengths are decimal. To confirm. |
-| `stop.ThrowIfCancellationRequested();` | removed | Repeats a check made just before it. |
-| `socket.Blocking = true`, the start of the discard window, clearing the rented buffer | three faults | No visible difference, or a hygiene setting no test can see. |
+| Verdict | Faults | Meaning |
+|---|---:|---|
+| Same behaviour | 60 | The altered server does the same thing. 19 of them only skip a cached name, and the general path makes the same string. Others remove a check that runs again before anything is published |
+| Fixture only | 10 | Only [the test fixture](../src/csharp/FixtureApplication.cs) reaches this code. The public API never does |
+| Hygiene | 4 | A rented array goes back without being cleared, or does not go back after a refusal |
+| Other test | 3 | A slot that fails to start, and the outcome when a stop wins a race. [The startup experiment](../tests/server/shutdown/slot_start/) and [check-stop-window.py](check-stop-window.py) look at them with their own builds. We did not run those on these faults |
+| No test | 1 | `NoDelay` set to `false`. It is a performance setting |
+
+The ten fixture rows are paths in the shipped library that only our tests use: a direct switch, an early final reply, and a body that is drained or copied to a stream. Removing them is a change to the server and is left for another commit.
+
+## Tests added because of survivors
+
+| Fault that survived | New check |
+|---|---|
+| A stop no longer ends the listener call with a cancellation | [listener-stop](../tests/library/csharp/ListenerStopChecks.cs) |
+| A reply that ends at the close is read wrongly | [close-delimited](../tests/library/csharp/CloseDelimitedChecks.cs) |
+| Bytes that arrive exactly at the body deadline reach a streaming handler | A case in the [simulation](../tests/library/csharp/SimulationChecks.cs) |
+| A length or chunk of exactly 16 MiB, or one byte more | Edges and [chunk-line](../tests/library/csharp/ChunkLineChecks.cs) |
+| `Content-Length: 0` followed by a second, different length | Edges |
+| A request line past the limit gets the wrong status when it also has a bad byte | Edges |
+| A method with no target | Edges |
+| One `Proxy-Authorization` field, or two blanks around a parameter, is refused | Edges |
+
+"Edges" is [framing_edges.py](../tests/library/framing_edges.py). It runs on all three servers, and they agreed on every new case. None of the new checks found a bug in a server.
 
 ## What the blind faults taught us
 
 - With equal time limits, a server with no handler timer passed every schedule, because the body timer was still running and cut the handler off at the same moment. The schedules now use four different limits and require each cut at its own.
-- A fault can survive because the test is missing, because the code is unreachable, or because two different programs behave the same. Only the first is a gap. Sorting the survivors is the remaining work.
+- A fault can survive because the test is missing, because the code is unreachable, or because two different programs behave the same. Only the first is a gap.
+- Most framing faults that no in-process check noticed were caught by one public test. The two kinds of test cover each other.
+- `python evidence/mutate.py` can keep rows for lines that did not change: `--resume --carry COMMIT`. `--minutes N` stops after a while, and `--resume` goes on from there.
 
 ## Altered builds in three languages
 
@@ -102,6 +123,7 @@ On 26 December 2026, on four CPUs shared with other work, they took 229 s, 142 s
 
 ## Not done
 
-- The second stage over all 168 survivors, and over the other C# files.
+- `Application.cs`. [Its report](mutation/application-socket-free.csv) is from 25 December and an older source: 228 faults, 17 did not compile, 97 caught, 114 survived the first stage. Nobody has sorted them.
+- The other C# files, among them the client, the switch and the duplex code.
+- Lines of `Server.cs` changed since 817c5c1, such as the header selection of [#251](https://github.com/davidfowl/wirelab/issues/251).
 - `mutate.py` for Blood and Rattle. It only knows C#. The altered builds in the section above are chosen by hand.
-- Sorting survivors into missing test, dead code and no difference.
