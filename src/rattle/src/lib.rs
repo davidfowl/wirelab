@@ -1,7 +1,7 @@
 //! HTTP/1.1 API with buffered and streaming requests and responses. Routing by endpoint is optional.
 mod capability;
 mod endpoints;
-pub use endpoints::{EndpointBody, Endpoints};
+pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
 use endpoints::{Capture, Matched};
 mod connection;
 mod duplex;
@@ -875,7 +875,7 @@ impl Server {
         phase::serve(&self.listener, self.protocol.options.workers, &self.addresses,
             self.protocol.options.accept_retry_delay,
             |socket, slot| self.drive_with(socket, true, Capture::Headers(plan),
-                |request, _, matched| Some(handler(SelectedRequest::new(matched.names()?, request))), None, Some(slot)))
+                |request, _, matched, _| Some(handler(SelectedRequest::new(matched.names()?, request))), None, Some(slot)))
     }
 
     /// Share one endpoint table and its admission counters across all workers.
@@ -883,7 +883,7 @@ impl Server {
         phase::serve(&self.listener, self.protocol.options.workers, &self.addresses,
             self.protocol.options.accept_retry_delay,
             |socket, slot| self.drive_with(socket, true, Capture::Routes(endpoints),
-                |request, body, matched| matched.dispatch(request, body), None, Some(slot)))
+                |request, body, matched, field| matched.dispatch(request, body, field), None, Some(slot)))
     }
 
     pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
@@ -907,11 +907,11 @@ impl Server {
     fn drive(&self, socket: TcpStream, buffer: bool,
              mut handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response,
              worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
-        self.drive_with(socket, buffer, Capture::Full, |request, body, _| Some(handler(request, body)), worker, idle)
+        self.drive_with(socket, buffer, Capture::Full, |request, body, _, _| Some(handler(request, body)), worker, idle)
     }
 
     fn drive_with(&self, socket: TcpStream, buffer: bool, capture: Capture<'_>,
-             mut handler: impl FnMut(Request, &mut RequestBody<'_>, Matched<'_>) -> Option<Response>,
+             mut handler: impl FnMut(Request, &mut RequestBody<'_>, Matched<'_>, &message::Slot) -> Option<Response>,
              worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
@@ -940,26 +940,26 @@ impl ServerProtocol {
     pub fn serve_transport<T: ServerTransport>(&self, transport: T, mut handler: impl FnMut(Request) -> Response)
         -> Option<()> {
         self.session(&mut BufReader::new(transport), true, Capture::Full,
-            &mut |request, _, _| Some(handler(request)), None, None)
+            &mut |request, _, _, _| Some(handler(request)), None, None)
     }
 
     /// Like serve_selected, on one caller-supplied transport.
     pub fn serve_transport_selected<T: ServerTransport>(&self, transport: T, plan: &HeaderSelection,
         mut handler: impl FnMut(SelectedRequest<'_>) -> Response) -> Option<()> {
         self.session(&mut BufReader::new(transport), true, Capture::Headers(plan),
-            &mut |request, _, matched| Some(handler(SelectedRequest::new(matched.names()?, request))), None, None)
+            &mut |request, _, matched, _| Some(handler(SelectedRequest::new(matched.names()?, request))), None, None)
     }
 
     /// Apply a shared table to one hosted connection.
     pub fn serve_transport_endpoints<T: ServerTransport>(&self, transport: T, endpoints: &Endpoints) -> Option<()> {
         self.session(&mut BufReader::new(transport), true, Capture::Routes(endpoints),
-            &mut |request, body, matched| matched.dispatch(request, body), None, None)
+            &mut |request, body, matched, field| matched.dispatch(request, body, field), None, None)
     }
 
     pub fn serve_transport_streaming<T: ServerTransport>(&self, transport: T,
         mut handler: impl FnMut(Request, &mut RequestBody<'_, T>) -> Response) -> Option<()> {
         self.session(&mut BufReader::new(transport), false, Capture::Full,
-            &mut |request, body, _| Some(handler(request, body)), None, None)
+            &mut |request, body, _, _| Some(handler(request, body)), None, None)
     }
 
     fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
@@ -1012,7 +1012,7 @@ impl ServerProtocol {
 
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
                capture: Capture<'_>,
-               handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>, Matched<'_>) -> Option<Response>,
+               handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>, Matched<'_>, &message::Slot) -> Option<Response>,
                worker: Option<&shutdown::Worker<'_>>, idle: Option<phase::Idle<'_, T>>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
@@ -1064,7 +1064,8 @@ impl ServerProtocol {
             }
             let mut refusal = "400 Bad Request";
             let mut matched = Matched::Full;
-            let Some(h) = message::read_head_capturing(&mut head, &line, None, supported, &mut refusal, |method, target| {
+            let mut field = message::Slot::Empty;
+            let Some(h) = message::read_head_capturing(&mut head, &line, None, supported, &mut refusal, &mut field, |method, target| {
                 matched = capture.resolve(method, target);
                 matched.names()
             }) else {
@@ -1106,6 +1107,9 @@ impl ServerProtocol {
             // keep a connection with an unread message body.
             if matched.not_found() && (h.mode == policy::Mode::Chunks || h.size > 0) {
                 return self.reject(reader.get_mut(), "404 Not Found");
+            }
+            if !matched.accepts(&field) {
+                return self.reject(reader.get_mut(), "400 Bad Request");
             }
             // Stop must honor any 100 Continue granted beyond this point.
             if let Some(slot) = worker {
@@ -1160,7 +1164,8 @@ impl ServerProtocol {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
                 upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },
-            }, &mut input, matched)?;
+            }, &mut input, matched, &field)?;
+            drop(field);
             // RFC 9112 §9.3, CVE-2022-22720. A failed drain overrides a
             // handler response. Normal early return must announce closure.
             if let Some(status) = input.failure() {

@@ -163,12 +163,13 @@ fn reason_octets() {
 
 #[test]
 fn coding_sequences() {
+    // spec/FRAMING.md applies the single-line, no-empty-member rule to replies too.
     use policy::Mode;
     for (fields, expected) in [
         ("ChUnKeD", Some((Mode::Chunks, false))),
-        (",\tchunked, ", Some((Mode::Chunks, false))),
+        (",\tchunked, ", None),
         ("gzip, chunked", Some((Mode::Chunks, true))),
-        ("gzip\r\nTransfer-Encoding: chunked", Some((Mode::Chunks, true))),
+        ("gzip\r\nTransfer-Encoding: chunked", None),
         ("ext;x=\"a,b\\\"c\"; y = token, chunked", Some((Mode::Chunks, true))),
         ("chunked, gzip", Some((Mode::Eof, true))),
         ("gzip", Some((Mode::Eof, true))),

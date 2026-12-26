@@ -203,36 +203,76 @@ pub(super) fn request_path(target: &str) -> &str {
     target.split('?').next().unwrap_or("")
 }
 
-pub(super) struct HeaderNames {
-    names: Vec<String>,
+// A borrowed endpoint selects one key. Only the values live in the request.
+// Record excess occurrences without allocating them or changing the parser's
+// normal validation and error precedence.
+pub(super) enum Slot {
+    Empty,
+    One(Vec<u8>),
+    Excess,
+    Many(Vec<Vec<u8>>),
+}
+
+impl Slot {
+    fn push(&mut self, value: &[u8], repeated: bool) {
+        match self {
+            Self::Empty if repeated => {
+                let mut values = Vec::with_capacity(2);
+                values.push(value.to_vec());
+                *self = Self::Many(values);
+            }
+            Self::Empty => *self = Self::One(value.to_vec()),
+            Self::Many(values) => values.push(value.to_vec()),
+            _ => *self = Self::Excess,
+        }
+    }
+}
+
+pub(super) enum HeaderNames {
+    Names(Vec<String>),
+    Slot(String, bool),
 }
 
 impl HeaderNames {
-    pub(super) fn empty() -> Self { Self { names: Vec::new() } }
+    pub(super) fn empty() -> Self { Self::Names(Vec::new()) }
+
+    fn canonical(name: &str) -> std::io::Result<String> {
+        if name.is_empty() || name.len() > LINE_WIRE - 3 || !name.bytes().all(token) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid header selection"));
+        }
+        Ok(name.to_ascii_lowercase())
+    }
 
     pub(super) fn new(names: &[&str]) -> std::io::Result<Self> {
         let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid header selection");
         if names.len() > MAX_FIELDS { return Err(invalid()); }
         let mut budget = SECTION;
-        let mut selection = Self::empty();
+        let mut selection = Vec::new();
         for name in names {
-            if name.is_empty() || name.len() > LINE_WIRE - 3 || !name.bytes().all(token) {
-                return Err(invalid());
-            }
+            selection.push(Self::canonical(name)?);
             budget = budget.checked_sub(name.len() + 3).ok_or_else(invalid)?;
-            selection.names.push(name.to_ascii_lowercase());
         }
-        selection.names.sort_unstable();
-        if selection.names.windows(2).any(|pair| pair[0] == pair[1]) { return Err(invalid()); }
-        Ok(selection)
+        selection.sort_unstable();
+        if selection.windows(2).any(|pair| pair[0] == pair[1]) { return Err(invalid()); }
+        Ok(Self::Names(selection))
+    }
+
+    pub(super) fn slot(name: &str, repeated: bool) -> std::io::Result<Self> {
+        Ok(Self::Slot(Self::canonical(name)?, repeated))
     }
 
     pub(super) fn captures(&self, key: &str) -> bool {
-        self.names.binary_search_by(|name| name.as_str().cmp(key)).is_ok()
+        match self {
+            Self::Names(names) => names.binary_search_by(|name| name.as_str().cmp(key)).is_ok(),
+            Self::Slot(name, _) => name == key,
+        }
     }
 
     pub(super) fn declared(&self, name: &str) -> bool {
-        self.names.iter().any(|key| key.eq_ignore_ascii_case(name))
+        match self {
+            Self::Names(names) => names.iter().any(|key| key.eq_ignore_ascii_case(name)),
+            Self::Slot(key, _) => key.eq_ignore_ascii_case(name),
+        }
     }
 }
 
@@ -242,7 +282,7 @@ impl HeaderNames {
 // `see` judges each field before the next line is read. A client that sent a
 // bad line is refused then, not at the end of the section (#230).
 fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
-                      selected: Option<&HeaderNames>, connect: bool,
+                      selected: Option<&HeaderNames>, connect: bool, slot: &mut Slot,
                       see: &mut dyn FnMut(&str, &[u8]) -> Option<()>) -> Option<Vec<(String, Vec<u8>)>> {
     let mut result = Vec::new();
     let mut count = 0;
@@ -277,7 +317,16 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
         see(&key, value)?;
         // Keep protocol inputs until the server checks nominations and
         // CONNECT's raw Host. Selection never changes validation or dispatch.
-        if selected.is_none_or(|plan| key == "connection" || (connect && key == "host") || plan.captures(key)) {
+        let retain = match selected {
+            Some(HeaderNames::Slot(name, repeated)) => {
+                // Host is supplied below, after authority resolution.
+                if name == key && key != "host" { slot.push(value, *repeated); }
+                false
+            }
+            Some(plan) => plan.captures(key),
+            None => true,
+        };
+        if retain || key == "connection" || (connect && key == "host") {
             result.push((key.to_owned(), value.to_vec()));
         }
     }
@@ -344,7 +393,7 @@ pub fn read_head_reporting<R: BufRead>(
     supported: Option<Protocol<'_>>,
     refusal: &mut &'static str,
 ) -> Option<Head> {
-    read_head_capturing(reader, start, response_to, supported, refusal, |_, _| None)
+    read_head_capturing(reader, start, response_to, supported, refusal, &mut Slot::Empty, |_, _| None)
 }
 
 pub(super) fn read_head_capturing<'a, R: BufRead>(
@@ -353,6 +402,7 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
     response_to: Option<&str>,
     supported: Option<Protocol<'_>>,
     refusal: &mut &'static str,
+    slot: &mut Slot,
     select: impl FnOnce(&str, &str) -> Option<&'a HeaderNames>,
 ) -> Option<Head> {
     let mut parts = start.splitn(3, |&c| c == b' ');
@@ -505,7 +555,7 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
         Some(())
     };
     let mut over = false;
-    let read = fields(reader, SECTION.checked_sub(start.len()+2)?, &mut over, selected, first == "CONNECT", &mut see);
+    let read = fields(reader, SECTION.checked_sub(start.len()+2)?, &mut over, selected, first == "CONNECT", slot, &mut see);
     // RFC 6585 §5. Too many fields, or too many bytes of them.
     if over { *refusal = "431 Request Header Fields Too Large"; }
     let mut headers = read?;
@@ -547,6 +597,9 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
                 *value = authority.as_bytes().to_vec();
             }
         }
+    }
+    if let Some(HeaderNames::Slot(name, repeated)) = selected {
+        if name == "host" && host.is_some() { slot.push(authority.as_bytes(), *repeated); }
     }
     Some(Head {
         // The first response token is a version, never an application method.
@@ -633,7 +686,7 @@ impl Chunks {
 // A zero chunk starts the trailer section. Its blank line must precede
 // reuse even with no fields (RFC 9112 §7.1, CVE-2023-46589).
 pub(super) fn read_trailers<R: BufRead>(reader: &mut R, over: &mut bool) -> Option<Trailers> {
-    fields(reader, SECTION, over, None, false, &mut |name, _| {
+    fields(reader, SECTION, over, None, false, &mut Slot::Empty, &mut |name, _| {
         if matches!(name,
             "host" | "content-length" | "transfer-encoding" | "connection"
             | "te" | "trailer" | "upgrade" | "expect" | "authorization"

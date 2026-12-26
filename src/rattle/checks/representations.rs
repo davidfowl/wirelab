@@ -421,3 +421,101 @@ fn permits_and_credits_span_output_and_roll_back_on_failure() {
         assert_eq!(budget.available(), 4);
     }
 }
+
+#[test]
+fn field_multiplicity_precedes_continue_but_follows_protocol_checks() {
+    use http11::Endpoints;
+    assert!(Endpoints::new().required("POST", "/", "Bad Name", 3, None, |_, _| panic!()).is_err());
+    let routes = Endpoints::new()
+        .required("POST", "/single", "X-Trace", 3, None, |_, _| panic!()).unwrap()
+        .optional("POST", "/optional", "x-trace", 3, None, |_, _| panic!()).unwrap();
+    let duplicate = "X-Trace: a\r\nx-TRACE: a\r\n";
+    for (path, fields, length, status) in [
+        ("single", "", 3, 400),
+        ("single", duplicate, 3, 400),
+        ("optional", duplicate, 3, 400),
+        ("single", "", 4, 413),
+    ] {
+        let input = format!("POST /{path} HTTP/1.1\r\nHost: test\r\n{fields}Expect: 100-continue\r\nContent-Length: {length}\r\n\r\n");
+        let wire = exchange(&server(), &routes, input.as_bytes());
+        assert!(wire.starts_with(&format!("HTTP/1.1 {status} ")));
+        assert!(!wire.contains("100 Continue") && wire.contains("Connection: close"));
+    }
+}
+
+#[test]
+fn borrowed_fields_and_query_are_scoped_to_one_message() {
+    let routes = http11::Endpoints::new()
+        .required("POST", "/single", "X-Trace", 3, None, |req, value| {
+            assert_eq!(req.path(), "/single");
+            assert_eq!(req.raw_query(), Some("a=%20+?b"));
+            assert_eq!(value, b"one,two");
+            assert_eq!(req.trailers, &[("x-trace".to_owned(), b"late".to_vec())]);
+            assert_eq!(req.body(), b"abc");
+            let ptr = req.body().as_ptr();
+            let body = req.into_body();
+            assert_eq!(ptr, body.as_ptr());
+            Response::new(200, body)
+        }).unwrap()
+        .optional("GET", "/optional", "X-Trace", 0, None, |req, value| {
+            if req.raw_query() == Some("") {
+                assert_eq!(value, Some(&b""[..]));
+            } else {
+                assert_eq!(req.raw_query(), None);
+                assert_eq!(value, None);
+            }
+            Response::static_text(200, "ok")
+        }).unwrap()
+        .repeated("GET", "/many", "x-trace", 0, None, |req, values| {
+            if req.raw_query().is_none() {
+                assert_eq!(values, &[b"a".to_vec(), b"b".to_vec(), b"a".to_vec()]);
+            } else {
+                assert!(values.is_empty());
+            }
+            Response::static_text(200, "ok")
+        }).unwrap();
+    let input = b"POST /single?a=%20+?b HTTP/1.1\r\nHost: test\r\nX-Trace: one,two\r\n\
+                  Transfer-Encoding: chunked\r\nTrailer: X-Trace\r\n\r\n3\r\nabc\r\n0\r\nX-Trace: late\r\n\r\n\
+                  GET /optional? HTTP/1.1\r\nHost: test\r\nX-Trace:\r\n\r\n\
+                  GET /optional HTTP/1.1\r\nHost: test\r\n\r\n\
+                  GET /many HTTP/1.1\r\nHost: test\r\nX-Trace: a\r\nx-TRACE: b\r\nx-trace: a\r\n\r\n\
+                  GET /many?empty HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
+    let wire = exchange(&server(), &routes, input);
+    assert_eq!(wire.matches(OK).count(), 5);
+    assert!(wire.contains("\r\n\r\nabcHTTP/1.1 200 "));
+}
+
+#[test]
+fn borrowed_host_and_connection_preserve_protocol_semantics() {
+    let routes = http11::Endpoints::new()
+        .required("GET", "/host", "Host", 0, None, |req, host| {
+            assert_eq!(host, req.authority.as_bytes());
+            assert_eq!(host, b"origin");
+            Response::static_text(200, "ok")
+        }).unwrap()
+        .required("GET", "/close", "Connection", 0, None, |_, value| {
+            assert_eq!(value, b"close");
+            Response::static_text(200, "ok")
+        }).unwrap();
+    let input = b"GET http://origin/host HTTP/1.1\r\nHost: field\r\n\r\n\
+                  GET /close HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
+    let wire = exchange(&server(), &routes, input);
+    assert_eq!(wire.matches(OK).count(), 2);
+    assert_eq!(wire.matches("Connection: close\r\n").count(), 1);
+}
+
+#[test]
+fn fixed_text_uses_normal_head_and_connection_policy() {
+    let routes = http11::Endpoints::new()
+        .fixed_text("GET", "/", "hello", 0, None).unwrap()
+        .fixed_text("HEAD", "/", "hello", 0, None).unwrap();
+    let input = b"HEAD / HTTP/1.1\r\nHost: test\r\n\r\n\
+                  GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
+    let wire = exchange(&server(), &routes, input);
+    assert_eq!(wire.matches(OK).count(), 2);
+    assert_eq!(wire.matches(TYPE).count(), 2);
+    assert_eq!(wire.matches("Content-Length: 5\r\n").count(), 2);
+    assert_eq!(wire.matches("Connection: close\r\n").count(), 1);
+    assert_eq!(wire.matches("hello").count(), 1);
+    assert!(wire.ends_with("\r\n\r\nhello"));
+}
