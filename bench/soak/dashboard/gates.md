@@ -3,7 +3,7 @@
 **All seven criteria remain open for each server.** The table lists the evidence
 still needed for one build and deployment. It is a maintained snapshot of the
 [release checklist](https://github.com/davidfowl/wirelab/blob/main/docs/READINESS.md#production-exit-criteria).
-Follow the linked trackers for individual checks. CI updates the soak measurements and trends automatically.
+Follow the linked trackers for individual checks. CI updates fast check results and soak trends automatically.
 
 | Criterion | C# · .NET 11 | Blood | Native Rattle |
 |---|---|---|---|

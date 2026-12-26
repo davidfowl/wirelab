@@ -1,4 +1,4 @@
-# Recording a soak
+# Recording server checks
 
 [Open the dashboard](https://github.com/davidfowl/wirelab/tree/soak-history)
 · [View the recorder](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml)
@@ -7,12 +7,13 @@
 ## What changes after a run?
 
 The [recorder workflow](../../../.github/workflows/soak-dashboard.yml) follows a completed
-Nightly HTTP soak on WireLab main, including a failure or cancellation. It also
+Nightly HTTP soak or Fast server and admission checks run on WireLab main,
+including a failure or cancellation. It also
 checks at 05:23 UTC daily. Use **Run workflow** on **Record soak results** on
 main to catch up or regenerate the report. None of these triggers starts a server.
 
-The recorder reads the triggering run and the latest 50 runs on main.
-For each completed manual or scheduled run it checks every attempt.
+The recorder reads the triggering run and the latest 50 runs per workflow on main.
+It checks each attempt of completed fast pushes, scheduled soaks and manual runs.
 A single writer pushes a normal fast-forward to the separate
 `soak-history` branch. The first publish creates that branch with
 no source history. Recording needs Actions read and repository contents
@@ -20,6 +21,10 @@ write permission. The reporting code comes from main. The input ZIP
 must match the GitHub digest and contain only a bounded CSV.
 Only expected metadata and numeric samples enter the ledger.
 
+* [Fast history](https://github.com/davidfowl/wirelab/blob/soak-history/checks.csv)
+  has a row for each expected check on each attempt. The files in `checks/`
+  preserve the job ID, times and step outcomes from the Actions API.
+  No build logs or additional server executions are needed.
 * `runs/<run>-<attempt>.json` preserves the tested revision, start time,
   profile, job and artifact IDs, digests, reasons, measurements and verdicts.
   Each attempt gets its own file. Existing records stay untouched on replay.
@@ -30,14 +35,31 @@ Only expected metadata and numeric samples enter the ledger.
   ordered by start time. The recorder job summary links to the same data.
 
 Check the timestamp against the [soak runs](https://github.com/davidfowl/wirelab/actions/workflows/nightly-soak.yml).
-A recorder failure leaves the previous dashboard in place. Retry before
+The combined dashboard requires at least one recorded soak. A recorder
+failure leaves the previous dashboard in place. Retry before
 the original artifacts expire in 14 days. The catch-up window is bounded.
 An attempt with missing samples stays incomplete even if a later retry
 passes. Inspect the linked jobs for the cause, including jobs omitted by a
 partial rerun. A green recorder means publication worked. Check the soak
 verdict itself.
 
-## How to read a change
+## How to read fast checks
+
+[Fast CI](../../../docs/guide.md#fast-checks-on-main) selects only the
+affected checks. The panel shows the latest attempt alongside each check's
+last success or failure and its own revision. A skipped check can leave an
+earlier failure visible. A missing job, renamed step or duplicate match gives
+no verdict. A missing observation stays in that attempt. A later run
+can provide fresh evidence. Update the [step mapping](fast.py) when renaming a check.
+Times are elapsed seconds from GitHub timestamps. Job time includes setup
+and cache handling. It excludes queue time and can exceed the sum of step times.
+
+Rattle uses rustc compatibility here. Lean and TLC concern shared admission
+models. A green workflow does not qualify a native release or close a gate.
+The [fast workflow history](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml)
+can include runs newer than the last successful dashboard publication.
+
+## How to read a soak change
 
 A pass needs both successful job and traffic outcomes and 20 ordered periods.
 [The importer](record.py) checks the limits from [the workload](../run.py)
@@ -69,10 +91,10 @@ Rattle still need evidence under [#9](https://github.com/davidfowl/wirelab/issue
 ## Reproduce without traffic
 
 Run from the repository root with a clean checkout of the history branch
-beside the source. Rendering writes only the four derived files there.
+beside the source. Rendering writes only the five derived files there.
 
 ```sh
-python3 -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart
+python3 -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
 git worktree add --detach ../soak-report origin/soak-history
 python3 -B -m bench.soak.dashboard ../soak-report
 git -C ../soak-report diff --exit-code
