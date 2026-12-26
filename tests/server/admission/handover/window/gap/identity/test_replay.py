@@ -7,6 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
+from . import cost
 from .replay import HERE, MS, clients, records, replay, workers
 
 
@@ -89,6 +90,30 @@ class Identity(unittest.TestCase):
         for edit in (dict(passed=True), dict(waiter_ok=False), dict(reuse_send_ns=original["sent_ns"])):
             with self.assertRaises(ValueError):
                 clients(dict(original, **edit))
+
+    def test_mixed_traffic(self):
+        # Use the same plain binaries as the socket experiment.
+        builds = {r["policy"]: (r["sha256"], r["cpu"]) for r in records(HERE, "identity")
+                  if r["kind"] == "plain"}
+        rows = records(HERE, "cost")
+        for r, point in zip(rows, cost.ORDER, strict=True):
+            self.assertEqual((r["seed"], r["policy"]), point)
+            self.assertEqual((r["sha256"], r["cpu"]), builds[r["policy"]])
+            self.assertEqual(r["error"], cost.verdict(r))
+            self.assertIsNone(r["error"])
+            self.assertEqual(r["done"], [320] * 16)
+            self.assertEqual(r["admission"]["count"] + r["reply"]["count"], sum(r["done"]))
+            self.assertEqual(r["admission"]["count"] + r["lost_new"], 16 + r["reconnects"])
+            self.assertEqual(r["reconnects"], r["announced"] - r["last_announced"]
+                             + r["noticed"] + r["lost"] + r["lost_new"])
+            self.assertTrue(0 <= r["last_announced"] <= 16)
+            for k in ("admission", "reply"):
+                self.assertTrue(0 < r[k]["p99_ms"] <= r[k]["max_ms"])
+            for k in ("elapsed_ns", "server_ns", "client_ns", "before_kib", "after_kib", "peak_kib"):
+                self.assertGreater(r[k], 0)
+        self.assertEqual(cost.verdict(dict(rows[0], done=[319] + [320] * 15)), "incomplete client")
+        self.assertEqual(cost.verdict(dict(rows[0], elapsed_ns=60 * 10**9)), "over time")
+        self.assertIsNotNone(cost.verdict(dict(rows[0], lost=1)))
 
     def test_lean(self):
         # Both imported experiments also have standalone command lines.
