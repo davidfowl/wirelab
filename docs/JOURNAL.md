@@ -5082,3 +5082,17 @@ quiet growth nine times. Two capped runs ended at 34,276 KiB. Their
 different first readings put them on opposite sides of the growth
 limit. Keep both the cold and absolute limits and leave the server
 unchanged.
+
+## 452 · Two ways to observe the same late shutdown
+
+[Delaying the .NET host](../tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/stop/)
+before the stop write produced a 2,243.8 ms timeout. Delaying the
+reader after receipt produced a 2,242.2 ms timeout. Both listener
+awaits had resumed by 1,016 ms. An independent repeat confirmed
+both orders. The two-second check caught both failures.
+
+All eight unforced stops passed. The slowest took 1,610.9 ms after
+both compilers finished. The paused transport returned about 376 ms
+after the deadline callback. At most 8 ms elapsed from stop line
+delivery to the reader's return marker. Keep the original writer
+mismatch and the earlier timeout without a worker dump open.
