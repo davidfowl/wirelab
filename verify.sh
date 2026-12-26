@@ -341,6 +341,8 @@ python -u -m tests.server.drain_checks
 python -u evidence/check-eof.py
 python -u -m tests.server.head_eof_checks
 python -u evidence/check-head-eof.py
+python -u evidence/check-error-writer.py
+dotnet run --project bench/dotnet-error-writes/transport -c Release
 python -u evidence/check-request-line.py
 python -u -m tests.server.literal_checks
 python -u evidence/check-literal.py

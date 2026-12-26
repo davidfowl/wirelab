@@ -14,7 +14,7 @@ def pattern (test : List Nat) :=
 
 -- isinst Exception, save and test InvalidDataException or Rejection.
 -- Save the catch selector, skip Write if committed, otherwise select
--- Rejection.Status or the literal 400, then Start(status,true) and Write.
+-- Rejection.Status or the literal 400, then the awaited WriteError(status) call.
 def matchesOuter (bytes : List Nat) : Bool :=
   bytes == [117] ++ exception ++ [37,45,4,38,22,43,50,19,exceptionLocal,17,exceptionLocal,12,2,8,116] ++
     exception ++ [125] ++ ex ++ [2,123] ++ ex ++ [117] ++ invalid ++
@@ -22,7 +22,7 @@ def matchesOuter (bytes : List Nat) : Bool :=
     38,2,23,125] ++ flag ++ [222,0,2,123] ++ flag ++ [19,selectorLocal,17,selectorLocal,23,64,skipHandler,0,0,0,
     2,123] ++ committed ++ [58,skipWrite,0,0,0,7,2,123] ++ ex ++ [117] ++ reject ++
     [19,rejectionLocal,17,rejectionLocal,45,7,32,144,1,0,0,43,7,17,rejectionLocal,111] ++ status ++
-    [23,40] ++ start ++ [114] ++ empty ++ [40] ++ concat ++ [40] ++ write
+    [40] ++ write
 
 def validOuter : Bool := matchesOuter outer
 

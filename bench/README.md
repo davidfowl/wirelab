@@ -1,5 +1,9 @@
 # HTTP/1.1 performance experiments
 
+[**Server benchmark history**](history/RESULTS.md) · [Download medians](history/summary.csv) · [Record the next run](history#add-a-run)
+
+The history keeps validated store GET trials by build, client count and warmup. It reports throughput, CPU per request, peak resident memory and latency. The other experiments below answer different questions.
+
 ## Run a benchmark
 
 | Implementation | Runner | Measurement |
