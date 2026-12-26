@@ -68,3 +68,22 @@ example : agrees ⟨true, 5, 6, 7⟩ ⟨3, 4, 8, 0⟩ := by
     rfl, Nat.zero_le _, fun _ => rfl, by decide⟩
 
 end ReportOrder
+
+open ReportOrder
+
+-- Necessary condition on the four observed fields. The two invisible
+-- instants in agrees are deliberately absent from the executable test.
+def lowerBound (written : Bool) (printed before pending : Nat) : Bool :=
+  decide (printed < before → size written ≤ pending)
+
+theorem required {r : Report} {s : Sample} (valid : agrees r s) :
+    lowerBound r.written r.printed s.before s.pending = true := by
+  exact decide_eq_true (intact valid)
+
+def main (args : List String) : IO Unit := do
+  for arg in args do
+    let [w, printed, before, pending] := (arg.splitOn ",").map String.toNat!
+      | throw (IO.userError "invalid sample")
+    if w > 1 || !lowerBound (w == 1) printed before pending then
+      throw (IO.userError "missing writer 2 bytes")
+    IO.println (size (w == 1))

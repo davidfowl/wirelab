@@ -5574,3 +5574,17 @@ The p99 difference ranged from −723 to +943 µs. Thread waits overlap
 and cannot explain individual slow requests. Keep the original settings.
 To locate the delay, match client and server timestamps on the same
 tail requests and preserve the early and later windows separately.
+
+## 484 · Was the writer finished when its report pipe was empty?
+
+[Paired .NET shutdown checks](../tests/server/shutdown/mixed_clock/runtime_async/report/)
+found seven empty samples at the end of writer 2's body. Four followed
+a successful final deadline check and three preceded it. By EOF all
+eight traced stops had ten bytes waiting. A full body and an empty
+pipe alone cannot identify which step is still pending.
+
+All eight ordinary stops passed. In the traced copy, one stop took
+2,097.0 ms and another delivered a short third body. Both failures
+remain in replay. The two placements passed twice in isolation.
+The original writer 2 mismatch still needs an unforced trace under
+build load in [#235](https://github.com/davidfowl/wirelab/issues/235).
