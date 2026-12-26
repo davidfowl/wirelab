@@ -31,7 +31,7 @@ The [applications differ](../servers#how-to-read-the-numbers). nginx returns a c
 
 ## How to read the lead counts
 
-For each round the report compares the elapsed nanoseconds to complete the same number of validated GETs. Comparing the raw time avoids ties caused by rounding requests per second. The p99 column counts rounds with the lowest recorded 99th percentile. Exact ties give each leader credit. A round compares only the servers in that run. A trial in the three-server warmup experiment has a different field from a seven-server trial.
+For each round the report compares the elapsed nanoseconds to complete the same number of validated GETs. Comparing the raw time avoids ties caused by rounding requests per second. The “p99 leads” column counts rounds with the lowest recorded 99th percentile. Exact ties give each leader credit. A round compares only the servers in that run. A trial in the three-server warmup experiment has a different field from a seven-server trial.
 
 For example, at four clients Blood had the lowest p99 in three rounds, yet Rattle had the lower median p99 across the run. A count tells you how often a server led. The latency values tell you how large the differences were.
 
