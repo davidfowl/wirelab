@@ -69,7 +69,7 @@
       "controlledReads": ["src/rattle/bazel-bin/handler_checks", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["src/rattle/bazel-bin/hello"]},
-        {"profiles": ["pressure"], "slots": 8, "command": ["src/rattle/bazel-bin/store"]},
+        {"profiles": ["pressure"], "slots": 8, "command": ["src/rattle/bazel-bin/store", "{port}", "8", "8"]},
         {"profiles": ["stream", "admission"], "command": ["src/rattle/bazel-bin/handler_checks"]},
         {"profiles": ["shutdown"], "command": ["src/rattle/bazel-bin/handler_checks", "--shutdown"]},
         {"profiles": ["eof"], "command": ["src/rattle/bazel-bin/handler_checks", "--eof", "{port}"]},

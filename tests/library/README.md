@@ -187,6 +187,8 @@ Run `python -m tests.library.response_injection` to check that a handler [cannot
 
 Run `python -m tests.library.targets` to check [which authority a handler sees](../../spec/TARGETS.md#which-authority-does-a-handler-see) that an [`https` target gets 421](../../spec/TARGETS.md#what-does-an-https-target-get) and that [`%00` is refused](../../spec/TARGETS.md#can-a-target-hold-an-encoded-nul). Run `python -m tests.library.early_refusal` to check that [a bad line is refused when it arrives](../../spec/TEARDOWN.md#when-is-a-bad-request-refused). Run `python -m tests.library.upgrade_required` to check that [a 426 names its protocol](../../spec/HANDOFF.md#what-does-a-426-say) or becomes a 500. `python evidence/check-targets.py` takes ten rules out of each library in turn, and two more out of Rattle. Each altered build must fail for the reason we expect.
 
+Run `python -m tests.library.quiet_connections` to check that Rattle serves [far more connections than it has workers](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection).
+
 Run `python -m tests.library.idle_slots` to check that a new client gets in when [idle clients hold every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). `python evidence/check-idle-slots.py` rebuilds C# and Blood with five faults each, and Rattle with four using rustc. Both 10 ms variants must fail the [early retirement check](../../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon).
 
 Run `python -m bench.recovery --trials 1` on Linux for [four competing clients](../../bench/RECOVERY.md), an unread echo and interrupted uploads.
@@ -699,14 +701,14 @@ source env.sh
 python evidence/check-head-timeline.py
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
 python -m tests.library.head_timeline --json /tmp/http11-head-timeline.json
-python verification/head_refill.py
 ```
 
 The [scripted tests](rattle/first_byte.rs) use a Rust compatibility build
 with a real listener slot on fresh and reused sessions. They check the
-unread input, handler calls, replies and all ten outcome counters. Three
-temporary builds discard a terminal result, retain a stale interruption or
-stop retrying interruptions. Each must fail its own named tests.
+unread input, handler calls, replies and all ten outcome counters. Nine
+temporary builds change one rule each, for example retaining a stale
+interruption or renewing the deadline when the connection moves to another
+worker. Each must fail its own named tests.
 
 All 18 native schedules passed at `a5a258c` with handler SHA-256
 `e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`.

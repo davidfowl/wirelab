@@ -86,8 +86,9 @@ def resources(proc, target=None):
 def two_slots(server):
     with serving([server]) as (proc, address):
         drive(address, 1)
-        # Warm up the listener, then wait for both workers to be idle.
-        baseline = resources(proc, (4, 4))
+        # The caller and two workers. Standard streams, the listener and the
+        # two descriptors of the set where quiet connections wait (#270).
+        baseline = resources(proc, (3, 6))
         with ExitStack() as stack:
             readers = []
             for n in (1, 2):

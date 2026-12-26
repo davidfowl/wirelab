@@ -11,10 +11,12 @@ def build(work, source):
     # Intercept just the first read after retiring the partial-head wakeup.
     # A second read, if present, must see the real, now cancelled token.
     gate = "if (draining.IsCancellationRequested)"
-    if gate not in source or source.index(gate) < source.index("pendingHead.Dispose();"):
+    # The borrowed listener asks the same question earlier (#274).
+    before, wakeup, after = source.partition("pendingHead.Dispose();")
+    if not wakeup or "pendingHead.Dispose();" in after or not after.lstrip().startswith(gate):
         raise ValueError("Expected one admission decision after head validation")
     probe = '((Func<CancellationToken, bool>)AppContext.GetData("Http11.SampleStop")!)(draining)'
-    instrumented = source.replace(gate, gate.replace("draining.IsCancellationRequested", probe), 1)
+    instrumented = before + wakeup + after.replace(gate, gate.replace("draining.IsCancellationRequested", probe), 1)
     (work / "src/csharp/Server.cs").write_text(instrumented)
     subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release",
                     "--disable-build-servers", "--verbosity", "quiet"], cwd=work, check=True, timeout=180)
