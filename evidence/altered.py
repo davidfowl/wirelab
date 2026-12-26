@@ -264,12 +264,14 @@ class Copy:
 
     def build(self, rule=None, edit=None):
         """Build the copy with this rule removed, or unchanged, and return the program's command."""
-        file = original = None
+        originals = {}
         if rule:
-            file, old, new = edit or EDITS[rule][self.language]
-            original = (self.root / file).read_text()
-            assert original.count(old) == 1, f"{self.language}, {rule}: the original text moved"
-            (self.root / file).write_text(original.replace(old, new))
+            edits = edit or EDITS[rule][self.language]
+            for file, old, new in edits if isinstance(edits, list) else [edits]:
+                text = (self.root / file).read_text()
+                originals.setdefault(file, text)
+                assert text.count(old) == 1, f"{self.language}, {rule}: the original text moved"
+                (self.root / file).write_text(text.replace(old, new))
         built = Path(self.command[-1])
         built.unlink(missing_ok=True)
         try:
@@ -278,8 +280,8 @@ class Copy:
                 if done.returncode:
                     raise RuntimeError(f"{self.language}, {rule}: {' '.join(step[:2])} failed\n" + done.stdout[-3000:] + done.stderr[-3000:])
         finally:
-            if file:
-                (self.root / file).write_text(original)
+            for file, text in originals.items():
+                (self.root / file).write_text(text)
         assert built.is_file(), f"{self.language}, {rule}: the altered build would not be tested"
         return self.command
 
@@ -290,7 +292,7 @@ class Copy:
 def builds(language, rules, table=BUILDS, edits=None):
     """Yield (rule, command) for the unchanged copy, with rule None, and then for each altered build.
 
-    `edits` maps a rule to its (file, original text, altered text) in this language. The default is EDITS."""
+    `edits` maps a rule to its (file, original text, altered text) in this language, or to a list of them. The default is EDITS."""
     copy = Copy(language, table)
     try:
         for rule in [None, *rules]:

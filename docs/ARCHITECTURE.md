@@ -40,6 +40,8 @@ Each phase has one deadline that progress cannot renew. A slow client cannot ext
 | Body | 16 MiB per request, and a shared budget across connections | Limits aggregate buffered request bodies |
 | Chunk framing | Counted separately from the payload | A small body cannot carry megabytes of framing |
 | `Transfer-Encoding` with `Content-Length`, repeated or unknown codings | Rejected, connection closed | These are the request smuggling inputs |
+| A bad line in a head or trailer section | [Refused when it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused) | A refused request should not hold a slot while the rest of it trickles in |
+| `%00` in a target | [Rejected](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) | A zero byte can end a string early in whatever reads the path next |
 
 The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the same table into C#, Blood and Rattle. The three servers cannot drift apart on those decisions without a check failing.
 
