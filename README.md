@@ -4,6 +4,8 @@ This is a science project. How far can we get toward a bug-free HTTP/1.1 server 
 
 We're building servers and clients from scratch over TCP in **C# (.NET 11), Blood and Rattle**. They share a [specification](spec) and a [conformance suite](conformance). Each library handles framing, connection reuse and request ordering. Applications supply the handlers.
 
+**Strict on purpose.** We do not support some things HTTP/1.1 allows, such as chunk extensions, folded fields and bare line feeds, because of their history in published CVEs. We have no old clients to keep working. [What we refuse, and why](spec/NOT-SUPPORTED.md).
+
 **Experimental.** The [production readiness checklist](docs/READINESS.md) and [issue tracker](https://github.com/davidfowl/wirelab/issues/1) show what's still open.
 
 This project isn’t accepting contributions.
