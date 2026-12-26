@@ -101,12 +101,46 @@ Medians of two counts can be fractional. The 4 KiB controls collected
 That does not account for the extra RSS. These observations cannot
 attribute the remaining difference to a particular mapping.
 
+## Does runtime async change the decision?
+
+Yes. [The repeat](runtime/repeat.csv) used c123372, which includes #283,
+on the same host. We applied the same change independently to that
+version and checked the exact libraries again. These builds also passed
+the 11 test groups, including lifetime and cancellation, and the authority
+test. The baseline still failed the extra identity requirement as expected.
+[The meter](runtime/meter.csv) and [collection diagnostic](runtime/collection.csv)
+run separately as before.
+
+| Case | Allocated B before → after | CPU change / gap | p99 change / gap | Final RSS change | Private dirty change |
+|---|---:|---:|---:|---:|---:|
+| Fixed 3 B | 519.49 → 437.54 | +10.8% / 19.5% | −3.7% / 14.0% | −0.2% | −1.3% |
+| Fixed 4 KiB | 4,611.96 → 451.33 | −4.5% / 20.6% | +3.4% / 7.4% | −1.4% | −2.5% |
+| Split 3 B | 767.39 → 751.86 | −7.5% / 20.5% | −17.9% / 19.8% | −0.4% | −1.3% |
+| Mixed | separate diagnostic | −17.6% / 14.6% | −27.0% / 15.3% | −1.1% | −2.4% |
+
+For 4 KiB the two trials allocated 452 and 450 bytes per exchange.
+Final RSS fell below both originals in five of six rotations for the
+4 KiB, split and mixed workloads. Median mixed CPU and latency improved
+in this run, reversing the previous long run in #308. The tiny echo
+shows higher paired CPU inside a larger control gap. A retainable
+three-byte route measured 488 → 497 B in the meter. The same 4 KiB
+allocation saving does not apply to it. The evidence favors the change
+for memory on the new runtime. We cannot assign all differences between
+the two studies to async lowering or claim an overall speedup.
+
+In the separate runtime async diagnostic, median Gen 0 collections
+fell from 12 to 1 for the 4 KiB echo and from 3 to 1 for the mix.
+The tiny and split counts stayed at 1 and 2 respectively. After the diagnostic connection
+with a forced collection, median private dirty memory was lower
+by 250, 166, 360 and 144 KiB in table order. There are only two
+observations per arm in that diagnostic.
+
 ## Reproduce
 
 Copy this study directory to a clean 95e1c67 checkout for the original
 run or to c123372 for runtime async.
 The driver below applies the existing patch to a temporary tree and
-gives that build the name after. Reserve loopback ports 19738 and 19739.
+gives that build the name after. Reserve loopback ports 19738, 19739 and 19740.
 Use tools/netns.py where available. This host denied namespace creation.
 Run each timing separately on available CPUs. The recorded host ran
 other compiler work on separate CPUs sharing the same quota. Linux x64

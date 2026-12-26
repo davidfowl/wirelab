@@ -9,6 +9,7 @@ class IntegrationTests(unittest.TestCase):
     def test_recordings(self):
         with redirect_stdout(StringIO()):
             report(HERE)
+            report(HERE / "runtime")
 
     def test_corrupt_interval(self):
         rows = read(HERE / "meter.csv")
