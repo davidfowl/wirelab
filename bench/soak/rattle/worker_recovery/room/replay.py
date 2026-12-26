@@ -49,6 +49,13 @@ def verify(attempts, samples, waves, digest, bounded=None, *, eight=False):
             require(row["virtual_kib"] >= row["rss_kib"], "resident exceeds virtual")
             batch = waves[i * WAVES:(i + 1) * WAVES]
             verify_period(row, batch, 0, 0, early=eight)
+            if eight:
+                # Each wave times 20 GETs after the last Continue. Bound each
+                # order statistic by the same rank among their wave windows.
+                # run.soak rounds to .01 ms, so allow half a unit.
+                windows = sorted(w["elapsed_ns"] - w["last_grant_ns"] for w in batch)
+                require(row["p99_ms"] * 1e6 <= windows[-1] + 5000, "GET maximum outside wave")
+                require(row["p50_ms"] * 1e6 <= windows[WAVES // 2] + 5000, "GET median outside waves")
             require(sum(w["elapsed_ns"] for w in batch) <= row["span_ns"], "sampler span")
         trial.update(growth([r["quiet_kib"] for r in rows]))
         trial.update(rollup(rows))

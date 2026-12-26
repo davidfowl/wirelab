@@ -65,3 +65,43 @@ python -B -m "$p.replay" /tmp/eight --bounded "$(cat "$r/bounded.sha256")" --eig
 Capture exits 1 on a missed limit. Replay validates the record, including
 any misses. The separate mode prevents substituting a seven-grant reading
 for an eight-grant one.
+
+## What a passing credit check can miss
+
+In the [first series](records/) all 180 waves returned the full 32 MiB.
+All 6,480 counted replies passed. **Each build missed quiet growth on
+seven of eight full starts.** The ordinary collector missed its worker
+peak plan five times. The [experimental cap](../../allocation/bounded/)
+missed once. Neither exceeded startup plus 64 MiB.
+
+Two examples explain why both checks matter.
+
+* Ordinary chunked start 15 passed growth at 7.8%. Its **first** quiet
+  reading of 39,768 KiB already exceeded the 37,944 KiB plan.
+* The capped fixed-length starts ended within 12 KiB of each other.
+  Start 1 stayed at 34,276 KiB and passed. Start 18 rose from 30,176 to
+  the same 34,276 KiB and failed. A consistent final footprint can still
+  fail recovery. With chunked framing, capped start 14 reached 56,168 KiB
+  against 37,948 KiB allowed. A cap on one vector cannot bound process RSS.
+
+Linux reported identical quiet RSS from status and the subsequent
+smaps_rollup in all 60 periods. The largest sampling gap was 155.9 ms
+rounded up. These readings cannot identify live objects or exclude
+shorter peaks. Replay checks the original quiet growth and peak limits.
+It does not require independent measurements to agree exactly.
+
+### How much time is left for small GETs?
+
+Reviewer independent_wave found that [78674e97](https://github.com/davidfowl/wirelab/commit/78674e97)
+accepted moving the last grant to one nanosecond before the end of
+each wave. The first period still claimed a 9.85 ms maximum. Moving
+just two such grants left one wave for the maximum but made the
+3.45 ms median impossible. The [tests](../test_eight.py) reproduced
+both gaps before the [replay change](../replay.py).
+
+All 20 GETs in a wave start after the last grant. With three equal
+groups, at least 40 of 60 durations fit within the second largest
+remaining interval. Check the median against that interval and the
+maximum against the largest, allowing 5 µs for decimal rounding.
+A plausible one-nanosecond change still passes. The timestamps bound
+these durations without reconstructing individual GETs.
