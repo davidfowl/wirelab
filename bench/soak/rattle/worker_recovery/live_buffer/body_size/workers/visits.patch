@@ -1,0 +1,84 @@
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -203,5 +203,5 @@
+ pub(super) struct Worker<'a> {
+     control: &'a ShutdownHandle,
+-    index: usize,
++    pub(super) index: usize,
+ }
+
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -707,5 +707,13 @@
+ }
+
++// #257 diagnostic only. This budget belongs to one graceful listener.
++struct Visits {
++    uploads: AtomicUsize,
++    echoes: AtomicUsize,
++    probes: AtomicUsize,
++}
++
+ struct BodyBalance {
++    visits: Vec<Visits>,
+     paused: AtomicUsize,
+     slots: AtomicUsize,
+@@ -716,6 +724,27 @@
+ impl RequestBodyBudget {
+     pub fn new(capacity: usize) -> Self {
+-        Self { shared: Arc::new(BodyBalance { capacity, available: AtomicUsize::new(capacity),
++        let mut visits = Vec::new();
++        for _ in 0..=MAX_WORKERS {
++            visits.push(Visits {
++                uploads: AtomicUsize::new(0),
++                echoes: AtomicUsize::new(0),
++                probes: AtomicUsize::new(0),
++            });
++        }
++        Self { shared: Arc::new(BodyBalance { visits, capacity, available: AtomicUsize::new(capacity),
+             paused: AtomicUsize::new(0), slots: AtomicUsize::new(0) }) }
++    }
++
++    // An ordered scan of cumulative counts. No worker barrier or reset.
++    pub fn visits(&self, workers: usize) -> String {
++        let mut text = String::new();
++        for slot in &self.shared.visits[..=workers] {
++            let uploads = slot.uploads.load(Ordering::Relaxed);
++            let echoes = slot.echoes.load(Ordering::Relaxed);
++            let probes = slot.probes.load(Ordering::Relaxed);
++            if !text.is_empty() { text.push_str(" "); }
++            text.push_str(&format!("{uploads} {echoes} {probes}"));
++        }
++        text
+     }
+
+@@ -1133,4 +1162,15 @@
+                 exchange.outcome = ExchangeOutcome::Cancelled;
+                 slot.phase(true)?;
++                // Count at head admission, before resource refusal or Continue.
++                if let Some(budget) = &self.options.body_budget {
++                    let visit = &budget.shared.visits[slot.index];
++                    if h.target == "/sum" {
++                        visit.uploads.fetch_add(1, Ordering::Relaxed);
++                    } else if h.target.starts_with("/echo?") {
++                        visit.echoes.fetch_add(1, Ordering::Relaxed);
++                    } else {
++                        visit.probes.fetch_add(1, Ordering::Relaxed);
++                    }
++                }
+                 exchange.outcome = ExchangeOutcome::Rejected;
+             }
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -73,5 +73,10 @@
+     let control = server.shutdown_handle();
+     std::thread::scope(|scope| {
+-        let serving = scope.spawn(|| server.serve(|request| handle(request, &budget)));
++        let serving = scope.spawn(|| server.serve(|request| {
++            if request.target == "/settle?workers" {
++                return Response::text(200, &budget.visits(workers));
++            }
++            handle(request, &budget)
++        }));
+         let read = io::copy(&mut io::stdin(), &mut io::sink());
+         control.stop()?;
