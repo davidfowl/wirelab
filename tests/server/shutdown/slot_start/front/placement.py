@@ -28,6 +28,7 @@ ORDER = FORWARD + FORWARD[::-1]
 ROTATIONS = [("stock", "async", "async"), ("async", "stock", "async"), ("async", "async", "stock")]
 BLOCKS = [(arm, reader) for arms in ROTATIONS for reader in READERS for arm in arms]
 REPEAT = BLOCKS + BLOCKS[::-1]
+SIGNAL = [("signal" if arm == "stock" else arm, reader) for arm, reader in REPEAT]
 WARMUPS, CYCLES = 5, 25
 BRACKETS = "offered armed receive sent done".split()
 PHASES = ["attempt", "accepted", "session"]
@@ -139,7 +140,7 @@ def capture(order, phases):
         raise SystemExit("Need CPUs 0 through 3")
     with TemporaryDirectory() as tmp:
         apps = {}
-        for arm in ("stock", "async"):
+        for arm in dict.fromkeys(arm for arm, _ in order):
             with TemporaryDirectory() as work:
                 binary = build(Path(work) / arm, "Listener", arm + "-phases" if phases else arm)
                 apps[arm] = shutil.copytree(binary.parent, Path(tmp) / arm) / binary.name
@@ -194,7 +195,7 @@ def compare(groups):
                 counts = Counter()
                 for i in range(0, len(selected), 3):
                     block = selected[i:i + 3]
-                    control, = [median(t[key] for t in times) for arm, times in block if arm == "stock"]
+                    control, = [median(t[key] for t in times) for arm, times in block if arm != "async"]
                     a, b = [median(t[key] for t in times) for arm, times in block if arm == "async"]
                     counts[direction(control, a, b)] += 1
                 yield queued, reader, key, counts
@@ -205,7 +206,7 @@ def summary(groups):
     print("setup, publication, front, start of write, reply, last, setup to publication,"
           " publication (control: setup) to front, write resumption to reply")
     for reader in READERS:
-        for arm in ("stock", "async"):
+        for arm in dict.fromkeys(row["arm"] for row, _ in groups):
             selected = [ts for row, ts in groups if row["queued"] == 128
                         and row["reader"] == reader and row["arm"] == arm]
 
@@ -221,6 +222,12 @@ def summary(groups):
             if "attempt" in selected[0][0]:
                 print("  setup or release to attempt, accept, to session, to handler",
                       *(us(k) for k in ("to_attempt", "accept_time", "to_session", "to_handler")))
+            totals = [row for row, _ in groups if row["queued"] == 128 and row["reader"] == reader
+                      and row["arm"] == arm]
+            print("  median server CPU ms, managed bytes, p95 reply us",
+                  round(median(row["processCpuMs"] / CYCLES for row in totals), 3),
+                  round(median(row["processAllocatedBytes"] / CYCLES for row in totals)),
+                  round(median(sorted(t["reply"] for t in ts)[-2] for ts in selected) / 1000, 1))
     print("receive after start, receive after write start, reply before write resumption")
     print(sum(t["receive"] > 0 for _, times in groups for t in times),
           sum(t["receive"] > t["write"] for _, times in groups for t in times),
@@ -245,8 +252,8 @@ def report(rows, order, phases):
               sum(t["receive"] > 0 for t in times), sum(t["receive"] > t["write"] for t in times))
 
     summary(groups)
-    if order == REPEAT:
-        print("queued reader mark | later earlier unclear")
+    if order in (REPEAT, SIGNAL):
+        print("queued reader mark | shipping later, earlier or unclear vs", order[0][0])
         for queued, reader, key, counts in compare(groups):
             print(queued, reader, key, counts["later"], counts["earlier"], counts["unclear"])
 
@@ -254,10 +261,12 @@ def report(rows, order, phases):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--replay", type=Path)
-    cli.add_argument("--repeat", action="store_true", help="include identical binary controls")
+    plan = cli.add_mutually_exclusive_group()
+    plan.add_argument("--signal", action="store_true", help="compare per-slot decisions with two shipping runs")
+    plan.add_argument("--repeat", action="store_true", help="include identical binary controls")
     cli.add_argument("--phases", action="store_true", help="trace acceptance on the front socket")
     args = cli.parse_args()
-    order = REPEAT if args.repeat else ORDER
+    order = SIGNAL if args.signal else REPEAT if args.repeat else ORDER
     if args.replay:
         report(map(json.loads, args.replay.read_text().splitlines()), order, args.phases)
     else:

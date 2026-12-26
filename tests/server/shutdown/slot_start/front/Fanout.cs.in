@@ -1,0 +1,84 @@
+using System.Net;
+using System.Net.Sockets;
+using Http11;
+using Simulation;
+
+// Pump the captured context only after cancellation. Each worker must
+// observe its actual decision even when neither branch attempts an accept.
+bool shared = args.Single() == "async";
+var scheduler = new StopContext();
+SynchronizationContext.SetSynchronizationContext(scheduler);
+foreach (int n in new[] { 1, 2, 3, 8, 128 })
+foreach (bool graceful in new[] { false, true })
+foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast" })
+{
+    if ((n == 1 || shared) && mode is ("falseLast" or "skipLast")) continue;
+    scheduler.Reset(shared);
+    using var stop = new CancellationTokenSource();
+    using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+    socket.Listen(4);
+    var options = new ServerOptions { MaxConnections = n };
+    bool fail = mode == "aggregate";
+    if (fail) Hooks.Reset("aggregate", n);
+    else Hooks.Reset("between", 0, stop, fail: false);
+    SignalLog.Mode = mode;
+    SignalLog.Results = new bool?[n];
+    SignalLog.Resume = null;
+    RequestHandler handler = (_, _) => throw new InvalidOperationException("unexpected GET");
+    Task listener = graceful
+        ? HttpServer.ListenGracefullyAsync(socket, options, handler, stop.Token)
+        : HttpServer.ListenAsync(socket, options, handler, stop.Token);
+    if (scheduler.Posts != (mode == "skipLast" ? n - 1 : n) || stop.IsCancellationRequested == fail || Hooks.Tasks.Count != n ||
+        SignalLog.Results.Any(r => r.HasValue) || listener.IsCompleted)
+        throw new InvalidDataException("unexpected state before running workers");
+
+    var random = new Random(n);
+    scheduler.Drain(random);
+    if (mode == "skipLast")
+    {
+        if (listener.IsCompleted || Hooks.Tasks[^1].IsCompleted ||
+            !Hooks.Tasks.Take(n - 1).All(t => t.IsCompletedSuccessfully) ||
+            SignalLog.Results[^1] != null || SignalLog.Resume == null)
+            throw new InvalidDataException("missed stranded last worker");
+        SignalLog.Resume();
+        scheduler.Drain(random);
+    }
+    if (!listener.IsCompleted || Hooks.Attempts != 0 || Hooks.Tasks.Any(t => !t.IsCompletedSuccessfully))
+        throw new InvalidDataException("incomplete stop or unexpected accept");
+    if (fail)
+    {
+        if (listener.Exception?.InnerException != Hooks.Failure)
+            throw new InvalidDataException("lost aggregate failure");
+    }
+    else if (graceful ? ((Task<ShutdownResult>)listener).Result != ShutdownResult.Drained : !listener.IsCanceled)
+        throw new InvalidDataException("unexpected stop outcome");
+    var wrong = Enumerable.Range(0, n).Where(i => SignalLog.Results[i] != !fail).ToArray();
+    if (mode == "falseLast" ? !wrong.SequenceEqual([n - 1]) : wrong.Length != 0)
+        throw new InvalidDataException("unexpected launch decision");
+    Console.WriteLine($"slots={n} graceful={graceful} mode={mode}");
+}
+
+// Intercept only the first Post of the shared gate. The per-slot build
+// has an explicit hook immediately after the first SetResult instead.
+sealed class StopContext : SynchronizationContext
+{
+    readonly ScheduleContext pending = new();
+    bool shared;
+    public int Posts { get; private set; }
+
+    public void Reset(bool onPost)
+    {
+        Posts = 0;
+        shared = onPost;
+    }
+
+    public override void Post(SendOrPostCallback work, object? state)
+    {
+        pending.Post(work, state);
+        if (++Posts == 1 && shared) Hooks.Fail("between", 0);
+    }
+
+    public override SynchronizationContext CreateCopy() => this;
+    public void Drain(Random random) => pending.Drain(random);
+}
