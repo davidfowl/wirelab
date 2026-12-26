@@ -69,3 +69,65 @@ class BuildLoad(TestCase):
         row["verdict"]["reader_eof_ms"][0] += 100
         with self.assertRaisesRegex(ValueError, "common stop"):
             validate(rows, summary)
+
+    def test_old_rounding_ambiguity(self):
+        # Pair 3, ordinary build. The two client samples are 98,168 ns
+        # apart. The legacy data lack a closer bound on the stop origin.
+        path = Path(__file__).with_name("repeat_load.jsonl")
+        *rows, summary = map(json.loads, path.read_text().splitlines())
+        eof = rows[4]["verdict"]["reader_eof_ms"]
+        self.assertEqual(eof[1:], [117.0, 203.4])
+        eof[1] = eof[2]
+        validate(rows, summary)  # Still ambiguous. No invented timestamps.
+
+    def test_missing_dump_keeps_read_clocks(self):
+        from io import BytesIO
+
+        def fail(*args, **kwargs):
+            shutdown.read_writer(BytesIO(b"2"), 2, False, 1.0, 1000, 0)
+        with patch.object(shutdown, "schedule", side_effect=fail):
+            row = measure("unused", False, {}, detail=True)
+        self.assertEqual(row["verdict"]["type"], "ShortWrite")
+        self.assertEqual(row["observation"]["received_bytes"], 1)
+        self.assertEqual(len(row["portable"]["2"]["stamps"]), 2)
+        self.assertNotIn("3", row["portable"])
+
+    def detailed_episode(self):
+        path = Path(__file__).with_name("origin_load.jsonl")
+        *rows, summary = map(json.loads, path.read_text().splitlines())
+        validate(rows, summary)
+        return rows, summary
+
+    def test_clock_cannot_disappear(self):
+        rows, summary = self.detailed_episode()
+        del rows[0]["portable"]
+        with self.assertRaisesRegex(ValueError, "missing portable clock"):
+            validate(rows, summary)
+
+    def test_changed_origin(self):
+        rows, summary = self.detailed_episode()
+        rows[1]["portable"]["1"]["origin"] += 0.000001
+        with self.assertRaisesRegex(ValueError, "different portable origin"):
+            validate(rows, summary)
+
+    def test_rounding_inside_read_window(self):
+        rows, summary = self.detailed_episode()
+        # An earlier EOF still inside the ordinary reader's sampling window.
+        eof = rows[0]["verdict"]["reader_eof_ms"]
+        eof[1] = round(eof[1] - 0.1, 1)
+        with self.assertRaisesRegex(ValueError, "copied portable EOF"):
+            validate(rows, summary)
+        # Confirm all the previous range checks would accept this history.
+        for row in rows:
+            del row["portable"]
+        del summary["clocks"]
+        validate(rows, summary)
+
+    def test_compiler_tick_regression_between_reads(self):
+        rows, summary = self.detailed_episode()
+        row = next(row for row in rows if row["phase"] == "during")
+        clocks = row["portable"]
+        clocks["2"]["after"]["rattle"] = row["after"]["rattle"]
+        clocks["3"]["before"]["rattle"] = row["before"]["rattle"]
+        with self.assertRaisesRegex(ValueError, "inconsistent build counters"):
+            validate(rows, summary)

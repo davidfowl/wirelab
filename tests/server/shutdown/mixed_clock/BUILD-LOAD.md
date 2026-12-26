@@ -199,3 +199,17 @@ only 98,168 ns separated the two client sampling windows. Replacing the
 second EOF time with the third one's 203.4 ms still admits a common
 start within the rounding allowance. The archived times are 117.0 and
 203.4 ms. This mutation illustrates why the independent trace matters.
+
+## How can we check a copied EOF when the rounded ranges overlap?
+
+Local policy for [#235](https://github.com/davidfowl/wirelab/issues/235)
+keeps one portable stop origin for all three reads. Require the actual
+two clock samples used by each call to read_writer, including the paused
+prefix after stop. Replay must reproduce each displayed elapsed time with
+the same rounding. A missing clock must leave a new episode incomplete.
+Keep older observations with their original precision.
+
+The two resumed readers must finish during the original one-second grace.
+A successful restart cannot excuse a missed read. Record each build's
+CPU counters around each resumed read separately from the client's CPU
+and runnable wait. No change to conformance or to the ordinary server.
