@@ -3244,3 +3244,15 @@ An independent count by observer_review across 41 rounds agreed with
 both new columns. We replay the saved trials during verification so a
 changed sample or stale table fails without needing another timing run.
 Host contention and sequential process starts still limit comparisons.
+
+## 310 · How long is one tick?
+
+[The .NET idle clock](../tests/server/admission/idle_clock) divided by zero
+at 100 Hz and could retire a 1,500 Hz reader after 70 ms. Slots now share
+a custom clock origin and scale ticks before truncating. The 100 ms rule
+is unchanged. A control that clamped the cutoff to zero survived 14
+schedules and failed at 1,001 Hz.
+
+Two busy-client runs still lost a reply, after pauses of 72.34 and
+230.53 ms. A separate four-workload trace completed. No worker stamps
+survive for the lost replies. Keep the progress gate open.

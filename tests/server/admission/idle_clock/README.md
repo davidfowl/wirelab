@@ -79,3 +79,26 @@ The proof assumes a monotone clock, a fixed positive rate, less than a full
 It does not verify the compiler, runtime arithmetic, timer delivery or
 scheduling. The executable checks sample that gap. The Linux control uses
 real sockets and must reject a private build polling after 10 ms.
+
+## Integration replay
+
+Reviewer `review139` reproduced the nine Lean results, sample matrix,
+both listener suites, the 1,001 Hz control and both private trace builds
+at fc73d30. One loaded run at that revision failed setup in
+`shutdown.olderFixed.expire` because setup consumed the deadline separation.
+An isolated repeat passed all 3,908 .NET server schedules, as did the
+combined builds at a487342 and f7c8f4d.
+
+At f7c8f4d the unchanged busy test saw EOF for client 87 on follow-up 5
+after a 72.34 ms pause, 327.14 ms between attempts. The isolated repeat
+lost client 5 on follow-up 34 after a 230.53 ms pause, 238.15 ms between
+attempts. Both remain failures under [#4](https://github.com/davidfowl/http11/issues/4).
+Neither recorded worker events. The Linux system clock uses the same
+absolute nanoseconds divided by one million in both implementations.
+
+A separate `python -m tests.library.busy_progress` capture at 82d8ecb
+and its replay completed 5,248 replies in each of four workloads. In
+the observed whole-request workload, the longest client pause was
+114.136 ms. The waiter took 1,282.025 ms, with 1,277.369 ms before accept
+and 4.656 ms from accept to verified reply. The 10 ms control was rejected
+after 21 whole ticks. These measurements cannot explain the earlier EOFs.
