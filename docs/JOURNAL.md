@@ -5054,7 +5054,22 @@ its complete dump. Skipping scheduler reads shortened seven paired
 median probe times but left a larger maximum. Keep the control
 that failed to separate sleep from spin and its passing repeat.
 
-## 450 · Eight workers can serve eight uploads and still miss recovery
+## 450 · A drained write can follow an idle retirement
+
+[Native Rattle traces](../tests/server/admission/handover/comparison/trace/)
+matched 2,371 attempts to 425 sockets. All 50 clients got a reply.
+Five reused GETs got no bytes. In four the listener chose retirement
+before the client chose reuse. In one the decision fell between the
+planned and actual write. All five writes drained locally. An independent
+run reproduced both orders. The two original misses remain unexplained.
+
+A fresh GET reached dispatch 4.25 ms after its client stopped waiting.
+Keep it pending. Lean shows why a decision before a write rules out
+prior delivery, and why even a completed write leaves a later decision
+ambiguous. The traces use shared loopback. The isolated repeat with
+10 ms of real delay each way remains open in #309.
+
+## 451 · Eight workers can serve eight uploads and still miss recovery
 
 [The credit probe](../bench/soak/rattle/worker_recovery/room/eight/)
 needs its own worker. Moving it before the eighth Continue allowed the
