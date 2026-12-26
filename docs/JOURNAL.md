@@ -3274,7 +3274,21 @@ bounds on possible initial and nested counts. A second control adds an
 inline read. That cannot explain the extra registration on a line that
 never suspended. All four saved captures passed the stronger replay.
 
-## 312 · A live token can accompany a timeout
+## 312 · How much does a second launch of the same binary vary?
+
+On [the absolute URI workload](../bench/dotnet/absolute/control) the
+median CPU difference between identical builds reached 43.1%. The private
+span-based change saved exactly 64 bytes per absolute request across
+24 pairs. The allocation result was much more repeatable than timing.
+
+The last run crossed the original investigation threshold on the long
+origin-form target. Both CPU and elapsed time increased in seven of eight
+pairs. That path shared a method with the changed code. We cannot tell
+why it slowed down. We kept the candidate private and opened
+[#192](https://github.com/davidfowl/http11/issues/192) to hold the same
+assemblies across repetitions. Replay now guards that failed comparison.
+
+## 313 · A live token can accompany a timeout
 
 A .NET response producer can throw with the server token before its timer
 fires. The server's clock check can throw with the same token. Previously
