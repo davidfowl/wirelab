@@ -154,6 +154,9 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
         if h.refused_expectation {
             return crate::date::reject(stream.get_mut(), "417 Expectation Failed");
         }
+        if h.misdirected {
+            return crate::date::reject(stream.get_mut(), "421 Misdirected Request");
+        }
         let path = h.target.split('?').next()?;
         if h.method == "CONNECT" || (h.method == "GET" && path == "/handoff") {
             return handoff::serve(&mut stream, &h, index + 1 == MAX_REQUESTS);

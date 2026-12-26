@@ -66,6 +66,14 @@ priv fn empty_coding(line: [u8]) -> bool {
     !seen
 }
 
+// RFC 9110 §7.4. A request for an https resource must arrive over a
+// connection secured for that origin. This listener speaks cleartext and
+// cannot tell a trusted gateway from anyone else, so it answers 421. Call
+// after start_line has accepted the whole target. See spec/TARGETS.md.
+priv fn misdirected(target: [u8]) -> bool {
+    target.len >= 8 && same(target[0..8], "https://")
+}
+
 // Which once-only request field this line holds, as a bit, or 0.
 priv fn once_bit(line: [u8]) -> u64 {
     let i: u64 = 0

@@ -337,6 +337,12 @@ if (args is ["async-response"])
     return;
 }
 
+if (args is ["--upgrade-required", var requiredPort, var requiredProtocol, var requiredMode])
+{
+    await UpgradeRequired.Listen(int.Parse(requiredPort), requiredProtocol == "-" ? null : requiredProtocol, requiredMode == "streaming");
+    return;
+}
+
 if (args is ["response-writer"])
 {
     await ResponseWriterChecks.Check();
@@ -383,6 +389,10 @@ await HttpServer.ListenAsync(options, (request, _) =>
         "/newline" => new HttpResponse(200) { Headers = { new("X-Test", "a\r\nb") } },
         "/throw" => throw new InvalidOperationException(),
         "/reset" => new HttpResponse(205),
+        // What the handler was given (#134).
+        "/authority" => new HttpResponse(200, System.Text.Encoding.ASCII.GetBytes(request.Authority)),
+        "/host" => new HttpResponse(200, System.Text.Encoding.ASCII.GetBytes(
+            string.Join(',', request.Headers.Where(field => field.Name == "host").Select(field => field.Value)))),
         "/ok" => new HttpResponse(200, request.Body) { Headers = { new("X-Test", "yes") } },
         _ => Planned(request.Path)
     };

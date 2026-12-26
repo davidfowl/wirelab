@@ -148,6 +148,17 @@ impl wire.Handler for App {
         else if std.bytes.eq(path, b"/coding") { header(mut res, "Transfer-Encoding", "chunked") }
         else if std.bytes.eq(path, b"/newline") { header(mut res, "X-Test", "a\r\nb") }
         else if std.bytes.eq(path, b"/reset") { res.status = 205 }
+        // What the handler was given (#134).
+        else if std.bytes.eq(path, b"/authority") { res.body.push_bytes(req.authority.view_of()) }
+        else if std.bytes.eq(path, b"/host") {
+            let seen = false
+            for i in 0..req.headers.len() {
+                if !std.bytes.eq(req.headers[i].name.view_of(), b"host") { continue }
+                if seen { res.body.push_byte(44) }
+                seen = true
+                res.body.push_bytes(req.headers[i].value.view_of())
+            }
+        }
         else if std.bytes.eq(path, b"/ok") {
             header(mut res, "X-Test", "yes")
             res.body.push_bytes(req.body.view_of())
@@ -168,6 +179,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         if args.len() == 3 && args[0] == "--pipeline-pressure" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
             pipeline_pressure(port, std.num.parse_u64(args[2]) ?? 0)?
+            return 0
+        }
+        if args.len() == 4 && args[0] == "--upgrade-required" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            upgrade_required(port, args[2], args[3] == "streaming")?
             return 0
         }
         if args.len() == 1 && args[0] == "--response-writes" { response_writes()?; return 0 }

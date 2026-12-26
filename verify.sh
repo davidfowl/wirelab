@@ -292,9 +292,12 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.legacy
   python -u -m tests.library.rfc9112
   python -u -m tests.library.response_injection
+  python -u -m tests.library.targets
+  python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
   python -u evidence/check-response-injection.py
+  python -u evidence/check-targets.py
   python -u evidence/check-framing-edges.py
   python -u evidence/check-cve-public.py
   python -u -m tests.library.address_limit

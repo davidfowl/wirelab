@@ -30,6 +30,8 @@ pub struct Head {
     pub protocols: usize,
     pub unsupported: bool,
     pub too_large: bool,
+    /// The target names an https resource, which this listener cannot serve.
+    pub misdirected: bool,
     pub fields: Vec<(String, Vec<u8>)>,
 }
 
@@ -390,6 +392,7 @@ pub fn read_head_reporting<R: BufRead>(
         refused_expectation: expectations.state == 2,
         too_large: mode == Mode::Fixed && size.unwrap_or(0) > MAX_BODY,
         unsupported: unsupported && matches!(mode, Mode::Eof | Mode::Chunks),
+        misdirected: response_to.is_none() && crate::target::misdirected(second),
         willing: preferences.willing,
         protocols,
         fields: headers,
