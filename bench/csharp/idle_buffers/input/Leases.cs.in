@@ -1,0 +1,48 @@
+// Diagnostic build only. Track ownership by array identity, including when
+// ArrayPool gives a returned buffer straight back to a different reader.
+public static class Leases
+{
+    static readonly System.Collections.Generic.HashSet<byte[]> owned = new();
+    static int rents, returns, missingClear, cancellations;
+
+    internal static byte[] Rent(int size)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
+        lock (owned)
+        {
+            if (!owned.Add(buffer)) throw new InvalidOperationException("already leased");
+            rents++;
+        }
+        return buffer;
+    }
+
+    internal static void Return(byte[] buffer, bool clearArray)
+    {
+        lock (owned)
+        {
+            if (!owned.Remove(buffer)) throw new InvalidOperationException("unknown buffer");
+            if (!clearArray) missingClear++;
+            returns++;
+        }
+        // The negative control records a missing request. Keep the diagnostic
+        // pool cleared in every build, including the altered one.
+        ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+    }
+
+    internal static void Cancelled(byte[] buffer)
+    {
+        lock (owned)
+        {
+            if (!owned.Contains(buffer)) throw new InvalidOperationException("missing lease at retirement");
+            cancellations++;
+        }
+    }
+
+    public static string Sample(int expected)
+    {
+        if (!SpinWait.SpinUntil(() => { lock (owned) return owned.Count == expected; },
+                                TimeSpan.FromSeconds(3)))
+            throw new InvalidOperationException($"expected {expected} leases");
+        lock (owned) return $"{owned.Count} {rents} {returns} {missingClear} {cancellations}";
+    }
+}
