@@ -1,0 +1,248 @@
+diff --git a/src/blood/request.blood b/src/blood/request.blood
+index 45188d6..c168288 100644
+--- a/src/blood/request.blood
++++ b/src/blood/request.blood
+@@ -56,7 +56,7 @@ priv enum FieldCapture { Skip, Value, Full }
+ priv trait RequestPolicy {
+     fn offer(policy: Self) -> view str;
+     fn select_path(mut _policy: Self, _req: Request) {}
+-    fn keep(_policy: Self, _name: [u8]) -> FieldCapture { .Full }
++    fn keep(_policy: Self, _name: [u8], _kind: FieldKind) -> FieldCapture { .Full }
+     fn option(policy: Self, name: [u8], mut req: Incoming);
+     fn target(policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16;
+     fn header(mut policy: Self, name: [u8], value: [u8], mut req: Incoming);
+@@ -90,12 +90,12 @@ impl RequestPolicy for Buffered {
+             }
+         }
+     }
+-    fn keep(policy: Self, name: [u8]) -> FieldCapture {
++    fn keep(policy: Self, name: [u8], kind: FieldKind) -> FieldCapture {
+         if policy.selection is .Some(key) {
+             if key.name.len != name.len || !same(name, key.name) { return .Skip }
+             // Keep Host recognizable to one_authority, including when the
+             // incoming value must be replaced by an absolute-form authority.
+-            if same(name, "host") { return .Full }
++            if kind == .Host { return .Full }
+             return .Value
+         }
+         .Full
+@@ -174,19 +174,62 @@ priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 {
+     parse_field(mut policy, d, mut req, trailer)
+ }
+
+-priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming, trailer: bool) -> u16 {
++// Borrow this line only until the next bounded read. The kind is a
++// dispatch hint for protocol handling, never a substitute for validation.
++@derive(Copy, std.Eq)
++priv enum FieldKind { Other, Host, Te, Expect, Upgrade, Connection, Length, Transfer, Authorization, ProxyAuthorization }
++
++@derive(Copy)
++priv struct FieldLine {
++    name: [u8],
++    raw: [u8],
++    kind: FieldKind,
++    valid: bool,
++}
++
++priv fn field_kind(name: [u8]) -> FieldKind {
++    if name.len == 2 && same(name, "te") { return .Te }
++    if name.len == 4 && same(name, "host") { return .Host }
++    if name.len == 6 && same(name, "expect") { return .Expect }
++    if name.len == 7 && same(name, "upgrade") { return .Upgrade }
++    if name.len == 10 && same(name, "connection") { return .Connection }
++    if name.len == 13 && same(name, "authorization") { return .Authorization }
++    if name.len == 14 && same(name, "content-length") { return .Length }
++    if name.len == 17 && same(name, "transfer-encoding") { return .Transfer }
++    if name.len == 19 && same(name, "proxy-authorization") { return .ProxyAuthorization }
++    .Other
++}
++
++priv fn split_field(d: [u8]) -> FieldLine {
+     let i: u64 = 0
+     while i < d.len && token(d[i]) { i += 1 }
+-    if i == 0 || i == d.len || d[i] != 58 { return 400 }
+     let name = d[0..i]
+-    let lo = i+1
++    // The initial checks compare everything before the first colon, or
++    // the whole line if absent. A non-token before the colon cannot match.
++    // Defer signaling invalid syntax until after the field count check.
++    let colon = i < d.len && d[i] == 58
++    let kind: FieldKind = if colon || i == d.len { field_kind(name) } else { .Other }
++    let start = if colon { i+1 } else { d.len }
++    FieldLine { name, raw: d[start..d.len], kind, valid: i != 0 && colon }
++}
++
++priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming, trailer: bool) -> u16 {
++    parse_parts(mut policy, split_field(d), mut req, trailer)
++}
++
++priv fn parse_parts<P: RequestPolicy>(mut policy: P, parts: FieldLine, mut req: Incoming, trailer: bool) -> u16 {
++    if !parts.valid { return 400 }
++    let name = parts.name
++    let kind = parts.kind
++    let d = parts.raw
++    let lo: u64 = 0
+     let hi = d.len
+     while lo < hi && whitespace(d[lo]) { lo += 1 }
+     while hi > lo && whitespace(d[hi-1]) { hi -= 1 }
+     let value = d[lo..hi]
+     // Selection controls copying only. Validate every field as usual.
+     if req.capture == .Message {
+-        let keep = if trailer { FieldCapture.Full } else { RequestPolicy.keep(policy, name) }
++        let keep = if trailer { FieldCapture.Full } else { RequestPolicy.keep(policy, name, kind) }
+         if keep != .Skip {
+             let f = field_storage(if keep == .Full { name } else { name[0..0] }, value)
+             if keep == .Full { for c in name { f.name.push_byte(field_name_byte(c)) } }
+@@ -194,13 +237,12 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
+             if trailer { req.request.trailers.push(move f) } else { req.request.headers.push(move f) }
+         }
+     }
+-    let length = same(name, "content-length")
+-    let connection = same(name, "connection")
++    let length = kind == .Length
++    let connection = kind == .Connection
+     if trailer {
+-        if length || connection || same(name, "range") || same(name, "if-range") || same(name, "if-modified-since") || same(name, "if-unmodified-since")
+-            || same(name, "if-match") || same(name, "if-none-match") || same(name, "host") || same(name, "transfer-encoding")
+-            || same(name, "te") || same(name, "trailer") || same(name, "upgrade") || same(name, "expect")
+-            || same(name, "authorization") || same(name, "proxy-authorization")
++        // Every recognized protocol kind is forbidden in trailers.
++        if kind != .Other || same(name, "range") || same(name, "if-range") || same(name, "if-modified-since") || same(name, "if-unmodified-since")
++            || same(name, "if-match") || same(name, "if-none-match") || same(name, "trailer")
+             || same(name, "content-type") || same(name, "content-encoding") { return 400 }
+         if req.capture == .Message { return 0 }
+         for c in name {
+@@ -212,20 +254,20 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
+         return 0
+     }
+     RequestPolicy.header(mut policy, name, value, mut req)
+-    if same(name, "host") {
++    if kind == .Host {
+         if req.seen_host || !valid_host(value, false) { return 400 }
+         req.seen_host = true
+         if req.host.len() == 0 { req.host.push_bytes(value) }
+-    } else if same(name, "te") {
++    } else if kind == .Te {
+         if !coding_line(value, mut req, true) { return 400 }
+-    } else if same(name, "upgrade") {
++    } else if kind == .Upgrade {
+         if !upgrade_line(RequestPolicy.offer(policy), value, mut req) { return 400 }
+-    } else if same(name, "expect") {
++    } else if kind == .Expect {
+         if !expectation_line(value, mut req) { return 400 }
+     // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
+     // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
+     // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
+-    } else if same(name, "transfer-encoding") {
++    } else if kind == .Transfer {
+         if !coding_line(value, mut req, false) { return 400 }
+     } else if length || connection {
+         loop {
+diff --git a/src/blood/server.blood b/src/blood/server.blood
+index 7b07960..14f8956 100644
+--- a/src/blood/server.blood
++++ b/src/blood/server.blood
+@@ -36,25 +36,19 @@ priv const LEGACY_PEER: u64 = 3
+ priv const SERVER_PEER: u64 = 4
+
+ // For an HTTP/1.0 request: 1 for a field we refuse, 2 for one we ignore.
+-priv fn legacy_field(line: [u8]) -> u64 {
+-    let i: u64 = 0
+-    while i < line.len && line[i] != 58 { i += 1 }
+-    let name = line[0..i]
+-    if same(name, "transfer-encoding") { return 1 }
+-    if same(name, "expect") || same(name, "upgrade") || same(name, "te") { return 2 }
++priv fn legacy_field(kind: FieldKind) -> u64 {
++    if kind == .Transfer { return 1 }
++    if kind == .Expect || kind == .Upgrade || kind == .Te { return 2 }
+     0
+ }
+
+-// Whether this line is a Transfer-Encoding field with an empty list element.
++// Whether the raw Transfer-Encoding value contains an empty list element.
+ // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
+ // empty element is refused. `chunked,` and an extra empty line are
+ // known disguises for smuggling. Found by the differential fuzzer (#88).
+ priv fn empty_coding(line: [u8]) -> bool {
+     let i: u64 = 0
+-    while i < line.len && line[i] != 58 { i += 1 }
+-    if !same(line[0..i], "transfer-encoding") { return false }
+     let seen = false
+-    i += 1
+     while i < line.len {
+         if line[i] == 44 {
+             if !seen { return true }
+@@ -107,11 +101,9 @@ priv fn overlong_status(seen: [u8]) -> u16 {
+ // Signature Version 4 sends unquoted values the grammar forbids.
+ priv fn one_credential(line: [u8]) -> bool {
+     let i: u64 = 0
+-    while i < line.len && line[i] != 58 { i += 1 }
+     // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+     let state: u64 = 0
+     let quoted = false
+-    i += 1
+     while i < line.len {
+         let c = line[i]
+         i += 1
+@@ -133,15 +125,12 @@ priv fn one_credential(line: [u8]) -> bool {
+ }
+
+ // Which once-only request field this line holds, as a bit, or 0.
+-priv fn once_bit(line: [u8]) -> u64 {
+-    let i: u64 = 0
+-    while i < line.len && line[i] != 58 { i += 1 }
+-    let name = line[0..i]
+-    if same(name, "content-length") { return 1 }
+-    if same(name, "authorization") { return 2 }
+-    if same(name, "proxy-authorization") { return 4 }
++priv fn once_bit(kind: FieldKind) -> u64 {
++    if kind == .Length { return 1 }
++    if kind == .Authorization { return 2 }
++    if kind == .ProxyAuthorization { return 4 }
+     // One Transfer-Encoding line only, as in Go and nginx (#88).
+-    if same(name, "transfer-encoding") { return 8 }
++    if kind == .Transfer { return 8 }
+     0
+ }
+
+@@ -211,33 +200,34 @@ priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: st
+             req.chunked = mode == .Chunks
+             return 0
+         }
++        let parts = split_field(buf.view_of())
+         if !trailer {
+             // RFC 9110 §8.6 lets a server accept equal lengths in a list or
+             // on two lines. nginx refuses any repeat, and so do we. Go accepts
+             // equal values on two lines and refuses a list. Two sets of
+             // credentials are refused too: one value, one reader (#104).
+-            if empty_coding(buf.view_of()) { return 400 }
+-            let single = once_bit(buf.view_of())
++            if parts.kind == .Transfer && empty_coding(parts.raw) { return 400 }
++            let single = once_bit(parts.kind)
+             if single != 0 {
+                 if once / single % 2 == 1 { return 400 }
+                 once += single
+             }
+-            if (single == 2 || single == 4) && !one_credential(buf.view_of()) { return 400 }
++            if (single == 2 || single == 4) && !one_credential(parts.raw) { return 400 }
+             if single == 1 {
+-                for c in buf.view_of() { if c == 44 { return 400 } }
++                for c in parts.raw { if c == 44 { return 400 } }
+             }
+             // RFC 9112 §6.1: HTTP/1.0 has no transfer codings, so the framing
+             // is faulty. RFC 9110 §§7.8, 10.1.1: ignore Upgrade and Expect
+             // from HTTP/1.0. Ignore TE too, so no trailers are offered. The
+             // handler does not see the ignored fields.
+             if legacy {
+-                let kind = legacy_field(buf.view_of())
++                let kind = legacy_field(parts.kind)
+                 if kind == 1 { return 400 }
+                 if kind == 2 { continue }
+             }
+         }
+         if count == MAX_FIELDS { return 431 }
+-        let err = parse_field(mut policy, buf.view_of(), mut req, trailer)
++        let err = parse_parts(mut policy, parts, mut req, trailer)
+         if err != 0 { return err }
+     }
+     431

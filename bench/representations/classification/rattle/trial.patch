@@ -1,0 +1,206 @@
+diff --git a/src/rattle/src/lib.rs b/src/rattle/src/lib.rs
+index d7f5ce2..8e71155 100644
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -195,8 +195,8 @@ impl<'a> SelectedRequest<'a> {
+         let Request { method, target, authority, upgrade_protocol, body, trailers, mut headers } = request;
+         // Drop fields kept solely for protocol decisions before publication.
+         headers.retain(|(name, _)| match name.as_str() {
+-            "connection" => plan.captures("connection"),
+-            "host" if method == "CONNECT" => plan.captures("host"),
++            "connection" => plan.captures(b"connection"),
++            "host" if method == "CONNECT" => plan.captures(b"host"),
+             _ => true,
+         });
+         Self { plan, selected: headers, method, target, authority, upgrade_protocol, body, trailers }
+diff --git a/src/rattle/src/message.rs b/src/rattle/src/message.rs
+index 90dc8cf..a94bd3b 100644
+--- a/src/rattle/src/message.rs
++++ b/src/rattle/src/message.rs
+@@ -261,10 +261,10 @@ impl HeaderNames {
+         Ok(Self::Slot(Self::canonical(name)?, repeated))
+     }
+
+-    pub(super) fn captures(&self, key: &str) -> bool {
++    pub(super) fn captures(&self, key: &[u8]) -> bool {
+         match self {
+-            Self::Names(names) => names.binary_search_by(|name| name.as_str().cmp(key)).is_ok(),
+-            Self::Slot(name, _) => name == key,
++            Self::Names(names) => names.binary_search_by(|name| name.as_bytes().cmp(key)).is_ok(),
++            Self::Slot(name, _) => name.as_bytes() == key,
+         }
+     }
+
+@@ -276,6 +276,40 @@ impl HeaderNames {
+     }
+ }
+
++// Find the delimiter, validate and fold the name in the owned line buffer.
++// Only a retained name needs a String.
++fn field_name(raw: &mut [u8]) -> Option<usize> {
++    for (i, byte) in raw.iter_mut().enumerate() {
++        if *byte == b':' { return if i == 0 { None } else { Some(i) }; }
++        if !token(*byte) { return None; }
++        *byte = byte.to_ascii_lowercase();
++    }
++    None
++}
++
++#[derive(Clone, Copy, PartialEq)]
++enum FieldKind {
++    Host, Authorization, ProxyAuthorization, ContentLength, Te,
++    TransferEncoding, Expect, Upgrade, Connection, Other,
++}
++
++impl FieldKind {
++    fn classify(key: &[u8]) -> Self {
++        match key {
++            b"host" => Self::Host,
++            b"authorization" => Self::Authorization,
++            b"proxy-authorization" => Self::ProxyAuthorization,
++            b"content-length" => Self::ContentLength,
++            b"te" => Self::Te,
++            b"transfer-encoding" => Self::TransferEncoding,
++            b"expect" => Self::Expect,
++            b"upgrade" => Self::Upgrade,
++            b"connection" => Self::Connection,
++            _ => Self::Other,
++        }
++    }
++}
++
+ // `over` reports a section that is well formed but past a limit: more than
+ // 64 KiB, or more than 100 lines. The servers answer that with 431, as C#
+ // and Blood do. A single line past 8 KiB stays a 400 (#109).
+@@ -283,7 +317,7 @@ impl HeaderNames {
+ // bad line is refused then, not at the end of the section (#230).
+ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
+                       selected: Option<&HeaderNames>, connect: bool, slot: &mut Slot,
+-                      see: &mut dyn FnMut(&str, &[u8]) -> Option<()>) -> Option<Vec<(String, Vec<u8>)>> {
++                      see: &mut dyn FnMut(FieldKind, &[u8], &[u8]) -> Option<()>) -> Option<Vec<(String, Vec<u8>)>> {
+     let mut result = Vec::new();
+     let mut count = 0;
+     let mut raw = Vec::new();
+@@ -303,31 +337,28 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
+             *over = true;
+             return None;
+         }
+-        let colon = raw.iter().position(|&c| c == b':')?;
+-        if colon == 0 || !raw[..colon].iter().all(|&c| token(c)) {
+-            return None;
+-        }
++        let colon = field_name(&mut raw)?;
+         count += 1;
+-        raw[..colon].make_ascii_lowercase();
+-        let key = std::str::from_utf8(&raw[..colon]).ok()?;
++        let key = &raw[..colon];
+         let value = trim(&raw[colon + 1..]);
+         if value.iter().any(|&c| (c < 32 && c != 9) || c == 127) {
+             return None;
+         }
+-        see(&key, value)?;
++        let kind = FieldKind::classify(key);
++        see(kind, key, value)?;
+         // Keep protocol inputs until the server checks nominations and
+         // CONNECT's raw Host. Selection never changes validation or dispatch.
+         let retain = match selected {
+             Some(HeaderNames::Slot(name, repeated)) => {
+                 // Host is supplied below, after authority resolution.
+-                if name == key && key != "host" { slot.push(value, *repeated); }
++                if name.as_bytes() == key && kind != FieldKind::Host { slot.push(value, *repeated); }
+                 false
+             }
+             Some(plan) => plan.captures(key),
+             None => true,
+         };
+-        if retain || key == "connection" || (connect && key == "host") {
+-            result.push((key.to_owned(), value.to_vec()));
++        if retain || kind == FieldKind::Connection || (connect && kind == FieldKind::Host) {
++            result.push((std::str::from_utf8(key).ok()?.to_owned(), value.to_vec()));
+         }
+     }
+ }
+@@ -461,11 +492,11 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
+     let mut protocols = 0;
+     let mut expectations = crate::expectations::Expectations::new();
+     let (mut authorization, mut proxy_authorization) = (false, false);
+-    let mut see = |key: &str, value: &[u8]| -> Option<()> {
++    let mut see = |kind: FieldKind, _: &[u8], value: &[u8]| -> Option<()> {
+         if response_to == Some("CONNECT") && status / 100 == 2 &&
+-            (key == "content-length" || key == "transfer-encoding") { return Some(()); }
+-        match key {
+-            "host" if response_to.is_none() => {
++            (kind == FieldKind::ContentLength || kind == FieldKind::TransferEncoding) { return Some(()); }
++        match kind {
++            FieldKind::Host if response_to.is_none() => {
+                 if host.is_some() {
+                     return None;
+                 }
+@@ -474,12 +505,12 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
+                 host = Some(value.to_owned());
+             }
+             // Two sets of credentials let two readers pick different ones.
+-            "authorization" | "proxy-authorization" if response_to.is_none() => {
+-                let seen = if key == "authorization" { &mut authorization } else { &mut proxy_authorization };
++            FieldKind::Authorization | FieldKind::ProxyAuthorization if response_to.is_none() => {
++                let seen = if kind == FieldKind::Authorization { &mut authorization } else { &mut proxy_authorization };
+                 if *seen || !one_credential(value) { return None; }
+                 *seen = true;
+             }
+-            "content-length" => {
++            FieldKind::ContentLength => {
+                 // RFC 9110 §8.6 lets a recipient accept equal lengths in a
+                 // list or on two lines. We refuse any repeat, in a request
+                 // (#104) and in a response (#186). One value has one reader.
+@@ -496,11 +527,11 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
+                 canonical = Some(digits.to_vec());
+             }
+             // RFC 9110 §§7.8, 10.1.1. Ignore TE, Expect and Upgrade from HTTP/1.0.
+-            "te" if response_to.is_none() && !legacy => preferences.preference(value)?,
++            FieldKind::Te if response_to.is_none() && !legacy => preferences.preference(value)?,
+             // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
+             // coding is final. Keep one ordered chain across lines (RFC 9110 §5.3),
+             // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
+-            "transfer-encoding" => {
++            FieldKind::TransferEncoding => {
+                 // RFC 9112 §6.1. HTTP/1.0 has no transfer codings.
+                 if legacy { return None; }
+                 // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
+@@ -516,8 +547,8 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
+                 coded = true;
+                 coding.push(value)?
+             }
+-            "expect" if response_to.is_none() && !legacy => expectations.push(value)?,
+-            "upgrade" if response_to.is_none() || status == 101 => {
++            FieldKind::Expect if response_to.is_none() && !legacy => expectations.push(value)?,
++            FieldKind::Upgrade if response_to.is_none() || status == 101 => {
+                 // RFC 9110 §7.8. Ignore Upgrade from HTTP/1.0.
+                 if legacy { return Some(()); }
+                 for item in value.split(|&c| c == b',').map(trim) {
+@@ -537,7 +568,7 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
+                     protocols = crate::upgrade_table::step(protocols,hit);
+                 }
+             }
+-            "connection" => {
++            FieldKind::Connection => {
+                 for item in value.split(|&c| c == b',').map(trim) {
+                     if item.is_empty() {
+                         empty_options += 1;
+@@ -686,12 +717,11 @@ impl Chunks {
+ // A zero chunk starts the trailer section. Its blank line must precede
+ // reuse even with no fields (RFC 9112 §7.1, CVE-2023-46589).
+ pub(super) fn read_trailers<R: BufRead>(reader: &mut R, over: &mut bool) -> Option<Trailers> {
+-    fields(reader, SECTION, over, None, false, &mut Slot::Empty, &mut |name, _| {
+-        if matches!(name,
+-            "host" | "content-length" | "transfer-encoding" | "connection"
+-            | "te" | "trailer" | "upgrade" | "expect" | "authorization"
+-            | "range" | "if-range" | "if-modified-since" | "if-unmodified-since"
+-            | "if-match" | "if-none-match" | "proxy-authorization" | "content-type" | "content-encoding"
++    fields(reader, SECTION, over, None, false, &mut Slot::Empty, &mut |kind, name, _| {
++        // Every field used in head dispatch is forbidden in trailers.
++        if kind != FieldKind::Other || matches!(name,
++            b"trailer" | b"range" | b"if-range" | b"if-modified-since" | b"if-unmodified-since"
++            | b"if-match" | b"if-none-match" | b"content-type" | b"content-encoding"
+         ) { return None; }
+         Some(())
+     })
