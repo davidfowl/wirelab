@@ -80,11 +80,17 @@ def capacity(address, limit):
         start = monotonic()
         for index, (peer, reader) in enumerate(held):
             peer.sendall(b"x")
-            response(reader, 200, b"x")
-            peer.sendall(FINAL)
-            finish(reader)
+            fields = response(reader, 200, b"x")
+            waiting = index == 0 and not early
+            if waiting and fields.get("Connection", "").lower() == "close":
+                # C# makes room for the waiter with a finished reply (#264).
+                assert reader.read(1) == b""
+            else:
+                assert fields.get("Connection", "").lower() != "close", "closed with nobody waiting"
+                peer.sendall(FINAL)
+                finish(reader)
             peer.shutdown(socket.SHUT_WR)
-            if index == 0 and not early:
+            if waiting:
                 # The remaining uploads must still be live when the waiter finishes.
                 wait_for_reply(other, result, start)
 

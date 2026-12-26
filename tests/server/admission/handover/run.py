@@ -129,12 +129,17 @@ def main():
     parser.add_argument("--pairs", type=int, default=3)
     parser.add_argument("--slow", type=float, default=.05, help="share of pauses from 100 to 400 ms")
     parser.add_argument("--no-pause", action="store_true", help="send the next request at once")
+    parser.add_argument("--check", action="store_true", help="fail on a lost request or a silent close")
     args = parser.parse_args()
     servers = [item.split("=", 1) for item in args.dll]
     for pair in range(args.pairs):
         for name, dll in servers if pair % 2 == 0 else reversed(servers):
             row = trial(dll, args.clients, args.seconds, None if args.no_pause else args.slow, pair + 1)
             print(json.dumps(dict(build=name, pair=pair + 1, **row)), flush=True)
+            # Every pause is under a second, so each close can come with a
+            # reply. A silent one could have cost a request on a slower path.
+            if args.check and (row["lost"] or row["lost_new"] or row["noticed"] or not row["announced"]):
+                return f"{name}: a full listener closed a connection without saying so"
 
 
 if __name__ == "__main__":
