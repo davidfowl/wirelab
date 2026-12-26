@@ -2,7 +2,12 @@
 
 # What happens with large replies and many connections?
 
-**Large replies: Rattle and Blood keep up with nginx. Many connections: Rattle now does too.** Blood cannot hold 1,000 on four CPUs.
+**How many clients are asking for a reply?** The tables below keep
+four GETs in flight. The [active-client comparison](active/) releases
+100 or 1,000 clients together on warmed sockets. It checked 890,000
+replies. Repeating the same nginx build reversed the throughput
+comparison with C# and Rattle at 1,000 clients. Blood cannot hold
+1,000 connections on four CPUs.
 
 ## Rattle since quiet connections need no thread
 

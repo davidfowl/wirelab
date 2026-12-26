@@ -52,6 +52,14 @@ class Timing(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 check(dict(row, **{key: value}))
 
+    def test_wave_bounds(self):
+        row = dict(trial(), wave_ns=[800]*(WAVES - 1) + [1000])
+        check(row)
+        with self.assertRaisesRegex(ValueError, "wave bound"):
+            check(dict(row, release_us=[1., 1., 1.]))
+        with self.assertRaisesRegex(ValueError, "post-write"):
+            check(dict(row, peak_waiters=[0]*WAVES))
+
     def test_no_missing_repeats(self):
         line = json.dumps(trial())
         lines = [line, json.dumps(dict(trial(), round=2))]

@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 from statistics import median
 
-from .run import BLOOD_MOST, CONTROL, ENGINES, SIZES, WAVES, plan
+from .run import BLOOD_MOST, CONTROL, ENGINES, SIZES, WAVES, plan, quantiles
 
 
 def check(row):
@@ -40,6 +40,12 @@ def check(row):
     for d, w, e, r in zip(row["dispatch_us"], row["write_us"], row["exchange_us"], row["release_us"]):
         if w > e or max(d, e) > r:
             raise ValueError("inconsistent latency")
+    # Each wave contributes the same number of observations. Replacing
+    # every latency by its wave maximum can only increase its rank value.
+    if any(t > upper for t, upper in zip(row["release_us"], quantiles(row["wave_ns"]))):
+        raise ValueError("latency exceeds wave bound")
+    if not any(row["peak_waiters"]) and row["exchange_us"] != row["write_us"]:
+        raise ValueError("missing post-write interval")
     if row["release_us"][-1] != round(max(row["wave_ns"]) / 1000, 2):
         raise ValueError("last client missing")
 
@@ -69,7 +75,7 @@ def metrics(row):
 def report(rows, rounds):
     failed = False
     print("clients server rps cpu-us release-p50-ms release-p99-ms dispatch-p99-ms "
-          "exchange-p99-ms waiters PSS-MiB-idle sampled-peak end")
+          "exchange-p99-ms waiters PSS-MiB-idle sampled-peak end full-waves max-waiters no-interior-samples")
     for size in SIZES:
         for server in ENGINES:
             trials = [rows[i, size, server] for i in range(1, rounds + 1)]
@@ -79,7 +85,9 @@ def report(rows, rounds):
                 failed |= any(s != "worker limit" for _, s in incomplete)
                 continue
             columns = zip(*(metrics(t) for t in trials))
-            print(size, server, *(round(median(col), 2) for col in columns))
+            peaks = [n for t in trials for n in t["peak_waiters"]]
+            print(size, server, *(round(median(col), 2) for col in columns),
+                  peaks.count(size), max(peaks), sum(not t["samples_kib"] for t in trials))
             if server == CONTROL:
                 base = [rows[i, size, "nginx x4"] for i in range(1, rounds + 1)]
                 if all(t["status"] == "ok" for t in base):
