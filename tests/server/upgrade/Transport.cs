@@ -8,7 +8,7 @@ internal static class Transport
     const string Fixed = "Content-Length: 3\r\n\r\n";
     const string Chunks = "Transfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n";
     const string Data = "a\0b";
-    const string Encoded = "1;id=1\r\na\r\n2\r\n\0b\r\n0\r\nX-End: yes\r\n\r\n";
+    const string Encoded = "01\r\na\r\n2\r\n\0b\r\n0\r\nX-End: yes\r\n\r\n";
     const string Next = "GET /next HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n";
     const string Opaque = Next + "\0\u00ff";
     const string Grant = "HTTP/1.1 100 Continue\r\n\r\n";

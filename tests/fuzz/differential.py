@@ -2,9 +2,16 @@
 
 The three share one decision table, so any difference between them is a bug.
 A mistake that all three make alike is not found here. Run `python -m tests.fuzz.differential --seed 1 --cases 2000`.
-A difference prints the smallest input found that still shows it."""
+A difference prints the smallest input found that still shows it.
+
+Two builds of one server can be compared quickly with the same inputs:
+`python -m tests.fuzz.differential csharp --record FILE` writes a hash of each reply, and
+`python -m tests.fuzz.differential csharp --against FILE` stops at the first reply that differs."""
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import contextlib
+import hashlib
+import json
 import os
 import random
 import re
@@ -229,13 +236,63 @@ def run(names, seed, cases, limit=5):
     return failures, tally
 
 
+def inputs(seed, cases):
+    """The same bytes and cuts that `run` sends when nothing differs."""
+    rng = random.Random(seed)
+    for number in range(cases):
+        data = case(rng)
+        yield data, sorted(rng.sample(range(1, len(data)), min(len(data) - 1, rng.choice([1, 2, 4])))) if number % 8 == 0 else None
+
+
+def digest(reply):
+    return hashlib.sha256(reply).hexdigest()[:16]
+
+
+def record(name, seed, cases):
+    with started([name]) as ports, ThreadPoolExecutor(8) as pool:
+        return list(pool.map(lambda sent: digest(ask(ports[name], sent[0])), inputs(seed, cases)))
+
+
+def against(name, seed, known):
+    """The first input whose reply is not the recorded one, three times in a row, or None."""
+    with started([name]) as ports, ThreadPoolExecutor(8) as pool:
+        def differ(sent):
+            data, cuts, known_reply = sent
+            for how in ((), cuts) if cuts else ((),):
+                if all(digest(ask(ports[name], data, how)) != known_reply for _ in range(3)):
+                    return data, how, ask(ports[name], data, how)
+        sent = [(data, cuts, reply) for (data, cuts), reply in zip(inputs(seed, len(known)), known)]
+        # Small batches, so that a server that hangs is reported soon.
+        for at in range(0, len(sent), 64):
+            for found in pool.map(differ, sent[at:at + 64]):
+                if found:
+                    return found
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("servers", nargs="*", default=list(COMMANDS))
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--cases", type=int, default=2000)
+    parser.add_argument("--record", metavar="FILE", help="write a hash of each reply of one server")
+    parser.add_argument("--against", metavar="FILE", help="compare one server with the replies in this file")
     options = parser.parse_args()
     began = time.time()
+    if options.record or options.against:
+        if len(options.servers) != 1:
+            parser.error("name one server")
+        name = options.servers[0]
+        if options.record:
+            with open(options.record, "w") as out:
+                json.dump({"seed": options.seed, "replies": record(name, options.seed, options.cases)}, out)
+            sys.exit()
+        with open(options.against) as source:
+            known = json.load(source)
+        found = against(name, known["seed"], known["replies"])
+        if found:
+            sys.exit(f"{name} answers {found[0]!r}, cut at {found[1]}, with {found[2]!r}. That is not the recorded reply.")
+        print(f"{name} gave the {len(known['replies'])} recorded replies in {time.time() - began:.0f} s")
+        sys.exit()
     failures, tally = run(options.servers, options.seed, options.cases)
     print("\n".join(failures))
     print(f"seed {options.seed}: {options.cases} inputs to {', '.join(options.servers)} in {time.time() - began:.0f} s. "

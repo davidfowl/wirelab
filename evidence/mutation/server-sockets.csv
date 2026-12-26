@@ -1,0 +1,190 @@
+line,column,fault,outcome,source
+19,0,statement removed,tests.library.framing_edges csharp,owner?.Start(settings.Backlog);
+21,0,statement removed,tests.library.framing_edges csharp,"await RunSlots(listener, settings, createApplication, stop, stop, default);"
+41,0,statement removed,tests.library.startup csharp,owner?.Stop();
+93,0,statement removed,SURVIVED,idle.Release(slot);
+94,0,statement removed,tests.library.address_limit csharp,addresses?.Release(index);
+109,42,false to true,SURVIVED,socket.Blocking = false;
+110,46,503 to 504,tests.library.address_limit csharp,"socket.Send(""HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n""u8,"
+110,110,0 to 1,tests.library.address_limit csharp,"socket.Send(""HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n""u8,"
+114,0,statement removed,tests.library.address_limit csharp,"idle.Take(slot, accepted);"
+117,60,true to false,SURVIVED,if (!socket.Blocking) socket.Blocking = true;
+118,37,true to false,SURVIVED,socket.NoDelay = true;
+131,54,0 to 1,tests.fuzz.differential csharp,"var window = discard.AsMemory(0, Limits.ReadBufferBytes);"
+135,97,!= to ==,tests.library.framing_edges csharp,"while (await socket.ReceiveAsync(window, SocketFlags.None, closing.Token) != 0);"
+137,81,true to false,SURVIVED,"finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }"
+180,8,2 to 3,SURVIVED,"2 when Ascii.EqualsIgnoreCase(name, ""te""u8) => ""te"","
+181,8,4 to 5,SURVIVED,"4 when Ascii.EqualsIgnoreCase(name, ""host""u8) => ""host"","
+182,8,6 to 7,SURVIVED,"6 when Ascii.EqualsIgnoreCase(name, ""accept""u8) => ""accept"","
+183,8,6 to 7,SURVIVED,"6 when Ascii.EqualsIgnoreCase(name, ""expect""u8) => ""expect"","
+184,8,7 to 8,SURVIVED,"7 when Ascii.EqualsIgnoreCase(name, ""upgrade""u8) => ""upgrade"","
+185,8,10 to 11,SURVIVED,"10 when Ascii.EqualsIgnoreCase(name, ""connection""u8) => ""connection"","
+186,8,10 to 11,SURVIVED,"10 when Ascii.EqualsIgnoreCase(name, ""user-agent""u8) => ""user-agent"","
+187,8,14 to 15,SURVIVED,"14 when Ascii.EqualsIgnoreCase(name, ""content-length""u8) => ""content-length"","
+188,8,15 to 16,SURVIVED,"15 when Ascii.EqualsIgnoreCase(name, ""accept-encoding""u8) => ""accept-encoding"","
+189,8,15 to 16,SURVIVED,"15 when Ascii.EqualsIgnoreCase(name, ""accept-language""u8) => ""accept-language"","
+190,8,17 to 18,SURVIVED,"17 when Ascii.EqualsIgnoreCase(name, ""transfer-encoding""u8) => ""transfer-encoding"","
+207,13,< to <=,tests.library.framing_edges csharp,if (k < 1) throw new InvalidDataException();
+207,16,1 to 2,tests.library.framing_edges csharp,if (k < 1) throw new InvalidDataException();
+211,54,1 to 2,tests.library.framing_edges csharp,"return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim("" \t""u8)));"
+237,43,413 to 414,tests.library.rfc9112 csharp,if (n > Limit) throw new Rejection(413);
+253,25,9 to 10,SURVIVED,if (state == 9) throw new InvalidDataException();
+275,80,413 to 414,SURVIVED,if (payloadLeft < 0 || payloadLeft > payloadBudget) throw new Rejection(413);
+285,39,0 to 1,SURVIVED,if (payloadEnd != null) return 0;
+290,48,0 to 1,tests.library.cve_public csharp,if (afterChunk) await ReadLineBytes(0);
+294,38,+ to -,tests.library.chunk_metadata csharp,chunkBudget -= line.Length + 4;
+294,41,4 to 5,tests.library.chunk_metadata csharp,chunkBudget -= line.Length + 4;
+295,27,< to <=,tests.library.chunk_metadata csharp,if (chunkBudget < 0) throw new InvalidDataException();
+295,30,0 to 1,tests.library.chunk_metadata csharp,if (chunkBudget < 0) throw new InvalidDataException();
+385,16,> to >=,SURVIVED,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+385,19,0 to 1,SURVIVED,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+385,105,1 to 2,SURVIVED,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+406,0,statement removed,SURVIVED,token.ThrowIfCancellationRequested();
+410,48,>= to >,SURVIVED,if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+410,27,!= to ==,SURVIVED,if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+410,41,|| to &&,SURVIVED,if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+425,15,0 to 1,SURVIVED,return 0;
+439,0,statement removed,SURVIVED,token.ThrowIfCancellationRequested();
+444,75,== to !=,SURVIVED,"else if (stage != null) stage.Append(input.AsSpan(pos, n), mode == Mode.Fixed ? size : 0);"
+452,36,== to !=,SURVIVED,"$""HTTP/1.1 {status} {(status == 200 ? ""OK"" : """")}\r\nDate: {DateTime.UtcNow:R}\r\n"" +"
+452,40,200 to 201,SURVIVED,"$""HTTP/1.1 {status} {(status == 200 ? ""OK"" : """")}\r\nDate: {DateTime.UtcNow:R}\r\n"" +"
+461,21,0 to 1,tests.fuzz.differential csharp,if (first <= 0) throw new InvalidDataException();
+466,27,|| to &&,SURVIVED,if (version.IsEmpty || version.Contains((byte)' ')) throw new InvalidDataException();
+489,12,3 to 4,SURVIVED,"3 when method.SequenceEqual(""GET""u8) => ""GET"","
+490,12,4 to 5,SURVIVED,"4 when method.SequenceEqual(""HEAD""u8) => ""HEAD"","
+491,12,4 to 5,SURVIVED,"4 when method.SequenceEqual(""POST""u8) => ""POST"","
+492,12,3 to 4,SURVIVED,"3 when method.SequenceEqual(""PUT""u8) => ""PUT"","
+493,12,6 to 7,SURVIVED,"6 when method.SequenceEqual(""DELETE""u8) => ""DELETE"","
+494,12,7 to 8,SURVIVED,"7 when method.SequenceEqual(""OPTIONS""u8) => ""OPTIONS"","
+495,12,7 to 8,SURVIVED,"7 when method.SequenceEqual(""CONNECT""u8) => ""CONNECT"","
+496,12,5 to 6,SURVIVED,"5 when method.SequenceEqual(""TRACE""u8) => ""TRACE"","
+516,48,&& to ||,tests.library.framing_edges csharp,catch (InvalidDataException) when (first && lineOverflow)
+529,21,< to <=,tests.library.framing_edges csharp,while (method < line.Length && Token((char)line[method])) method++;
+530,42,501 to 502,tests.library.framing_edges csharp,if (method == line.Length) return 501;
+531,23,|| to &&,tests.library.framing_edges csharp,if (method == 0 || line[method] != ' ') return 400;
+531,22,0 to 1,tests.library.framing_edges csharp,if (method == 0 || line[method] != ' ') return 400;
+531,55,400 to 401,tests.library.framing_edges csharp,if (method == 0 || line[method] != ' ') return 400;
+532,36,1 to 2,tests.library.framing_edges csharp,var target = line[(method + 1)..];
+537,69,400 to 401,tests.library.framing_edges csharp,"if (!""HTTP/1.""u8.StartsWith(target[(end + 1)..])) return 400;"
+540,57,|| to &&,tests.library.framing_edges csharp,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+540,78,400 to 401,tests.library.framing_edges csharp,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+648,59,true to false,tests.library.framing_edges csharp,if (line.IsEmpty) line = await RequestLine(true);
+143,23,0 to 1,SURVIVED,int launched = 0;
+159,28,false to true,SURVIVED,ready.SetResult(false);
+159,0,statement removed,SURVIVED,ready.SetResult(false);
+160,29,< to <=,SURVIVED,for (int i = 0; i < launched; i++) await slots[i];
+160,25,0 to 1,SURVIVED,for (int i = 0; i < launched; i++) await slots[i];
+552,20,0 to 1,tests.library.framing_edges csharp,int state = 0;
+553,22,false to true,tests.library.framing_edges csharp,bool quoted = false;
+554,25,< to <=,tests.library.framing_edges csharp,for (int i = 0; i < value.Length; i++)
+554,21,0 to 1,tests.fuzz.differential csharp,for (int i = 0; i < value.Length; i++)
+559,21,== to !=,tests.library.framing_edges csharp,if (c == '\\') i++;
+560,26,== to !=,tests.library.framing_edges csharp,"else if (c == '""') quoted = false;"
+560,44,false to true,tests.library.framing_edges csharp,"else if (c == '""') quoted = false;"
+566,21,1 to 2,tests.library.framing_edges csharp,case 1 when blank: case 3 when blank: case 4 when blank: break;
+566,59,4 to 5,tests.fuzz.differential csharp,case 1 when blank: case 3 when blank: case 4 when blank: break;
+567,21,1 to 2,tests.library.framing_edges csharp,case 1 or 2 when Token(c): state = 2; break;
+567,26,2 to 3,tests.library.framing_edges csharp,case 1 or 2 when Token(c): state = 2; break;
+567,51,2 to 3,tests.library.framing_edges csharp,case 1 or 2 when Token(c): state = 2; break;
+568,21,2 to 3,tests.library.framing_edges csharp,case 2 when blank: state = 3; break;
+568,43,3 to 4,tests.library.framing_edges csharp,case 2 when blank: state = 3; break;
+569,34,== to !=,tests.library.framing_edges csharp,case 2 or 3 when c == '=': state = 4; break;
+569,21,2 to 3,tests.library.framing_edges csharp,case 2 or 3 when c == '=': state = 4; break;
+569,26,3 to 4,tests.library.framing_edges csharp,case 2 or 3 when c == '=': state = 4; break;
+569,51,4 to 5,tests.library.framing_edges csharp,case 2 or 3 when c == '=': state = 4; break;
+570,52,false to true,tests.library.framing_edges csharp,"case 4 when c is '=' or ',': return false;"
+570,21,4 to 5,tests.library.framing_edges csharp,"case 4 when c is '=' or ',': return false;"
+571,21,0 to 1,tests.library.framing_edges csharp,case 0 or 4:
+571,26,4 to 5,tests.library.framing_edges csharp,case 0 or 4:
+572,25,== to !=,tests.library.framing_edges csharp,"if (c == '""') quoted = true;"
+572,43,true to false,tests.library.framing_edges csharp,"if (c == '""') quoted = true;"
+573,29,== to !=,tests.library.framing_edges csharp,"state = c == ',' ? 1 : 0;"
+573,39,1 to 2,tests.library.framing_edges csharp,"state = c == ',' ? 1 : 0;"
+573,43,0 to 1,tests.library.framing_edges csharp,"state = c == ',' ? 1 : 0;"
+575,32,false to true,tests.library.framing_edges csharp,default: return false;
+578,20,== to !=,tests.library.framing_edges csharp,return state == 0 && !quoted;
+578,25,&& to ||,tests.library.framing_edges csharp,return state == 0 && !quoted;
+578,24,0 to 1,tests.library.framing_edges csharp,return state == 0 && !quoted;
+594,41,> to >=,SURVIVED,if (more == null || count > more.Length)
+600,77,true to false,SURVIVED,"ArrayPool<HttpField>.Shared.Return(more, clearArray: true);"
+615,0,statement removed,SURVIVED,Clear();
+621,83,true to false,SURVIVED,"if (more != null) ArrayPool<HttpField>.Shared.Return(more, clearArray: true);"
+650,36,505 to 506,tests.library.framing_edges csharp,if (versionError == 505)
+652,32,true to false,SURVIVED,committed = true;
+653,0,statement removed,SURVIVED,Settle(ExchangeOutcome.Rejected);
+674,61,- to +,tests.library.framing_edges csharp,"int length = -1, budget = Limits.SectionBytes - line.Length - 2;"
+674,75,- to +,tests.library.framing_edges csharp,"int length = -1, budget = Limits.SectionBytes - line.Length - 2;"
+674,30,1 to 2,SURVIVED,"int length = -1, budget = Limits.SectionBytes - line.Length - 2;"
+674,78,2 to 3,tests.library.framing_edges csharp,"int length = -1, budget = Limits.SectionBytes - line.Length - 2;"
+675,37,false to true,tests.library.framing_edges csharp,"bool authorization = false, proxyAuthorization = false, coded = false;"
+675,65,false to true,tests.library.framing_edges csharp,"bool authorization = false, proxyAuthorization = false, coded = false;"
+678,33,0 to 1,tests.library.framing_edges csharp,for (int count = 0; ; count++)
+680,48,false to true,tests.library.rfc9112 csharp,var raw = await RequestLine(false);
+681,40,+ to -,tests.library.framing_edges csharp,budget -= raw.Length + 2;
+681,43,2 to 3,tests.library.framing_edges csharp,budget -= raw.Length + 2;
+682,30,< to <=,tests.library.framing_edges csharp,if (budget < 0) throw new Rejection(431);
+682,33,0 to 1,tests.library.framing_edges csharp,if (budget < 0) throw new Rejection(431);
+682,56,431 to 432,tests.library.framing_edges csharp,if (budget < 0) throw new Rejection(431);
+684,29,>= to >,tests.library.framing_edges csharp,if (count >= Limits.Fields) throw new Rejection(431);
+684,68,431 to 432,tests.library.framing_edges csharp,if (count >= Limits.Fields) throw new Rejection(431);
+709,38,>= to >,tests.library.framing_edges csharp,if (length >= 0) throw new InvalidDataException();
+709,42,0 to 1,tests.library.framing_edges csharp,if (length >= 0) throw new InvalidDataException();
+714,45,|| to &&,tests.library.framing_edges csharp,if (authorization || !OneCredential(value)) throw new InvalidDataException();
+715,44,true to false,tests.library.framing_edges csharp,authorization = true;
+718,50,|| to &&,tests.library.framing_edges csharp,if (proxyAuthorization || !OneCredential(value)) throw new InvalidDataException();
+719,49,true to false,tests.library.framing_edges csharp,proxyAuthorization = true;
+731,36,true to false,tests.library.cve_public csharp,coded = true;
+735,0,statement removed,tests.library.framing_edges csharp,RequireCodingElements(value);
+744,69,< to <=,tests.library.cve_public csharp,"var mode = Policy.Select(Role.Request, coding, length < 0 ? Length.Absent : Length.Valid);"
+744,72,0 to 1,tests.library.cve_public csharp,"var mode = Policy.Select(Role.Request, coding, length < 0 ? Length.Absent : Length.Valid);"
+751,77,1 to 2,tests.library.rfc9112 csharp,"int error = Capability.Lookup((int)mode, chain.Unsupported ? 1 : 0);"
+753,62,417 to 418,tests.library.framing_edges csharp,if (expectations.Refused) throw new Rejection(417);
+756,82,403 to 404,tests.library.rfc9112 csharp,if (connect && target != app.TunnelAuthority) throw new Rejection(403);
+758,61,421 to 422,tests.library.targets csharp,if (Misdirected(target)) throw new Rejection(421);
+766,0,statement removed,SURVIVED,Settle(ExchangeOutcome.Cancelled);
+769,84,> to >=,tests.fuzz.differential csharp,bool expect = expectations.Pending && (mode == Mode.Chunks || length > 0);
+772,31,false to true,SURVIVED,bool allowed = false;
+778,108,> to >=,SURVIVED,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+778,62,&& to ||,SURVIVED,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+778,74,&& to ||,SURVIVED,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+778,111,0 to 1,SURVIVED,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+779,23,&& to ||,SURVIVED,&& app is BufferedApplication or StreamingApplication;
+781,56,&& to ||,SURVIVED,"expectations.Pending && !(upload && expect),"
+782,42,> to >=,SURVIVED,"!upload && (length > 0 || coding != Transfer.Absent), host == app.TunnelAuthority,"
+782,46,|| to &&,SURVIVED,"!upload && (length > 0 || coding != Transfer.Absent), host == app.TunnelAuthority,"
+782,45,0 to 1,SURVIVED,"!upload && (length > 0 || coding != Transfer.Absent), host == app.TunnelAuthority,"
+787,80,&& to ||,tests.library.rfc9112 csharp,"close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);"
+792,0,statement removed,SURVIVED,timeout.CancelAfter(options.HandoffTimeout);
+793,32,true to false,SURVIVED,committed = true;
+794,53,false to true,SURVIVED,"await Write(connect ? Start(200, false) + ""\r\n"" :"
+794,48,200 to 201,SURVIVED,"await Write(connect ? Start(200, false) + ""\r\n"" :"
+795,35,101 to 102,SURVIVED,"$""HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: {app.UpgradeProtocol}\r\n\r\n"");"
+796,0,statement removed,SURVIVED,"await app.HandoffAsync(this, transport);"
+801,0,statement removed,SURVIVED,timeout.CancelAfter(options.WriteTimeout);
+802,32,true to false,SURVIVED,committed = true;
+803,69,true to false,SURVIVED,"await app.RespondAsync(this, head with { Close = true }, headers, null, [], timeout);"
+812,99,0 to 1,tests.library.body_budget .NET 11,"? buffered.Reserve(this, mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))"
+815,63,> to >=,SURVIVED,bool hasPayload = mode == Mode.Chunks || length > 0;
+820,79,< to <=,SURVIVED,phase = handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
+822,42,== to !=,tests.library.upgrade_required csharp,if (hasPayload || handling == BodyHandling.Pull)
+835,0,statement removed,SURVIVED,token.ThrowIfCancellationRequested();
+837,0,statement removed,SURVIVED,token.ThrowIfCancellationRequested();
+838,0,statement removed,SURVIVED,CheckBodyClock();
+841,56,== to !=,SURVIVED,Stream? destination = buffer || handling == BodyHandling.Pull ? null : Stream.Null;
+844,32,true to false,SURVIVED,committed = true;
+875,0,statement removed,SURVIVED,timeout.CancelAfter(options.WriteTimeout);
+877,28,true to false,SURVIVED,committed = true;
+888,0,statement removed,SURVIVED,fields.Clear();
+235,17,<= to <,tests.library.framing_edges csharp,if (n <= Limit) n = n * 10 + (c - '0');
+316,35,&& to ||,SURVIVED,if (payloadMode == Mode.Eof && payloadLeft == 0)
+329,65,413 to 414,SURVIVED,if (payloadLeft > payloadBudget) throw new Rejection(413);
+464,16,<= to <,tests.library.framing_edges csharp,if (next <= 0) throw new InvalidDataException();
+528,21,0 to 1,tests.library.framing_edges csharp,int method = 0;
+535,15,>= to >,SURVIVED,if (end >= 0)
+535,19,0 to 1,SURVIVED,if (end >= 0)
+540,40,< to <=,tests.library.framing_edges csharp,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+540,51,> to >=,tests.library.framing_edges csharp,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+540,46,|| to &&,tests.library.framing_edges csharp,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+541,32,400 to 401,tests.library.framing_edges csharp,return target.IsEmpty ? 400 : 414;
+566,40,3 to 4,tests.library.framing_edges csharp,case 1 when blank: case 3 when blank: case 4 when blank: break;
+629,48,&& to ||,SURVIVED,while (!draining.IsCancellationRequested && Quota.Admit(used))
