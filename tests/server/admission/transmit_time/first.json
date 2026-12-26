@@ -1,0 +1,11 @@
+{
+  "client": 2,
+  "other": 4,
+  "builds": {
+    "Example.dll": "40bf53b1704087cb4f01b1cd9287e084ee2800a4c9ba8094d5e70a5a5f01e4dc",
+    "Http11.dll": "5727d7c98a9319d33cf98ae00ddababff78fea580973595385eec2f212116d60",
+    "Meter.dll": "56913537baa8b6c56e2c0d4ef97a9218a85a207698e89cb42d21c7c55ef83b50"
+  },
+  "kernel": "6.18.64",
+  "python": "3.12.14"
+}
