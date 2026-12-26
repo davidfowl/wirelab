@@ -1,7 +1,7 @@
 """Repeat the #300 second-waiter schedule with and without Blood trace points."""
 from contextlib import ExitStack
 from select import select
-from time import monotonic, sleep
+from time import monotonic, monotonic_ns, sleep
 
 from tests.library.idle_slots import Client, GET, IDLE_MS, LIMIT, SLOTS, admitted
 from ..clock.queue import trace, wait_for
@@ -22,7 +22,7 @@ def idle_after_reply(log, peers):
     raise ValueError("missing idle interval after initial reply")
 
 
-def exercise(port, log, row):
+def exercise(port, log, row, *, move_delay_ms=0):
     try:
         with ExitStack() as stack:
             def connect():
@@ -42,6 +42,12 @@ def exercise(port, log, row):
                 peers = [c.peer.getsockname()[1] for c in others]
                 row["idle_ns"] = idle_after_reply(log, peers)
                 a = first.peer.getsockname()[1]
+
+            # Age the idle intervals while the listener has no queued client.
+            if move_delay_ms > 0:
+                row.update(move_delay_ms=move_delay_ms, delay_start_ns=monotonic_ns())
+                sleep(move_delay_ms / 1000)
+                row["delay_end_ns"] = monotonic_ns()
 
             ninth = connect()
             ninth.peer.sendall(GET[:len(GET) // 2])

@@ -27,7 +27,7 @@ def reuse(client, row):
         row.update(reuse_error=type(error).__name__, reuse_failed_ns=monotonic_ns())
 
 
-def exercise(port, log, row):
+def exercise(port, log, row, *, delay_ns=DELAY_NS):
     try:
         with ExitStack() as stack:
             def connect():
@@ -44,7 +44,7 @@ def exercise(port, log, row):
             sleep(IDLE_MS / 1000 + .01)
             oldest = answered()
             row["initial_ns"] = monotonic_ns()
-            row["target_ns"] = row["initial_ns"] + DELAY_NS
+            row["target_ns"] = row["initial_ns"] + delay_ns
             sleep(.01)
             others = [answered() for _ in range(SLOTS["blood"] - 2)]
             peers = [c.peer.getsockname()[1] for c in [oldest, *others]]

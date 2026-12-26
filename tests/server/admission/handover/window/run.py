@@ -14,6 +14,7 @@ from tests.library import idle_slots
 from tests.server.shutdown.competition import competition
 from .. import check
 from ..clock.capture import join
+from ..clock.control import DELAY_NS
 from ..run import drive, listener, percentile
 from . import waiter
 from .build import KINDS, POLICIES
@@ -39,12 +40,12 @@ def schedule(cases, blocks, compete=False):
                 yield (block, *point)
 
 
-def workload(case, port, log, row):
+def workload(case, port, log, row, *, move_delay_ms=0, reuse_ns=DELAY_NS):
     if case == "waiter":
-        waiter.exercise(port, log, row)
+        waiter.exercise(port, log, row, move_delay_ms=move_delay_ms)
     elif case == "reuse":
         from . import reuse
-        reuse.exercise(port, log, row)
+        reuse.exercise(port, log, row, delay_ns=reuse_ns)
     elif case in ("busy", "split"):
         from . import busy
         busy.exercise(port, log, row, case == "split")
@@ -84,7 +85,7 @@ def workload(case, port, log, row):
             raise ValueError(error)
 
 
-def launch(binary, point, cpus, *, arguments=(), output=None):
+def launch(binary, point, cpus, *, arguments=(), output=None, move_delay_ms=0, reuse_ns=DELAY_NS):
     block, case, load, kind, policy = point
     row = dict(block=block, case=case, load=load, kind=kind, policy=policy, passed=False)
     client, server = cpus[0], cpus[int(load == "apart")]
@@ -99,7 +100,7 @@ def launch(binary, point, cpus, *, arguments=(), output=None):
                 row["before_kib"] = memory(pid, "smaps_rollup", "Rss")
                 start, host, cpu = monotonic_ns(), process_time_ns(), clock()
                 try:
-                    workload(case, port, log, row)
+                    workload(case, port, log, row, move_delay_ms=move_delay_ms, reuse_ns=reuse_ns)
                 finally:
                     row.update(server_ns=clock() - cpu, client_ns=process_time_ns() - host,
                                elapsed_ns=monotonic_ns() - start,
