@@ -75,6 +75,11 @@ def verify(row):
                     "build stopped or counter reversed")
         counters = stamp["after"]
 
+    # schedstat CPU charges can cross a read boundary. Check the whole
+    # process observation window, retaining the raw per-read disagreements.
+    first = row["client"]["2"][0]
+    require(cpu - first[1] + wait - first[2] <= row["end"] - row["begin"],
+            "reader CPU and queue charges exceed trial duration")
     if missing:
         require(previous < start + SECOND, "inconclusive grace check after late body")
         return "inconclusive"
@@ -110,21 +115,29 @@ def audit(rows, *, separate=False):
     return result
 
 
+def timing(row):
+    origin = row["portable"]["2"]["origin"]
+    a, b = row["client"]["2"]
+    queued = (b[2] - a[2]) / 1e6
+    eof = (row["portable"]["2"]["stamps"][1] - origin) * 1000
+    next_read = row["portable"].get("3")
+    resume = (next_read["stamps"][0] - origin) * 1000 if next_read else None
+    return queued, eof, resume
+
+
 def report(rows, separate):
     for side, group in audit(rows, separate=separate).items():
         print(side, dict(Counter(outcome for _, outcome in group)))
-        metrics = []
-        for row, outcome in group:
-            if outcome == "inconclusive":
-                continue
-            start = round(row["portable"]["2"]["origin"] * SECOND)
-            a, b = row["client"]["2"]
-            metrics.append((row["clock"]["arm"] - start, b[2] - a[2],
-                            row["writers"][1]["transport"] - start,
-                            row["reads"]["2"]["eof"] - start, row["lines"][1][1] - start))
-        print(" ", len(metrics), "complete traces")
-        print("  median ms to arm, queued during read 2, transport 2, EOF 2, first report",
-              *(round(median(v) / 1e6, 1) for v in zip(*metrics, strict=True)))
+        for name, values in zip(("queued on 2", "EOF 2", "resume 3"),
+                                zip(*(timing(r) for r, _ in group), strict=True), strict=True):
+            times = [t for t in values if t is not None]
+            if times:
+                print(f"  {name} in ms ({len(times)}): {median(times):.1f} median, "
+                      f"{min(times):.1f} to {max(times):.1f}")
+        arm = [(r["clock"]["arm"] / SECOND - r["portable"]["2"]["origin"]) * 1000
+               for r, _ in group if "clock" in r]
+        if arm:
+            print(f"  stop to arm in ms ({len(arm)}): {median(arm):.1f} median")
 
 
 if __name__ == "__main__":

@@ -22,9 +22,10 @@ class PlacementTests(unittest.TestCase):
             "client": {"passed": 5, "late": 2, "inconclusive": 1},
             "server": {"passed": 5, "order 3": 2, "partial 3": 1},
         })
-        isolated = audit(read("separate"), separate=True)
-        self.assertEqual([v for _, v in isolated["separate"]], ["passed"] * 16)
-        self.assertEqual([v for _, v in isolated["idle"]], ["passed"] * 8)
+        for name in ("separate", "review"):
+            isolated = audit(read(name), separate=True)
+            self.assertEqual([v for _, v in isolated["separate"]], ["passed"] * 16)
+            self.assertEqual([v for _, v in isolated["idle"]], ["passed"] * 8)
 
     def test_placement(self):
         rows = read()
@@ -68,3 +69,9 @@ class PlacementTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "disagrees with task"):
                 audit(rows)
             r["writers"][2]["written"] = 0
+
+    def test_impossible_cpu(self):
+        rows = read("separate")
+        rows[-1]["client"]["3"][1][1] += 10_000_000_000
+        with self.assertRaisesRegex(ValueError, "trial duration"):
+            audit(rows, separate=True)
