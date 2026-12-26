@@ -18,7 +18,7 @@ PLAN = {"series": (["waiter", "crowded", "busy", "split", "idle", "silent", "sta
 def reuse(row):
     require(row["target_ns"] == row["initial_ns"] + 350_000_000, "wrong reuse delay")
     ordered([row["initial_ns"], row["start_ns"], row["connected_ns"], row["sent_ns"], row["received_ns"]])
-    ordered([row["sent_ns"], row["reuse_send_ns"]])
+    ordered([row["sent_ns"], row["target_ns"], row["reuse_send_ns"]])
     require(row["waiter_ok"] is (row["duration_ms"] < 1000), "wrong waiter verdict")
     if row["passed"]:
         ordered([row["reuse_send_ns"], row["reuse_sent_ns"], row["reuse_reply_ns"]])
@@ -39,7 +39,11 @@ def reuse(row):
                     "worker did not announce reuse")
             ordered([row["reuse_send_ns"], worker["admit"][0], worker["reply"][0], worker["leave"][0]])
         else:
-            ordered([worker["probe"][0], worker["retire"][0], worker["leave"][0], row["reuse_send_ns"]])
+            require(all(k in worker for k in ("notice", "select", "probe", "retire")),
+                    "missing reuse decision")
+            ordered([row["start_ns"], worker["notice"][0], worker["select"][0], worker["probe"][0],
+                     worker["retire"][0], worker["leave"][0], row["reuse_send_ns"]])
+            require(worker["probe"][1] == worker["retire"][1] == idle[0], "different reuse interval")
 
 
 def audit(row):
@@ -57,6 +61,7 @@ def audit(row):
     elif case in ("busy", "split"):
         require(len(row["per_client"]) == 8 and all(0 <= n <= 41 for n in row["per_client"])
                 and row["replies"] == sum(row["per_client"]) and row["failed"] == len(row["losses"])
+                and row["unattempted"] >= 0
                 and row["replies"] + row["failed"] + row["unattempted"] == 328, "busy counts")
         if row["passed"]:
             require(row["replies"] == 328 and row["overlap"] == 8 and row["waiter_ms"] is not None,
@@ -65,6 +70,8 @@ def audit(row):
                 require(row["pressure_slots"] == 8 and 0 <= row["waiter_accept_ms"] <= row["waiter_ms"] + .001,
                         "missing worker overlap")
     elif case in ("crowded", "full", "paired"):
+        require(row["batches"] >= max(row["announced"], 16 * row["least"] if case != "full" else 8 * row["least"])
+                and row["least"] >= 0, "impossible reply count")
         require(violation(case, row) == row.get("error"), "wrong workload verdict")
     else:
         require(row["passed"] and 0 < row["waiter_ms"] < 1000, "unverified idle admission")
@@ -90,6 +97,9 @@ def review():
             if r["kind"] == "probe":
                 if r["case"] == "waiter":
                     waiters.append(r)
+                if r["case"] == "reuse" and not r["passed"]:
+                    oldest = r["oldest"]
+                    decisions[r["policy"]].extend((oldest["idle"][0], *oldest[k]) for k in ("notice", "select"))
                 if r["case"] == "crowded":
                     for peer in r["selected"]:
                         explain(peer, decisions[r["policy"]])
@@ -99,7 +109,7 @@ def review():
         if triples:
             limits = decision.thresholds(policy, triples)
             for (mine, now, _), limit in zip(triples, limits, strict=True):
-                require(now - mine >= limit, "early crowded retirement")
+                require(now - mine >= limit, "early retirement")
     unmoved = read(HERE / "unmoved.jsonl")
     controls(unmoved)
     require(all(x[2] == 0 for r in unmoved for x in r["selected"]["worker"]
