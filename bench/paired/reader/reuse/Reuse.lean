@@ -94,18 +94,18 @@ example : count [] [⟨7, 1, 1⟩, ⟨7, 2, 2⟩, ⟨8, 1, 1⟩, ⟨7, 2, 1⟩] 
 def feasible (requests nested regs lines waits heads : Nat) : Prop :=
   ∃ initial inner : Nat,
     initial + inner = regs ∧ initial ≤ requests ∧ inner ≤ nested ∧
-    lines ≤ inner ∧ initial ≤ heads ∧ waits ≤ heads ∧ heads ≤ initial + waits
+    lines ≤ inner ∧ inner ≤ 15 * lines ∧ initial ≤ heads ∧ waits ≤ heads ∧ heads ≤ initial + waits
 
 theorem interval (requests nested regs lines waits heads : Nat) :
     feasible requests nested regs lines waits heads ↔
       lines ≤ nested ∧ waits ≤ heads ∧
-      max ((heads : Int) - waits) ((regs : Int) - nested) ≤
+      max ((heads : Int) - waits) ((regs : Int) - min (nested : Int) (15 * lines)) ≤
         min (min (heads : Int) requests) ((regs : Int) - lines) := by
   constructor
   · rintro ⟨initial, inner, h⟩
     omega
   · intro h
-    let initial := max (heads - waits) (regs - nested)
+    let initial := max (heads - waits) (regs - min nested (15 * lines))
     refine ⟨initial, regs - initial, ?_⟩
     unfold initial
     omega

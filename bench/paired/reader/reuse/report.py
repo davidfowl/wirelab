@@ -64,7 +64,11 @@ def validate(row, key):
     # Split Fill registrations between initial and nested calls. A backed
     # ReadLineBytes needs at least one registration from the nested group.
     nested_calls = fill["calls"] - row["replies"]
-    initial_min = max(heads["backed"] - lines["registrations"], fill["registrations"] - nested_calls)
+    # One successful initial Fill supplies at least the first byte of the
+    # 16-byte request line. Host and the empty line are shorter. A line
+    # without a box cannot register any Fill, even if it reads inline.
+    nested_max = min(nested_calls, 15 * lines["backed"])
+    initial_min = max(heads["backed"] - lines["registrations"], fill["registrations"] - nested_max)
     initial_max = min(heads["backed"], row["replies"], fill["registrations"] - lines["backed"])
     if (nested_calls < lines["backed"] or heads["backed"] < lines["registrations"] or
             initial_min > initial_max):

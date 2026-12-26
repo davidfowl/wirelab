@@ -36,6 +36,13 @@ class ReaderObservations(TestCase):
         with self.assertRaisesRegex(ValueError, "nested reads"):
             validate(row, key)
 
+        # A further inline Fill cannot supply the extra registration when
+        # none of the line readers had a backing object.
+        fill["calls"] += 1
+        fill["completed"] += 1
+        with self.assertRaisesRegex(ValueError, "nested reads"):
+            validate(row, key)
+
     def test_missing_line_registration(self):
         with gzip.open(HERE / "first/waves.jsonl.gz", "rt") as rows:
             for line, key in zip(rows, schedule(), strict=True):
