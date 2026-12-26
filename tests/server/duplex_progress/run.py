@@ -23,13 +23,16 @@ def serial_control(server, mode, stage):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server", type=Path)
-    parser.add_argument("--controls", action="store_true", help="also require serialized producers")
+    parser.add_argument("--controls", action="store_true", help="require the serialized and uncancelled producers")
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
     if args.controls:
         serial_control(args.server, "read-first", "first response chunk")
         serial_control(args.server, "write-first", "upload")
+        with serving([args.server, "uncancelled"]) as (_, address):
+            overlap(address, "uncancelled")
+            print("Original write still pending three seconds after upload EOF", flush=True)
     for mode in ("overlap", "blocked", "shutdown", "incomplete"):
         if mode == "shutdown":
             trial(args.server, held=1)

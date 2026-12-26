@@ -185,6 +185,9 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.early_hints blood rattle
   python -u evidence/check-rattle-hints.py
   dotnet run --project tests/server/duplex -c Release
+  dotnet run --project tests/server/duplex_progress -c Release -- --lease
+  python -u -m tests.server.duplex_progress.run tests/server/duplex_progress/bin/Release/net11.0/Progress --controls
+  python -u tests/server/duplex_progress/model/check.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   dotnet build verification/inspect -c Release
   python -u verification/duplex_response.py
   python -u tests/models/duplex_response.py "${TLC_JAR:-../scratch/tla2tools.jar}"

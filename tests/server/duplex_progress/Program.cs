@@ -5,9 +5,16 @@ using Http11;
 // Match the native Blood progress host. Each process serves one schedule.
 const int Size = 8 * 1024 * 1024;
 string mode = args.SingleOrDefault() ?? "echo";
+if (mode == "--lease")
+{
+    await Lease.CheckAsync();
+    return;
+}
+
 using var stop = new CancellationTokenSource();
 using var listener = new TcpListener(IPAddress.Loopback, 0);
 var metrics = new ServerMetrics();
+var original = new TaskCompletionSource<(Task Read, Task Write)>(TaskCreationOptions.RunContinuationsAsynchronously);
 var options = new ServerOptions
 {
     MaxConnections = 2,
@@ -31,13 +38,33 @@ async ValueTask Transfer(HttpRequestBody input, HttpResponseBody output, Cancell
             await output.WriteAsync(bytes);
             await input.DrainAsync();
             break;
-        default:
-            await Task.WhenAll(input.DrainAsync().AsTask(), output.WriteAsync(bytes).AsTask());
+        case "uncancelled":
+            var read = input.DrainAsync().AsTask();
+            var write = output.WriteAsync(bytes).AsTask();
+            original.SetResult((read, write));
+            await Task.WhenAll(read, write);
             break;
+        default:
+        {
+            using var pending = new CancellationTokenSource();
+            async Task Drain()
+            {
+                try { await input.DrainAsync(); }
+                catch
+                {
+                    // EOF retires the upload. Wake the writer, then wait for
+                    // both operations to release the memory they borrowed.
+                    pending.Cancel();
+                    throw;
+                }
+            }
+            await Task.WhenAll(Drain(), output.WriteAsync(bytes, pending.Token).AsTask());
+            break;
+        }
     }
 }
 
-static async ValueTask Echo(HttpRequestBody input, HttpResponseBody output, CancellationToken token)
+async ValueTask Echo(HttpRequestBody input, HttpResponseBody output, CancellationToken token)
 {
     var data = new byte[1];
     while (await input.ReadAsync(data) != 0)
@@ -45,6 +72,8 @@ static async ValueTask Echo(HttpRequestBody input, HttpResponseBody output, Canc
         await output.WriteAsync(data);
         await output.FlushAsync();
     }
+    if (metrics[ExchangeOutcome.ResponseTimeout] != 0)
+        throw new InvalidDataException("Independent echo missed the blocked write deadline");
 }
 
 async ValueTask<HttpResponse> Handle(HttpRequest request, HttpRequestBody body, CancellationToken token)
@@ -54,6 +83,15 @@ async ValueTask<HttpResponse> Handle(HttpRequest request, HttpRequestBody body, 
 
     if (request.Path == "/stop")
         stop.Cancel();
+    else if (request.Path == "/pending")
+    {
+        // Diagnose the original producer at the same observation deadline.
+        var pair = await original.Task.WaitAsync(token);
+        await Task.Delay(TimeSpan.FromSeconds(3), token);
+        if (pair.Read.Exception?.InnerException?.InnerException is not EndOfStreamException ||
+            pair.Write.IsCompleted || Enum.GetValues<ExchangeOutcome>().Any(o => metrics[o] != 0))
+            throw new InvalidDataException("Expected failed upload and a pending write");
+    }
     else
     {
         var expected = request.Path switch

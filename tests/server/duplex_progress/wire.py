@@ -65,10 +65,13 @@ def overlap(address, mode):
                 assert reader.read(1) == b"x"
             except TimeoutError as error:
                 raise Stalled("first response chunk") from error
-            if mode == "incomplete":
+            if mode in ("incomplete", "uncancelled"):
                 # RFC 9112 §8. Stop reading until the failed drain retires
                 # its writer, well before the normal 30 s deadline.
                 peer.shutdown(socket.SHUT_WR)
+                if mode == "uncancelled":
+                    control(address, "pending")
+                    return
                 control(address, "rejected")
             if blocked or mode == "incomplete":
                 prefix = reader.read()

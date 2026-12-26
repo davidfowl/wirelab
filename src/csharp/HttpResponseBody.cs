@@ -36,6 +36,9 @@ internal readonly struct ResponseDeadline
         Token = token;
     }
 
+    // Per-write cancellation keeps the original absolute budget (#215).
+    internal ResponseDeadline WithToken(CancellationToken token) => new(token, start, limit, clock);
+
     internal bool Expired => clock.GetElapsedTime(start) >= limit;
 
     internal void Check()
@@ -78,6 +81,12 @@ public sealed class HttpResponseBody
     /// <summary>Borrow bytes until the transport write completes.</summary>
     public ValueTask WriteAsync(ReadOnlyMemory<byte> bytes) => SendAsync(bytes, bytes.Length, null);
 
+    /// <summary>Cancel a borrowed write independently of the upload. Cancellation
+    /// fails the response. Await completion before releasing the memory, even
+    /// after signalling cancellation. The transport must cooperate.</summary>
+    public ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>
+        SendAsync(bytes, bytes.Length, null, cancellationToken: cancellationToken);
+
     /// <summary>Fill one cleared segment directly and await delivery to the transport.</summary>
     public ValueTask WriteAsync(int length, ResponseBodyWriter writer)
     {
@@ -94,7 +103,8 @@ public sealed class HttpResponseBody
     // The transport result gates the update. See lean/StreamLength.lean.
     static int Debit(int remaining, int length) => length > remaining ? -1 : remaining - length;
 
-    async ValueTask SendAsync(ReadOnlyMemory<byte> bytes, int length, ResponseBodyWriter? writer, bool flush = false)
+    async ValueTask SendAsync(ReadOnlyMemory<byte> bytes, int length, ResponseBodyWriter? writer,
+        bool flush = false, CancellationToken cancellationToken = default)
     {
         Stream destination;
         int? next;
@@ -116,14 +126,21 @@ public sealed class HttpResponseBody
         bool success = false, sending = false;
         try
         {
-            deadline.Check();
+            // A cancelled chunk may be partly visible (RFC 9112 §§7.1, 8).
+            // Cover header, data and suffix with one token. Join the actual
+            // transport operation before clearing busy or returning its buffer.
+            using var link = cancellationToken.CanBeCanceled && cancellationToken != deadline.Token
+                ? CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken)
+                : null;
+            var operation = link == null ? deadline : deadline.WithToken(link.Token);
+            operation.Check();
             // RFC 9112 §7.1. Only successful producer completion emits a zero
             // chunk. An empty application write must leave the stream open.
             if (flush)
             {
                 sending = true;
-                await destination.FlushAsync(deadline.Token);
-                deadline.Check();
+                await destination.FlushAsync(operation.Token);
+                operation.Check();
             }
             else if (length != 0)
             {
@@ -137,19 +154,19 @@ public sealed class HttpResponseBody
                     buffer.Fill(length, writer, chunked);
                     if (chunked) buffer.Append("\r\n"u8);
                     sending = true;
-                    await deadline.WriteAsync(destination, buffer.Written);
+                    await operation.WriteAsync(destination, buffer.Written);
                 }
                 else if (chunked)
                 {
                     sending = true;
-                    await deadline.WriteAsync(destination, buffer.Written);
-                    await deadline.WriteAsync(destination, bytes);
-                    await deadline.WriteAsync(destination, buffer.Written[^2..]);
+                    await operation.WriteAsync(destination, buffer.Written);
+                    await operation.WriteAsync(destination, bytes);
+                    await operation.WriteAsync(destination, buffer.Written[^2..]);
                 }
                 else
                 {
                     sending = true;
-                    await deadline.WriteAsync(destination, bytes);
+                    await operation.WriteAsync(destination, bytes);
                 }
                 buffer.Reset();
             }

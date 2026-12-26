@@ -17,6 +17,8 @@ Each trial starts two fresh processes and alternates their order across trials. 
 
 ## Which direction can block?
 
+The [shared loopback suite](../../../tests/server/duplex_progress/) runs these schedules on .NET 11 and Blood. It includes serialized controls and a bounded model of both socket queues.
+
 The untimed driver also asks the listener to send an 8 MiB chunk and drain an 8 MiB request concurrently. The peer waits for the first response byte, then uploads everything before reading the rest. It requests 128 KiB socket buffers. Two further runs stop opposite sides of that exchange.
 
 * A peer supplies a two-byte request and holds the response window closed. A second client must finish while the write is pending. After one second the writer expires. The application checks that the failed read/write pair left its destination prefix intact.
