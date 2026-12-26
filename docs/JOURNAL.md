@@ -3287,3 +3287,16 @@ pairs. That path shared a method with the changed code. We cannot tell
 why it slowed down. We kept the candidate private and opened
 [#192](https://github.com/davidfowl/http11/issues/192) to hold the same
 assemblies across repetitions. Replay now guards that failed comparison.
+
+## 313 · A live token can accompany a timeout
+
+A .NET response producer can throw with the server token before its timer
+fires. The server's clock check can throw with the same token. Previously
+a later stop during cleanup could turn either outcome into cancellation.
+
+[Sixteen schedules](../tests/server/abandoned_write#what-if-the-exception-carries-the-live-server-token)
+now distinguish the token and elapsed time before cleanup. A matching
+live token at exactly 150 ms counts as a timeout. A foreign token still
+counts as application failure. Ignoring identity passed the first ten
+cases and failed four of the last six. The samples are separate reads.
+The model assumes a pending write eventually finishes.
