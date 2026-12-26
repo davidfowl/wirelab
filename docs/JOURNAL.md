@@ -5531,7 +5531,26 @@ was c1233729. Later entries record further shutdown and memory misses.
 Use the [current criteria](READINESS.md#production-exit-criteria) for
 a release decision. The report adds no scheduled build.
 
-## 481 · Can waiting to grow the upload buffer fix recovery?
+## 481 · Can two identical cancellations mean different things?
+
+In the [queued dispatch experiment](../bench/csharp/threadpool/latency/reuse/queued/)
+we stopped a buffered POST while its worker waited. The client saw EOF,
+the server counted one cancellation and the body budget recovered.
+Removing the cancellation check gave exactly the same observations.
+Only the application knew it had been called with a cancelled token.
+
+We added handler entry to the observations. Lean matched all ten guarded
+cases and rejected the observed counts from both altered builds. TLC
+also showed why a stronger promise fails. An abort can arrive between
+the check and the call. We replayed that order in C#.
+
+The performance test kept the scheduling decision intact. With four
+senders rotating over 1,000 connections, the version guarding both
+writer exits beat both stock p99s in 1/8 rounds for 3-byte replies and
+3/8 for 1 KiB, allocating about 32–33 extra bytes per request.
+Keep the current defaults. The CPU target in #295 remains open.
+
+## 482 · Can waiting to grow the upload buffer fix recovery?
 
 [Two temporary Rattle builds](../bench/soak/rattle/worker_recovery/room/eight/refund/parked/window/)
 passed 24 credit trials. On one worker, moving growth into the read
