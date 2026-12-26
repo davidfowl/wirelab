@@ -1,0 +1,113 @@
+using Http11;
+using Simulation;
+
+static class Schedule
+{
+    static void Main()
+    {
+        // Expected admission times in virtual milliseconds, independent of the watcher.
+        Run("silent", 100, 100, 100, []);
+        Run("exact floor", 100, 300, 300, [0]);
+        Run("one tick short", 200, 400, 400, [1]);
+        int[] repeated = [0, 150, 300, 450, 600, 750, 900, 1050];
+        Run("150 ms replies", 100, 1400, 600, repeated);
+        // At tick 600 grace has expired, but the stamp is still only
+        // 75 ticks old. The next reply lands just after that poll.
+        Run("75 ms replies", 700, 900, 700, [0, 75, 150, 225, 300, 375, 450, 525, 600]);
+        Run("late pressure", 300, 1400, 700, repeated, queue: 199);
+        Run("99 at expiry", 100, 900, 700, [0, 150, 300, 450, 501]);
+
+        // Turn over the incumbent voluntarily at 450. Before then, even the
+        // ordinary floor cannot retire it: at every poll its age is 50.
+        int[] fresh = [50, 150, 250, 350];
+        Run("continuous polls", 600, 800, 600, fresh, queue: 499, turnover: true);
+        Run("negative poll", 600, 800, 800, fresh, queue: 500, turnover: true);
+        Run("restart", 650, 850, 850, fresh, queue: 550, turnover: true, restart: true);
+        Console.WriteLine("10 listener schedules passed for @POLICY@");
+    }
+
+    static void Run(string name, int stock, int permanent, int window, int[] replies,
+        int queue = 0, bool turnover = false, bool restart = false)
+    {
+        string policy = "@POLICY@";
+        int due = policy switch { "stock" => stock, "permanent" => permanent, "window" => window,
+            _ => throw new ArgumentException(policy) };
+        var clock = new ManualClock { HoldTimers = false };
+        var context = new ScheduleContext();
+        var random = new Random(223);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        Exception? error = null;
+        var options = new ServerOptions
+        {
+            MaxConnections = 1, TimeProvider = clock, ConnectionError = ex => error = ex
+        };
+        void Require(bool ok, string rule)
+        {
+            if (!ok || error != null)
+                throw new InvalidDataException($"{policy} {name} {clock.Elapsed}: {rule}", error);
+        }
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Reply(ScriptedSocket peer)
+        {
+            int offset = peer.Stream.Written.Length;
+            Step(() => peer.Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+            Require(peer.Stream.Written.AsSpan(offset).EndsWith("\r\n\r\n/warm"u8), "lost incumbent reply");
+        }
+        ScriptedSocket Waiter()
+        {
+            var peer = listener.Connect();
+            peer.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+            peer.Stream.End();
+            return peer;
+        }
+
+        var incumbent = listener.Connect();
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        Require(incumbent.ReadAttempts == 1, "missing idle read");
+        ScriptedSocket? next = turnover ? (restart ? Waiter() : listener.Connect()) : null;
+        ScriptedSocket? waiting = null;
+        // Timer work at each millisecond runs before any inputs tied with it.
+        for (int ms = 0; ms < due; ms++)
+        {
+            if (replies.Contains(ms)) Reply(incumbent);
+            if (ms == 450 && next != null)
+            {
+                Step(incumbent.Stream.End);
+                Require(incumbent.Disposals == 1 && incumbent.Retirements == 0, "expected voluntary EOF");
+                if (restart)
+                    Require(next.Disposals == 1 && next.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8),
+                        "expected vacancy until 550");
+                else
+                {
+                    incumbent = next;
+                    Reply(incumbent);
+                }
+            }
+            if (restart && ms == 550)
+            {
+                Step(() => incumbent = listener.Connect());
+                Reply(incumbent);
+            }
+            if (ms == queue) waiting = Waiter();
+            Require(incumbent.Retirements == 0, "early retirement");
+            int depth = (turnover && ms < 450) || ms >= queue ? 1 : 0;
+            Require(listener.Queued == depth, "wrong backlog");
+            Step(() => clock.Advance(TimeSpan.FromMilliseconds(1)));
+        }
+        Require(incumbent.Retirements == 1 && incumbent.Disposals == 1, "late retirement");
+        Require(waiting?.Disposals == 1 && waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8),
+            "waiting GET did not complete");
+        Console.WriteLine($"{policy} {name}: admission at {clock.Elapsed.TotalMilliseconds} ms");
+        Step(stop.Cancel);
+        Require(result.IsCompletedSuccessfully && result.Result == ShutdownResult.Drained, "shutdown");
+    }
+}

@@ -103,7 +103,8 @@ builds, including a C# version with a dedicated discard buffer.
 
 The read clock starts afresh for each request head. It runs across the
 request line and all fields. The next clock covers the payload, chunks
-and trailers. Both clocks continue across refills. The Rattle reader
+and trailers. Both clocks continue across refills. Received content
+[moves the second one](#how-long-may-an-upload-take). The Rattle reader
 borrows the existing buffer for each phase so buffered bytes remain
 available to the next phase or handoff. The write side still uses
 operation timeouts in Rattle. Local scheduling and processing between
@@ -124,6 +125,67 @@ RATTLE_EXE=src/rattle/bazel-bin/wire python -u -m tests.server.phase_checks
 
 The checks use generous wall-clock tolerances. They cannot prove a
 scheduler bound or a guarantee under arbitrary load.
+
+## How long may an upload take?
+
+A fixed 30 s for 16 MiB refuses an honest client below about 4.5 Mbit/s ([#101](https://github.com/davidfowl/wirelab/issues/101)). Renewing the deadline on every read lets a client hold a connection with one byte at a time (CVE-2018-12122). So a body earns time by arriving.
+
+**The body deadline is the body timeout, 30 s by default, plus one second for every 65,536 bytes of body content received so far.** It is counted from the same start as before. Each server checks it after every read.
+
+| What the client does | Result with the defaults |
+|---|---|
+| Sends one byte a second | Cut off at 30 s |
+| Declares 16 MiB and sends little | Cut off at 30 s. A declared length earns nothing |
+| Sends many tiny chunks | Only the content counts. Size lines, delimiters and trailers earn nothing |
+| Sends 64 KiB in one read or in 65,536 | The same deadline, 31 s |
+| Sends the byte that completes 64 KiB exactly at the deadline | Refused. Late bytes earn nothing |
+| Sends at least 64 KiB in every second | Always served |
+| Sends 32 KiB a second | A body up to about 1.9 MiB is served. A larger one is cut off at 60 s |
+
+The longest a body can hold a connection is the timeout plus the body limit divided by 64 KiB. That is 30 + 256 = **286 s** by default. A buffered body also holds its [reservation](CONNECTIONS.md#how-much-body-data-may-a-listener-admit) that long. A 16 MiB upload needs about 0.47 Mbit/s. Raising `MaxBodyBytes` raises the bound, and lowering `BodyTimeout` lowers it.
+
+| Path | What happens |
+|---|---|
+| Buffered body | The handler runs after the whole body arrived in time. Its own limits are unchanged |
+| Streaming handler | Each read earns time for the content it takes. In Blood the whole handler call runs under the body deadline, so it gets the earned time too. In Rattle only the reads do. In C# the handler deadline does not move. With the default `HandlerTimeout` of 30 s a streaming C# upload still ends at 30 s. Raise it for slow uploads |
+| Handler that drains the rest | The same rule. Drained content is received content |
+| Handler that returns with input unread | The reply says close. After the reply the server [discards late input for 100 ms](#protocol-requirement-and-local-choices), as before. That input earns nothing |
+| Duplex reply | The reply starts under the deadline the upload has earned at that moment, or the write deadline if that is earlier. It stays fixed. The rest of the upload earns no more |
+
+The rule is in the three servers. The Blood and Rattle test fixtures and all our clients keep fixed deadlines. The C# fixture shares the server's reader, so it follows the rule.
+
+### What do other servers do?
+
+We read this code at the pinned commits. We did not run it or its tests.
+
+| Server | Rule for a body | Longest a 16 MiB body can take |
+|---|---|---|
+| Apache | [20 s, plus one second for every 500 bytes](https://github.com/apache/httpd/blob/71d6b03b65533b8e6ac9ce75d2aa3b652cebad6f/modules/filters/mod_reqtimeout.c#L35-L40), added [as bytes arrive](https://github.com/apache/httpd/blob/71d6b03b65533b8e6ac9ce75d2aa3b652cebad6f/modules/filters/mod_reqtimeout.c#L74-L89). No cap by default | 9.3 hours |
+| Kestrel | An average of [240 bytes a second after 5 s](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L353-L366), [counted only while it waits for data](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TimeoutControl.cs#L115-L127). No cap. [Its test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/TimeoutControlTests.cs#L104-L163) averages over the whole body | 19.4 hours |
+| nginx | [60 s](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3938-L3939), [started again at each wait](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L436-L439). No total | No useful limit |
+| Go | [One fixed total for head and body](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1120-L1124). [Off by default](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3258-L3266) | The host's choice, or forever |
+
+[Caddy](../evidence/CADDY.md#how-long-should-a-progressing-upload-get) can add a rate and a hard cap. Ours is closest to Apache with a rate 131 times higher and a cap that follows from the body limit. A client slower than 64 KiB a second with a large body is served by the others and refused by us.
+
+### How is this checked?
+
+| Check | What it covers |
+|---|---|
+| [C# simulation](../tests/library/csharp/SimulationChecks.cs) | A manual clock. 48 uploads cut off one tick after the deadline they earned, a trickle, a steady and a half-rate upload, a large declared length, chunk framing, late timers, the handler deadline and a duplex reply |
+| [Blood schedules](../tests/library/blood/body_rate.blood) | A virtual clock. 60 schedules for buffered, streamed and drained bodies, and four for a duplex reply |
+| [Rattle schedules](../tests/library/rattle/body_rate.rs) | The same 60 schedules against the native library with a scripted clock |
+| [Socket test](../tests/library/deadlines.py) | One byte a second is cut off after about 30 s. A 35 s upload at 80 KiB a second is echoed. All three examples |
+| [Lean](../lean/PhaseClock.lean) | `bodyBound` gives the longest time. `bodyTrickle` says that a body under 64 KiB has the fixed deadline. `bodyPieces` says that splitting a read changes nothing. `bodySteady` says that the full rate always finishes. `bodyMonotone` says that the deadline never moves closer |
+
+Each language has altered builds: any progress renews the deadline, no extension, and an extension from the declared length. C# and Blood also have one where a duplex reply keeps earning. All must fail. The proofs are about the rule as written in Lean. Nothing connects them to the compiled servers, and they assume an accurate clock.
+
+```sh
+python evidence/check-simulation.py
+python evidence/check-blood-body-rate.py
+python evidence/check-rattle-body-rate.py
+python evidence/check-clock.py
+python -m tests.library.deadlines
+```
 
 ## Screening for missing requirements
 
@@ -274,7 +336,7 @@ Suppose the deadline is tick 30 and the token remains live. The input contains t
 | 30 | Read fails | Never dispatched |
 | 31 | Read fails | Never dispatched |
 
-In C#, the body clock starts before any 100 Continue. The buffered handler has a separate handler budget after input finishes. A streaming handler shares the shorter of the handler and body budgets. A tie is counted as a body timeout. This is a local choice under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). The monotonic check governs publication. It cannot force a transport to return or preempt synchronous code.
+In C#, the body clock starts before any 100 Continue. The buffered handler has a separate handler budget after input finishes. A streaming handler shares the shorter of the handler and body budgets. A tie is counted as a body timeout. Both limits are the ones [in force at that moment](#how-long-may-an-upload-take). This is a local choice under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). The monotonic check governs publication. It cannot force a transport to return or preempt synchronous code.
 
 ### Which clock check can the C# reader skip?
 

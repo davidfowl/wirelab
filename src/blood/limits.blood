@@ -15,6 +15,9 @@ priv const MAPPED_BODY_BYTES: u64 = 35651584
 priv const MAX_CHUNK_OVERHEAD: u64 = 1048576
 priv const MAX_WORKERS: u64 = 1024
 priv const MAX_TIMEOUT_MS: u64 = 2147483647
+// A request body earns one more second for each of these content bytes
+// received (#101, spec/TEARDOWN.md).
+priv const BODY_RATE_BYTES: u64 = 65536
 
 // A single transport operation can transfer at most this many bytes.
 // Line, section and decoded payload limits are independent of read size.

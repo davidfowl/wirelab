@@ -347,7 +347,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             // application that ignores the body must never inherit a partial read
             // as the next request (CVE-2022-22720, evidence/DRAIN.md).
             if !pull {
-                status = body_in(peer, mut rx, mut req, mut data, exchange.until)?
+                status = body_earning(peer, mut rx, mut req, mut data, mut exchange.until, BODY_RATE_BYTES, false,
+                    |_bytes: [u8]| -> bool { false })?
                 if status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }
             }
         }
@@ -364,6 +365,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             if pull {
                 status = handle_input(peer, mut rx, mut req, app, mut res, mut cursor, mut exchange)?
+                // The upload may have earned time for a duplex reply (#101).
+                body_until = exchange.until
             } else { Handler.handle(app, req.request, mut res) }
             if std.tasks.scope_cancelled() { return }
             if status == 0 && res.hints {
