@@ -59,6 +59,16 @@ passed when comparing the maxima of the two six-round halves at +2.5%.
 RSS rose every round. Keep the early increase and absolute peak alongside
 the longer trend. A short run cannot establish a leak or stable memory.
 
+**Did the ordinary server settle after more work?** In [eight native
+Rattle starts](../bench/soak/rattle/worker_recovery/long_run/) each
+process completed 36 upload waves. Six still gained resident memory
+in the last period. All eight missed early growth, five missed growth
+over the full window and three exceeded the absolute peak allowance.
+One stayed at 64,804 KiB for two readings, then crossed its limit in
+period 12. All 96 quiet readings showed full credit and the same socket
+and thread counts. The rise was in anonymous memory. Those measurements
+leave the amount of reusable allocator storage unknown.
+
 **Can the server with the higher memory reading pass?** In two
 [matched starts](../bench/soak/rattle/worker_recovery/allocation/bounded/#why-can-a-higher-final-reading-pass),
 the same experimental Rattle build processed the same nine waves of
