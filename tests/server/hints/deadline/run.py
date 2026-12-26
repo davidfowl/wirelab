@@ -59,11 +59,16 @@ def boundary(log):
     return values["cost"]
 
 
-def replay(work, renew, costs):
+def replay(work, mode, costs):
     shutil.copy(ROOT / "global.json", work)
     library = work / "src/csharp"
     shutil.copytree(ROOT / "src/csharp", library, ignore=shutil.ignore_patterns("bin", "obj"))
-    if renew:
+    if mode == "after-flush":
+        anchor = "var operation = response.AfterHints(token);"
+        change(library / "Application.cs", anchor,
+               "deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);\n"
+               "                    " + anchor)
+    elif mode == "after-callback":
         anchor = "if (response.DuplexWriter != null) throw new InvalidDataException();"
         change(library / "Application.cs", anchor,
                "if (hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);\n"
@@ -78,11 +83,15 @@ def replay(work, renew, costs):
     probe = project / "bin/Release/net11.0/AllocationProbe.dll"
     rows = subprocess.check_output(["dotnet", probe, *map(str, costs)],
                                    cwd=project, text=True, timeout=60).splitlines()
-    expected = [f"{n} 103,200,200 2 completed" if n + (0 if renew else 1) < 3
-                else f"{n} 103 1 timeout" for n in costs]
+    expected = []
+    for delay in ("callback", "flush"):
+        renewed = mode == "after-callback" or (mode == "after-flush" and delay == "flush")
+        for n in costs:
+            outcome = "103,200,200 2 completed" if n + (0 if renewed else 1) < 3 else "103 1 timeout"
+            expected.append(f"{delay} {n} {outcome}")
     if rows != expected:
-        raise AssertionError((renew, expected, rows))
-    print("reset" if renew else "shared", rows)
+        raise AssertionError((mode, expected, rows))
+    print(mode, rows)
 
 
 def main():
@@ -108,9 +117,9 @@ def main():
     # the first hint. Check both policies under that same restriction.
     model(original, buffered=True)
     cost = boundary(model(altered, buffered=True))
-    for renew in (original, altered):
+    for mode in ("shared", "after-callback", "after-flush"):
         with tempfile.TemporaryDirectory() as folder:
-            replay(Path(folder), renew, (cost - 1, cost, cost + 1))
+            replay(Path(folder), mode, (cost - 1, cost, cost + 1))
 
 
 if __name__ == "__main__":

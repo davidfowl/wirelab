@@ -3,6 +3,7 @@ using System.Text;
 using Http11;
 using Simulation;
 
+foreach (bool delayFlush in new[] { false, true })
 foreach (string arg in args)
 {
     int cost = int.Parse(arg, CultureInfo.InvariantCulture);
@@ -13,18 +14,25 @@ foreach (string arg in args)
     {
         TimeProvider = clock, Metrics = metrics, WriteTimeout = TimeSpan.FromSeconds(3)
     };
-    using var peer = new Peer();
+    using var peer = new Peer(delayFlush ? clock : null);
     int handlers = 0, callbacks = 0, generators = 0;
     ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
     {
         if (request.Method != "GET" || request.Target != (++handlers == 1 ? "/one" : "/two"))
             throw new InvalidDataException("Unexpected request");
-        if (handlers == 2) return new(new HttpResponse(200, "two"u8.ToArray()));
+        if (handlers == 2)
+        {
+            string first = Encoding.Latin1.GetString(peer.ToArray());
+            if (!first.StartsWith(Peer.Hint, StringComparison.Ordinal) ||
+                Final(first[Peer.Hint.Length..], "\r\nContent-Length: 3\r\n\r\none").Length != 0)
+                throw new InvalidDataException("Successor before first final");
+            return new(new HttpResponse(200, "two"u8.ToArray()));
+        }
         return new(HttpResponse.EarlyHints("</a>; rel=preload", _ =>
         {
             callbacks++;
             if (!peer.HintFlushed) throw new InvalidDataException("Hint not flushed");
-            clock.Advance(TimeSpan.FromSeconds(1));
+            if (!delayFlush) clock.Advance(TimeSpan.FromSeconds(1));
             return new(HttpResponse.Write(3, destination =>
             {
                 generators++;
@@ -70,7 +78,7 @@ foreach (string arg in args)
         };
         if (metrics[outcome] != expected) throw new InvalidDataException($"Wrong count for {outcome}");
     }
-    Console.WriteLine($"{cost} {(timeout ? "103" : "103,200,200")} {handlers} {(timeout ? "timeout" : "completed")}");
+    Console.WriteLine($"{(delayFlush ? "flush" : "callback")} {cost} {(timeout ? "103" : "103,200,200")} {handlers} {(timeout ? "timeout" : "completed")}");
 }
 
 static string Final(string wire, string suffix)
@@ -85,7 +93,7 @@ static string Final(string wire, string suffix)
     return wire[(end + suffix.Length)..];
 }
 
-sealed class Peer : MemoryStream
+sealed class Peer(ManualClock? flushClock) : MemoryStream
 {
     public const string Hint = "HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n";
     public bool HintFlushed { get; private set; }
@@ -105,7 +113,11 @@ sealed class Peer : MemoryStream
     public override Task FlushAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (Encoding.Latin1.GetString(ToArray()) == Hint) HintFlushed = true;
+        if (Encoding.Latin1.GetString(ToArray()) == Hint)
+        {
+            flushClock?.Advance(TimeSpan.FromSeconds(1));
+            HintFlushed = true;
+        }
         return Task.CompletedTask;
     }
 }

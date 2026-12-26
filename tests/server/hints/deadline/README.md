@@ -64,8 +64,9 @@ Pipeline → ForwardRequest → ForwardRequest → WriteHint → FlushHint
 [The probe](Program.cs.in) supplies both requests on an in-memory stream
 to the public .NET server. One tick is one second on a manual clock with
 timer callbacks held. The response writer generates the body before
-committing the final head. The runner builds the original and an altered
-copy that starts a new deadline just before final response preparation.
+committing the final head. The runner builds the original and two temporary variants. The first
+starts a new deadline just before final response preparation. The table
+shows the modeled schedule and this first control.
 
 | Generation ticks | Shared clock | Reset control |
 |---|---|---|
@@ -73,8 +74,17 @@ copy that starts a new deadline just before final response preparation.
 | 2 | 103, timeout | 103, 200, 200 |
 | 3 | 103, timeout | 103, timeout |
 
+A second control resets the clock immediately after flushing the hint,
+before the callback. This escapes all three modeled schedules because
+the flush takes no time. In an extra .NET schedule the same one-second
+delay moves from the callback to the flush. Only then does this second
+control change the cost-two outcome. The original and first control
+still give the outcomes above.
+
 Timeout requires one handler, one response timeout and no final bytes.
-Success requires both handlers and two completed exchanges. The probe also
+Success requires both handlers and two completed exchanges. At entry
+to the second handler the stream must already contain the complete hint
+and first final response, with no other bytes. The probe also
 checks the flushed hint, complete bytes apart from the date value, and
 the exception while the token is still live. The borrowed stream records
 output and dispatch. It does not exercise a real proxy or TCP close.
