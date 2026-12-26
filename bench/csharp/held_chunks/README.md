@@ -132,3 +132,13 @@ power-of-two pool buckets. ArrayPool may supply a larger block. The model
 does not verify the compiled allocator, runtime cancellation scheduling
 or transport. This experiment isolates storage during suspension. See
 [occupancy](../../occupancy) for separate TCP queue and progress measurements.
+
+Reviewer replay151 independently rebuilt ae7e0a9 in a separate checkout.
+Both builds passed the 96-reply setup, the seven harness tests passed and
+the 48 waves reproduced the original CSVs. The reviewer found that always
+reserving two extra bytes for fixed writes escaped the four original
+sizes. Run `python -m bench.csharp.held_chunks.fixed` to see the difference
+at 65,536 bytes. Eight fixed writes held 512 KiB in production and 1 MiB
+with the unconditional reservation. Both treatments returned all leases
+and had eight successors on success and zero on cancellation. This extra
+case is a runtime observation outside the four-size Lean proof.
