@@ -45,6 +45,10 @@ sealed partial class Wire
         return deadline.IsCancellationRequested ? ShutdownResult.TimedOut : ShutdownResult.Drained;
     }
 
+    // Needs no timer, but holds a pool thread. Keep it short and let the caller
+    // try again, so that a stop is seen soon and retries cannot spin.
+    internal static void TimerlessPause(TimeSpan wanted) => Thread.Sleep((int)Math.Clamp(wanted.TotalMilliseconds, 1, 10));
+
     static async Task RunSlots(Socket listener, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken accepting, CancellationToken abort, CancellationToken draining)
     {
@@ -75,6 +79,14 @@ sealed partial class Wire
                 {
                     try { await Task.Delay(settings.AcceptRetryDelay, settings.TimeProvider, accepting); }
                     catch (OperationCanceledException) when (accepting.IsCancellationRequested) { return; }
+                    catch (Exception)
+                    {
+                        // The host's clock gave no timer. An error that escaped
+                        // here would end the slot for good (#240). Pause without
+                        // one. The yield lets other work have this thread first.
+                        await Task.Yield();
+                        TimerlessPause(settings.AcceptRetryDelay);
+                    }
                     continue;
                 }
                 // An error that escaped here would end the slot, not only the

@@ -292,6 +292,12 @@ if (args is ["stream-schedule", ..])
     return;
 }
 
+if (args is ["accept-retry", ..])
+{
+    await AcceptRetryChecks.Check(args.Length > 1 ? args[1] : "all");
+    return;
+}
+
 if (args is ["schedule", ..])
 {
     try { Simulation.ScheduleChecks.Check(args.Length > 1 ? int.Parse(args[1]) : 20000); }

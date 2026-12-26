@@ -162,6 +162,7 @@ if [[ ${1:-native} == native ]]; then
   python -u tla/check-trailer-relay.py --replay
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll accept-retry
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
@@ -221,6 +222,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-retained-body.py
   python -u evidence/check-blood-threads.py
   python -u evidence/check-slot-loss.py
+  python -u evidence/check-accept-retry.py
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u evidence/check-rollout.py

@@ -3881,3 +3881,9 @@ Waking groups of workers raised a new question. Who wakes the next group if the 
 Send `GET ? HTTP/1.1` and nothing more. C# and Blood answered 400 at once. Rattle said nothing for up to ten seconds, because it read the whole head before it looked at any of it. All our tests sent complete requests, so they saw the same answers. Rattle now [judges each line as it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused), and a new test stops at the bad line on all three.
 
 The same test found that Rattle put its faults in a different order. A body over the limit with an unknown expectation got 413 from Rattle and 417 from the others. The order is now the same and written down. All three also refuse [an encoded NUL](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) in a target.
+
+## 370 · What if the wait before a retry fails?
+
+A C# connection slot that cannot accept waits a moment and tries again. The wait is a timer from the host's clock, and nothing caught an error from it. The slot ended and the listener went on with one fewer ([#240](https://github.com/davidfowl/wirelab/issues/240)). The watch that frees idle connections had the same gap. We found the first by reading, and the second by looking for more of the same.
+
+Both now [pause for a moment without a timer](../spec/WORKER-RECOVERY.md#what-if-the-wait-before-a-retry-fails) and try again. A test with a clock that refuses timers failed on the old code in both places. The waits in the Blood and Rattle listeners have no error to miss.

@@ -521,6 +521,8 @@ One three-byte upload must raise the peak of bytes held by handlers from zero to
 
 ## C# slots after an unexpected error
 
+Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll accept-retry` to check that [a refused timer costs no slot](../../spec/WORKER-RECOVERY.md#what-if-the-wait-before-a-retry-fails). It needs Linux. `python evidence/check-accept-retry.py` requires three altered builds to fail it.
+
 Run `python evidence/check-slot-loss.py` with the pinned .NET 11 SDK. The [driver](../../evidence/check-slot-loss.py) builds isolated copies of [the listener probe](csharp/SlotProbe.cs) and runs two schedules.
 
 1. The unmodified library runs with four slots and a 12 MiB heap. Ten bursts each send four 4 MiB uploads. More than four `OutOfMemoryException` reports must occur. After each burst, four new clients each get a reply, then each gets a second reply on its original connection.
