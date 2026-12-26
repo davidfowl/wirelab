@@ -1,0 +1,109 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Http11;
+
+static class Cost
+{
+    const int Warmups = 5, Cycles = 25;
+    static readonly byte[] Get = "GET / HTTP/1.1\r\nHost: test\r\n\r\n"u8.ToArray();
+    static readonly byte[] Head = "HTTP/1.1 200 OK\r\nDate: "u8.ToArray();
+    static readonly byte[] End = "\r\nContent-Length: 2\r\n\r\nok"u8.ToArray();
+    static readonly HttpResponse Reply = new(200, "ok"u8.ToArray());
+    readonly record struct Sample(double Call, double Dispatch, double Reply, double Joined);
+
+    static async Task Main()
+    {
+        using var process = Process.GetCurrentProcess();
+        foreach (int slots in new[] { 3, 128 })
+        foreach (int queued in new[] { 0, 1, slots })
+        {
+            var options = new ServerOptions { MaxConnections = slots };
+            var samples = new Sample[Cycles];
+            for (int i = 0; i < Warmups; i++) await Cycle(options, queued);
+
+            // Process totals include setting up and tearing down both endpoints.
+            var cpu = process.TotalProcessorTime;
+            long bytes = GC.GetTotalAllocatedBytes(precise: true);
+            for (int i = 0; i < Cycles; i++) samples[i] = await Cycle(options, queued);
+            bytes = GC.GetTotalAllocatedBytes(precise: true) - bytes;
+            cpu = process.TotalProcessorTime - cpu;
+
+            double Median(Func<Sample, double> get) => samples.Select(get).Order().ElementAt(Cycles / 2);
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                slots, queued, warmups = Warmups, cycles = Cycles,
+                medianCallUs = Median(s => s.Call),
+                medianLastHandlerUs = queued == 0 ? (double?)null : Median(s => s.Dispatch),
+                medianFirstClientReplyUs = queued == 0 ? (double?)null : Median(s => s.Reply),
+                medianJoinedUs = Median(s => s.Joined),
+                processAllocatedBytes = bytes, processCpuMs = cpu.TotalMilliseconds
+            }));
+        }
+    }
+
+    static async Task<long> ReadReply(NetworkStream stream, CancellationToken token)
+    {
+        var wire = new byte[Head.Length + 29 + End.Length];
+        await stream.ReadExactlyAsync(wire, token);
+        long observed = Stopwatch.GetTimestamp();
+        if (!wire.AsSpan().StartsWith(Head) || !wire.AsSpan().EndsWith(End))
+            throw new InvalidDataException("Unexpected response");
+        return observed;
+    }
+
+    static async Task<Sample> Cycle(ServerOptions options, int queued)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen(256);
+        var address = (IPEndPoint)listener.LocalEndPoint!;
+        var clients = new List<TcpClient>(queued);
+        try
+        {
+            for (int i = 0; i < queued; i++)
+            {
+                var peer = new TcpClient(AddressFamily.InterNetwork);
+                clients.Add(peer);
+                await peer.ConnectAsync(address, limit.Token);
+                await peer.GetStream().WriteAsync(Get, limit.Token);
+            }
+
+            int calls = 0;
+            long last = 0;
+            ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+            {
+                if (Interlocked.Increment(ref calls) == queued)
+                    Volatile.Write(ref last, Stopwatch.GetTimestamp());
+                return new(Reply);
+            }
+            // Arm the first client's read before starting either listener.
+            // An inline startup can otherwise postpone the read itself.
+            var first = queued == 0 ? null : ReadReply(clients[0].GetStream(), limit.Token);
+            long start = Stopwatch.GetTimestamp();
+            var serving = HttpServer.ListenGracefullyAsync(listener, options, Handle, stop.Token);
+            long returned = Stopwatch.GetTimestamp();
+            long response = first == null ? start : await first;
+            for (int i = 1; i < queued; i++)
+                await ReadReply(clients[i].GetStream(), limit.Token);
+
+            // One GET per connection. Keep all sockets open until every
+            // reply, so the full group requires all slots to have accepted.
+            foreach (var peer in clients) peer.Client.Shutdown(SocketShutdown.Send);
+            stop.Cancel();
+            var result = await serving.WaitAsync(limit.Token);
+            long joined = Stopwatch.GetTimestamp();
+            if (result != ShutdownResult.Drained || calls != queued || (queued > 0 && last < start))
+                throw new InvalidDataException("Incomplete listener cycle");
+            double Us(long stamp) => Stopwatch.GetElapsedTime(start, stamp).TotalMicroseconds;
+            return new(Us(returned), queued == 0 ? 0 : Us(last), Us(response), Us(joined));
+        }
+        finally
+        {
+            foreach (var peer in clients) peer.Dispose();
+        }
+    }
+}

@@ -4,6 +4,15 @@
 
 ## Overnight CI
 
+[**Server readiness dashboard**](https://github.com/davidfowl/wirelab/tree/soak-history)
+· [All attempts (CSV)](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv)
+· [Recorder status](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml)
+
+The [recorder](dashboard/) keeps validated numeric periods beyond artifact
+expiry. It shows failures, missing evidence and changes since the last
+passing attempt. The release checklist still requires a specific build
+and deployment for every criterion.
+
 [The nightly workflow](../../.github/workflows/nightly-soak.yml) requests
 a run at 03:17 UTC daily on `main`. It also accepts manual dispatch on
 `main`. It does not run on pushes or pull requests. Keep sustained

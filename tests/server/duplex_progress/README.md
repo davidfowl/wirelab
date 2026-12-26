@@ -5,8 +5,9 @@ for a response chunk before sending any body. A server that drains first
 never sends it. A server that writes first can send that byte, fill its
 socket and stop reading while the client fills the other socket.
 
-The [shared peer](wire.py) makes those waits visible on two public listener
-APIs, [.NET 11](Program.cs) and [Blood](../../../bench/blood/duplex/main.blood).
+The [shared peer](wire.py) makes those waits visible on three public listener
+APIs, [.NET 11](Program.cs), [Blood](../../../bench/blood/duplex/main.blood)
+and [native Rattle](../../../src/rattle/checks/duplex_progress.rs).
 It requests 128 KiB send and receive buffers and sends an 8 MiB request
 while reading a single 8 MiB response chunk.
 
@@ -26,7 +27,7 @@ sequenceDiagram
     S->>C: Remaining x bytes, chunk end, terminal zero and EOF
 ```
 
-## Run the same test twice
+## Run the same test on three listeners
 
 From the repository root after toolchain setup, use ephemeral loopback ports.
 
@@ -37,6 +38,11 @@ python -m tests.server.duplex_progress.run tests/server/duplex_progress/bin/Rele
 
 (cd bench/blood/duplex && mkdir -p bin && blood check && blood lint && blood build -o bin/progress)
 python -m tests.server.duplex_progress.run bench/blood/duplex/bin/progress
+
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :duplex_progress)
+cmp src/rattle/bazel-bin/duplex_progress.verdict src/rattle/bazel-bin/duplex_progress
+python -m tests.server.duplex_progress.run src/rattle/bazel-bin/duplex_progress
+python -m tests.server.duplex_progress.rattle_checks src/rattle/bazel-bin/duplex_progress
 python tests/server/duplex_progress/model/check.py ../scratch/tla2tools.jar
 ```
 
@@ -57,6 +63,60 @@ runs real read-first and write-first producers. A startup failure, a bad
 head or a timeout in the wrong operation fails the check. Socket buffer
 requests do not guarantee an effective window. If the whole transfer fits,
 the write-first control must fail the test.
+
+## What does a Rattle writer cost?
+
+[Issue #175](https://github.com/davidfowl/wirelab/issues/175) used the same
+peer against a native adapter on the original library at `fd87908`.
+Reading first stalled before the first response chunk. Writing first
+stalled during upload. A second connection completed in both cases.
+The current adapter retains both orders as controls.
+
+The [TCP implementation](../../../src/rattle/src/duplex.rs) keeps the
+connection worker reading and starts one scoped writer. It duplicates
+the socket once. Calls that alternate on the connection worker avoid
+both costs. In the [two-slot check](rattle_checks.py), Linux
+`/proc` reported these counts for the graceful listener.
+
+| Point | Threads | Open descriptors |
+| --- | ---: | ---: |
+| Warm, no connections | 4 | 4 |
+| One blocked writer | 5 | 7 |
+| Two blocked writers | 6 | 10 |
+| Both connections released | 4 | 4 |
+
+Each occupied slot accounts for a connected socket, a graceful-stop
+handle and the duplicate for the writer. These are samples at the
+specified waits. They do not establish a peak memory or throughput bound.
+
+A second check queues 13 requests behind a chunked upload with a trailer.
+All 14 replies must finish in order. Another withholds response reads
+until the server has stopped and joined a blocked writer. The three
+error checks cover a writer failing during an unfinished read and the
+producer ignoring a callback error from either side after a full upload.
+Each requires exactly one application failure, no late write and no
+terminal chunk. The earlier EOF check requires rejection instead.
+
+### Does cancellation reach the other operation?
+
+Run `python -m tests.server.duplex_progress.rattle_controls` for three
+disposable rustc builds. These checks change the TCP shutdown call in
+the shared library. Only a 500 on the observer connection in place of
+the expected 204 counts as the intended failure.
+
+| Directions interrupted | Upload ends early | Writer returns an error |
+| --- | --- | --- |
+| Both | Rejected | Application failure |
+| Read only | Writer still pending at observer deadline | Application failure |
+| Write only | Rejected | Reader still pending at observer deadline |
+
+These controls check observations within three seconds. A 500 records
+a missing outcome by that point. It cannot distinguish a stuck thread
+from a late one. The signal in the writer-error adapter precedes the
+read call, so a scheduler can also let cancellation win before the
+reader enters the kernel. A missed control stays a test failure.
+The native binary is checked separately on both success and failure
+paths. Neither altered build has a Rattle verdict.
 
 ## Why did the original C# producer miss the last check?
 
@@ -128,5 +188,4 @@ in [wire.py](wire.py). The normal suite needs four launch modes.
 POST / echoes each byte as a flushed chunk. Successful control GETs
 return 204. GET /stop initiates graceful shutdown. The last two counts
 are completed and cancelled exchanges, including the stop request.
-The optional controls are specific to the C# adapter. Native Rattle
-remains tracked in [#175](https://github.com/davidfowl/wirelab/issues/175).
+The optional `--controls` switch is specific to the C# adapter.

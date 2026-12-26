@@ -1,6 +1,7 @@
 //! HTTP/1.1 API with buffered and streaming requests and responses. The caller owns routing.
 mod capability;
 mod connection;
+mod duplex;
 mod request_body;
 pub use request_body::RequestBody;
 mod source;
@@ -325,7 +326,8 @@ impl ResponseBody<'_> {
 /// The rest of one upload and the content of its reply, lent to the
 /// producer given to `Response::duplex`. Read with `std::io::Read`. A read
 /// resumes where the streaming handler stopped and keeps its body limit.
-/// One thread owns both directions, so a read and a write never overlap.
+/// Use `parallel` to finish the upload while sending a large response.
+/// Ordinary reads and writes take turns on the caller's thread.
 pub struct Duplex<'a> {
     input: &'a mut dyn request_body::Upload,
     // The earlier of the body deadline and a write deadline started at the
@@ -355,6 +357,13 @@ impl Duplex<'_> {
             output: Output { socket: self.input.socket(), budget: self.budget.clone() },
             remaining: None, chunked: self.chunked, failed: self.failed,
         };
+        let result = Self::segment(&mut body, bytes);
+        let late = self.late;
+        self.failed = body.failed.map(|cause| if cause == ExchangeOutcome::ResponseTimeout { late } else { cause });
+        result
+    }
+
+    fn segment(body: &mut ResponseBody<'_>, bytes: &[u8]) -> io::Result<()> {
         let mut result = body.write(bytes);
         if result.is_ok() && !bytes.is_empty() {
             // RFC 9112 §9.5. The peer may hold back the rest of its upload
@@ -362,8 +371,6 @@ impl Duplex<'_> {
             result = body.output.flush();
             if result.is_err() { body.failed = Some(body.output.failure()); }
         }
-        let late = self.late;
-        self.failed = body.failed.map(|cause| if cause == ExchangeOutcome::ResponseTimeout { late } else { cause });
         result
     }
 
@@ -878,8 +885,9 @@ impl ServerProtocol {
         let produced = produced.is_ok() && !worker.is_some_and(|slot| slot.cancelled());
         if outbound::duplex_end(duplex.input.ended(), !duplex.input.broken(),
                                 duplex.failed.is_none() && !expired, produced) != 1 {
-            // A truncated or malformed upload is the cause of anything after it.
-            return Err(duplex.input.fault(late).or(duplex.failed)
+            // A parallel failure wakes its sibling. Preserve the first cause
+            // even if shutdown made a pending read report a secondary EOF.
+            return Err(duplex.failed.or_else(|| duplex.input.fault(late))
                 .unwrap_or(if expired { late } else { ExchangeOutcome::ApplicationFailed }));
         }
         duplex.commit(&envelope.end)

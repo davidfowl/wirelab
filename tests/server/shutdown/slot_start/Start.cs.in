@@ -1,0 +1,52 @@
+using System.Net;
+using System.Net.Sockets;
+using Http11;
+
+// A listener with no arrivals makes any partial launch visible as pending
+// accepts. A separate stop source exists only for cleanup after sampling.
+static class Start
+{
+    static async Task Main(string[] args)
+    {
+        bool stock = args.Single() == "stock";
+        foreach (bool graceful in new[] { false, true })
+        foreach (string point in new[] { "invoke", "setup" })
+        for (int index = 0; index < 3; index++)
+        {
+            Hooks.Reset(point, index);
+            using var cleanup = new CancellationTokenSource();
+            Hooks.Cleanup = cleanup.Token;
+            using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            listener.Listen(4);
+            var options = new ServerOptions { MaxConnections = 3 };
+            RequestHandler handler = (_, _) => throw new InvalidOperationException("unexpected GET");
+            Task pool = graceful ? HttpServer.ListenGracefullyAsync(listener, options, handler, default)
+                                 : HttpServer.ListenAsync(listener, options, handler);
+            async Task OriginalError()
+            {
+                try { await pool.WaitAsync(TimeSpan.FromSeconds(10)); }
+                catch (Exception ex) when (ReferenceEquals(ex, Hooks.Failure)) { return; }
+                throw new InvalidDataException("missing launch error");
+            }
+            // On the baseline a faulted setup task is one input to WhenAll.
+            // Force no cancellation until the outstanding accepts are counted.
+            bool pending = stock && point == "setup";
+            if (!pending) await OriginalError();
+            int open = Hooks.Tasks.Count(t => !t.IsCompleted);
+            int expected = stock ? (point == "setup" ? 2 : index) : 0;
+            int created = stock && point == "setup" ? 3 : index + (point == "setup" ? 1 : 0);
+            if (pool.IsCompleted == pending || Hooks.Attempts != expected ||
+                open != expected || Hooks.Tasks.Count != created)
+                throw new InvalidDataException("unexpected launch state");
+            Console.WriteLine($"graceful={graceful} point={point} index={index} pending={pending} accepts={open}");
+            cleanup.Cancel();
+            if (pending) await OriginalError();
+            foreach (var slot in Hooks.Tasks)
+            {
+                try { await slot.WaitAsync(TimeSpan.FromSeconds(10)); }
+                catch (Exception ex) when (ReferenceEquals(ex, Hooks.Failure)) { }
+            }
+        }
+    }
+}

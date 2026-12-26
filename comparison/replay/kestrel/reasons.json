@@ -1,0 +1,410 @@
+[
+ {
+  "sort": "rule",
+  "what": "An empty `Host` value gets 400",
+  "why": "The grammar allows it. Ours is stricter. No client we know of sends one for an `http` URL, whose host may not be empty ([RFC 9110 \u00a74.2.1](https://www.rfc-editor.org/rfc/rfc9110#section-4.2.1)). Kestrel's tests send one in most requests, so each such case has a copy with `Host: localhost`.",
+  "cases": [
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\r\")",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\n\")",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\r\\n\")",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\n\\r\")",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\n\\n\")",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\r\\n\\r\\n\")",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\r\\r\\r\\r\\r\")",
+   "BadHttpRequestTests.ExtraLinesIgnoredBetweenAdjacentRequests",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\r\")",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\n\")",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\r\\n\")",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\n\\r\")",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\r\\n\\r\\n\")",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\r\\r\\r\\r\\r\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=b;b=c\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2; a=b\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;novalue\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a;b\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;novalue;a=b\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=b;novalue\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=\\\"\\\"\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=\\\"hello world\\\"\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=\\\"a\\\\\\\"b\\\"\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2 ;a=b\\r\\nxy\\r\\n0\")",
+   "ChunkedRequestTests.Http10TransferEncoding",
+   "ChunkedRequestTests.Http10KeepAliveTransferEncoding",
+   "ChunkedRequestTests.RequestBodyIsConsumedAutomaticallyIfAppDoesntConsumeItFully",
+   "ChunkedRequestTests.CloseConnectionAfterProcessingContentLengthPlusChunkedRequest",
+   "RequestTests.Http11KeptAliveByDefault",
+   "RequestTests.Expect100ContinueHonored",
+   "RequestTests.ZeroContentLengthAssumedOnNonKeepAliveRequestsWithoutContentLengthOrTransferEncodingHeader [connection 1]",
+   "RequestTests.ZeroContentLengthAssumedOnNonKeepAliveRequestsWithoutContentLengthOrTransferEncodingHeader [connection 2]",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"OPTIONS *\", \"\")",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET /pub/WWW/\", \"\")",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET /pub/WWW/\", \"   \")",
+   "RequestTests.ServerConsumesKeepAliveContentLengthRequest",
+   "RequestTests.ServerConsumesKeepAliveChunkedRequest",
+   "RequestTests.NonKeepAliveRequestNotConsumedByAppCompletes",
+   "RequestTests.Latin1HeaderValueAcceptedWhenLatin1OptionIsConfigured",
+   "RequestTargetProcessingTests.RequestPathIsNotNormalized",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/.\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/..\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/./.\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/./..\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/../.\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/../..\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/path\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/path?foo=1&bar=2\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/hello%20world\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/hello%20world?foo=1&bar=2\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/base/path\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/base/path?foo=1&bar=2\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/base/hello%20world\")",
+   "RequestTargetProcessingTests.RequestFeatureContainsRawTarget(\"/base/hello%20world?foo=1&bar=2\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`Host: .` gets 400",
+  "why": "An empty label. [Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET /pub/WWW/\", \".\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A `Host` line run together with the next field (`www.foo.comConnection: keep-alive`) gets 400",
+  "why": "A space cannot appear in a host. The test turns on `AllowHostHeaderOverride`.",
+  "cases": [
+   "BadHttpRequestTests.CanOptOutOfBadRequestIfHostHeaderDoesNotMatchRequestTarget(\"http://www.foo.com\", \"Host: www.foo.comConnection: keep-alive\", \"www.foo.com\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A line that ends in a bare LF gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 1: LCCC)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 2: CLCC)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 3: LLCC)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 4: CCLC)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 5: LCLC)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 6: CLLC)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 7: LLLC)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 8: CCCL)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 9: LCCL)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 10: CLCL)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 11: LLCL)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 12: CCLL)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 13: LCLL)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 14: CLLL)",
+   "RequestTests.SingleLineFeedIsSupportedAnywhere(mask 15: LLLL)",
+   "HttpParserTests.ParseRequestSucceedsOnInvalidRequestLineLineFeedTerminator(\"GET / HTTP/1.0\\n\")",
+   "HttpParserTests.ParseRequestSucceedsOnInvalidRequestLineLineFeedTerminator(\"GET / HTTP/1.1\\n\")",
+   "HttpParserTests.ParseRequestSucceedsOnInvalidRequestLineLineFeedTerminator(\"CUSTOM / HTTP/1.0\\n\")",
+   "HttpParserTests.ParseRequestSucceedsOnInvalidRequestLineLineFeedTerminator(\"CUSTOM / HTTP/1.1\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Cookie: \\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Cookie:\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Cookie: \\nConnection: close\\r\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Cookie: \\r\\nConnection: close\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Cookie:\\nConnection: close\\r\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Cookie:\\r\\nConnection: close\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Connection: close\\nCookie: \\r\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Connection: close\\r\\nCookie: \\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Connection: close\\nCookie:\\r\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanParseSingleLineFeedWithLineFeedTerminatorEnabled(\"Connection: close\\r\\nCookie:\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanEndAfterLineFeedTerminator(\"a:b\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanEndAfterLineFeedTerminator(\"a: b\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanEndAfterLineFeedTerminator(\"a: b\\nc: d\\n\\r\\n\")",
+   "HttpParserTests.ParseHeadersCanEndAfterLineFeedTerminator(\"a: b\\nc: d\\n\\n\")",
+   "HttpParserTests.ParseHeadersCanEndAfterLineFeedTerminator(\"a: b\\n\\n\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A chunk extension in a request gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). Kestrel's default is the same. Its tests turn on `EnableChunkedExtensions`.",
+  "cases": [
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=b;b=c\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2; a=b\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;novalue\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a;b\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;novalue;a=b\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=b;novalue\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=\\\"\\\"\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=\\\"hello world\\\"\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2;a=\\\"a\\\\\\\"b\\\"\\r\\nxy\\r\\n0\") [adapted: Host]",
+   "ChunkedRequestTests.AllowsValidChunkExtensions(\"2 ;a=b\\r\\nxy\\r\\n0\") [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "An HTTP/1.0 request with `Transfer-Encoding` gets 400",
+  "why": "[The framing is faulty](../../spec/START-LINES.md#http10-clients).",
+  "cases": [
+   "ChunkedRequestTests.Http10TransferEncoding [adapted: Host]",
+   "ChunkedRequestTests.Http10KeepAliveTransferEncoding [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`Transfer-Encoding` together with `Content-Length` gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "ChunkedRequestTests.CloseConnectionAfterProcessingContentLengthPlusChunkedRequest [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A trailer section with `Trailer` or `Content-Type` in it gets 400",
+  "why": "[These names are not allowed in trailers](../../spec/TRAILERS.md).",
+  "cases": [
+   "RequestTests.ServerConsumesKeepAliveChunkedRequest [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "More than one empty line, a bare CR or a bare LF between requests gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). One CRLF is skipped.",
+  "cases": [
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\r\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\n\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\r\\n\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\n\\r\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\n\\n\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\r\\n\\r\\n\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesBetweenRequestsIgnored(\"\\r\\r\\r\\r\\r\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesIgnoredBetweenAdjacentRequests [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\r\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\n\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\r\\n\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\n\\r\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\r\\n\\r\\n\") [adapted: Host]",
+   "BadHttpRequestTests.ExtraLinesAtEndOfConnectionIgnored(\"\\r\\r\\r\\r\\r\") [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "HTTP/1.0 keep-alive is not offered",
+  "why": "[One reply and a close](../../spec/START-LINES.md#http10-clients).",
+  "cases": [
+   "RequestTests.Http10KeepAlive",
+   "RequestTests.Http10KeepAliveNotHonoredIfResponseContentLengthNotSet",
+   "RequestTests.Http10KeepAliveHonoredIfResponseContentLengthSet"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "An HTTP/1.0 POST or PUT without a length is served with an empty body",
+  "why": "[RFC 9112 \u00a76.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives a request without either field a length of zero.",
+  "cases": [
+   "BadHttpRequestTests.BadRequestIfMethodRequiresLengthButNoContentLengthInHttp10Request(\"POST\")",
+   "BadHttpRequestTests.BadRequestIfMethodRequiresLengthButNoContentLengthInHttp10Request(\"PUT\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A `Host` that differs from an absolute-form target is ignored and the request is served",
+  "why": "[The target decides](../../spec/TARGETS.md), as [RFC 9112 \u00a73.2.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.2) requires.",
+  "cases": [
+   "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET http://contoso.com/\", \"contoso.com:4000\")",
+   "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET http://contoso.com/\", \"not-contoso.com\")",
+   "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET https://contoso.com:443/\", \"contoso.com:5000\")",
+   "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"GET http://contoso.com:80/\", \"contoso.com:5000\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`Host: a=b`, and `%20` in the host of a target, are accepted",
+  "why": "[RFC 3986 \u00a73.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2) allows both in a registered name ([our profile](../../spec/TARGETS.md#implementation-profile)).",
+  "cases": [
+   "BadHttpRequestTests.BadRequestFor10BadHostHeaderFormat",
+   "BadHttpRequestTests.BadRequestFor11BadHostHeaderFormat",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenRequestTargetIsInvalid(\"GET http://abc%20xyz/abc HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenRequestTargetIsInvalid(\"GET http://%20/abc?query=%0A HTTP/1.1\\r\\n\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A user name in an absolute-form target gets 400",
+  "why": "[Excluded](../../spec/TARGETS.md#implementation-profile). [RFC 9110 \u00a74.2.4](https://www.rfc-editor.org/rfc/rfc9110#section-4.2.4) says to treat it as an error.",
+  "cases": [
+   "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"http://root@contoso.com/path\")",
+   "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"http://root:password@contoso.com/path\")",
+   "HttpParserTests.ParsesRequestLine(\"GET https://user@host:9080/abs/path HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET http://user@host/ HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET http://user@127.0.0.1/ HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET http://user@127.0.0.1:8080/ HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET http://user@[::1]:8080/ HTTP/1.1\\r\\n\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A `%` that does not start two hex digits gets 400",
+  "why": "[Percent triples are checked](../../spec/TARGETS.md#implementation-profile).",
+  "cases": [
+   "HttpParserTests.ParsesRequestLine(\"GET /%%2000 HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET /?%A HTTP/1.1\\r\\n\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A `#`, a double quote or a vertical bar in a target gets 400",
+  "why": "None of them is a [URI character in a path or query](../../spec/TARGETS.md#implementation-profile). The Kestrel tests turn on `AllowFragmentInRequestTarget`.",
+  "cases": [
+   "RequestTargetProcessingTests.FragmentInRequestTarget_AcceptedWhenEnabled(\"/a#b?q=v\", \"/a#b\", \"?q=v\")",
+   "RequestTargetProcessingTests.FragmentInRequestTarget_AcceptedWhenEnabled(\"http://localhost/a#b?q=v\", \"/a\", \"?q=v\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "More than one space between the parts of a request line gets 400",
+  "why": "[One space at each separator](../../spec/START-LINES.md#where-do-the-two-spaces-go).",
+  "cases": [
+   "HttpParserTests.ParsesRequestLine(\"GET /  HTTP/1.1\\r\\n\")",
+   "HttpParserTests.ParsesRequestLine(\"GET /    HTTP/1.1\\r\\n\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "HTTP/1.2 is served as HTTP/1.1. Kestrel answers 505",
+  "why": "[A higher minor version is read as 1.1](../../spec/START-LINES.md#contract-for-direct-endpoints).",
+  "cases": [
+   "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"HTTP/1.2\") [adapted: head completed]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A malformed version such as `http/1.1` gets 400. Kestrel answers 505",
+  "why": "[505 is for a well-formed version with another major number](../../spec/START-LINES.md#contract-for-direct-endpoints).",
+  "cases": [
+   "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"http/1.0\")",
+   "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"http/1.0\") [adapted: head completed]",
+   "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"http/1.1\")",
+   "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"http/1.1\") [adapted: head completed]",
+   "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"8charact\")",
+   "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"8charact\") [adapted: head completed]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`*` or a bare authority with the wrong method gets 400. Kestrel answers 405",
+  "why": "The request line is invalid ([RFC 9112 \u00a73](https://www.rfc-editor.org/rfc/rfc9112#section-3)). 405 is about a resource that exists ([spec](../../spec/METHODS.md)).",
+  "cases": [
+   "BadHttpRequestTests.RejectsIncorrectMethods(\"GET *\")",
+   "BadHttpRequestTests.RejectsIncorrectMethods(\"GET *\") [adapted: head completed]",
+   "BadHttpRequestTests.RejectsIncorrectMethods(\"GET www.host.com\")",
+   "BadHttpRequestTests.RejectsIncorrectMethods(\"GET www.host.com\") [adapted: head completed]",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"GET * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"PUT * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"DELETE * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"POST * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"HEAD * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"TRACE * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"PATCH * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"CONNECT * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"CUSTOM * HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"GET www.example.com:80 HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"PUT www.example.com:80 HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"DELETE www.example.com:80 HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"POST www.example.com:80 HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"HEAD www.example.com:80 HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"TRACE www.example.com:80 HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"PATCH www.example.com:80 HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"OPTIONS www.example.com:80 HTTP/1.1\\r\\n\")",
+   "Http1ConnectionTests.TakeStartLineThrowsWhenMethodNotAllowed(\"CUSTOM www.example.com:80 HTTP/1.1\\r\\n\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A field value with a byte above 0x7F that is not UTF-8 is accepted",
+  "why": "[RFC 9110 \u00a75.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5) allows these bytes and says to treat them as opaque ([line rule](../../evidence/LINES.md)).",
+  "cases": [
+   "BadHttpRequestTests.BadRequestWhenHeaderNameContainsNonASCIIOrNullCharacters(\"Header: valu\\u0080\") [adapted: Host]",
+   "RequestTests.Latin1HeaderValueRejectedWhenLatin1OptionIsNotConfigured [adapted: Host]",
+   "Http1ConnectionTests.TakeMessageHeadersThrowsWhenHeaderValueContainsExtendedASCII(\"Header: Fran\\u00e7ois\\r\\n\\r\\n\")"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A client that half-closes inside a head or a chunk gets 400. Kestrel sends nothing",
+  "why": "The client may still be reading, so we answer before closing.",
+  "cases": [
+   "ChunkedRequestTests.ClosingConnectionMidChunkPrefixThrows",
+   "ChunkedRequestTests.ClosingConnectionMidChunkPrefixThrows [adapted: Host]",
+   "RequestTests.ConnectionClosesWhenFinReceivedBeforeRequestCompletes [connection 1]",
+   "RequestTests.ConnectionClosesWhenFinReceivedBeforeRequestCompletes [connection 2]",
+   "RequestTests.ConnectionClosesWhenFinReceivedBeforeRequestCompletes [connection 2] [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`CONNECT` with no port, or on HTTP/1.0, gets 400",
+  "why": "[RFC 9110 \u00a79.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) requires a port. [HTTP/1.0 clients get no tunnel](../../spec/START-LINES.md#http10-clients).",
+  "cases": [
+   "Http1ConnectionTests.TakeStartLineRemovesDotSegmentsFromTarget(\"CONNECT www.example.com HTTP/1.1\\r\\n\")"
+  ]
+ },
+ {
+  "sort": "gap",
+  "what": "A percent-encoded NUL (`%00`) in the path is accepted",
+  "why": "Open: [#229](https://github.com/davidfowl/wirelab/issues/229). [RFC 3986 \u00a77.3](https://www.rfc-editor.org/rfc/rfc3986#section-7.3) suggests refusing it.",
+  "cases": [
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%00%84 HTTP/1.1\\r\\n\") [adapted: head completed]",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%85%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%00%82%86 HTTP/1.1\\r\\n\") [adapted: head completed]",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%00%82 HTTP/1.1\\r\\n\") [adapted: head completed]",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%82%00 HTTP/1.1\\r\\n\") [adapted: head completed]"
+  ]
+ },
+ {
+  "sort": "test",
+  "what": "`CONNECT` gets 501",
+  "why": "Our example offers no tunnel.",
+  "cases": [
+   "BadHttpRequestTests.BadRequestIfHostHeaderDoesNotMatchRequestTarget(\"CONNECT contoso.com:443\", \"contoso.com:5000\")",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"CONNECT asp.net:80\", \"asp.net:80\")",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"CONNECT asp.net:443\", \"asp.net:443\")",
+   "RequestTests.MatchesValidRequestTargetAndHostHeader(\"CONNECT user-images.githubusercontent.com:443\", \"user-images.githubusercontent.com:443\")"
+  ]
+ },
+ {
+  "sort": "test",
+  "what": "The test sends a request line, or the start of a chunk size, and no more. Kestrel answers at the first bad byte. Ours answer when the line or the head is complete",
+  "why": "Eight are request lines, and each has a copy with the head completed.",
+  "cases": [
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00%00 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%00%84 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%85%00 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%00%82%86 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%00%82 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%82%00 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLinesWithUnrecognizedVersion(\"HTTP/1.2\")",
+   "ChunkedRequestTests.InvalidLengthResultsIn400 [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "test",
+  "what": "The HTTP/2 preface gets 505. Kestrel answers with an HTTP/2 GOAWAY frame",
+  "why": "We do not speak HTTP/2.",
+  "cases": [
+   "BadHttpRequestTests.BadRequestForHttp2"
+  ]
+ },
+ {
+  "sort": "servers",
+  "what": "Rattle sends nothing when a bad target or `Content-Length` arrives and the head never ends. C# and Blood refuse at once",
+  "why": "Open: [#230](https://github.com/davidfowl/wirelab/issues/230). We sent the ten distinct lines again with the head completed, and all three gave the same answer.",
+  "cases": [
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET ? HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET %2F HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"GET %00 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM ? HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM %2F HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM %00 HTTP/1.1\\r\\n\")",
+   "BadHttpRequestTests.RejectsIncorrectMethods(\"GET *\")",
+   "BadHttpRequestTests.RejectsIncorrectMethods(\"GET www.host.com\")"
+  ]
+ }
+]
