@@ -138,3 +138,9 @@ unshare --user --map-root-user --net python tools/netns.py python -m "$m.calibra
 To regenerate the earlier six-column format, build and capture from
 [09159bf6](https://github.com/davidfowl/wirelab/commit/09159bf6)
 in a separate checkout and replay here with `--original`.
+
+During integration [the root target changed](https://github.com/davidfowl/wirelab/commit/a3315d26).
+Both probes rebuilt against 3df935bb and passed one additional 33,000
+request trial each. The stock control located both pauses again
+(35.469 ms and 26.158 ms lower bounds). These compatibility checks
+are excluded from the two series above.

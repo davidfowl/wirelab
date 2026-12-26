@@ -5376,3 +5376,23 @@ for a small selected field in Blood and a large one in the Rattle
 compatibility build. Longer separate runs sometimes went the other way.
 The byte savings are more consistent than the timings. Native Rattle
 timing and verification are still open.
+
+## 472 · Where did the slow GETs spend their time?
+
+The 512-byte C# reader moved p99 down 15.2% in one instrumented
+comparison and up 21.4% in the next. We kept the stock reader and
+[matched the timings](../bench/csharp/idle_buffers/input/adaptive/latency/)
+of each GET on both ends. Across the two series, 720,000 timed GETs
+and 468,000 warmup and follow-up requests passed.
+
+The server can resume after the client already has its answer. Including
+that continuation made 3,059 server spans longer than their exchanges
+in the first series. Stopping at write submission gives a nested span.
+A Lean proof bounds both remaining intervals assuming a constant clock
+offset. Two deliberate client pauses checked the measurement.
+
+In 14 of 18 launches in the second series, over half the slowest 1%'s
+total time passed between starting the client write and observing the
+first read. That leaves scheduling on both sides and the socket in
+scope. We still need to separate those costs before crediting a change
+to the server.
