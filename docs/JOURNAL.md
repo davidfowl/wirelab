@@ -3437,3 +3437,22 @@ on separate CPU sets showed six rises, with a larger median increase.
 The first flag remains. The compiled EOF and field forwarding checks
 passed, but neither establishes a latency bound. We left the public
 server unchanged and kept both captures, including identical-build runs.
+
+## 324 · A green health check can miss two lost connections
+
+We gave a replacement server the same address twice. In one run a standby
+held the original listener. In the other the last copy closed and the
+replacement bound the address again. A new GET succeeded either way.
+
+We kept two clients connected across the supervisor's exit. One had
+connected before the old worker stopped accepting and one after it exited.
+In [32 handovers per mode](../tests/library/activation/failover) the
+replacement replied to both clients every time it inherited the listener.
+Both connections reset every time the last copy closed. Repeating the
+experiment gave the same 64 outcomes.
+
+The [activation contract](../spec/ACTIVATION.md) now distinguishes the
+address from the listening socket. The [TLA+ model](../tla/activation_loss)
+also exposes a second obligation. Keeping the socket alive preserves the
+queue, but a standby that never transfers it can leave both clients stuck.
+We have yet to test a supervisor exit while the old worker is still busy.

@@ -45,6 +45,8 @@ Each trial requires a successful listen, a denied stack reservation, the exact n
 
 ## Preserving the accept queue
 
+The [supervisor loss experiment](activation/failover) extends the checks below to a supervisor that exits between workers. It tests the two waiting connections separately from a fresh health check.
+
 On Linux, run the [supervisor](../../evidence/check-listener-activation.py) from the repository root with the configured toolchains. It builds [C#](activation/csharp) and [Blood](activation/blood) in a temporary directory.
 
 ```sh
