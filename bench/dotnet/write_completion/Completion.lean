@@ -97,4 +97,44 @@ theorem missedLease (initial changed : Nat) (late : Bool) :
 #print axioms once
 #print axioms faultWins
 #print axioms missedLease
+
+-- An awaiter can throw the same exception from a canceled operation and
+-- a faulted one. The caller can also inspect status before GetResult.
+inductive Status where
+  | success | canceled | faulted
+  deriving DecidableEq
+
+-- The direct test supplies the exception identity and whether it is
+-- an OperationCanceledException. The model does not inspect CLR types.
+def expected (isCancel : Nat → Bool) : Result → Status
+  | .ok => .success
+  | .stopped => .canceled
+  | .transport e => if isCancel e then .canceled else .faulted
+
+-- Completion and sampling are ordered instants. A pending snapshot
+-- records no status, even if consumption later returns a known result.
+def observe (sample done : Nat) (result : Result) (status : Status) :
+    Result × Option Status :=
+  (result, if done ≤ sample then some status else none)
+
+theorem statusVisible (sample done : Nat) (r : Result) (a b : Status) :
+    observe sample done r a ≠ observe sample done r b ↔ done ≤ sample ∧ a ≠ b := by
+  by_cases h : done ≤ sample <;> simp [observe, h]
+
+-- The signal fires on or after completion. Only the test can release
+-- the lease, so status is still observable at the sample, before consumption.
+theorem signaled (done signal sample : Nat) (ready : done ≤ signal)
+    (waited : signal ≤ sample) (isCancel : Nat → Bool) (r : Result) (actual : Status) :
+    observe sample done r actual = (r, some (expected isCancel r)) ↔
+      actual = expected isCancel r := by
+  simp [observe, Nat.le_trans ready waited]
+
+theorem missedCancellation (sample done : Nat) (pending : sample < done) :
+    observe sample done .stopped .faulted = observe sample done .stopped .canceled ∧
+    observe done done .stopped .faulted ≠ observe done done .stopped .canceled := by
+  simp [observe, Nat.not_le_of_gt pending]
+
+#print axioms statusVisible
+#print axioms signaled
+#print axioms missedCancellation
 end Completion

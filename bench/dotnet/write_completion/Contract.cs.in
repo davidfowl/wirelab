@@ -14,9 +14,19 @@ internal static class Contract
         public override long GetTimestamp() => Origin + Elapsed;
     }
 
-    sealed class Sink(CancellationToken expected, Func<ValueTask> write) : MemoryStream
+    sealed class Sink(CancellationToken expected, Func<ValueTask> write) : Stream
     {
         public int Calls { get; private set; }
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
         {
@@ -88,8 +98,17 @@ internal static class Contract
         });
 
         var operation = deadline.WriteAsync(sink, Payload);
+        var awaiter = operation.GetAwaiter();
         if (sink.Calls != 1 || (!race && operation.IsCompleted == pending))
             throw new InvalidDataException("Wrong completion timing");
+        // Register before releasing a held write. The signal never consumes
+        // the source. Inspect its final status while the lease is still ours.
+        TaskCompletionSource? ready = null;
+        if (!awaiter.IsCompleted)
+        {
+            ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            awaiter.OnCompleted(ready.SetResult);
+        }
         if (race)
         {
             // Either synchronous completion or suspension is legal here.
@@ -107,15 +126,12 @@ internal static class Contract
             if (source.Reads != 0) throw new InvalidDataException("Premature GetResult");
             Finish();
         }
-        // Status must be sampled before consumption returns a pooled source.
-        bool wrongStatus = false;
-        if (operation.IsCompleted)
-        {
-            bool canceled = error is OperationCanceledException || (error == null && (finish >= Limit || cancel));
-            wrongStatus = operation.IsCanceled != canceled || operation.IsFaulted != (error != null && !canceled);
-        }
+        if (ready != null) await ready.Task;
+        bool canceled = error is OperationCanceledException || (error == null && (finish >= Limit || cancel));
+        bool wrongStatus = !awaiter.IsCompleted || operation.IsCanceled != canceled ||
+                           operation.IsFaulted != (error != null && !canceled);
         Exception? actual = null;
-        try { await operation; }
+        try { awaiter.GetResult(); }
         catch (Exception ex) { actual = ex; }
         if (source.Reads == 0) throw new InvalidDataException("Skipped GetResult");
         if (source.Reads != 1) throw new InvalidDataException("Repeated GetResult");
@@ -149,14 +165,17 @@ internal static class Contract
         throw new InvalidDataException("Missing leading check");
     }
 
-    static async Task SynchronousThrow()
+    static async Task SynchronousThrow(Exception error)
     {
-        var error = new IOException("Stream threw before returning a ValueTask");
         using var sink = new Sink(default, () => throw error);
-        // The caller must receive a faulted operation even for a direct throw.
+        // Even a direct throw must return an operation. A transport can
+        // cancel using a token other than the one passed by the caller.
         var operation = Deadline(default, new Clock()).WriteAsync(sink, Payload);
+        bool canceled = error is OperationCanceledException;
+        if (!operation.IsCompleted || operation.IsCanceled != canceled || operation.IsFaulted == canceled)
+            throw new InvalidDataException("Wrong direct exception status");
         try { await operation; }
-        catch (IOException ex) when (ReferenceEquals(ex, error)) { return; }
+        catch (Exception ex) when (ReferenceEquals(ex, error)) { return; }
         throw new InvalidDataException("Lost synchronous exception");
     }
 
@@ -194,7 +213,8 @@ internal static class Contract
         await Check(true, Limit - 1, cancel: true, error: new IOException("Failed after cancellation"));
         await Before(Limit + 1, false);
         await Before(Limit - 1, true);
-        await SynchronousThrow();
+        await SynchronousThrow(new IOException("Stream threw before returning a ValueTask"));
+        await SynchronousThrow(new OperationCanceledException(other.Token));
         await Context();
         Console.WriteLine("ResponseDeadline contract passed");
     }

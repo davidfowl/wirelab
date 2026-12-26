@@ -3593,3 +3593,21 @@ it in both arms of the next run. Combined replay checks across runs
 and rejects a duplicated capture too. Lean checks that the counts of
 thread changes and repeated identities can coexist. The measurements
 leave the cost of synchronous completion open.
+
+## 334 · Same exception, wrong write status
+
+We [changed the .NET experiment](../bench/dotnet/write_completion)
+to turn a delayed cancellation into a fault while preserving the
+exception. The previous contract check passed on that build. It
+sampled status while the operation was pending, and the eventual
+exception matched. After consuming the result we could no longer
+safely inspect the pooled object.
+
+Now a completion signal lets the test check status just before
+consumption. The altered build failed. Both original variants passed.
+Lean checks why an early sample can miss this distinction and what
+the signal must guarantee.
+
+The shortcut saved no managed bytes in the in-memory runs. The
+identical-build comparison crossed the CPU and wall threshold for
+one client reading 64 KiB. We kept the existing writer.

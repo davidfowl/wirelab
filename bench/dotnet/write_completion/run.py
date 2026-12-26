@@ -23,6 +23,18 @@ STOCK = """    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
 FAULTS = {
     "status": ("Result = FailedAsync(error);", "Result = ValueTask.FromException(error);",
                "Wrong leading cancellation status"),
+    # Preserve the eventual exception but turn cancellation into a fault
+    # only for writes that outlive the synchronous part of the call.
+    "pending_status": ("Result = deadline.FinishAsync(pending);", """var original = deadline.FinishAsync(pending);
+                    if (original.IsCompleted) { Result = original; return; }
+                    var proxy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    Result = new ValueTask(proxy.Task);
+                    _ = Forward(original, proxy);
+                    static async Task Forward(ValueTask source, TaskCompletionSource target)
+                    {
+                        try { await source; target.SetResult(); }
+                        catch (Exception error) { target.SetException(error); }
+                    }""", "Wrong completed operation status"),
     "consume": ("                pending.GetAwaiter().GetResult();", "", "Skipped GetResult"),
     "trailing": ("                deadline.Check();\n            }", "            }", "Missing trailing check"),
     "context": ("builder.Start(ref operation);", "operation.MoveNext();", "Context not restored"),

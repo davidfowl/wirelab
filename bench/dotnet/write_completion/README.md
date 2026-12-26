@@ -1,7 +1,7 @@
 # Does a synchronous write shortcut pay for itself?
 
 **Keep the pooled async writer.** [#209](https://github.com/davidfowl/wirelab/issues/209)
-observed 2,560 small replies without a suspended deadline write. In
+observed 3,840 small replies without a suspended deadline write. In
 [#211](https://github.com/davidfowl/wirelab/issues/211) the shortcut saved
 zero managed bytes in all four in-memory workloads. Small-reply server
 CPU on loopback changed by less than 0.5% in either direction. An
@@ -37,6 +37,7 @@ write order, response fields and bytes through the last byte of the body.
 | Deliberate change | Observation required by the test |
 | --- | --- |
 | Return ValueTask.FromException for cancellation | Leading check produces a faulted operation instead of a canceled one |
+| Forward a pending write's cancellation through SetException | The exception matches but the completed operation reports a fault |
 | Skip GetResult on immediate success | Source records no consumption |
 | Omit the second fast-path check | Completion at the limit escapes cancellation |
 | Call MoveNext directly | Stream changes caller context and the separate body inherits the head write's value |
@@ -45,19 +46,40 @@ Reviewer `replay151` reproduced the contract, saved report, Python tests
 and Lean checks at 7177792 in another checkout. The first alteration
 above passed that revision. Awaiting the operation still threw the same
 exception. All three leading cancellations changed status in the altered
-build. The revised check samples status before consuming the operation,
-including all three leading cases and writes already complete at the
-sample. A pending operation can finish after sampling. Its eventual
-exception is checked even when the final status was unavailable.
-Neither timed library nor the benchmark driver changed. The reviewer
-did not repeat the live measurements.
+build. The next check at d917c59 sampled status for all three leading
+cases and writes already complete at the sample.
+
+### What if the operation was still pending?
+
+We handed the second altered build to the d917c59 test. **It passed.**
+The test sampled the operation while pending, then awaited it. Both
+versions threw the same exception. After consumption the pool could
+already have reused the backing object, so inspecting status then would
+be too late. The old result depends on the schedule.
+
+The new test registers a completion signal before releasing a held
+write. Once signaled, it checks `IsCanceled` and `IsFaulted`, then calls
+`GetResult` exactly once. The same altered build failed with
+`Wrong completed operation status`. Both original variants passed,
+including a stream that throws directly with a different cancellation
+token. All five deliberate changes were caught.
+
+Reviewer `batch_review` independently reproduced the saved report,
+the four Python tests and the paired thresholds at d917c59. The
+contract and public checks were rebuilt during integration. Neither
+timed library nor the benchmark driver changed. We did not repeat
+the live timing measurements.
 
 [Lean](Completion.lean) checks both abstract algorithms against an event
 sequence, one consumption per returned operation, transport failure
 priority and a counterexample to checking just the result. The pending
 flag models actual suspension. The proof assumes a lawful awaiter,
 eventual completion and context restoration by Start. It abstracts both
-stop reasons to a single result. Mapping the C# branches to these events
+stop reasons to a single result. The status model keeps cancellation
+separate from a fault. `missedCancellation` shows why an early sample
+can miss the difference. `signaled` assumes the signal follows completion
+and proves a subsequent sample exposes any mismatch before consumption.
+Mapping the C# branches to these events
 is manual. Runtime scheduling, IL and buffer lifetime remain outside the
 proof.
 
