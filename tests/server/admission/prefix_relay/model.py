@@ -1,6 +1,5 @@
 """Check both relay policies and extract one terminating trace for each."""
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -8,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .run import validate
+from .run import load
 
 HERE = Path(__file__).resolve().parent
 JAR = Path(os.getenv("TLC_JAR", HERE.parents[4] / "scratch/tla2tools.jar")).resolve()
@@ -23,18 +22,15 @@ def project(actions, mode):
                  Suffix="suffix", Second="fresh" if mode == "hold" else "same",
                  DeliverSecond="second")
     expected = [names[action] for action in actions if action in names]
-    for language in ("csharp", "blood", "rattle"):
-        path = HERE / (language + ".json")
-        if language == "rattle" and not path.exists():
-            print("Native Rattle trace unavailable")
-            continue
-        artifact = json.loads(path.read_text())
+    for path in (HERE / "csharp.json", HERE / "blood.json",
+                 *(HERE / "current" / f"{lang}.json" for lang in ("csharp", "blood", "rattle"))):
+        artifact = load(path)
+        language = artifact["language"]
         row, = (record for record in artifact["runs"] if record["mode"] == mode)
-        validate(row, language)
         observed = [event for event, _, _ in row["events"] if event in names.values()]
         if observed != expected:
             raise ValueError((language, observed, expected))
-        print(language, " -> ".join(observed))
+        print(path.relative_to(HERE), " -> ".join(observed))
 
 
 def check(fault="none", mode=None, violation=None, *, weakened=False):

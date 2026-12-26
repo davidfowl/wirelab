@@ -1,8 +1,8 @@
-[Connection progress](../../../../spec/CONNECTIONS.md) / [#167](https://github.com/davidfowl/http11/issues/167)
+[Connection progress](../../../../spec/CONNECTIONS.md) / [#167](https://github.com/davidfowl/wirelab/issues/167)
 
 # Does the first byte keep the origin connection busy?
 
-**Only if the origin sees it.** The [split driver in #165](https://github.com/davidfowl/http11/issues/165) completed every measured request. It sent the next request's first byte directly to the server. Here we give that byte to a relay and change only what the relay sends upstream.
+**Only if the origin sees it.** The [split driver in #165](https://github.com/davidfowl/wirelab/issues/165) completed every measured request. It sent the next request's first byte directly to the server. Here we give that byte to a relay and change only what the relay sends upstream.
 
 ## Follow one connection
 

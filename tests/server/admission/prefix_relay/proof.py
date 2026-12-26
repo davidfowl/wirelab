@@ -1,5 +1,4 @@
 """Instantiate Prefix.lean on the recorded writes and reject a rerouted suffix."""
-import json
 import os
 from pathlib import Path
 import shutil
@@ -7,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from .run import FIRST, MODES, SECOND, require, validate
+from .run import FIRST, MODES, SECOND, load, require
 
 HERE = Path(__file__).resolve().parent
 
@@ -34,10 +33,9 @@ def proof(paths):
     lines = [header]
     altered = [header]
     for path in paths:
-        artifact = json.loads(path.read_text())
+        artifact = load(path)
         for mode, row in zip(MODES, artifact["runs"], strict=True):
             require(row["mode"] == mode, "wrong mode")
-            validate(row, artifact["language"])
             if mode != "stale":
                 lines.append(examples(row))
             if mode == "forward":

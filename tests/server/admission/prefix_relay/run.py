@@ -1,10 +1,12 @@
 """One downstream TCP connection, one relay and a saturated public listener."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import select
 import socket
 from time import monotonic_ns as now, sleep
@@ -66,6 +68,14 @@ def finish(peer, reader, suffix):
     return wire
 
 
+def observe(waiter):
+    # Never consume the reply here. Readiness can also mean EOF. Only
+    # the complete response check below establishes successful delivery.
+    start = now()
+    require(select.select([waiter], [], [], 4)[0], "waiter never readable")
+    return start, now()
+
+
 def exercise(port, slots, mode):
     events = []
 
@@ -99,9 +109,12 @@ def exercise(port, slots, mode):
         mark("first", first)
 
         def waiter_reply():
+            started, readable = observer.result()
+            receipt.update(started=started, readable=readable, read=now())
             wire = read_reply(waiting, close=True)
             mark("admitted", wire)
             require(waiting.read(1) == b"", "waiter did not close")
+            receipt["eof"] = now()
             waiting.close()
             waiter.close()
 
@@ -110,6 +123,9 @@ def exercise(port, slots, mode):
         waiter.sendall(CLOSE)
         waiter.shutdown(socket.SHUT_WR)
         mark("waiter_sent")
+        receipt = {}
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+        observer = pool.submit(observe, waiter)
         if mode == "forward":
             require(not select.select([waiter, old], [], [], idle.SETTLE)[0], "premature progress or EOF")
             mark("quiet")
@@ -160,10 +176,10 @@ def exercise(port, slots, mode):
         for peer, reader in pins:
             finish(peer, reader, CLOSE[1:])
         mark("recovered")
-    return dict(mode=mode, pins=len(pins), events=events)
+    return dict(mode=mode, pins=len(pins), events=events, receipt=receipt)
 
 
-def validate(row, language):
+def validate(row, language, *, legacy=False):
     mode = row["mode"]
     names = ["downstream", "upstream", "first", "queued", "waiter_sent"]
     if mode == "forward":
@@ -202,25 +218,73 @@ def validate(row, language):
         minimum = (idle.IDLE_MS - 1) * MS + 1 if language == "csharp" else idle.IDLE_MS * MS
         require(elapsed >= minimum, "early EOF")
         require(times["admitted"] - times["queued"] < idle.LIMIT * 1e9, "idle admission missed")
+    if not legacy:
+        receipt = row.get("receipt", {})
+        require(set(receipt) == {"started", "readable", "read", "eof"}
+                and all(type(t) is int for t in receipt.values()), "missing receipt clocks")
+        # The client deliberately reads late. Even if the 300 ms quiet
+        # window elapsed, all slots are still pinned until the suffix.
+        if mode == "forward":
+            require(receipt["readable"] >= times["same"], "waiter readable before suffix")
+        before, after = ("closed", "recovered") if mode == "forward" else ("retired", "suffix")
+        require(times["waiter_sent"] <= receipt["started"] <= receipt["readable"]
+                <= receipt["read"] <= times["admitted"] <= receipt["eof"] <= times[after]
+                and times[before] <= receipt["read"], "wrong waiter clock order")
     return (times["admitted"] - times["queued"]) / MS
+
+
+# Only the two original files predate the independent waiter observation.
+LEGACY = {
+    "blood": "d0dd4d8c927cb4bf838ce06501889b66efc497c822be33b69d956abb926711c5",
+    "csharp": "2018f17c98c2c4aeafe335c073fa0c1011819a7896e77b9567e7049c22a65c41",
+}
+FILES = {
+    "csharp": ("examples/csharp/bin/Release/net11.0/Example.dll",
+               "examples/csharp/bin/Release/net11.0/Http11.dll"),
+    "blood": ("examples/blood/hello",),
+    "rattle": ("src/rattle/bazel-bin/hello", "src/rattle/bazel-bin/hello.verdict"),
+}
+
+
+def build_ids(language):
+    files = FILES[language]
+    require(idle.EXAMPLES[language][0][-1] == files[0], "unexpected example path")
+    if language == "rattle":
+        require(Path(files[0]).read_bytes() == Path(files[1]).read_bytes(),
+                "native verified Rattle example required")
+    return {name: hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in files}
+
+
+def load(path, *, check_builds=False):
+    raw = path.read_bytes()
+    artifact = json.loads(raw)
+    language = artifact["language"]
+    require(language in FILES and path.stem == language, "wrong trace language")
+    builds = artifact.get("builds", {})
+    require(set(builds) == set(FILES[language]) and all(
+        isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+        for value in builds.values()), "wrong build records")
+    if language == "rattle":
+        require(len(set(builds.values())) == 1, "native verdict differs")
+    if check_builds:
+        require(builds == build_ids(language), "different local build")
+    legacy = hashlib.sha256(raw).hexdigest() == LEGACY.get(language)
+    require([row["mode"] for row in artifact["runs"]] == list(MODES), "wrong modes")
+    for row in artifact["runs"]:
+        validate(row, language, legacy=legacy)
+    return artifact
 
 
 def capture(language):
     command, port = idle.EXAMPLES[language]
-    if language == "rattle":
-        path = Path("src/rattle/bazel-bin/hello")
-        require(Path(command[0]) == path and path.read_bytes() == path.with_suffix(".verdict").read_bytes(),
-                "native verified Rattle example required")
-    paths = [Path(command[-1])]
-    if language == "csharp":
-        paths.append(paths[0].with_name("Http11.dll"))
-    builds = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+    builds = build_ids(language)
     rows = []
     for mode in MODES:
         with server([*command, str(port)], port):
             row = exercise(port, idle.SLOTS[language], mode)
             print(language, mode, round(validate(row, language), 3), "ms", flush=True)
             rows.append(row)
+    require(builds == build_ids(language), "binary changed during capture")
     return dict(language=language, builds=builds, runs=rows)
 
 
@@ -230,16 +294,23 @@ if __name__ == "__main__":
     action.add_argument("--capture", choices=idle.SLOTS)
     action.add_argument("--replay", type=Path, nargs="+")
     parser.add_argument("--keep", type=Path)
+    parser.add_argument("--check-builds", action="store_true", help="compare replay to local binaries")
     args = parser.parse_args()
     if not __debug__ or bool(args.keep) != bool(args.capture):
         parser.error("enable assertions and supply --keep only for capture")
     if args.capture:
+        if args.keep.stem != args.capture or args.check_builds:
+            parser.error("capture requires --keep PATH/LANGUAGE.json and always checks builds")
         result = capture(args.capture)
         with args.keep.open("x") as out:
             print(json.dumps(result, indent=2), file=out)
     else:
         for path in args.replay:
-            result = json.loads(path.read_text())
-            for row, mode in zip(result["runs"], MODES, strict=True):
-                require(row["mode"] == mode, "wrong mode")
-                print(result["language"], mode, round(validate(row, result["language"]), 3), "ms")
+            result = load(path, check_builds=args.check_builds)
+            for row in result["runs"]:
+                times = {key: t for key, t, _ in row["events"]}
+                print(result["language"], row["mode"], "body ms",
+                      round((times["admitted"] - times["queued"]) / MS, 3))
+                if "receipt" in row:
+                    print("  from queue in ms", {key: round((t - times["queued"]) / MS, 3)
+                                                for key, t in row["receipt"].items()})
