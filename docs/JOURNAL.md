@@ -4392,3 +4392,24 @@ under the next trial number used to pass replay. Now each listener
 needs its own set of timestamps, including the warmup. All original
 samples survived that check. The startup proof still concerns ownership
 of the backlog. It sets no time limit on the first reply.
+
+## 407 · Why could a clean replacement still lose an upload?
+
+An old worker had sent 100 Continue. The uploading client needed a
+queued GET to finish before sending the body. The supervisor waited
+for the worker to exit before letting its replacement answer. In the
+[model](../bench/rollout/overlap/model/) each participant waited
+forever. On [TCP](../bench/rollout/overlap/) the five-second timer
+broke the cycle by aborting the upload. No POST handler ran and no
+final reply arrived. Comparing those two totals hid the interruption.
+
+We let the replacement serve the original queued GET as soon as the
+old process had cancelled accepts. The client then finished its upload
+and the old process drained. A veto after the private readiness check
+left the old process serving both clients.
+
+Warming up before the switch also shortened the first queued client's
+wait in 48 of 48 comparisons with an already staged replacement. Only
+19 finished sooner when we included preparation. The two processes
+together showed about 74 MiB of resident memory just before stop.
+Keep that cost visible when choosing how to deploy.

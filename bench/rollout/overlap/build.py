@@ -32,6 +32,9 @@ def build(work):
         for name in ("Host.cs", "Host.csproj"):
             shutil.copy(HERE / name, project)
         subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q",
+                        # Archives have their own revision. Do not inherit Git
+                        # metadata from a checkout containing the work directory.
+                        "-p:EnableSourceControlManagerQueries=false", "-p:EnableSourceLink=false",
                         "-p:UseAppHost=false", f"-p:SourceRevisionId={revision}",
                         f"-p:PathMap={root}=/_/wirelab", f"-p:RestoreSources={root}"],
                        cwd=project, timeout=180, check=True)

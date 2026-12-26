@@ -85,6 +85,10 @@ def validate(row, after_drain):
         ordered(t["release"], requests[2][2], requests[2][3], t.get("drained", t["exit"]))
     if mode == "serial":
         ordered(requests[2][3], t["spawn"])
+    if mode == "reject":
+        # The handler may already have run when the host acknowledges stop.
+        # The supervisor reads this reply only after that acknowledgement.
+        ordered(t["cancelled"], requests[2][3])
     if mode in ("staged", "warm"):
         ordered(t["answered"], requests[2][3])
     due, send, handler, reply = requests[5]

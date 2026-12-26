@@ -84,3 +84,13 @@ class Handover(TestCase):
         r["requests"][5][-1] = "n"
         with self.assertRaisesRegex(ValueError, "wrong generation"):
             validate(r, False)
+
+    def test_rejection_can_dispatch_before_stop_but_reply_read_follows_ack(self):
+        for rows in (self.exit, self.drain):
+            r = deepcopy(rows[2])
+            t = r["times"]
+            r["requests"][2][3] = t["release"] + 1
+            validate(r, False)
+            r["requests"][2][4] = t["cancelled"] - 1
+            with self.assertRaises(ValueError):
+                validate(r, False)

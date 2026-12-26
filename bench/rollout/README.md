@@ -2,6 +2,12 @@
 
 # Can we replace the server while clients keep sending?
 
+[Overlapping .NET processes](overlap/) let the replacement serve a queued
+GET while the previous process finished an admitted POST. Waiting for
+exit first left that POST without a final reply in four deliberately
+dependent schedules. The [model](overlap/model/) explains why.
+The experiment below measures sustained client traffic across swaps.
+
 `run.py` builds each server twice, once from a pinned older revision and once from the working tree. It runs them in turn on one port while 24 clients send GETs, 8 MiB downloads and small uploads as fast as they can. Each swap stops the running process gracefully, waits for it to exit and starts the other build. Every second swap is a rollback.
 
 Each reply carries the name of the build that sent it. Each process prints how often its handler ran. A mismatch means the number of handler calls differs from the number of validated replies. Neither total can tell us whether a particular request took effect.
