@@ -205,6 +205,19 @@ the mixed progress rule because reader 3 needs the previous report to resume.
 The [bounded model](../tests/server/shutdown/mixed_clock/model/) admits both
 orders. Neither identifies the cause of the concurrent-build failure.
 
+The [portable observer](../conformance/shutdown.py) now keeps the first
+status mismatch as a failure. It records the writer, body byte count,
+EOF time and any subsequent reports it can read within the original stop
+allowance. Each report pairs a line with elapsed client milliseconds since
+stop. A later success cannot turn the failure into a pass. Missing reports
+leave the writer outcome unknown. The observer never resumes another reader
+after the mismatch.
+
+[Two matched build runs](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md)
+passed all 32 schedules. Runnable delay on the client increased during
+compilation. The latest observed EOF came after the builds. This evidence
+does not explain the earlier failed schedule.
+
 ### Did the server cancel a readable writer early?
 
 One [native Rattle run](https://github.com/davidfowl/wirelab/issues/97) at [9e4358f](https://github.com/davidfowl/wirelab/commit/9e4358f) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.

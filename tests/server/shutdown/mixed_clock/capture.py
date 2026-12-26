@@ -57,19 +57,30 @@ def trial(app, hold):
           patch.object(shutdown, "child", partial(shutdown.child, stderr=log)),
           patch.object(shutdown, "signal", send), patch.object(shutdown, "control_line", receive),
           patch.object(shutdown, "read_writer", read)):
+        failure = None
         try:
             verdict = shutdown.schedule(["dotnet", str(app), hold], "mixed", True, resume=[2, 3])
-        except ValueError as error:
+        except shutdown.WriterMismatch as error:
             if str(error) != MISMATCH:
                 raise
+            failure = error
             verdict = dict(error=str(error))
-        log.seek(0)
-        header, *writers = log.read().splitlines()
-    clock = record(header, "clock", ("frequency", "arm", "armed", "callback"))
-    stamps = [record(line, "writer", ("transport", "sent", "returning", "cancelled",
-                                     "observed", "written", "printing", "printed"))
-              for line in writers]
-    return dict(hold=hold, start=start, clock=clock, writers=stamps, reads=reads, lines=lines, verdict=verdict)
+        try:
+            log.seek(0)
+            header, *writers = log.read().splitlines()
+            if len(writers) != 3:
+                raise ValueError("incomplete writer trace")
+            clock = record(header, "clock", ("frequency", "arm", "armed", "callback"))
+            stamps = [record(line, "writer", ("transport", "sent", "returning", "cancelled",
+                                              "observed", "written", "printing", "printed"))
+                      for line in writers]
+        except (OSError, ValueError):
+            # The host may be killed before its diagnostic dump completes.
+            if failure is not None:
+                raise failure from None
+            raise
+    extra = {"observation": failure.observation} if failure is not None else {}
+    return dict(hold=hold, start=start, clock=clock, writers=stamps, reads=reads, lines=lines, verdict=verdict, **extra)
 
 
 def main():

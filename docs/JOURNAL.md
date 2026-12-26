@@ -3863,3 +3863,9 @@ Removing the same rule does not give the same server. We let each one keep a con
 [#236](https://github.com/davidfowl/wirelab/issues/236) selects [fast checks](guide.md#fast-checks-on-main) since the previous passing push. One standard Linux job has five minutes for setup, checks and caches. A change to a budget implementation selects the server plus the accounting proof and concurrency model.
 
 Locally, C# and Blood each passed the consumer checks and 340 schedules across four profiles. The Rattle sources passed the same checks using rustc. The native compiler and contracts remain separate. Lean caught early and missing refunds. TLC explored 469 distinct states for the normal case. Removing Accounting let the leak pass even though the bound still held. These checks leave the full verification and release requirements in place.
+
+## 367 · How much of the shutdown budget did the reader get?
+
+[Two native build runs](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md) overlapped 16 of 32 .NET mixed stops with the Blood checks build and the Rattle wire theorem step. All passed. On the plain adapter the median time to reader 3 EOF rose from 85.8 ms before compilation to 292.5 ms during it. The median time the client spent queued for CPU during the reads rose from 2.3 to 103.8 ms. The slowest individual read pair came after the builds.
+
+The [portable observer](../spec/SHUTDOWN.md#does-a-complete-body-and-eof-establish-writer-success) preserves the first disagreement and collects later reports within the remaining stop allowance. A second agent caught the private reader losing that disagreement if the host exited before dumping its trace. Both configurations now retain the failure. [#235](https://github.com/davidfowl/wirelab/issues/235) remains open because no natural recurrence identified the cause.
