@@ -21,7 +21,7 @@ workloads out of interactive agent turns. For a quick check use
 `python3 -B -m unittest bench.soak.test_nightly`. That replays CSV
 rows with a mock driver and opens no listeners.
 
-Each server has an independent Linux job with the pinned compiler or SDK.
+C# and Blood each have an independent Linux job with the pinned compiler or SDK.
 Both call the existing [soak function](run.py) with 20 periods of 30
 seconds and the same recovery checks. A failure in either lane fails
 the workflow and leaves the other lane running. No retry replaces a
@@ -34,9 +34,9 @@ step could run. The job status also covers checks after the final period,
 such as clean shutdown. Missing or partial results cannot pass. No raw
 request or response data is uploaded.
 
-This is a loopback regression check on shared CI. The harness has no
-native Rattle adapter. It cannot establish relative speed or qualify
-production. [#9](https://github.com/davidfowl/wirelab/issues/9) still
+This is a loopback regression check on shared CI. The [native Rattle
+adapter](rattle/) runs separately on explicit request. Neither the local
+rehearsal nor these jobs establish relative speed or qualify production. [#9](https://github.com/davidfowl/wirelab/issues/9) still
 needs a dedicated load generator, deployment budgets and sustained
 per-connection progress evidence.
 
@@ -70,7 +70,7 @@ Each lane has a worker, so a slow reply never means waiting for a free one. [The
 
 [Raw samples](results.csv). C# ran with the heap limit from the [memory rule](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need), and its quiet RSS follows a forced collection.
 
-**What this does not show.** The clients, both servers and other builds shared one four-CPU machine, and clients and servers used loopback. The counts are not a speed comparison, and the C# and Blood runs did not have the same load beside them. A leak of less than 10% in five minutes would pass. The client never confirms that a stalled download was cut at the write deadline. Rattle has not run.
+**What this does not show.** The clients, both servers and other builds shared one four-CPU machine, and clients and servers used loopback. The counts are not a speed comparison, and the C# and Blood runs did not have the same load beside them. A leak of less than 10% in five minutes would pass. The client never confirms that a stalled download was cut at the write deadline. The e4979c5 run excluded Rattle.
 
 The posted limit allowed no extra thread, and this run met it. In later runs the .NET thread pool grew by one by itself, so the driver now allows C# four. #40 changed the C# library after this run. Twelve shorter periods on both builds settled at the same 83.5 to 83.7 MiB.
 
