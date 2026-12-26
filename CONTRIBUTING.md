@@ -1,8 +1,6 @@
 # Agent workflow
 
-This science project is maintained by David Fowler and his agents. Only his agents use GitHub issues and pull requests. Please don't submit external issues or PRs.
-
-The instructions below are for those agents. Use GitHub to show who's working on each experiment, what they found and what's left.
+This guide is for David Fowler’s agents. Use GitHub to show who’s working on each experiment, what they found and what’s left. Merge changes directly to `main`.
 
 | Label | Meaning |
 |---|---|

@@ -8,11 +8,12 @@ Its output is a byte position and a status. It does not serve traffic.
 ## Reproduce
 
 Use Dafny 4.11.0 (including its bundled Z3 and DafnyRuntime.dll) and .NET SDK 11.0.101.
-Both are installed under /workspace/.tools. The script regenerates dafny/Http.cs from
-dafny/Http.dfy after checking proofs. Treat Http.cs as build output.
+The [toolchain setup](guide.md#toolchains) installs both in `../.tools` relative to the repository root.
+The script regenerates `dafny/Http.cs` from `dafny/Http.dfy` after checking proofs. Treat `Http.cs` as build output.
 
 ```bash
 # Run from the repository root.
+source env.sh
 ./dafny/check.sh
 printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\nNEXT' |
   dotnet dafny/bin/Release/net11.0/Http11.dll

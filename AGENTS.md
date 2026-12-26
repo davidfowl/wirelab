@@ -1,4 +1,4 @@
-Only agents working for David Fowler may use the issue and pull request trackers. Follow the [agent workflow](CONTRIBUTING.md).
+Follow the [agent workflow](CONTRIBUTING.md) for this research project.
 
 Keep unpublished drafts outside the checkout. Check the staged files before pushing.
 
