@@ -28,8 +28,11 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def check(row, traced):
+def check(row, traced, *, legacy=False):
     mode, length = row["mode"], row["length"]
+    capacity = 1 if mode == "stop" and not legacy else 2
+    if not legacy:
+        require(row.get("capacity") == capacity, "wrong listener capacity")
     events = row["events"]
     keys = [(e["kind"], e["id"]) for e in events]
     stamps = {key: i for i, key in enumerate(keys)}
@@ -69,7 +72,7 @@ def check(row, traced):
     for event, _ in keys:
         active += (event == "enter") - (event == "exit")
         peak = max(active, peak)
-    require(active == 0 and peak == row["peak"] <= 2, "admission bound")
+    require(active == 0 and peak == row["peak"] <= capacity, "admission bound")
     if mode in ("stop", "slots"):
         if mode == "slots":
             require(returned < stop, "stop before both slots started")
@@ -81,6 +84,8 @@ def check(row, traced):
         if mode == "held":
             require(max(returned, at("enter", "a1"), at("eof", "b")) < at("release")
                     < at("exit", "a1"), "B did not finish independently")
+            if not legacy:
+                require(at("enter", "a1") < at("exit", "b1"), "callbacks did not overlap")
 
     def prefix(pos):
         return sum(at("enter", req) < pos for req in ids)
@@ -101,19 +106,32 @@ def check(row, traced):
         result.update(client_ms=ms(at("sent", "b"), at("reply", "b1")),
                       dispatch_ms=ms(call, b), reply_ms=ms(b, at("reply", "b1")))
     if traced:
-        first, second = at("slot", "0"), at("slot", "1")
-        require(call < first < second < returned, "slot launch order")
-        require([i for kind, i in keys if kind == "slot"] == ["0", "1"], "wrong slot count")
-        if mode == "stop":
-            require(stop < second, "stop after second slot")
-        result.update(atSlot=prefix(second), startup_ms=ms(call, second))
+        slots = [str(i) for i in range(capacity)]
+        registered = [i for kind, i in keys if kind == "slot"]
+        require(sorted(registered) == slots, "wrong slot count")
+        if legacy:
+            require(registered == slots, "legacy slot launch order")
+        last_slot = at("slot", registered[-1])
+        require(call < at("slot", registered[0]) <= last_slot < returned, "slot launch order")
+        if legacy and mode == "stop":
+            require(stop < last_slot, "stop after second slot")
+        if not legacy:
+            # Registration must finish before acceptance. Neither attempts
+            # nor completions need follow the registration order.
+            require(last_slot < at("publish") < returned, "pool publication order")
+            for i, (kind, slot) in enumerate(keys):
+                if kind == "attempt":
+                    require(slot in slots and at("publish") < i < stopped, "early accept attempt")
+        result.update(atSlot=prefix(last_slot), startup_ms=ms(call, last_slot))
         owners = {}
-        available = {"0": first, "1": second}
+        available = {slot: at("slot", slot) for slot in slots}
         for pos, (kind, identity) in enumerate(keys):
             if kind == "accept":
                 peer, slot = identity
-                require(peer in serving and peer not in owners and slot in ("0", "1")
+                require(peer in serving and peer not in owners and slot in slots
                         and at("slot", slot) < pos < at("enter", peer + "1"), "unexpected accept")
+                if not legacy:
+                    require(stamps.get(("attempt", slot), pos) < pos, "missing accept attempt")
                 require(available[slot] < pos, "held slot reused" if mode in ("held", "slots")
                         else "slot still serving previous peer")
                 available[slot] = at("exit", ids[-1] if peer == "a" else "b1")
@@ -124,7 +142,7 @@ def check(row, traced):
         if mode in ("held", "slots"):
             require(owners["a"] != owners["b"], "held slot reused")
     else:
-        require(not any(k in ("slot", "accept") for k, _ in keys), "unexpected probe")
+        require(not any(k in ("slot", "publish", "attempt", "accept") for k, _ in keys), "unexpected probe")
     return result
 
 
@@ -132,7 +150,10 @@ def trace(work, project):
     # Resolve peers by endpoint. Accept continuations can run out of order.
     server = work / "src/csharp/Server.cs"
     instrument(server, [
-        ("var slot = idle.Add(index);", 'SlotTrace.Start(index); var slot = idle.Add(index);'),
+        ("var slot = idle.Add(index);", "var slot = idle.Add(index); SlotTrace.Start(index);"),
+        ("ready.SetResult(true);", "SlotTrace.Publish(); ready.SetResult(true);"),
+        ("try { accepted = await listener.AcceptAsync(accepting); }",
+         "try { SlotTrace.Attempt(index); accepted = await listener.AcceptAsync(accepting); }"),
         ("try { await Serve(accepted); }",
          "try { SlotTrace.Accept(index, accepted); await Serve(accepted); }"),
     ])
@@ -141,11 +162,21 @@ def trace(work, project):
 public static class SlotTrace
 {
     public static Action<int> Start = null!;
+    public static Action Publish = null!;
+    public static Action<int> Attempt = null!;
     public static Action<int, Socket> Accept = null!;
 }
 """)
     instrument(project / "Program.cs", [('Record("call");', """
         SlotTrace.Start = i => Record("slot", i.ToString());
+        SlotTrace.Publish = () => Record("publish");
+        var attempted = new bool[capacity];
+        SlotTrace.Attempt = i =>
+        {
+            if (attempted[i]) return;
+            attempted[i] = true;
+            Record("attempt", i.ToString());
+        };
         // TcpClient can represent the IPv4 loopback as IPv4-mapped IPv6.
         // Concurrent clients of this one loopback listener have distinct ports.
         static int Port(EndPoint? endpoint) => ((IPEndPoint)endpoint!).Port;
@@ -187,6 +218,9 @@ def replay(path):
     proofs = ["import Startup", "open Startup"]
     hashes = {}
     cases = [(arm, trial) for arm in (False, True) for trial in schedule()]
+    # Preserve the exact #174 capture. A new capture missing registration
+    # or publication events must not silently opt into the old checks.
+    legacy = path.resolve() == HERE / "results.jsonl"
     with path.open() as source:
         for i, (line, (arm, trial)) in enumerate(zip(source, cases, strict=True)):
             row = json.loads(line)
@@ -195,7 +229,7 @@ def replay(path):
             require(set(row["hashes"]) == {"Startup.dll", "Http11.dll"} and
                     all(re.fullmatch("[0-9a-f]{64}", h) for h in row["hashes"].values()), "invalid hash")
             require(hashes.setdefault(arm, row["hashes"]) == row["hashes"], "build changed")
-            r = check(row, arm)
+            r = check(row, arm, legacy=legacy)
             print(json.dumps(dict(traced=arm, **r)))
             mode, length, _ = trial
             if mode == "immediate":
@@ -219,7 +253,15 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--keep", type=Path)
     mode.add_argument("--replay", type=Path)
+    mode.add_argument("--live", action="store_true", help="check fresh schedules in a temporary directory")
     args = parser.parse_args()
-    if args.keep:
+    if args.live:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "startup.jsonl"
+            capture(path)
+            replay(path)
+    elif args.keep:
         capture(args.keep)
-    replay(args.keep or args.replay)
+        replay(args.keep)
+    else:
+        replay(args.replay)

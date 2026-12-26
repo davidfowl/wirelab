@@ -3834,7 +3834,25 @@ Most altered builds removed a rule from C# only. We now [remove each framing rul
 
 The languages do not always allow the same edit. Blood compares two lengths even without its check, while C# and Rattle take the first. A timeout no longer counts in the CVE test, because a busy machine can cause one. One altered C# build had been failing its own checker since it began to send three replies instead of two. [#138](https://github.com/davidfowl/wirelab/issues/138) lists the rules that still have an altered build in C# only.
 
-## 363 · Can a client say goodbye?
+## 363 · What does the first response cost when every slot starts together?
+
+The [.NET listener](../src/csharp/Server.cs) now registers every slot and creates the aggregate wait before allowing any accepts. A failed launch releases earlier workers without serving requests and waits for their exit. [#233](https://github.com/davidfowl/wirelab/issues/233) covers ordinary and graceful listeners. The [tests](../tests/server/shutdown/slot_start/) hold one worker at a time so that returning too soon is observable, even when the replacement would still serve the right GET.
+
+**Registration and service order differ.** In one [traced trial](../tests/server/admission/startup/) both workers registered before either attempted an accept, yet all 99 callbacks on A ran before B's first callback. The seeded simulator had assumed that slot zero accepted the first peer. It now records the actual worker before checking tie breaks. Lean checks the launch trace for arbitrary pool sizes. TLC checks competing exits and pre-publication stops through three slots. Both rely on workers eventually running and on successful cleanup.
+
+With 128 waiting clients the [repeat](../tests/server/shutdown/slot_start/#repeat-without-other-project-jobs) reached the last handler sooner, but the front reply rose from 0.31–0.59 ms to 0.90–1.51 ms across two process medians. The delay persisted with a dedicated reader. [#234](https://github.com/davidfowl/wirelab/issues/234) tracks that cost.
+
+One .NET mixed-writer shutdown failed during concurrent builds. [All 20 isolated comparisons](../tests/server/shutdown/slot_start/mixed.jsonl) and the portable server rerun passed at the original thresholds. [#235](https://github.com/davidfowl/wirelab/issues/235) stays open until we understand the failure.
+
+## 364 · Which write finished when the last byte arrived?
+
+After the failure in [#235](https://github.com/davidfowl/wirelab/issues/235), we knew reader 2 had consumed all 16 MiB and EOF. Then it saw `interrupted 3`. We needed a separate observation for the result of writer 2.
+
+[Two .NET controls](../tests/server/shutdown/mixed_clock/) produced the same transcript up to that failure. Delaying the report left writer 2 successful. Delaying its final cancellation check left it interrupted. All twelve controlled trials failed the original test as intended. Six ordinary trials passed. An independent run confirmed both outcomes and caught a replay gap when the reviewer moved EOF ahead of the transport returning.
+
+The [model](../tests/server/shutdown/mixed_clock/model/) rules out inferring either result from that transcript alone. We now [separate the observations](../spec/SHUTDOWN.md#does-a-complete-body-and-eof-establish-writer-success). We still need a trace under the original build load. Neither the deadline nor the release decision changed.
+
+## 365 · Can a client say goodbye?
 
 Our clients own the `Connection` field, so a caller could not send `Connection: close` and the server waited for its idle limit ([#226](https://github.com/davidfowl/wirelab/issues/226)). Each request now has a close option. The library writes the field, reads the final response, ends the connection and refuses another send, even if the response says `keep-alive`.
 

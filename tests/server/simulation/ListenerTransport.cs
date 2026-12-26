@@ -3,7 +3,7 @@ using System.Net.Sockets;
 
 namespace Simulation;
 
-// The test build aliases only the transport types. Slot accounting, idle
+// The test build aliases transport types and records the accepting slot. Slot accounting, idle
 // selection, the parser, drain and shutdown still run in the server sources.
 public sealed class ScriptedSocket : IDisposable
 {
@@ -11,6 +11,7 @@ public sealed class ScriptedSocket : IDisposable
     readonly Queue<TaskCompletionSource<ScriptedSocket>> pending = [];
     internal readonly ScriptedStream Stream = new();
     internal bool FailNextAccept;
+    internal int Slot = -1, HoldFirstSlots;
     // Let the test hold an already selected read across watcher ticks.
     internal TaskCompletionSource<int>? HeldRead;
     internal CancellationToken HeldToken;
@@ -68,7 +69,7 @@ public sealed class ScriptedSocket : IDisposable
         return peer;
     }
 
-    public async ValueTask<ScriptedSocket> AcceptAsync(CancellationToken token)
+    public async ValueTask<ScriptedSocket> AcceptAsync(int index, CancellationToken token)
     {
         Attempts++;
         token.ThrowIfCancellationRequested();
@@ -84,6 +85,12 @@ public sealed class ScriptedSocket : IDisposable
             using var cancel = token.UnsafeRegister(static (state, ct) =>
                 ((TaskCompletionSource<ScriptedSocket>)state!).TrySetCanceled(ct), next);
             peer = await next.Task;
+        }
+        peer.Slot = index;
+        if (index < peer.HoldFirstSlots)
+        {
+            peer.HeldRead = new();
+            peer.HoldDrain = true;
         }
         Accepts++;
         return peer;

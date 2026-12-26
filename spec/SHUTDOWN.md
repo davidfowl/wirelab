@@ -33,6 +33,35 @@ In [Rattle](../src/rattle/src/phase.rs) the ordinary caller is the worker beyond
 
 [Lean](../lean/Pressure.lean) specifies the two caller roles for arbitrary positive pool sizes. After any number of successful launches followed by failure, the modeled sequence unlocks false and joins exactly those children before returning the error. A prematurely true flag makes the error unreachable with nonreturning workers and no external stop. The sequence puts the caller first on success for presentation. [TLC](../tla/Startup.tla) explores competing callback orders for both modes and one to eight slots. With weak fairness on the finite startup steps it visited 8,226 distinct states, 31,353 generated, depth 24. Premature entry violates `Ready`, skipping joins violates `Joined` and holding the lock during joins deadlocks. Removing `Joined` lets the premature return pass in 14,714 distinct states. Neither model proves the executable or OS scheduler. Both describe the earlier pool, which had no worker beyond the slot count. The launch gate they check is unchanged.
 
+### Who owns a queued GET if C# startup fails?
+
+A host lends a listening socket with one GET already queued. Slot 0
+registers. Slot 1 fails. Returning the error while slot 0 is accepting
+would let the failed generation compete with its replacement. Waiting
+for slot 0 without first telling it to stop can strand the caller.
+
+The [C# listener](../src/csharp/Server.cs) makes one decision for the
+whole pool. Each slot registers synchronously and waits before its first
+accept. The launcher checks for a faulted task after each call and creates
+the aggregate wait before giving permission to accept.
+
+| Outcome before permission | Required behavior on a borrowed socket |
+|---|---|
+| Invocation, setup or aggregate creation fails | Release earlier workers with a refusal, wait for them to exit, return the original error |
+| Stop completes before permission and setup succeeds | Enter no accepts. Ordinary mode reports cancellation. Graceful mode drains within its grace period or reports expiry |
+| Stop and a setup error both occur | Preserve the setup error after cleanup |
+
+All three outcomes leave the queued request available to the next owner.
+After permission, stop can race an outstanding accept. The ordinary
+[handover rules](ACTIVATION.md) apply then. These obligations assume
+the runtime can resume waiting workers and execute cleanup.
+
+[Held-worker tests](../tests/server/shutdown/slot_start/) distinguish
+a worker that happens to finish from a caller that waits for it.
+[Lean](../tests/server/shutdown/slot_start/Gate.lean) checks the failure
+trace for any pool size. [TLC](../tests/server/shutdown/slot_start/Startup.tla)
+checks interleavings before publication for up to three slots.
+
 ### What does joining a thread actually guarantee?
 
 During a native run we saw three workers launch before a fourth stack reservation failed. Two workers called `exit(0)`. Then the host entered `exit_group(1)` before we observed the third worker's exit. Explicit joins still allowed that ordering. Rattle's [join implementation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/lang/rust/thread.rt#L65-L78) waits for [thread-local cleanup](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/ending.rt#L24-L32). Its [scoped callback](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/scoped.rt#L275-L296) signals completion before returning to the runtime. In our model `Exit` ends the callback. Linux can still be retiring the task.
@@ -159,6 +188,22 @@ One Linux loopback replay of `shutdown.mixed.expire` gave the following observat
 | .NET 11 | 4,014,080 | 16,777,216 | 16,777,216 | 3,965,010 |
 
 All three send queues were nonempty before stop and again after drain began in each numbered case. Queue sizes and prefix lengths depend on buffering and timing. They are observations, never expected constants. Two snapshots cannot prove continuous blockage. The temporary shared-lock control runs without queue sampling so the observer must detect serialization through the mixed response itself.
+
+### Does a complete body and EOF establish writer success?
+
+No. Keep the receiver's byte count, the transport result, the application
+write result and the host report separate. When cancellation races a final
+write, [C#](../src/csharp/HttpResponseBody.cs) checks the token after the
+transport returns. The listener joins an outstanding buffer lease before
+closing the socket. It can stop waiting for a producer whose report is
+still pending.
+
+In [two controlled schedules](../tests/server/shutdown/mixed_clock/) reader 2
+got all 16 MiB and EOF, then saw `interrupted 3`. One task succeeded and
+reported late. The other observed cancellation after sending. Both fail
+the mixed progress rule because reader 3 needs the previous report to resume.
+The [bounded model](../tests/server/shutdown/mixed_clock/model/) admits both
+orders. Neither identifies the cause of the concurrent-build failure.
 
 ### Did the server cancel a readable writer early?
 

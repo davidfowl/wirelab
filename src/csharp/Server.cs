@@ -51,11 +51,17 @@ sealed partial class Wire
         var idle = new IdleSlots(listener, settings.MaxConnections, accepting, settings.TimeProvider);
         var addresses = settings.MaxConnectionsPerAddress == 0 ? null :
             new AddressLimit(settings.MaxConnections, settings.MaxConnectionsPerAddress);
+        // A borrowed backlog belongs to the next listener if setup fails (#233,
+        // spec/SHUTDOWN.md). Keep even a synchronously completing AcceptAsync
+        // behind one decision, and run no handler on the launcher's call stack.
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
         // socket so a slow peer holds no lock or thread while waiting for I/O.
         async Task ConnectionSlot(int index)
         {
             var slot = idle.Add(index);
+            if (!await ready.Task) return;
             while (!accepting.IsCancellationRequested)
             {
                 Socket accepted;
@@ -135,8 +141,28 @@ sealed partial class Wire
             }
         }
         var slots = new Task[settings.MaxConnections];
-        for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot(i);
-        await Task.WhenAll(slots);
+        int launched = 0;
+        Task pool;
+        try
+        {
+            for (int i = 0; i < slots.Length; i++)
+            {
+                slots[i] = ConnectionSlot(i);
+                // Setup runs synchronously to the gate. A completed task
+                // here carries a setup error, even if invocation succeeded.
+                if (slots[i].IsCompleted) await slots[i];
+                launched++;
+            }
+            pool = Task.WhenAll(slots);
+        }
+        catch
+        {
+            ready.SetResult(false);
+            for (int i = 0; i < launched; i++) await slots[i];
+            throw;
+        }
+        ready.SetResult(true);
+        await pool;
     }
 
     // RFC 9110 §5.6.2. Both wire bytes and application text must use tchar.
