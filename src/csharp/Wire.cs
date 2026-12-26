@@ -13,7 +13,8 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     Http11.ServerOptions settings, CancellationToken stopping) : IDisposable
 {
     // Keep the default token construction out of the compiled dispatch loop.
-    internal Wire(Stream transport, CancellationToken token) : this(transport, token, new(), default) { }
+    private static readonly Http11.ServerOptions ClientDefaults = new();
+    internal Wire(Stream transport, CancellationToken token) : this(transport, token, ClientDefaults, default) { }
 
     const int Limit = Http11.Limits.BodyBytes;
     // Every deadline on this connection reads time here.

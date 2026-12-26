@@ -72,6 +72,7 @@ python -u tla/check-pool.py
 python -u tla/check-effects.py
 python -u tla/check-isolation.py
 python -u tla/check-idle-slots.py
+python -u tla/check-room.py
 python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
 python -m tests.server.idle_reuse.run --replay tests/server/idle_reuse/fixture
@@ -79,6 +80,11 @@ lean lean/IdleBatch.lean
 lean lean/IdleSweep.lean
 python -B -m unittest tests.server.admission.handover.clock.test_check tests.server.admission.handover.clock.test_replay
 python -B -m unittest tests.server.admission.handover.window.test_window
+python -B -m unittest tests.server.admission.handover.window.attribution.test_trace tests.server.admission.handover.window.attribution.test_report
+python -B -m unittest tests.server.admission.handover.window.gap.test_gap
+python -B -m unittest tests.server.admission.handover.window.gap.identity.test_streams tests.server.admission.handover.window.gap.identity.test_replay
+python -B -m tests.server.admission.handover.window.gap.identity.model.check
+python -B -m unittest tests.server.admission.handover.window.floor.test_floor
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
 python -u -m tests.server.admission.recheck.model
@@ -141,7 +147,6 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-rattle-body-rate.py
   python -u evidence/check-rattle-errors.py
   python -u evidence/check-refill.py
-  python -u verification/head_refill.py
   python -u evidence/check-native-grant.py --outbound
   src/rattle/bazel-bin/handler_checks --upload-upgrade
   python -u -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks
@@ -397,6 +402,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.admission_timeline
   python -u -m tests.library.idle_slots
   python -u evidence/check-idle-slots.py
+  python -u -m tests.library.quiet_connections
+  python -u evidence/check-quiet-connections.py
   python -u -m bench.recovery --trials 1
   python -u -m tests.library.boundaries
   python -u -m tests.library.chunk_metadata

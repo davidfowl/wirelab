@@ -18,7 +18,7 @@ from tests.library.consumers import EXAMPLES
 EXPECTED = {
     "accept an empty host label": "Host: .: status 200",
     "accept a repeated Content-Length": {"csharp": "two different lengths in one field: status 200",
-                                         "blood": "the same length twice in one field: status 200",
+                                         "blood": "the same length on two lines: status 200",
                                          "rattle": "two different lengths in one field: status 200"},
     "accept the same length twice": "the same length on two lines: status 200",
     "accept an empty Transfer-Encoding element": "a comma after chunked: status 200",

@@ -1,0 +1,5 @@
+build,method,code_bytes,newsfast,options_ctor,ascii_compare,normalize
+before,SendCoreAsync.MoveNext,2111,4,1,0,0
+before,FieldName,213,0,0,4,1
+both,SendCoreAsync.MoveNext,2100,3,0,0,0
+both,FieldName,270,0,0,5,1

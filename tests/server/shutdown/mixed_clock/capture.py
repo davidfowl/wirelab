@@ -11,7 +11,7 @@ from time import monotonic_ns
 from unittest.mock import patch
 
 from tests.server.shutdown.competition import competition, pairs
-from tests.server.shutdown.writer import record, shutdown
+from tests.server.shutdown.writer import LATE as LATE_STOP, record, shutdown
 from .probe import build
 from .replay import check
 
@@ -96,11 +96,16 @@ def trial(app, hold):
         try:
             verdict = shutdown.schedule(["dotnet", str(app), hold], "mixed", True, resume=[2, 3])
         except (shutdown.WriterMismatch, shutdown.ShortWrite, TimeoutError) as error:
-            if isinstance(error, TimeoutError) and str(error) != LATE:
+            # The elapsed-stop check fires after all reports and the paused
+            # reader. Keep the complete dump without crediting a restart.
+            late_stop = isinstance(error, TimeoutError) and str(error).startswith(LATE_STOP)
+            if isinstance(error, TimeoutError) and str(error) != LATE and not late_stop:
                 raise
             # A diagnostic is never a replacement verdict.
             failure = error
             verdict = dict(error=str(error))
+            if late_stop:
+                verdict["type"] = "TimeoutError"
         try:
             log.seek(0)
             header, *writers = log.read().splitlines()

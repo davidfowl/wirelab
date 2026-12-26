@@ -22,6 +22,15 @@ the shared CPU.
 a queued client with no returning peer paid roughly 600–700 ms more.
 CPU cost also needs investigation. These runs do not qualify Blood.
 
+[Timing from the handover](gap/) cut the immediate no-return wait to
+452–470 ms. The shorter candidate served all 20 returns at 350 or
+400 ms and lost both at 550 ms. The replay now checks which idle peer
+was oldest at both selections.
+
+[A uniform 600 ms minimum](floor/) preserved all 24 scheduled 550 ms
+returns. When eight peers had just become idle, a new arrival paid
+about 500 ms extra, even if no incumbent had sent a request.
+
 ## What changed?
 
 [The current listener](../../../../../src/blood/idle.blood) uses an idle
@@ -150,8 +159,10 @@ it fell from 314.4 to 303.6 ms. Peak RSS stayed at or below 2,276 KiB.
 
 Equal reply counts did not remove the reversal. Neither the CPU gap
 nor the small difference in reconnect counts identifies its cause.
-Measure how often each threshold actually applies, with an identical
-build control, before changing the server default.
+A [follow-up using a single executable](attribution/) recorded 19
+different timing decisions in 6,482 observations, with no completed
+idle retirement in the crowded traces. Separate builds reversed
+their CPU ranking with a competing job. The cause remains open.
 
 ## Reproduce
 

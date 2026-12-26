@@ -10,7 +10,7 @@ from time import monotonic
 from comparison.boundary.run import PORTS, programs, receive
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
-from tests.library.idle_slots import SLOTS as CAPACITY, idle
+from tests.library.idle_slots import FULL, SLOTS as CAPACITY, idle
 
 TIMEOUT = 6
 WINDOW = 1
@@ -145,13 +145,13 @@ def main():
             for _ in range(3):
                 # Teardown still owns a slot after a client observes EOF.
                 # Do not carry a previous trial's closing peers into this one.
-                with server(cmd + [str(port)], port):
+                with server(cmd + [str(port), *FULL.get(name, [])], port):
                     probe(address, held)
             print(name, held, "idle, 3 complete independent replies before release")
-        with server(cmd + [str(port)], port):
+        with server(cmd + [str(port), *FULL.get(name, [])], port):
             capacity(address, limit)
             print(name, "waited for release of one of", limit, "active uploads")
-        with server(cmd + [str(port)], port):
+        with server(cmd + [str(port), *FULL.get(name, [])], port):
             idle(port, limit, False)
             print(name, "replaced older idle connections at capacity", limit)
     with TemporaryDirectory() as work:

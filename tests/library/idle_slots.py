@@ -13,6 +13,9 @@ from tests.library.consumers import EXAMPLES, HELLO, request, response
 
 # The default number of slots in each library.
 SLOTS = {"csharp": 128, "blood": 8, "rattle": 8}
+# Rattle counts connections apart from workers. Let the tests fill it with as
+# many as it has workers: no limit per address, then the limit for all.
+FULL = {"rattle": ["0", str(SLOTS["rattle"])]}
 GET = request(b"GET", b"/")
 LIMIT = 1.0
 IDLE_MS = 100
@@ -306,7 +309,7 @@ def descriptors(process, port, slots):
 def check(name):
     command, port = EXAMPLES[name]
     slots = SLOTS[name]
-    with server(command + [str(port)], port) as process:
+    with server(command + [str(port), *FULL.get(name, [])], port) as process:
         print(name, f"{slots} idle after a reply, new client in {idle(port, slots, False) * 1000:.0f} ms", flush=True)
         print(name, f"{slots} never sent a byte, new client in {idle(port, slots, True) * 1000:.0f} ms", flush=True)
         # C# timestamps the beginning of a wait in whole milliseconds.

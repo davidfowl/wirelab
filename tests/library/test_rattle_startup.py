@@ -25,3 +25,5 @@ class StartupTraceTests(unittest.TestCase):
     def test_waiting_in_accept(self):
         with self.assertRaisesRegex(ValueError, "accept before"):
             verify_trace(SPAWN + "12 accept4(3, <unfinished ...>\n" + EXIT + GROUP, 1)
+        with self.assertRaisesRegex(ValueError, "accept before"):
+            verify_trace(SPAWN + "12 epoll_wait(4, <unfinished ...>\n" + EXIT + GROUP, 1)

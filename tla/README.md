@@ -412,6 +412,8 @@ Run `python tla/offers.py` with the pinned jar. The [checker](offers.py) reads e
 
 [IdleSlots](IdleSlots.tla) checks that Blood workers deciding separately close one idle connection per waiting client. Run `python tla/check-idle-slots.py`. See [the rule](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot).
 
+[Room](Room.tla) checks that a quiet Rattle connection moves between the epoll set and one worker without losing a request or getting two owners. Run `python tla/check-room.py`. It also rejects a stale event without a turn number, closing a connection with unread bytes, reporting a connection before it is in its seat, and forgetting to look at the accept queue again. See [the rules](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection).
+
 [WaitingRoom](WaitingRoom.tla) follows four competing clients through a single available slot. The [same checker](check-isolation.py) compares one reply with full recovery and checks the deliberately stalled teardown. See the [native replay](../bench/RECOVERY.md).
 
 ## Can the timer and a 100 both start the body?

@@ -2,7 +2,37 @@
 
 # What happens with large replies and many connections?
 
-**Large replies: Rattle and Blood keep up with nginx. Many connections: nginx is well ahead.** nginx used 9 MB for 1,000 connections. Rattle used 56 MB, and Blood cannot hold that many on four CPUs.
+**How many clients are asking for a reply?** The tables below keep
+four GETs in flight. The [active-client comparison](active/) releases
+100 or 1,000 clients together on warmed sockets. It checked 890,000
+replies. Repeating the same nginx build reversed the throughput
+comparison with C# and Rattle at 1,000 clients. Blood cannot hold
+1,000 connections on four CPUs.
+
+## Rattle since quiet connections need no thread
+
+[#270](https://github.com/davidfowl/wirelab/issues/270) changed [who waits for a quiet connection](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We measured Rattle and nginx again, 10 rounds in random order. [All 150 trials](quiet.csv) passed. Rattle ran 8 workers in every case.
+
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| **Requests per second** | | | | | |
+| nginx, 1 process | 101,665 | 48,252 | 3,024 | 82,398 | 68,389 |
+| nginx, 4 workers | 77,516 | 52,897 | 5,121 | 58,611 | 56,449 |
+| Rattle | 81,782 | 64,330 | 5,611 | 73,699 | 77,089 |
+| **CPU µs per request** | | | | | |
+| nginx, 1 process | 8.7 | 13.6 | 325 | 10.3 | 12.0 |
+| nginx, 4 workers | 12.2 | 16.7 | 325 | 16.1 | 15.8 |
+| Rattle | 12.5 | 17.8 | 284 | 10.2 | 10.0 |
+| **Memory after the run, MB** | | | | | |
+| nginx, 1 process | 3.1 | 3.1 | 3.1 | 3.2 | 3.6 |
+| nginx, 4 workers | 9.0 | 9.0 | 9.0 | 9.0 | 9.5 |
+| Rattle | 1.2 | 1.8 | 6.5 | 1.4 | 1.6 |
+
+A second run compared the last thread-per-connection build with the new one, eight rounds each. With 1,000 open connections it went from 54,039 to 75,494 requests per second, from 23.0 to 10.1 µs and from 56.1 to 1.6 MB. With four connections it went from 83,100 to 88,011, which is close to a tie.
+
+These connections rest for some milliseconds between requests and then send whole ones. A slow upload or a slow reader still holds one of the 8 workers. nginx has no such limit, and this benchmark does not show it.
+
+## All servers, before that change
 
 Medians of 10 rounds in random order, four requests in flight, all 390 trials passed:
 
@@ -30,7 +60,7 @@ Medians of 10 rounds in random order, four requests in flight, all 390 trials pa
 
 ## Where are we behind?
 
-- **Connections.** Rattle and Blood give every open connection a thread. That costs Rattle about 55 KiB of memory for each, and about 80% more CPU per request with 1,000 open than with 4. Rattle stops at 1,024 connections. Blood stops at [190 on four CPUs](../../src/blood/README.md#how-many-workers-can-i-ask-for). nginx serves them all from a few event loops.
+- **Connections.** Blood gives every open connection a thread, as Rattle did in the tables above. That cost Rattle about 55 KiB of memory for each, and about 80% more CPU per request with 1,000 open than with 4. Blood stops at [190 on four CPUs](../../src/blood/README.md#how-many-workers-can-i-ask-for). nginx serves them all from a few event loops.
 - **C#** has no such thread and holds 1,000 connections in less memory than Kestrel, but uses more than twice the CPU of nginx for small replies. [Most of it is thread hand-off](../csharp/threadpool).
 
 ## What this does not show
@@ -39,10 +69,10 @@ Medians of 10 rounds in random order, four requests in flight, all 390 trials pa
 - nginx sends a file with `sendfile`. The others send bytes they hold in memory. One nginx process filled its one CPU at 1 MiB, which is why four workers are here too.
 - Open connections took turns and each rested for some milliseconds. None was slow, and none stayed silent for long.
 - Our servers close a connection after 100 requests and nginx after 1,000. The client opens a new one and the cost is included. With 1,000 open none reached the limit.
-- Our servers got as many slots as connections, plus 24. Their defaults are 128 for C# and 8 for Blood and Rattle.
+- In the last tables our servers got as many slots as connections, plus 24. The defaults are 128 for C#, 8 for Blood and 512 connections on 8 workers for Rattle.
 - Kestrel runs the store's `Results.Bytes` handler. Another way of writing may cost less.
 - Each trial lasts about a second. [Sustained load](../soak) is measured separately.
 
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
-[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`
+[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--server Rattle` to measure only some

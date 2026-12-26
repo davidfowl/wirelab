@@ -4,6 +4,7 @@ from pathlib import Path
 from statistics import median
 
 from ..check import violation
+from ..clock.control import DELAY_NS
 from ..clock.replay import controls, explain, ordered, read, require
 from . import decision
 from .build import KINDS, POLICIES
@@ -15,8 +16,8 @@ PLAN = {"series": (["waiter", "crowded", "busy", "split", "idle", "silent", "sta
         "repeat": (["crowded", "busy"], False)}
 
 
-def reuse(row):
-    require(row["target_ns"] == row["initial_ns"] + 350_000_000, "wrong reuse delay")
+def reuse(row, *, delay_ns=DELAY_NS):
+    require(row["target_ns"] == row["initial_ns"] + delay_ns, "wrong reuse delay")
     ordered([row["initial_ns"], row["start_ns"], row["connected_ns"], row["sent_ns"], row["received_ns"]])
     ordered([row["sent_ns"], row["target_ns"], row["reuse_send_ns"]])
     require(row["waiter_ok"] is (row["duration_ms"] < 1000), "wrong waiter verdict")
@@ -46,7 +47,7 @@ def reuse(row):
             require(worker["probe"][1] == worker["retire"][1] == idle[0], "different reuse interval")
 
 
-def audit(row):
+def audit(row, *, reuse_ns=DELAY_NS):
     case = row["case"]
     require(row["passed"] is ("error" not in row), "contradictory verdict")
     for k in ("server_ns", "client_ns", "elapsed_ns", "before_kib", "after_kib", "peak_kib"):
@@ -55,7 +56,7 @@ def audit(row):
         duration = (row["received_ns"] - row["start_ns"]) / 1e9 * 1000
         require(duration > 0 and duration == row["duration_ms"], "wrong waiter duration")
         if case == "reuse":
-            reuse(row)
+            reuse(row, delay_ns=reuse_ns)
         else:
             require(row["passed"] is (duration < 1000), "changed deadline")
     elif case in ("busy", "split"):

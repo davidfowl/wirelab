@@ -14,15 +14,19 @@ import socket
 import subprocess
 import time
 
+from tests.library.idle_slots import FULL
+
 GET = b"GET / HTTP/1.1\r\nHost: local\r\n\r\n"
 
 
 @contextmanager
-def listener(program, *, output=subprocess.DEVNULL):
+def listener(program, *, output=subprocess.DEVNULL, arguments=()):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    process = subprocess.Popen((["dotnet"] if program.endswith(".dll") else []) + [program, str(port)], stdout=output)
+    limits = FULL["rattle"] if "rattle" in program else []
+    host = ["dotnet"] if program.endswith(".dll") else []
+    process = subprocess.Popen([*host, program, str(port), *limits, *arguments], stdout=output)
     try:
         for _ in range(200):
             try:

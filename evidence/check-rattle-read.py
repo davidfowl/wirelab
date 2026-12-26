@@ -16,8 +16,7 @@ def prepare_clock(work, base, stale):
     (work / "checks").mkdir()
     shutil.copyfile(ROOT / "tests/library/rattle/late_reads.rs", work / "checks/handler.rs")
     phase = work / "src/phase.rs"
-    code = replace(phase.read_text(), "pub trait TimedRead: Read {", """use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+    code = replace(phase.read_text(), "pub trait TimedRead: Read {", """use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub trait TimedRead: Read {
     fn test_clock(&self) -> Option<Arc<AtomicUsize>> { None }""")
