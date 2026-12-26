@@ -1,7 +1,9 @@
 """Changes that leave the original first-accept clocks unchanged."""
+import json
+from pathlib import Path
 import unittest
 
-from .replay import interval
+from .replay import analyze, interval
 
 
 class Interval(unittest.TestCase):
@@ -52,3 +54,25 @@ class Interval(unittest.TestCase):
 
     def test_different_front_worker(self):
         self.assertIsNone(interval("first", self.times, [1, 1, 0, 0, 0, 0, 20]))
+
+
+class Records(unittest.TestCase):
+    def setUp(self):
+        self.rows = list(map(json.loads, Path(__file__).with_name("first.jsonl").read_text().splitlines()))
+
+    def test_launcher(self):
+        self.rows[0]["handoff"][0][1] += 1000
+        with self.assertRaisesRegex(ValueError, "launcher changed"):
+            analyze(self.rows)
+
+    def test_swapped_rows(self):
+        samples = self.rows[0]["handoff"]
+        samples[0], samples[1] = samples[1], samples[0]
+        with self.assertRaisesRegex(ValueError, "acceptance clock"):
+            analyze(self.rows)
+
+    def test_different_front_is_counted(self):
+        mark = self.rows[0]["handoff"][0]
+        mark[:6] = [3, mark[1], 0, 0, 0, 0]
+        observed, total = analyze(self.rows)[1, "overlap"]
+        self.assertEqual((len(observed), total), (149, 150))
