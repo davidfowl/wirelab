@@ -63,6 +63,12 @@ the earlier VmRSS observation exceeded the later VmHWM reading. The
 driver now checks the maximum of all observed values against the plan.
 This does not change any reported verdict. Samples can miss short peaks.
 
+## What if more workers release unused memory?
+
+[The live-body experiment](LIVE.md) holds eight decoded requests at
+once and compares zero, one and 64 participating workers. It separates
+the payload measurement from the later drop in resident memory.
+
 ## Repeat
 
 Use [the native build and route checks](../). The mixed repeat used
