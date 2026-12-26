@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "status": "complete",
+  "started": "2026-12-26T00:33:49+00:00",
+  "source": "154b661fa26a771f9b7035886eaf92e0d7a3b3b1",
+  "note": "Shared Linux loopback. Fresh .NET 11 and Blood builds. Reused native Rattle #131 with matching verdict and 60 matching source inputs, cached dependencies. Go, nginx and Node match the d65d32d artifact list. No isolated CPU reservation. Separate boundary suite failed at the C# chunk extension PUT. These are validated GETs only.",
+  "host": {
+    "system": "Linux",
+    "kernel": "6.18.64",
+    "arch": "x86_64",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "quota": "400000 100000",
+    "processors": null,
+    "python": "3.12.14",
+    "sdk": "11.0.101",
+    "runtimes": [
+      "Microsoft.AspNetCore.App 11.0.1",
+      "Microsoft.NETCore.App 11.0.1"
+    ],
+    "go": "go1.27.5",
+    "node": "v24.22.3",
+    "nginx": "nginx version: nginx/1.31.12"
+  },
+  "binaries": {
+    "Store.dll": "8e243eaadf597293b73bf0bd197566ab05faef26df9d0ba48565f140158b1d23",
+    "Http11.dll": "43cb68324acd5c243c0ec2899907827f003fa0d0ed24305f58fc59a7af33b738",
+    "Blood": "7dd3426d019b88158b1ba668859b636fd22832f9d54a6a2e9239540946b5f167",
+    "Rattle": "51e25ca87dcb4308bc00019b04513d5830071e38224a82fe7519d274333777b4",
+    "verdict": "51e25ca87dcb4308bc00019b04513d5830071e38224a82fe7519d274333777b4",
+    "Origin.dll": "6890288b74a20d0e5c28364c755d2052dfde3babf51c7ff79b1f6abb4131fff7",
+    "Go": "db9190acfcfa30b046a4b76d3dff69e309d9a288ac52fe8833d7b1fa5a8e8cc3",
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "Node": "acbe4b8d9153b841ed0697cbfc4f93e767386620edb745ab9358306c0a6f31aa",
+    "origin.mjs": "24af6a42c845b915373f79595295539837227b5135478c098bc3eda52d5300ad"
+  },
+  "servers": [
+    "Kestrel",
+    "Go",
+    "Node",
+    "nginx",
+    "C#",
+    "Blood",
+    "Rattle"
+  ],
+  "lanes": 4,
+  "trials": 7,
+  "warmup": 2048,
+  "requests": 8192,
+  "command": [
+    "python",
+    "-m",
+    "bench.library",
+    "--lanes",
+    "4",
+    "--trials",
+    "7",
+    "--rounds",
+    "128",
+    "--warmup",
+    "32",
+    "--go-origin",
+    "/workspace/scratch/upgrade67/origin",
+    "--nginx",
+    "/workspace/scratch/progress.rWC5LK/nginx-reset/objs/nginx"
+  ],
+  "exit": 0,
+  "sha256": "8505fc0015d9852cfdb5a8bd617996038a7b51b53c2c770f05592d5527387f4a",
+  "finished": "2026-12-26T00:34:56+00:00"
+}
