@@ -1,14 +1,22 @@
 using System.Text;
 using Http11;
 
-sealed class RequestLineChecks(byte[] input, int width) : TestConnection(input, width)
+sealed class RequestLineChecks(byte[] input, int width, bool suspend) : TestConnection(input, width)
 {
     const string Fields = "\r\nHost: example.org\r\nX-Label: First\u00ff\r\n\r\n";
     const string Next = "GET /next HTTP/1.1\r\nHost: next.org\r\nX-Label: Second\r\n\r\n";
 
+    // Force suspension between multi-byte runs as well as checking the
+    // synchronous single-byte and whole-buffer paths.
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+    {
+        if (suspend) await Task.Yield();
+        return await base.ReadAsync(buffer, token);
+    }
+
     static async Task<List<HttpRequest>> Exchange(int width, string wire, params int[] statuses)
     {
-        using var peer = new RequestLineChecks(Encoding.Latin1.GetBytes(wire), width);
+        using var peer = new RequestLineChecks(Encoding.Latin1.GetBytes(wire), width, suspend: width == 64);
         var requests = new List<HttpRequest>();
         await HttpServer.ServeConnectionAsync(peer, new(), (request, _) =>
         {
@@ -36,7 +44,7 @@ sealed class RequestLineChecks(byte[] input, int width) : TestConnection(input, 
         const string target = "http://origin.org/A%2Fb?Key=VaL";
         const string version = " HTTP/1.1";
         string longest = "/" + new string('a', 8192 - "GET /".Length - version.Length);
-        foreach (int width in new[] { int.MaxValue, 1 })
+        foreach (int width in new[] { int.MaxValue, 1, 17, 64, 4095 })
         {
             // Inspect both requests after connection reuse and release of the read buffer.
             var pair = await Exchange(width, $"gEt {target} HTTP/1.2" + Fields + Next, 204, 204);
@@ -70,6 +78,6 @@ sealed class RequestLineChecks(byte[] input, int width) : TestConnection(input, 
             await Exchange(width, Next, 204);
             await Exchange(width, Next + "GET / HTTP/1.1\r", 204, 400);
         }
-        Console.WriteLine("Request-line grammar, retention, limits and EOF passed with full and single-byte reads.");
+        Console.WriteLine("Request-line grammar, retention, limits and EOF passed with whole, split, suspended and single-byte reads.");
     }
 }

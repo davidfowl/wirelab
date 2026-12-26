@@ -1,0 +1,9 @@
+build,method,bytes
+before,Session,400
+before,ReadLineBytes,64
+before,RequestLine,88
+before,Fill,64
+after,Session,400
+after,ReadLineBytes,64
+after,RequestLine,88
+after,Fill,64
