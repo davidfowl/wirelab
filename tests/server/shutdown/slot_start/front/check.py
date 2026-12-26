@@ -36,8 +36,8 @@ def launch(work, candidate="wave"):
             subprocess.run(["dotnet", binary, arm, *args], check=True, timeout=180)
 
 
-def fanout(work):
-    for arm in ("signal", "async"):
+def fanout(work, arms=("signal", "async")):
+    for arm in arms:
         with TemporaryDirectory(dir=work) as tmp:
             binary = build(Path(tmp) / arm, "Fanout", arm)
             print("Fanout", arm, flush=True)
@@ -65,6 +65,11 @@ def listeners(work, candidate="wave"):
         (work / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / path, work / path)
     configure(work / "src/csharp", candidate, False)
+    if candidate == "pool":
+        instrument(work / "tests/server/admission/startup/control.py", [
+            ('"new Task[settings.MaxConnections]", "new Task[settings.MaxConnections + 1]"',
+             '"new ValueTask[settings.MaxConnections]", "new ValueTask[settings.MaxConnections + 1]"')
+        ])
     if candidate == "signal":
         # Move the existing observation hook to the same point immediately
         # before the first decision. Check the same schedules and predicates.
