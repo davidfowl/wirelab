@@ -5413,3 +5413,22 @@ total time passed between starting the client write and observing the
 first read. That leaves scheduling on both sides and the socket in
 scope. We still need to separate those costs before crediting a change
 to the server.
+
+## 474 · Can a callback handoff keep the socket thread free?
+
+The [C# scheduling comparison](../bench/csharp/threadpool/latency/)
+held the reader fixed on 1,000 connections and ran four senders.
+One inline socket thread reduced paired p99 by 69.4% in the first
+series and 61.1% in a repeat. One first-series round was 120.7%
+slower. The interval before the first observed read narrowed in the
+instrumented runs, although only four of eight inline upper bounds
+beat both default lower bounds. Lean checked how the common clock
+offset affects p99 on each side of the server.
+
+Then one blocking callback stopped all eight unrelated GETs until
+release. A disposable build yielded at buffered handler and producer
+entry. All eight now completed during each wait, but the tiny GET
+allocated about 720 bytes instead of 384. Paired CPU rose 5.3% and
+p99 rose 8.3% against the defaults. A later write can still resume
+on a socket thread. We left the library unchanged and kept
+[#295](https://github.com/davidfowl/wirelab/issues/295) open.

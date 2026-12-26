@@ -9,18 +9,18 @@ from statistics import median
 
 from ...idle_buffers.capacity.run import MEASURE, PEERS
 from ...idle_buffers.input.adaptive.latency.report import measured, percentile, summarize
-from .run import MODES, schedule
+from .run import MODES, modes, schedule
 
 
-def expected():
-    for number, group in enumerate(schedule(), 1):
+def expected(handoff=False):
+    for number, group in enumerate(schedule(handoff), 1):
         for position, mode in enumerate(group, 1):
             yield number, position, mode
 
 
-def plain(lines):
-    results = {mode: [] for mode in MODES}
-    for row, key in zip(csv.DictReader(lines), expected(), strict=True):
+def plain(lines, handoff=False):
+    results = {mode: [] for mode in modes(handoff)}
+    for row, key in zip(csv.DictReader(lines), expected(handoff), strict=True):
         if (int(row["round"]), int(row["position"]), row["mode"]) != key:
             raise ValueError("wrong launch")
         if (int(row["requests"]), int(row["new_connections"]), int(row["final_sweep"])) != (MEASURE, 0, PEERS):
@@ -61,14 +61,14 @@ def timed(lines):
 
 def report(data):
     print("Medians by launch. Times in µs, allocations in B/GET, PSS and RSS in MiB, shares in %.")
-    print("metric", *MODES)
+    print("metric", *data)
     for field in data["default"][0]:
         print(field, *(f"{median(t[field] for t in series):.2f}" for series in data.values()))
     for field in ("cpu", "p50", "p99"):
         if field not in data["default"][0]:
             continue
         a, b, *rest = [[row[field] for row in series] for series in data.values()]
-        for mode, values in zip(tuple(MODES)[2:], rest, strict=True):
+        for mode, values in zip(tuple(data)[2:], rest, strict=True):
             changes = [100 * (2 * v / (left + right) - 1) for left, right, v in zip(a, b, values)]
             wins = sum(v < min(left, right) for left, right, v in zip(a, b, values))
             print(f"{field} {mode} vs midpoint {median(changes):+.1f}% "
@@ -85,11 +85,14 @@ def report(data):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", nargs="?", type=Path, default=Path(__file__).parent)
-    parser.add_argument("--timed", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--handoff", action="store_true")
+    group.add_argument("--timed", action="store_true")
     args = parser.parse_args()
     if args.timed:
         with gzip.open(args.work / "timed.jsonl.gz", "rt") as archive:
             report(timed(archive))
     else:
-        with (args.work / "plain.csv").open() as rows:
-            report(plain(rows))
+        name = "handoff.csv" if args.handoff else "plain.csv"
+        with (args.work / name).open() as rows:
+            report(plain(rows, args.handoff))

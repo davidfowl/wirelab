@@ -1,10 +1,13 @@
 from collections import Counter
+import csv
 from itertools import permutations
 import os
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 from ...idle_buffers.input.adaptive.latency.report import Turn
+from .dispatch import validate
 from .report import expected, intervals, plain, timed
 from .run import MODES, schedule, setting
 
@@ -42,6 +45,26 @@ class Schedules(unittest.TestCase):
                 plain([header, *bad])
         with self.assertRaises(ValueError):
             timed(['[1,2,"default",[]]'])
+
+    def test_recovered_after_release_is_still_a_miss(self):
+        with Path(__file__).with_name("handoff-dispatch.csv").open() as source:
+            rows = list(csv.DictReader(source))
+        validate(rows, True)
+        for index in (1, 3):
+            changed = rows.copy()
+            changed[index] = dict(rows[index], complete=7, pending=1)
+            with self.assertRaises(ValueError):
+                validate(changed, True)
+        with self.assertRaises(ValueError):
+            validate(rows[:-1], True)
+
+    def test_distinct_handoff_series(self):
+        self.assertEqual([key for key in expected(True)],
+                         [(i, j, "handoff" if mode == "nospin" else mode)
+                          for i, j, mode in expected()])
+        with setting("handoff"):
+            self.assertEqual(os.environ["DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS"], "1")
+            self.assertEqual(os.environ["DOTNET_SYSTEM_NET_SOCKETS_THREAD_COUNT"], "1")
 
     def test_rank_is_per_leg(self):
         # Two long inbound legs, two different long outbound legs.
