@@ -2,7 +2,6 @@ using System;
 using System.Buffers;
 using System.Buffers.Text;
 using Http11;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -264,7 +263,7 @@ sealed partial class Wire
     bool afterChunk;
     // Set once this side has read a request head. A client never sets it.
     bool servingRequest;
-    Trailer[]? payloadEnd;
+    HttpField[]? payloadEnd;
 
     void BeginPayload(Mode mode, int size)
     {
@@ -344,8 +343,7 @@ sealed partial class Wire
 
     internal int? RequestLength => payloadMode == Mode.Chunks ? null : payloadLeft;
 
-    internal HttpField[]? RequestTrailers => payloadEnd == null ? null :
-        Array.ConvertAll(payloadEnd, t => new HttpField(t.Name, t.Value));
+    internal HttpField[]? RequestTrailers => payloadEnd;
 
     // RFC 9112 §9.5 leaves time limits to the host. Like Kestrel, check
     // after the await. Our local rule also covers a late timer callback
@@ -427,7 +425,7 @@ sealed partial class Wire
         return 0;
     }
 
-    async Task<Trailer[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
+    async Task<HttpField[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
     {
         BeginPayload(mode, size);
         while (payloadEnd == null)
@@ -580,6 +578,51 @@ sealed partial class Wire
         return state == 0 && !quoted;
     }
 
+    // Keep a lone Host inline. A larger section borrows scratch space only
+    // during parsing. The application may retain the exact array indefinitely.
+    struct HeaderScratch
+    {
+        HttpField first;
+        HttpField[]? more;
+        int count;
+
+        public void Add(HttpField field)
+        {
+            if (count == 0) first = field;
+            else
+            {
+                if (more == null || count > more.Length)
+                {
+                    var next = ArrayPool<HttpField>.Shared.Rent(count);
+                    if (more != null)
+                    {
+                        more.CopyTo(next, 0);
+                        ArrayPool<HttpField>.Shared.Return(more, clearArray: true);
+                    }
+                    more = next;
+                }
+                more[count - 1] = field;
+            }
+            count++;
+        }
+
+        public HttpField[] Finish()
+        {
+            if (count == 0) return [];
+            var result = new HttpField[count];
+            result[0] = first;
+            if (more != null) more.AsSpan(0, count - 1).CopyTo(result.AsSpan(1));
+            Clear();
+            return result;
+        }
+
+        public void Clear()
+        {
+            if (more != null) ArrayPool<HttpField>.Shared.Return(more, clearArray: true);
+            this = default;
+        }
+    }
+
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
         uint used = 0;
@@ -587,6 +630,7 @@ sealed partial class Wire
         {
             bool committed = false;
             BufferedApplication.Reservation reservation = default;
+            HeaderScratch fields = default;
             try
             {
                 // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
@@ -626,7 +670,7 @@ sealed partial class Wire
                 var app = createApplication();
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
-                List<HttpField>? headers = app.CaptureHeaders ? [] : null;
+                bool capture = app.CaptureHeaders;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
                 bool authorization = false, proxyAuthorization = false, coded = false;
                 var chain = new TransferChain();
@@ -639,7 +683,7 @@ sealed partial class Wire
                     if (raw.IsEmpty) break;
                     if (count >= Limits.Fields) throw new Rejection(431);
                     var (name, value) = Field(raw.Span);
-                    if (headers != null) headers.Add(new(name, value));
+                    if (capture) fields.Add(new(name, value));
                     else app.ObserveHeader(name, value);
                     switch (name)
                     {
@@ -693,6 +737,7 @@ sealed partial class Wire
                             break;
                     }
                 }
+                var headers = capture ? fields.Finish() : null;
                 close |= negotiation.Closing;
                 var coding = chain.Finish();
                 servingRequest = true;
@@ -800,7 +845,7 @@ sealed partial class Wire
                     destination = await app.OpenBodyStreamAsync(this, head);
                 }
                 using var sink = destination;
-                Trailer[] trailers;
+                HttpField[] trailers;
                 try
                 {
                     // RFC 9112 §9.3 requires reading the whole request or closing. Even an
@@ -840,6 +885,7 @@ sealed partial class Wire
             }
             finally
             {
+                fields.Clear();
                 reservation.Release(PendingApplication);
                 PendingApplication = null;
             }

@@ -1,0 +1,148 @@
+using Http11;
+using System.Diagnostics;
+using System.Text;
+using System.Globalization;
+
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+bool focus = args is ["--focus", _];
+bool cpu = focus || args is ["--cpu"];
+using var process = Process.GetCurrentProcess();
+Console.WriteLine("batch,case,bytes_per_exchange,writes_per_exchange,wire_bytes_per_exchange,normalized_checksum,cpu_ns");
+foreach (int batch in new[] { 1, 16 })
+{
+    var options = new ServerOptions { MaxRequests = batch };
+    var empty = new HttpResponse(200);
+    var payload = new byte[32];
+
+    string[] cases = ["reuse", "new", "text", "bytes", "fill", "one-header", "both", "head",
+        "query", "query-twice", "4-fields", "5-fields", "16-fields", "17-fields",
+        "post-3", "chunk-3", "trailer-3", "post-64k", "drain-64k", "chunk-64k", "chunk-drain-64k"];
+    if (focus)
+    {
+        cases = ["one-header", "4-fields", "new"];
+        if (int.Parse(args[1]) % 4 >= 2) Array.Reverse(cases);
+    }
+    foreach (var name in cases)
+    {
+        if (cpu && (batch != 16 || name is not ("reuse" or "new" or "one-header" or "4-fields" or "17-fields" or "chunk-3"))) continue;
+        bool chunk = name.Contains("chunk") || name == "trailer-3";
+        int size = name.EndsWith("64k") ? 65536 : name.EndsWith("-3") ? 3 : 0;
+        int fields = name.EndsWith("-fields") ? int.Parse(name.Split('-')[0]) : 1;
+        var headers = string.Concat(Enumerable.Repeat("X-K: value\r\n", fields - 1));
+        if (name == "both") headers += "Connection: TE\r\nTE: trailers\r\n";
+        string body = new string('a', size);
+        if (chunk) { headers += "Transfer-Encoding: chunked\r\n"; body = $"{size:x}\r\n{body}\r\n0\r\n" + (name == "trailer-3" ? "X-End: done\r\n" : "") + "\r\n"; }
+        else if (size > 0) headers += $"Content-Length: {size}\r\n";
+        string target = name.StartsWith("query") ? "/?name=wirelab" : "/";
+        var method = size > 0 ? "POST" : name == "head" ? "HEAD" : "GET";
+        using var peer = new Peer(Encoding.ASCII.GetBytes($"{method} {target} HTTP/1.1\r\nHost: test\r\n{headers}\r\n{body}"));
+        int calls = 0;
+        HttpRequest? first = null;
+        RequestHandler handler = (r, _) =>
+        {
+            calls++;
+            first ??= r;
+            if (r.Headers[0].Name != "host" || r.Headers[0].Value != "test" || (name.EndsWith("-fields") && (r.Headers.Count != fields || r.Headers[fields - 1].Value != "value"))) throw new Exception();
+            if (r.Body.Length != size || r.Trailers.Count != (name == "trailer-3" ? 1 : 0)) throw new Exception();
+            if (name == "query-twice") { GC.KeepAlive(r.QueryString); GC.KeepAlive(r.QueryString); }
+            HttpResponse response = name switch
+            {
+                "new" => new(200),
+                "text" => HttpResponse.Text("hello"),
+                "bytes" => new(200, payload),
+                "fill" or "head" => HttpResponse.Write(32, static span => { span.Clear(); return span.Length; }),
+                "one-header" => new(200) { Headers = { new("X-Test", "test") } },
+                "both" => new(200) { Headers = { new("X-Test", "test") }, Trailers = { new("X-End", "done") } },
+                _ => empty
+            };
+            return new(response);
+        };
+        StreamingRequestHandler drain = async (r, b, _) => { calls++; first ??= r; await b.DrainAsync(); if (!b.IsComplete) throw new Exception(); return empty; };
+        bool pull = name.Contains("drain");
+        void Run(int n)
+        {
+            first = null;
+            peer.Checksum = 0;
+            calls = peer.Writes = peer.Bytes = peer.Status = 0;
+            for (int i = 0; i < n; i += batch)
+            {
+                peer.Offset = 0;
+                var t = pull ? HttpServer.ServeConnectionAsync(peer, options, drain) : HttpServer.ServeConnectionAsync(peer, options, handler);
+                if (!t.IsCompletedSuccessfully || peer.Offset != 0) throw new Exception(name);
+            }
+            if (calls != n || peer.Status != n || first?.Headers[0].Value != "test" || first.Body.Length != (pull ? 0 : size)) throw new Exception(name);
+        }
+        Run(cpu ? 2048 : 64);
+        int n = focus ? 262144 : cpu ? 65536 : 512;
+        var start = process.TotalProcessorTime;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Run(n);
+        long diff = GC.GetAllocatedBytesForCurrentThread() - before;
+        Console.WriteLine($"{batch},{name},{(double)diff / n},{(double)peer.Writes / n},{(double)peer.Bytes / n},{peer.Checksum},{(process.TotalProcessorTime - start).TotalNanoseconds / n}");
+    }
+}
+if (focus) return;
+
+// A retained request and two response shapes isolate the CLI-only range
+// observer. The caller still gets the original, unsplit media type.
+foreach (var type in new[] { "text/plain", "text/plain; charset=utf-8" })
+{
+    using var peer = new Peer(Encoding.ASCII.GetBytes(
+        $"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: {type}\r\n\r\nok"));
+    var client = new ClientConnection(peer, "test");
+    var request = new ClientRequest("GET", "/");
+    void Read(int count)
+    {
+        peer.Checksum = 0;
+        peer.Bytes = peer.Writes = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var pending = client.SendAsync(request);
+            if (!pending.IsCompleted) throw new InvalidDataException("Expected inline result");
+            var result = pending.Result;
+            if (result.StatusCode != 200 || result.Headers[1].Value != type ||
+                !result.Body.Span.SequenceEqual("ok"u8) || !client.CanSend || peer.Offset != 0)
+                throw new InvalidDataException("Client response changed");
+        }
+    }
+    Read(cpu ? 2048 : 64);
+    int n = cpu ? 65536 : 512;
+    var start = process.TotalProcessorTime;
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    Read(n);
+    long diff = GC.GetAllocatedBytesForCurrentThread() - before;
+    string name = type.Contains(';') ? "client-parameters" : "client-plain";
+    Console.WriteLine($"{n},{name},{(double)diff / n},{(double)peer.Writes / n},{(double)peer.Bytes / n},{peer.Checksum},{(process.TotalProcessorTime - start).TotalNanoseconds / n}");
+    client.DisposeAsync().GetAwaiter().GetResult();
+}
+
+sealed class Peer(byte[] input) : Stream
+{
+    public ulong Checksum;
+    public int Offset, Writes, Bytes, Status;
+    public override ValueTask<int> ReadAsync(Memory<byte> m, CancellationToken c = default)
+    {
+        int n = Math.Min(input.Length - Offset, m.Length);
+        input.AsMemory(Offset, n).CopyTo(m);
+        Offset = (Offset + n) % input.Length;
+        return new(n);
+    }
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> m, CancellationToken c = default)
+    {
+        if (m.Span.StartsWith("HTTP/1.1 200 OK"u8)) Status++;
+        int date = m.Span.IndexOf("Date: "u8);
+        for (int i = 0; i < m.Length; i++)
+            if (date < 0 || i < date + 6 || i >= date + 35)
+                Checksum = unchecked(Checksum * 31 + m.Span[i]);
+        Writes++; Bytes += m.Length; return default;
+    }
+    public override bool CanRead => true; public override bool CanWrite => true; public override bool CanSeek => false;
+    public override void Flush() { }
+    public override Task FlushAsync(CancellationToken token) => Task.CompletedTask;
+    public override int Read(byte[] b, int o, int n) => throw new NotSupportedException();
+    public override void Write(byte[] b, int o, int n) => throw new NotSupportedException();
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException();
+    public override void SetLength(long n) => throw new NotSupportedException();
+}
