@@ -3300,3 +3300,43 @@ live token at exactly 150 ms counts as a timeout. A foreign token still
 counts as application failure. Ignoring identity passed the first ten
 cases and failed four of the last six. The samples are separate reads.
 The model assumes a pending write eventually finishes.
+
+## 314 · Does the slowdown survive reusing the same assemblies?
+
+We ran [the same two libraries](../bench/dotnet/absolute/repetitions)
+through 64 fresh processes and four BenchmarkDotNet jobs. The earlier
+long-target slowdown missed the investigation threshold in both new
+runs. The first paired CPU median rose 0.2%, the second fell 12.0%.
+Even two launches of the identical library differed substantially.
+The original crossing remains in the record.
+
+The allocation result repeated across all 16 absolute URI pairs and
+both BenchmarkDotNet comparisons. The candidate saved 64 bytes per
+request on that input. Timing changed direction between BenchmarkDotNet
+pairs. We kept the production implementation. Replacing a whole run's
+candidate hash passes the single-run check but now fails joint replay.
+
+## 315 · Between waking and sending
+
+[CPython restore samples](../tests/server/admission/resume_delay)
+placed 426 of 545 long sleeps inside the restore bracket at the 100 ms
+crossing. That includes scheduling delay. The wake-only arm lost seven
+whole requests and left 194 unattempted. In all seven the worker chose
+retirement after native wake and before the client's next attempt. We
+have no restore bracket on those losses. Another 16 launches completed.
+
+Replay previously accepted 300 ms of sleep in a run whose longest pause
+was 134.704 ms. It now checks maxima, request order and space for omitted
+sleeps. A different request number can still fit those bounds.
+
+## 316 · The last byte can arrive too late
+
+[Blood's streaming writer](../tests/server/segment_deadline) now
+checks the clock and cancellation after accepting a nonempty segment.
+The peer may already have the entire fixed-length body. The producer
+gets false at the deadline. Checking only for a successor missed that
+distinction in both the earlier tests and the model.
+
+All 3,908 selected server cases passed. Two buffered busy clients lost
+replies, including one in an isolated repeat. Neither connection has a
+worker trace. Both losses remain in the record.
