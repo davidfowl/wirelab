@@ -64,7 +64,8 @@ def processes(path):
                 raise ValueError(f"unexpected process order at {key}")
             data[key] = indexed(row["samples"], lambda s: s["name"])
             for s in data[key].values():
-                if (s["count"] != 16384 or any(type(s[k]) is not int or s[k] <= 0
+                if (type(s["count"]) is not int or s["count"] != 16384 or
+                        any(type(s[k]) is not int or s[k] <= 0
                         for k in ("cpuTicks", "elapsedTicks", "bytes", "peakBytes"))):
                     raise ValueError(f"invalid process counters at {key}")
     return data
