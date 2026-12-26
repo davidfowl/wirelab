@@ -82,6 +82,11 @@ class Trace(unittest.TestCase):
             receipt = row["receipt"]
             # An early waiter reply can be hidden by a late client read.
             # Keep the original client timestamps and alter readiness only.
+            started = receipt["started"]
+            receipt["started"] = t["same"]
+            with self.assertRaisesRegex(ValueError, "started after quiet window"):
+                validate(row, language)
+            receipt["started"] = started
             receipt["readable"] = t["same"] - 1
             with self.assertRaisesRegex(ValueError, "readable before suffix"):
                 validate(row, language)
@@ -105,8 +110,9 @@ class Trace(unittest.TestCase):
     def test_archives(self):
         for path in (HERE / "blood.json", HERE / "csharp.json"):
             load(path)
-        for name in ("csharp", "blood", "rattle"):
-            load(HERE / "current" / (name + ".json"))
+        for series in ("current", "independent"):
+            for name in ("csharp", "blood", "rattle"):
+                load(HERE / series / (name + ".json"))
 
     def test_build_identity(self):
         with TemporaryDirectory() as directory:

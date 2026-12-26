@@ -22,8 +22,10 @@ def project(actions, mode):
                  Suffix="suffix", Second="fresh" if mode == "hold" else "same",
                  DeliverSecond="second")
     expected = [names[action] for action in actions if action in names]
-    for path in (HERE / "csharp.json", HERE / "blood.json",
-                 *(HERE / "current" / f"{lang}.json" for lang in ("csharp", "blood", "rattle"))):
+    paths = [HERE / "csharp.json", HERE / "blood.json"]
+    for series in ("current", "independent"):
+        paths.extend(HERE / series / f"{lang}.json" for lang in ("csharp", "blood", "rattle"))
+    for path in paths:
         artifact = load(path)
         language = artifact["language"]
         row, = (record for record in artifact["runs"] if record["mode"] == mode)

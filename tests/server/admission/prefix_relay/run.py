@@ -225,6 +225,7 @@ def validate(row, language, *, legacy=False):
         # The client deliberately reads late. Even if the 300 ms quiet
         # window elapsed, all slots are still pinned until the suffix.
         if mode == "forward":
+            require(receipt["started"] <= times["quiet"], "observer started after quiet window")
             require(receipt["readable"] >= times["same"], "waiter readable before suffix")
         before, after = ("closed", "recovered") if mode == "forward" else ("retired", "suffix")
         require(times["waiter_sent"] <= receipt["started"] <= receipt["readable"]
