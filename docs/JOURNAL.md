@@ -3833,3 +3833,13 @@ The two faults it led us to were in all three clients at once, so the comparison
 Most altered builds removed a rule from C# only. We now [remove each framing rule from C#, Blood and Rattle](../evidence/MUTATION.md#altered-builds-in-three-languages) and require a public test or the fuzzer to fail for the right reason. Every build was caught. No test of the public servers compared the text of a 505, so the framing edge test gained a row. The Rattle builds use rustc, not the native compiler.
 
 The languages do not always allow the same edit. Blood compares two lengths even without its check, while C# and Rattle take the first. A timeout no longer counts in the CVE test, because a busy machine can cause one. One altered C# build had been failing its own checker since it began to send three replies instead of two. [#138](https://github.com/davidfowl/wirelab/issues/138) lists the rules that still have an altered build in C# only.
+
+## 363 · What does the first response cost when every slot starts together?
+
+The [.NET listener](../src/csharp/Server.cs) now registers every slot and creates the aggregate wait before allowing any accepts. A failed launch releases earlier workers without serving requests and waits for their exit. [#233](https://github.com/davidfowl/wirelab/issues/233) covers ordinary and graceful listeners. The [tests](../tests/server/shutdown/slot_start/) hold one worker at a time so that returning too soon is observable, even when the replacement would still serve the right GET.
+
+**Registration and service order differ.** In one [traced trial](../tests/server/admission/startup/) both workers registered before either attempted an accept, yet all 99 callbacks on A ran before B's first callback. The seeded simulator had assumed that slot zero accepted the first peer. It now records the actual worker before checking tie breaks. Lean checks the launch trace for arbitrary pool sizes. TLC checks competing exits and pre-publication stops through three slots. Both rely on workers eventually running and on successful cleanup.
+
+With 128 waiting clients the [repeat](../tests/server/shutdown/slot_start/#repeat-without-other-project-jobs) reached the last handler sooner, but the front reply rose from 0.31–0.59 ms to 0.90–1.51 ms across two process medians. The delay persisted with a dedicated reader. [#234](https://github.com/davidfowl/wirelab/issues/234) tracks that cost.
+
+One .NET mixed-writer shutdown failed during concurrent builds. [All 20 isolated comparisons](../tests/server/shutdown/slot_start/mixed.jsonl) and the portable server rerun passed at the original thresholds. [#235](https://github.com/davidfowl/wirelab/issues/235) stays open until we understand the failure.

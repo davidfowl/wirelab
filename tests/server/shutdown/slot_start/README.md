@@ -311,3 +311,43 @@ python -B -m "$m.report" "$out/cost.jsonl"
 python -B -m "$m.run" Observe >"$out/readers.jsonl"
 python -B -m "$m.report" --observers "$out/readers.jsonl"
 ```
+
+## Did shutdown still work after a successful launch?
+
+One portable .NET server run at `6c3dbdd` failed
+[`shutdown.mixed.expire`](../../../../conformance/cases.json#L100-L102)
+during concurrent native builds. The host reported `interrupted 3`
+while the test expected `written 2`. That observation gives no timestamp
+for either write. [#235](https://github.com/davidfowl/wirelab/issues/235)
+remains open.
+
+At `793dc6a` the same server code and a newer request-line check passed
+all 24 shutdown schedules in isolation. We also ran the
+[mixed schedule](../../../../conformance/shutdown.py) ten times per loop,
+alternating the order in each pair. The [20 observations](mixed.jsonl)
+use `old` for the restored pre-gate loop and `gated` for the library.
+Both resumed readers received all 16 MiB, the blocked writer sent only
+a prefix and every restart worked. The gated host reported stop in
+1,011.8–1,137.9 ms and the previous loop in 1,013.5–1,140.7 ms.
+The grace period stayed at 1,000 ms with 1,000 ms scheduling allowance.
+These are isolated observations. No cause for the loaded failure was
+established.
+
+To repeat, build `tests/library/csharp` in Release in two clean checkouts
+of the same revision. In the old copy first apply the `stock` transformation
+from [variant.py](variant.py) to a temporary copy of Server.cs and use that
+file in the disposable project. From the root of the gated checkout, with
+the other checkout at `../old`, run the following after sourcing env.sh.
+
+```sh
+export DOTNET_PROCESSOR_COUNT=2
+PYTHONPATH=conformance python -B - <<'PY'
+from shutdown import schedule
+dll = "tests/library/csharp/bin/Release/net11.0/Checks.dll"
+for trial in range(10):
+    paths = ["", "../old/"]
+    for root in (paths if trial % 2 == 0 else paths[::-1]):
+        command = ["dotnet", root + dll, "--shutdown"]
+        print(trial + 1, root or "gated", schedule(command, "mixed", True, resume=[2, 3]))
+PY
+```
