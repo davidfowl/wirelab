@@ -209,6 +209,9 @@ def validate(row, count, single):
 
 
 def failed(row):
+    # An isolated or burst launch can satisfy the service target without
+    # exercising the model's full initial population and arrival schedule.
     return bool(row["early"] or row["missing"] or row["kept"] + row["displaced"] != SLOTS
+                or row["eligible"] != SLOTS or row["sent_by_poll"] != row["count"]
                 or SLOTS - 1 in row["closed"] or not row["count"] <= row["displaced"] <= BURST
                 or (row["count"] == 1 and row["late"]))

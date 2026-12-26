@@ -93,6 +93,19 @@ def busy(data, single):
     return any(map(retirement.incomplete, rows))
 
 
+def timing(group):
+    """All attempts, including an accepted client with no verified response."""
+    from . import idle
+    waiters = [w for r in group for w in r["waiters"]]
+
+    def stage(field):
+        times = [w[field] - w["start"] for w in waiters if w[field] is not None]
+        return dict(count=len(times), at_least_1s=sum(t >= idle.TARGET for t in times),
+                    median_ms=round(median(times) / MS, 3) if times else None)
+
+    return dict(attempted=len(waiters), accepted=stage("accept"), verified=stage("received"))
+
+
 def silent(data, single):
     from . import idle
     rows = data["launches"]
@@ -100,12 +113,11 @@ def silent(data, single):
         idle.validate(row, count, single)
     for count in (1, 16):
         group = [r for r in rows if r["count"] == count]
-        accepted = [w for r in group for w in r["waiters"] if w["accept"] is not None]
         print(count, "waiters, displaced", [r["displaced"] for r in group],
+              "eligible", [r["eligible"] for r in group],
               "sent by first poll", [r["sent_by_poll"] for r in group],
               "polls", [r["polls"] for r in group], "slowest ms", [r["max_ms"] for r in group],
-              "accepted", len(accepted), "verified", sum(w["received"] is not None for r in group for w in r["waiters"]),
-              "at least 1 s", sum(r["late"] for r in group), costs(group))
+              timing(group), costs(group))
         for r in group:
             print(r["name"], "accepted (slot, ms from attempt)",
                   [(w["slot"], round((w["accept"] - w["start"]) / MS, 3))

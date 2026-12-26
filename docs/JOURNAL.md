@@ -3541,3 +3541,21 @@ worker timestamps still cannot tell us when data reached the kernel.
 Across 80 launches all waiters succeeded, yet 23 incumbent requests
 failed and 265 more went unattempted. The next comparison should vary
 how many idle peers one scan can select and keep both costs visible.
+
+## 331 · Saving idle peers costs the next waiter time
+
+We [limited the C# watcher to one retirement per scan](../tests/server/admission/batch_limit)
+in a disposable build. With one arrival it spared 15 silent peers.
+With 16 arrivals, 29 of 64 clients spent at least one second waiting
+for server acceptance. None did on the current build. Both passed the
+original one-second target for an isolated waiter.
+
+Lean counts successful scans assuming prompt release. One burst needed
+17 positive polls for 16 admissions. A worker still held its slot on
+the third poll. The check now also requires all 128 idle peers to be
+eligible and every waiter to have sent by the first poll. An independent
+replay found that zero reported eligible peers used to pass.
+
+All 167,936 busy-client replies arrived, but the watcher selected only
+one peer across both policies. This gives us little evidence about
+avoiding the earlier losses. We kept the current budget.

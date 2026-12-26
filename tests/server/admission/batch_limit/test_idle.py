@@ -91,6 +91,17 @@ class Idle(TestCase):
                 self.assertEqual(row["polls"], count if single else 1)
                 self.assertEqual(row["late"], 6 if single and count == 16 else 0)
 
+    def test_incomplete_initial_pressure(self):
+        trace, events = sample(16, True)
+        row = idle.extract(trace, events)
+        for eligible in (0, idle.SLOTS - 1):
+            self.assertTrue(idle.failed(dict(row, eligible=eligible)))
+        trace["waiters"][-1]["sent"] = 931 * MS
+        row = idle.extract(trace, events)
+        idle.validate(row, 16, True)
+        self.assertEqual(row["sent_by_poll"], 15)
+        self.assertTrue(idle.failed(row))
+
     def test_exact_target(self):
         trace, events = sample()
         w = trace["waiters"][0]
