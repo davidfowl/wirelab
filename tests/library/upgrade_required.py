@@ -77,7 +77,7 @@ def check_reply(name, label, port, method, path, version, extra, content, protoc
     fields, expected = extra_fields(content, version, method)
     wanted = [b"Upgrade: " + protocol, b"Connection: close, Upgrade" if closing else b"Connection: Upgrade", *fields]
     assert status == 426, f"{what}: status {status}"
-    assert sorted(lines) == sorted(wanted), f"{what}: {lines}"
+    assert sorted(lines) == sorted(wanted), f"{what}: {sorted(lines)}"
     assert body == expected, f"{what}: {body}"
     if closing:
         assert rest == b"", f"{what}: {rest[:60]} after a closing reply"
