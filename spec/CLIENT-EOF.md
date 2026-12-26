@@ -139,7 +139,7 @@ EOF and error are synthetic transport results. These tests do not force a kernel
 
 Rattle rejected ignoring close, tolerating one extra byte and always retiring. Removing just the requirement to preserve reuse let the always-retire implementation pass. Lean rejected the weakened clauses. The [controls](../evidence/check-native-grant.py) test the specification and implementation separately.
 
-C# marks the connection unavailable before attempting transport output and [disposes it on failure](../src/csharp/ClientConnection.cs). [Blood](../src/blood/connection.blood) clears readiness before the first write. Its owner still has to close the descriptor. Rattle takes the reader out of the connection before writing. These ownership paths have loopback evidence. The proof of the Rattle decision does not verify all three callers, cancellation races or the operating system.
+C# marks the connection unavailable before attempting transport output and [disposes it on failure](../src/csharp/ClientConnection.cs). [Blood](../src/blood/connection.blood) clears readiness before the first write and closes the descriptor when a send or a pipeline ends without restoring it. The owner still calls `close`, which then does nothing. Rattle takes the reader out of the connection before writing. These ownership paths have loopback evidence. The proof of the Rattle decision does not verify all three callers, cancellation races or the operating system.
 
 ## Reproduce
 

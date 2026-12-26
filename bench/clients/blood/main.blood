@@ -1,0 +1,35 @@
+namespace client_bench
+
+// One connection through our Blood client. See ../README.md for the protocol with run.py.
+priv fn run(mut client: wire.ClientConnection, name: str, count: u64) -> bool needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let post = name == "post"
+    let size: u64 = if name == "large" { 65536 } else if name == "trailer" { 48 } else { 13 }
+    let path = if post { "/small" } else { "/$name" }
+    for _ in 0..count {
+        let req = wire.ClientRequest { method: if post { "POST" } else { "GET" }, target: path.clone() }
+        if post { req.body.push_str("hello, origin") }
+        let .Some(res) = wire.ClientConnection.send(mut client, req)? else { return false }
+        if res.status != 200 || res.body.len() != size { return false }
+        if name == "trailer" && (res.trailers.len() != 1 || !std.bytes.eq(res.trailers[0].value.view_of(), b"48")) { return false }
+    }
+    true
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 4 { return 2 }
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions {})
+        defer { wire.ClientConnection.close(move client) ?? () }
+        let input = std.io.StdinLineReader.new(std.io.Options.default())
+        if !run(mut client, args[1], std.num.parse_u64(args[2]) ?? 0)? { return 1 }
+        std.sys.Stdio.write_out("ready\n")?
+        let _go: Option<Option<str>> = try input.next_line()
+        if !run(mut client, args[1], std.num.parse_u64(args[3]) ?? 0)? { return 1 }
+        std.sys.Stdio.write_out("done\n")?
+        let _end: Option<Option<str>> = try input.next_line()
+        0
+    }
+}

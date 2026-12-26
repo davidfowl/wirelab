@@ -18,21 +18,22 @@ pub struct ClientRequest {
     pub forward_authority: Option<str> = .None,
     pub expect_continue: bool = false,
     // Send Connection: close. After the final response to this request the
-    // client ends its side of the connection and refuses another send,
+    // client closes the connection and refuses another send,
     // whatever the response says. In a pipeline, set it on the last request only.
     pub close: bool = false,
     pub headers: Vec<Field> = [],
     pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
 }
 
-// The linear descriptor stays with one connection until close. A failed
-// exchange leaves ready false, including failure during a partial write.
+// The linear descriptor stays with one connection. A failed exchange
+// leaves ready false, including failure during a partial write, and closes it.
 pub struct ClientConnection {
     peer: std.os.Fd,
     authority: std.bytes.Bytes,
     options: ClientOptions,
     ready: bool,
     used: bool,
+    closed: bool = false,
 }
 
 pub fn ClientConnection.new(move peer: std.os.Fd, authority: str, options: ClientOptions) -> ClientConnection {
@@ -42,8 +43,21 @@ pub fn ClientConnection.new(move peer: std.os.Fd, authority: str, options: Clien
 }
 
 pub fn ClientConnection.close(move client: ClientConnection) needs { std.sys.Net } fails { std.sys.IoError } {
-    let ClientConnection { peer, .. } = move client
+    let ClientConnection { peer, closed, .. } = move client
+    if closed {
+        let _ = std.os.into_raw(move peer)
+        return
+    }
     std.sys.Net.close(move peer)?
+}
+
+// RFC 9112 §§6.3, 9.5, 9.6. Run when a call ends. Close a connection that may
+// not be used again. The number may be reused at once, so -1 takes its place.
+priv fn client_retire(mut client: ClientConnection) needs { std.sys.Net } {
+    if client.ready || client.closed { return }
+    client.closed = true
+    let peer = std.mem.replace<std.os.Fd>(mut client.peer, std.os.from_raw(-1))
+    std.sys.Net.close(move peer) ?? ()
 }
 
 pub fn ClientConnection.can_send(client: ClientConnection) -> bool { client.ready }
@@ -63,13 +77,6 @@ priv fn client_open(mut client: ClientConnection) -> bool needs { std.sys.Net } 
         .Err(e) => { client.ready = e.kind is .WouldBlock },
     }
     client.ready
-}
-
-// RFC 9112 §9.6. The request said close, so nothing may follow it. The caller
-// still owns the descriptor. End our side now, so that the peer need not wait.
-priv fn last_request(mut client: ClientConnection) needs { std.sys.Net } {
-    client.ready = false
-    std.sys.Net.shutdown_write(client.peer) ?? ()
 }
 
 priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest, source: Option<Stream>, limit: u64) -> bool {
@@ -183,6 +190,7 @@ priv fn client_transfer(mut client: ClientConnection, req: ClientRequest, source
 }
 
 priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    defer { client_retire(mut client) }
     let ms = client.options.exchange_timeout_ms
     let pause = client.options.continue_timeout_ms
     if pause == 0 || pause > MAX_TIMEOUT_MS { return .None }
@@ -207,13 +215,11 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
     }
     if source is .Some(body) && !(body.length is .Some(0)) {
         let result = source_exchange(client.peer, until, client.options.max_request_body_bytes, req.expect_continue, body.length, mut state, read, write)?
-        if result is .Some(_) { client.ready = state.ready }
-        if req.close { last_request(mut client) }
+        if result is .Some(_) { client.ready = state.ready && !req.close }
         return move result
     }
     let result = client_exchange(client.peer, req, sent, until, mut state, streaming, write)?
-    client.ready = state.ready
-    if req.close { last_request(mut client) }
+    client.ready = state.ready && !req.close
     move result
 }
 

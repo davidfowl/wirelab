@@ -158,6 +158,12 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
+  python -u -m tests.library.client_rules
+  python -u -m tests.library.client_shared
+  python -u -m tests.library.client_hold
+  python -u -m tests.library.client_pool
+  python -u evidence/check-client-rules.py
+  python -u evidence/check-client-pool.py
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_close
   python -u -m tests.library.client_framing

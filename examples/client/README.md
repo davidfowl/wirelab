@@ -154,6 +154,8 @@ ClientResponse result = await client.DownloadAsync(post, destination, cancellati
 
 Omit the length to send chunks through EOF. Use `new ClientUpload(source, 1024)` to send exactly the next 1,024 bytes with Content-Length. An early EOF fails that exchange. You can also use `SendAsync` to buffer the response. Use Expect only when you know the source has content. A final reply during the wait leaves the source untouched.
 
+**An unknown length means chunks, so use it only with a server that you know handles HTTP/1.1.** The client does not check. This holds for all three libraries. See [who knows](../../spec/UPLOAD-SOURCE.md#who-knows-that-the-server-speaks-http11).
+
 Set `ClientOptions.MaxRequestBodyBytes` to lower the 16 MiB limit. At that limit an unknown-length upload [reads one extra byte](../../spec/UPLOAD-SOURCE.md) to distinguish EOF from overflow. Wait for the call to complete before using the source again. Cancellation relies on cooperation from the source, destination and transport. An error can leave the source ahead of the bytes actually sent.
 
 ### Taking ownership of a stream
@@ -185,7 +187,7 @@ let .Some(res) = wire.ClientConnection.send(mut client, req)? else { return 1 }
 std.sys.Stdio.write_out(res.body.view_of())?
 ```
 
-[send](../../src/blood/connection.blood) propagates I/O failures and returns `.None` on rejection. A failed exchange leaves the connection unusable. Use a Tasks provider such as `std.tasks.PoolTasks` for concurrent sends. The shared body reader currently requires the Stdio capability even when the response goes only to memory.
+[send](../../src/blood/connection.blood) propagates I/O failures and returns `.None` on rejection. A failed exchange closes the connection. Still call `close`, which then does nothing. Use a Tasks provider such as `std.tasks.PoolTasks` for concurrent sends. The shared body reader currently requires the Stdio capability even when the response goes only to memory.
 
 ### Stream a request in Blood
 
@@ -297,10 +299,10 @@ Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes loc
 
 | Choice | Current public profile |
 | --- | --- |
-| Requests | Origin-form targets and OPTIONS *. The library generates Host and chooses Content-Length or chunked framing when needed. It reserves framing and connection fields. GET, HEAD, TRACE, DELETE and OPTIONS require an empty body here. |
+| Requests | Origin-form targets and OPTIONS *. The library generates Host and chooses Content-Length or chunked framing when needed. It reserves framing and connection fields, so a request cannot say `Connection: close` ([#226](https://github.com/davidfowl/wirelab/issues/226)). GET, HEAD, TRACE, DELETE and OPTIONS require an empty body here. |
 | Bounds | 16 MiB decoded body, 100 fields per head, 64 KiB head, 8192 bytes per line before CRLF. ClientOptions permits 16 interim responses by default. |
 | Timing | C# and Blood default to 30 seconds per exchange with cooperative enforcement. Rattle defaults to a 30-second read phase and a 30-second socket write timeout per operation. Connection establishment belongs to the caller. |
-| Completion | A 103 preserves the method. A 205 must finish framing and decode to zero bytes. A close-delimited reply ends at orderly EOF. A reported read error leaves it incomplete. A buffered suffix without an outstanding request prevents reuse. The reader cannot account for unseen bytes still in the kernel. |
+| Completion | A folded field line fails the exchange ([why](../../spec/NOT-SUPPORTED.md#refused-in-a-reply)). A 103 preserves the method. A 205 must finish framing and decode to zero bytes. A close-delimited reply ends at orderly EOF. A reported read error leaves it incomplete. A buffered suffix without an outstanding request prevents reuse. The reader cannot account for unseen bytes still in the kernel. |
 
 ### Waiting for 100 Continue
 

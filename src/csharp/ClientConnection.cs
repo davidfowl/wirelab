@@ -138,6 +138,9 @@ public sealed partial class ClientConnection : IAsyncDisposable
         catch (Exception error) { RetirementError = error; }
     }
 
+    // True only after CheckUnread refused a request. ClientPool may then send it elsewhere.
+    internal bool Unsent { get; private set; }
+
     // RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
     // already sent can answer the next one. The wire's own buffer was empty
     // when the last exchange ended, but the socket may hold more, or the end
@@ -149,10 +152,12 @@ public sealed partial class ClientConnection : IAsyncDisposable
         bool first = !used;
         used = true;
         if (first || transport is not NetworkStream network) return;
+        Unsent = true;
         bool waiting;
         try { waiting = network.Socket.Poll(0, SelectMode.SelectRead); }
         catch (SocketException error) { throw new IOException("The connection failed before the request was sent", error); }
         if (waiting) throw new IOException("The peer sent unrequested bytes or closed the connection. The request was not sent");
+        Unsent = false;
     }
 
     public ValueTask DisposeAsync() =>

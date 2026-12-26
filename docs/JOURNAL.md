@@ -4255,3 +4255,71 @@ different questions.
 Now one does. Of 250 small faults in the [response writer](../src/csharp/Application.cs), 24 survived at first. Sixteen of those were missing tests. Among them were a 204 sent with content, a connection kept open after a refused CONNECT, and a reply that left after its deadline. A new [set of checks](../tests/library/csharp/ResponseEdgeChecks.cs) holds each of these at its exact value, and the server passed all of them at once.
 
 [Eight faults](../evidence/mutation/application-survivors.csv) still survive, and all eight behave the same as the real server. That finishes the request path of the C# server. The client and the switch code have [not been tried](../evidence/MUTATION.md#not-done).
+
+## 399 · Did the server get its memory back?
+
+Eight uploads got permission to use all 32 MiB. We sent a byte on
+each connection and waited. Twenty other clients finished two GETs
+each before the uploads resumed. All eight checksums matched, and
+each upload connection served another request. Both native Rattle
+builds returned every byte of credit in all 80 periods.
+
+Yet [21 of 28 process starts](../bench/soak/rattle/worker_recovery/allocation/)
+missed the quiet memory target. Asking for the full charge on first
+data lowered all eight full-upload peaks. It also turned an eight-byte
+vector into a 4 MiB vector for a one-byte chunked request. Both mixed
+runs completed fewer requests with the change. Keep it experimental.
+
+[Lean](../bench/soak/rattle/worker_recovery/allocation/First.lean)
+can establish when the model asks for storage and that the bytes
+survive every split. The admission counter tells us whether a new
+request can start. To find out what memory the process still holds,
+we need a third observation from the operating system.
+
+## 400 · Can a server use more memory and still pass?
+
+Two starts of the same native Rattle build each served nine waves
+of eight 4 MiB requests on persistent connections. The one that
+passed the growth limit ended 4,100 KiB **higher** than the one
+that failed. Its [first quiet reading](../bench/soak/rattle/worker_recovery/allocation/bounded/#why-can-a-higher-final-reading-pass)
+was already 12,352 KiB higher. The original 10% check stays. So do
+all three quiet readings and the absolute peak.
+
+We also found a way to make a [Lean prediction](../bench/soak/rattle/worker_recovery/allocation/bounded/Growth.lean)
+observable. A nine-byte body can use nine slots or sixteen depending
+on the slices the decoder supplies. Both answers satisfy the general
+bound. Send nine one-byte chunks and the new collector must grow
+from eight to sixteen. The [replay](../bench/soak/rattle/worker_recovery/allocation/bounded/capacity.py)
+checks the exact prediction against the native adapter. A deliberate
+change to nine passes the bound and fails that check.
+
+This connects the model to a specific server behavior. An allocator
+can still keep memory after the last vector is gone. The release
+decision depends on what the process holds after repeated work.
+
+## 401 · Does the client hang up?
+
+We gave every rule for a client in the two HTTP/1.1 RFCs [a row of its own](../evidence/RFC9112.md): what C#, Blood and Rattle do, and the test that shows it. Six rows said that a client closes a connection it will not use again. A reviewer compared them with the code. The Blood client refused a second send but left the socket open until its caller closed it, and no cited test could tell ([#261](https://github.com/davidfowl/wirelab/issues/261)).
+
+[A test that never closes the socket itself](../tests/library/client_hold.py) now shows it. Its first version was weak too. The client gave up after one second in every case, so a timeout could pass for a reaction to a bad reply. Another reviewer found that by sending no reply at all.
+
+Nobody had written a connection pool either. [All three libraries have one now](../spec/CLIENT-POOL.md), with one shared test ([#266](https://github.com/davidfowl/wirelab/issues/266)). A request that may have reached the peer is never sent again. Review found one real bug: the Rattle pool kept a new connection whose first request had been refused locally, and later reused it without a look. 34 deliberately broken pools must each fail the test.
+
+## 402 · When can we stop watching memory?
+
+The ordinary Rattle server finished 36 waves of uploads per process.
+Every quiet reading showed all 32 MiB of credit available. All twenty
+steady clients progressed. [Six of eight processes](../bench/soak/rattle/worker_recovery/long_run/)
+still gained resident memory in the final period.
+
+One process sat at 64,804 KiB through periods 10 and 11. In period 12
+it jumped to 68,132 KiB and crossed its limit. Every extra resident page
+we observed in the quiet snapshots was anonymous. That category includes
+memory the allocator could reuse. We cannot tell how many live objects
+were behind it.
+
+[Lean](../bench/soak/rattle/worker_recovery/long_run/Recovery.lean)
+verified both growth decisions from the saved readings. It also showed
+why a longer wait alone cannot settle the question. The same history
+can precede a constant level or repeated jumps within a fixed ceiling.
+We need a reason in the implementation for memory to stop growing.

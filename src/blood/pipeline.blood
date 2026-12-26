@@ -14,6 +14,7 @@ priv fn pipeline_action(closing: bool, more: bool, buffered: bool) -> PipelineAc
 /// complete. Previously delivered responses remain valid. Never retry here.
 pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<ClientRequest>,
     deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    defer { client_retire(mut client) }
     let ms = client.options.exchange_timeout_ms
     if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || requests.len() == 0 ||
         requests.len() > client.options.max_pipeline_requests { return false }
@@ -44,14 +45,10 @@ pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<Cli
             .Advance => continue,
             .Short => return false,
             .Ready => {
-                client.ready = true
-                if requests[i].close { last_request(mut client) }
+                client.ready = !requests[i].close
                 return true
             },
-            .Retire => {
-                if requests[i].close { last_request(mut client) }
-                return true
-            },
+            .Retire => return true,
         }
     }
     false

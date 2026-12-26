@@ -63,6 +63,60 @@ priv fn reuse_probe(port: u16, kind: str) needs { std.sys.Net, std.sys.Poll, std
     std.sys.Stdio.write_out(if status == 0 { "refused $ready\n" } else { "$status\n" })?
 }
 
+priv fn with_field(name: str, value: str) -> wire.ClientRequest {
+    let f = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    f.name.push_str(name)
+    f.value.push_str(value)
+    let req = wire.ClientRequest { method: "GET", target: "/1" }
+    req.headers.push(move f)
+    req
+}
+
+// One exchange, then keep the client alive and never close it. Only the library can close.
+priv fn hold_probe(port: u16, kind: str, limit_ms: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions { exchange_timeout_ms: limit_ms })
+    defer { wire.ClientConnection.close(move client) ?? () }
+    let request = wire.ClientRequest { method: "GET", target: "/1" }
+    if kind == "pipeline" {
+        let batch: Vec<wire.ClientRequest> = [move request]
+        let _ = wire.ClientConnection.pipeline(mut client, batch, |_reply: wire.Response| -> bool { true }) ?? false
+    } else { let _ = wire.ClientConnection.send(mut client, request) ?? .None }
+    std.sys.Stdio.write_out(if wire.ClientConnection.can_send(client) { "ready\n" } else { "closed\n" })?
+    if kind == "again" {
+        let input = std.io.StdinLineReader.new(std.io.Options.default())
+        let _go: Option<Option<str>> = try input.next_line()
+        let next = wire.ClientConnection.send(mut client, wire.ClientRequest { method: "GET", target: "/2" }) ?? .None
+        std.sys.Stdio.write_out(if next is .Some(reply) { "${reply.status}\n" } else { "refused\n" })?
+    }
+    std.tasks.sleep(std.time.millis(30000)) ?? ()
+}
+
+// Fields that would break the head are refused before a byte is sent. A sound one then goes out.
+priv fn field_probe(port: u16) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions {})
+    defer { wire.ClientConnection.close(move client) ?? () }
+    for value in ["a\r\nb", "a\rb", "a\nb", "a\r\n b", "a\0b"] {
+        let sent = wire.ClientConnection.send(mut client, with_field("X-A", value))?
+        if sent is .Some(_) || !wire.ClientConnection.can_send(client) { fail unused() }
+    }
+    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length", "TE", "Connection", "Host", "Expect", "Upgrade", "Trailer", "Keep-Alive", "Proxy-Connection"] {
+        let sent = wire.ClientConnection.send(mut client, with_field(name, "1"))?
+        if sent is .Some(_) || !wire.ClientConnection.can_send(client) { fail unused() }
+    }
+    let head = wire.ClientRequest { method: "HEAD", target: "/1" }
+    head.body.push_str("ok")
+    for req in [move head, wire.ClientRequest { method: "GET", target: "127.0.0.1:$port" }] {
+        let sent = wire.ClientConnection.send(mut client, req)?
+        if sent is .Some(_) || !wire.ClientConnection.can_send(client) { fail unused() }
+    }
+    let .Some(reply) = wire.ClientConnection.send(mut client, with_field("X-A", "one\ttwo"))? else { fail unused() }
+    std.sys.Stdio.write_out("${reply.status}\n")?
+    let .Some(empty) = wire.ClientConnection.send(mut client, wire.ClientRequest { method: "POST", target: "/2" })? else { fail unused() }
+    std.sys.Stdio.write_out("${empty.status}\n")?
+}
+
 // One use of the connection that says close, then an attempt at another send.
 priv fn close_probe(port: u16, kind: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
