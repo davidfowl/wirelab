@@ -3942,3 +3942,16 @@ completed awaits in C# still misses a status check after a worker has been
 returned to the pool. Following independent review, the compiled test
 checks those accesses as well. It caught all three altered joins.
 [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
+
+## 376 · Did the server stop early, or did the reader run out of time?
+
+One .NET shutdown schedule failed during native builds, and 32 later runs
+passed. On two CPUs shared with looping compilers [it fails often](../tests/server/shutdown/mixed_clock/CONTENTION.md),
+151 times in 460 stops across all loads. None of the responses ended inside
+the grace.
+
+In two traced failures the third write succeeded before cancellation. Its
+report came after the paused writer's. Holding only that report gave the
+same result six times without load. The original failure was at the second
+writer, which we have not reproduced. [#235](https://github.com/davidfowl/wirelab/issues/235)
+and [#10](https://github.com/davidfowl/wirelab/issues/10) stay open.

@@ -5,6 +5,7 @@ in two build runs. Both used the same library and shutdown probe sources as the
 [original](https://github.com/davidfowl/wirelab/tree/6c3dbdd). A separate
 request-line test in the adapter had changed since then. We do not
 know which compilation steps overlapped that failure. It remains open.
+[Heavier contention](CONTENTION.md) does fail the same schedule, at writer 3.
 
 Each row below combines the [first](build_load.jsonl) and [second](repeat_load.jsonl)
 run. All 32 stops passed, including restart. Reader 1 stayed paused. Both
