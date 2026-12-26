@@ -1,4 +1,4 @@
-"""Count requests that a full C# listener drops without telling the client.
+"""Count requests that a full listener drops without telling the client.
 
 More clients than slots. Every client honours Connection: close, looks for EOF
 before it sends, and never sends early. A request is lost if its connection
@@ -18,11 +18,11 @@ GET = b"GET / HTTP/1.1\r\nHost: local\r\n\r\n"
 
 
 @contextmanager
-def listener(program):
+def listener(program, *, output=subprocess.DEVNULL):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    process = subprocess.Popen((["dotnet"] if program.endswith(".dll") else []) + [program, str(port)], stdout=subprocess.DEVNULL)
+    process = subprocess.Popen((["dotnet"] if program.endswith(".dll") else []) + [program, str(port)], stdout=output)
     try:
         for _ in range(200):
             try:
@@ -42,7 +42,7 @@ def cpu(pid):
     return (int(fields[11]) + int(fields[12])) / 100
 
 
-async def client(port, rng, until, slow, tally, batch):
+async def client(port, rng, until, slow, tally, batch, trace=None):
     """One closed loop. Pause 30 ms, or 100 to 400 ms with probability slow.
     Each turn sends batch GETs in one write. Only the last reply may close."""
     done = 0
@@ -51,14 +51,23 @@ async def client(port, rng, until, slow, tally, batch):
         while time.monotonic() < until:
             if writer is None or reader.at_eof():
                 if writer is not None:
+                    if trace is not None:
+                        events.append(("noticed", time.monotonic_ns()))
                     tally["noticed"] += 1
                     writer.close()
                 begin = time.monotonic()
                 reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                if trace is not None:
+                    events = [("connect", round(begin * 1e9))]
+                    trace.append((writer.get_extra_info("sockname")[1], events))
                 fresh = True
             sent = time.monotonic()
             try:
+                if trace is not None:
+                    events.append(("send", time.monotonic_ns()))
                 writer.write(GET * batch)
+                if trace is not None:
+                    events.append(("queued", time.monotonic_ns()))
                 for _ in range(batch - 1):
                     head = await reader.readuntil(b"\r\n\r\nHello World!")
                     if b"\r\nconnection: close\r\n" in head.lower():
@@ -68,6 +77,8 @@ async def client(port, rng, until, slow, tally, batch):
                 if getattr(error, "partial", b""):
                     raise AssertionError(f"truncated head {error.partial!r}") from error
                 tally["lost_new" if fresh else "lost"] += 1
+                if trace is not None:
+                    events.append(("lost", time.monotonic_ns()))
                 writer.close()
                 writer = None
                 continue
@@ -76,6 +87,9 @@ async def client(port, rng, until, slow, tally, batch):
             length = int(head.split(b"content-length: ")[1].split(b"\r\n")[0])
             assert await reader.readexactly(length) == b"Hello World!"
             now = time.monotonic()
+            if trace is not None:
+                events.append(("announced" if b"\r\nconnection: close\r\n" in head else "reply",
+                               round(now * 1e9)))
             (tally["admission"] if fresh else tally["reply"]).append((now - (begin if fresh else sent)) * 1000)
             fresh = False
             done += 1
@@ -85,7 +99,12 @@ async def client(port, rng, until, slow, tally, batch):
                 writer.close()
                 writer = None
             if slow is not None:
-                await asyncio.sleep(rng.uniform(.1, .4) if rng.random() < slow else .03)
+                delay = rng.uniform(.1, .4) if rng.random() < slow else .03
+                if trace is not None and writer is not None:
+                    events.append(("sleep", time.monotonic_ns(), round(delay * 1e9)))
+                await asyncio.sleep(delay)
+                if trace is not None and writer is not None:
+                    events.append(("wake", time.monotonic_ns()))
     finally:
         tally["done"].append(done)
         if writer is not None:
@@ -97,11 +116,11 @@ def percentile(values, q):
     return round(values[min(len(values) - 1, int(len(values) * q))], 2) if values else None
 
 
-async def drive(port, clients, seconds, slow, seed, batch):
+async def drive(port, clients, seconds, slow, seed, batch, trace=None):
     tally = dict(lost=0, lost_new=0, noticed=0, announced=0, cut=0, served=[], admission=[], reply=[], done=[])
     until = time.monotonic() + seconds
     # A connection that waits past the end of the run is not a loss.
-    jobs = [asyncio.create_task(client(port, random.Random(seed * 1000 + i), until, slow, tally, batch))
+    jobs = [asyncio.create_task(client(port, random.Random(seed * 1000 + i), until, slow, tally, batch, trace))
             for i in range(clients)]
     finished, waiting = await asyncio.wait(jobs, timeout=seconds + 1)
     for job in waiting:
@@ -112,10 +131,10 @@ async def drive(port, clients, seconds, slow, seed, batch):
     return tally
 
 
-def trial(program, clients, seconds, slow, seed, batch=1):
-    with listener(program) as (process, port):
+def trial(program, clients, seconds, slow, seed, batch=1, *, trace=None, output=subprocess.DEVNULL):
+    with listener(program, output=output) as (process, port):
         before, start = cpu(process.pid), time.monotonic()
-        tally = asyncio.run(drive(port, clients, seconds, slow, seed, batch))
+        tally = asyncio.run(drive(port, clients, seconds, slow, seed, batch, trace))
         used, elapsed = cpu(process.pid) - before, time.monotonic() - start
     replies = sum(tally["done"])
     return dict(clients=clients, slow=slow, seed=seed, replies=replies, per_second=round(replies / elapsed),
