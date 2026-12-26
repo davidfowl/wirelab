@@ -129,15 +129,26 @@ The [C# host](../src/csharp/Http11/README.md#give-existing-clients-time-before-s
 can cancel accepts and keep request admission open on established
 connections for a bounded interval. This is an extra timer per listener
 using the opt-in overload. It adds no timers or linked tokens per request.
-All normal phase deadlines still apply. Blood and native Rattle couple
-the two decisions. See the [contract](../spec/ACTIVATION.md#preparing-a-borrowed-c-listener).
+All normal phase deadlines still apply. See the
+[contract](../spec/ACTIVATION.md#preparing-a-borrowed-c-listener).
+
+[Blood](../spec/ACTIVATION.md#preparing-an-inherited-blood-listener)
+can acknowledge removal of its descriptor under the accept mutex.
+The listener has two extra flags and a separate accept wake slot per
+worker. The controller uses a timed wait. This adds no per-request timer.
+A previously accepted peer still belongs to the old process. In
+[eight matched pairs](../tests/server/shutdown/handover/blood/) the
+replacement answered first and the old process completed all eight
+partial GETs with preparation. Direct stop completed none of those GETs.
+Native Rattle still stops acceptance and request admission together.
 
 We read the pinned sources and the Go test below. These are design
 comparisons. We did not run the upstream servers in this experiment.
 
 * [Kestrel unbinds before closing connections](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L124-L153).
   It also [awaits the accept loop](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L184-L188).
-  Our cancellation signal lacks that completion guarantee. This is why
+  The C# cancellation signal lacks that completion guarantee. Blood
+  acknowledges descriptor removal without joining active peers. This is why
   the [model](../tests/server/shutdown/handover/model/) accounts for
   an accept that settles after cancellation.
 * [nginx closes listening sockets and then idle connections](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/os/unix/ngx_process_cycle.c#L761-L770).
