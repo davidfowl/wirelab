@@ -28,11 +28,13 @@ pub use message::HeaderSelection;
 mod outcomes;
 pub use outcomes::{ExchangeObserver, ExchangeOutcome, ServerMetrics};
 mod phase;
+mod room;
 mod shutdown;
 mod server_handoff;
 pub use server_handoff::{ServerHandoff, ServerTransport};
 pub use shutdown::{GracefulServer, ShutdownHandle, ShutdownResult};
 use phase::{Phase, MAX_REQUESTS};
+use room::{Room, Rules};
 mod policy;
 mod target;
 #[cfg(feature = "contracts")]
@@ -687,6 +689,7 @@ fn trailer_name(name: &str) -> bool {
 }
 
 const MAX_WORKERS: usize = 1024;
+const MAX_CONNECTIONS: usize = 1 << 20;
 // The same default and ceiling as the C# and Blood servers (spec/EARLY-HINTS.md).
 const MAX_INTERIM: usize = 16;
 
@@ -717,8 +720,12 @@ impl RequestBodyBudget {
 pub struct ServerOptions {
     /// Optional concurrent reports, one per request that started. No idle events.
     pub observer: Option<Arc<dyn ExchangeObserver>>,
-    /// Maximum simultaneous connections. Each blocking worker owns one socket.
+    /// Requests served at once, each on its own thread. A connection keeps
+    /// its worker for 100 ms after a reply, and only while another is free.
     pub workers: usize,
+    /// Open connections, at least one per worker. A quiet one needs no
+    /// thread. A graceful listener uses two descriptors for each.
+    pub max_connections: usize,
     /// Concurrent sockets per peer IPv4 address or IPv6 /64 on this listener.
     /// Zero disables the limit. Hosts supplying connections own admission.
     pub max_connections_per_address: usize,
@@ -762,6 +769,7 @@ impl Default for ServerOptions {
         Self {
             observer: None,
             workers: phase::DEFAULT_WORKERS,
+            max_connections: phase::DEFAULT_CONNECTIONS,
             max_connections_per_address: 0,
             accept_retry_delay: Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
             max_requests: MAX_REQUESTS,
@@ -797,6 +805,7 @@ impl ServerOptions {
         let capacity = self.body_budget.as_ref()
             .map_or(self.max_buffered_body_bytes, RequestBodyBudget::capacity);
         if !(1..=MAX_WORKERS).contains(&self.workers)
+            || !(self.workers..=MAX_CONNECTIONS).contains(&self.max_connections)
             || !(1..=MAX_REQUESTS).contains(&self.max_requests)
             || !(1..=MAX_INTERIM).contains(&self.max_interim)
             || !self.valid_handoff()
@@ -843,92 +852,116 @@ pub struct ServerProtocol {
 
 pub struct Server {
     listener: TcpListener,
-    addresses: phase::AddressLimit,
+    addresses: Arc<phase::AddressLimit>,
     protocol: ServerProtocol,
 }
 
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
         let protocol = ServerProtocol::new(options)?;
-        Ok(Self::new(TcpListener::bind(address)?, protocol))
+        let listener = TcpListener::bind(address)?;
+        shutdown::lengthen_queue(&listener);
+        Ok(Self::new(listener, protocol))
     }
 
     fn new(listener: TcpListener, protocol: ServerProtocol) -> Self {
-        let addresses = phase::AddressLimit::new(protocol.options.max_connections_per_address);
+        let addresses = Arc::new(phase::AddressLimit::new(protocol.options.max_connections_per_address));
         Self { listener, addresses, protocol }
     }
 
     /// Share the handler across workers. RFC 9112 §9.3.2 orders responses
     /// on one connection. Waiting for its next request must not block peers.
     pub fn serve(&self, handler: impl Fn(Request) -> Response + Sync) -> io::Result<()> {
-        phase::serve(
-            &self.listener,
-            self.protocol.options.workers,
-            &self.addresses,
-            self.protocol.options.accept_retry_delay,
-            |socket, slot| self.drive(socket, true, |request, _| handler(request), None, Some(slot)),
-        )
+        self.listen(&|guest| self.drive(guest, true, |request, _| handler(request), None))
     }
 
     /// Buffer the request body as in serve, retaining only selected initial
     /// headers for the application. Every trailer is still available.
     pub fn serve_selected(&self, plan: &HeaderSelection, handler: impl Fn(SelectedRequest<'_>) -> Response + Sync)
         -> io::Result<()> {
-        phase::serve(&self.listener, self.protocol.options.workers, &self.addresses,
-            self.protocol.options.accept_retry_delay,
-            |socket, slot| self.drive_with(socket, true, Capture::Headers(plan),
-                |request, _, matched, _| Some(handler(SelectedRequest::new(matched.names()?, request))), None, Some(slot)))
+        self.listen(&|guest| self.drive_with(guest, true, Capture::Headers(plan),
+            |request, _, matched, _| Some(handler(SelectedRequest::new(matched.names()?, request))), None))
     }
 
     /// Share one endpoint table and its admission counters across all workers.
     pub fn serve_endpoints(&self, endpoints: &Endpoints) -> io::Result<()> {
-        phase::serve(&self.listener, self.protocol.options.workers, &self.addresses,
-            self.protocol.options.accept_retry_delay,
-            |socket, slot| self.drive_with(socket, true, Capture::Routes(endpoints),
-                |request, body, matched, field| matched.dispatch(request, body, field), None, Some(slot)))
-    }
-
-    pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
-        self.drive(socket, true, |request, _| handler(request), None, None)
+        self.listen(&|guest| self.drive_with(guest, true, Capture::Routes(endpoints),
+            |request, body, matched, field| matched.dispatch(request, body, field), None))
     }
 
     /// Dispatch after head validation. Read or drain the body for reuse.
     pub fn serve_streaming(&self, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
         -> io::Result<()> {
-        phase::serve(&self.listener, self.protocol.options.workers,
-            &self.addresses,
-            self.protocol.options.accept_retry_delay,
-            |socket, slot| self.drive(socket, false, &handler, None, Some(slot)))
+        self.listen(&|guest| self.drive(guest, false, &handler, None))
+    }
+
+    // The calling thread is the keeper of the room (room.rs).
+    fn listen(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<TcpStream>) + Sync)) -> io::Result<()> {
+        self.listener.set_nonblocking(true)?;
+        let room = Room::new(self.rules())?;
+        let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
+            &|| Some(self.listener.accept()),
+            &|mut guest| {
+                let slot = guest.slot(&room, index, &self.listener);
+                let (socket, record) = guest.split();
+                let socket = serve(Visit { socket, slot: Some(&slot) }).1?;
+                Some(record.join(socket, &slot))
+            });
+        phase::start_workers(self.protocol.options.workers, || Ok(std::thread::Builder::new()), run, || {
+            if let Err(error) = room.open(&self.listener) { room.ring(); return Err(error); }
+            loop { room.keep(&self.listener, None); }
+        })?
+    }
+
+    fn rules(&self) -> Rules {
+        let options = &self.protocol.options;
+        Rules {
+            connections: options.max_connections, header_timeout: options.header_timeout,
+            drain_timeout: options.drain_timeout, retry_delay: options.accept_retry_delay,
+        }
+    }
+
+    pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
+        self.drive(Visit { socket, slot: None }, true, |request, _| handler(request), None).0
     }
 
     pub fn serve_connection_streaming(&self, socket: TcpStream,
         handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response) -> Option<()> {
-        self.drive(socket, false, handler, None, None)
+        self.drive(Visit { socket, slot: None }, false, handler, None).0
     }
 
-    fn drive(&self, socket: TcpStream, buffer: bool,
+    fn drive(&self, visit: Visit<'_>, buffer: bool,
              mut handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response,
-             worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
-        self.drive_with(socket, buffer, Capture::Full, |request, body, _, _| Some(handler(request, body)), worker, idle)
+             worker: Option<&shutdown::Worker<'_>>) -> (Option<()>, Option<TcpStream>) {
+        self.drive_with(visit, buffer, Capture::Full, |request, body, _, _| Some(handler(request, body)), worker)
     }
 
-    fn drive_with(&self, socket: TcpStream, buffer: bool, capture: Capture<'_>,
+    // Returns the socket as well if the connection should wait for its next
+    // request without this worker.
+    fn drive_with(&self, visit: Visit<'_>, buffer: bool, capture: Capture<'_>,
              mut handler: impl FnMut(Request, &mut RequestBody<'_>, Matched<'_>, &message::Slot) -> Option<Response>,
-             worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
+             worker: Option<&shutdown::Worker<'_>>) -> (Option<()>, Option<TcpStream>) {
+        let Visit { socket, slot } = visit;
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
-        socket.set_nodelay(true).ok()?;
+        if slot.is_none_or(|slot| slot.used() == 0) && socket.set_nodelay(true).is_err() { return (None, None); }
         let mut reader = BufReader::new(socket);
-        // Both normal completion and early error replies own the same teardown.
-        let idle: Option<phase::Idle<'_, TcpStream>> = match idle {
-            Some(slot) => Some((slot, &shutdown::wait_peer)),
+        let idle: Option<room::Idle<'_, TcpStream>> = match slot {
+            Some(slot) => Some((slot, &room::readable)),
             None => None,
         };
         let outcome = self.protocol.session(&mut reader, buffer, capture, &mut handler, worker, idle);
+        if slot.is_some_and(|slot| slot.parting()) { return (outcome, Some(reader.into_inner())); }
+        // Both normal completion and early error replies own the same teardown.
         phase::finish_output(reader.get_mut(), self.protocol.options.drain_timeout);
-        outcome
+        (outcome, None)
     }
+}
 
+// A connection as one worker sees it. Callers' own sockets have no slot.
+struct Visit<'a> {
+    socket: TcpStream,
+    slot: Option<&'a room::Slot<'a>>,
 }
 
 impl ServerProtocol {
@@ -1015,21 +1048,23 @@ impl ServerProtocol {
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
                capture: Capture<'_>,
                handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>, Matched<'_>, &message::Slot) -> Option<Response>,
-               worker: Option<&shutdown::Worker<'_>>, idle: Option<phase::Idle<'_, T>>) -> Option<()> {
+               worker: Option<&shutdown::Worker<'_>>, idle: Option<room::Idle<'_, T>>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
-        for index in 0..self.options.max_requests {
+        let served = idle.map_or(0, |(slot, _)| slot.used());
+        for index in served..self.options.max_requests {
             if let Some(slot) = worker { slot.phase(false)?; }
             let mut head = Phase::new(reader, self.options.header_timeout);
             // A failed idle read ends this request attempt. In particular,
             // bytes buffered by a late refill must never reach the parser.
             let ready = match idle {
-                Some(slot) => head.first_byte(slot),
+                Some((slot, _)) => head.first_byte(slot),
                 None => Ok(true),
             };
             let mut first = match ready {
                 Ok(true) => message::line(&mut head, &mut line, message::LINE_WIRE),
                 Ok(false) => return Some(()),
+                Err(_) if idle.is_some_and(|(slot, _)| slot.parted(index)) => return None,
                 Err(_) => None,
             };
             // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
@@ -1274,8 +1309,7 @@ impl ServerProtocol {
             }
             // Another client may be waiting for this slot. Say so here.
             let close = close || stopping || tunnel || idle.is_some_and(|(slot, ready)| {
-                let silent = || reader.buffer().is_empty() && matches!(ready(reader.get_ref(), Duration::ZERO), Ok(false));
-                slot.hand_over(shutdown::queued, silent)
+                slot.hand_over(|| reader.buffer().is_empty() && !ready(reader.get_ref()))
             });
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
                                                     self.options.upgrade_protocol.as_deref()) else {

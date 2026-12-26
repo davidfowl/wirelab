@@ -24,10 +24,10 @@ PROGRAMS = {
     "rattle": "src/rattle/bazel-bin/hello",
 }
 IDLE, APP = "src/blood/idle.blood", "src/blood/application.blood"
-PHASE, SESSION = "src/rattle/src/phase.rs", "src/rattle/src/lib.rs"
+ROOM, SESSION = "src/rattle/src/room.rs", "src/rattle/src/lib.rs"
 SILENT, EARLY = "a silent close", "a close before 100 ms of service"
 NOBODY, CUT = "a close with nobody waiting", "a close ahead of a pipelined request"
-ORDER = "a newer client served before a held one"
+ORDER = "a held client lost its turn"
 CONTROLS = {
     "blood": {
         "close without saying so": (APP, "let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close,",
@@ -39,11 +39,11 @@ CONTROLS = {
     },
     "rattle": {
         "close without saying so": (SESSION, "let Some(envelope) = response.envelope(close, head_only,", "let Some(envelope) = response.envelope(close && index == 99, head_only,", SILENT),
-        "never announce": (SESSION, "slot.hand_over(shutdown::queued, silent)", "{ let _ = (slot, silent); false }", SILENT),
-        "announce to newcomers": (PHASE, "if now.saturating_sub(self.began) < IDLE_MILLIS * 1_000_000 { return false; }", "", EARLY),
-        "do not look for a waiting client": (PHASE, "if !waiting || !silent()", "if !silent()", NOBODY),
-        "ignore a request in the buffer": (SESSION, "reader.buffer().is_empty() && matches!", "matches!", CUT),
-        "let newer clients overtake": (PHASE, "if self.holding.load(ORDER) == 0 && self.take()", "if self.take()", ORDER),
+        "never announce": (SESSION, "slot.hand_over(|| reader.buffer().is_empty() && !ready(reader.get_ref()))", "{ let _ = (slot, ready); false }", SILENT),
+        "announce to newcomers": (ROOM, "if now.saturating_sub(self.began) < IDLE_MILLIS * MILLI { return false; }", "", EARLY),
+        "do not look for a waiting client": (ROOM, "if !waiting || !silent()", "if !silent()", NOBODY),
+        "ignore a request in the buffer": (SESSION, "reader.buffer().is_empty() && !ready", "!ready", CUT),
+        "accept past a held client": (ROOM, "                    self.tell(&mut inside);\n                    return last;\n                }\n                self.open", "                    self.tell(&mut inside);\n                    continue;\n                }\n                self.open", ORDER),
     },
 }
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings"]
@@ -118,9 +118,13 @@ def controls(name):
                 subprocess.run(step, cwd=folder, check=True, stdout=subprocess.DEVNULL, timeout=180)
             if expected == ORDER:
                 # Only a unit test can put two held clients in a known order.
-                done = subprocess.run([folder / "bazel-bin/tests", "held_clients_get_slots_in_order"],
-                                      capture_output=True, text=True, timeout=60)
-                seen = ORDER if done.returncode and "FAILED" in done.stdout else None
+                # Losing one can leave the test waiting for it.
+                try:
+                    done = subprocess.run([folder / "bazel-bin/tests", "held_clients_are_served_in_order"],
+                                          capture_output=True, text=True, timeout=30)
+                    seen = ORDER if done.returncode and "FAILED" in done.stdout else None
+                except subprocess.TimeoutExpired:
+                    seen = ORDER
             else:
                 seen = fault(str(work / PROGRAMS[name]), SLOTS[name], server=name, change=change)
             if seen != expected:

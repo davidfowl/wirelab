@@ -75,6 +75,12 @@ taskset -c 4 python -B -m "$m.run" "$out" --compat --smoke
 python -B -m "$m.report" "$out" --compat --smoke
 ```
 
-The short run uses eight connections per process. At 64cd7ae the
-compatibility check completed 230,400 measured exchanges. This exercises
+The short run uses eight connections per process. At 64cd7ae and again at 5d1969a the
+compatibility check completed 230,400 measured exchanges each time. This exercises
 the harness. Native performance and proof results remain open.
+
+After the listener change in #270 the fragment patch no longer applied.
+The pending decimal change in #281 had the same effect on classification.
+Removing one unchanged context line from each patch restored both across
+the listener and length versions. The resulting trial sources on the
+historical revisions were byte-identical to the old patched sources.

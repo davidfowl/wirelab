@@ -50,7 +50,7 @@ fn main() -> io::Result<()> {
     let budget = RequestBodyBudget::new(capacity);
     let brief = Duration::from_secs(2);
     let options = ServerOptions {
-        workers, max_body_bytes: 4 << 20, body_budget: Some(budget.clone()),
+        workers, max_connections: workers.max(512), max_body_bytes: 4 << 20, body_budget: Some(budget.clone()),
         header_timeout: brief, body_timeout: brief, write_timeout: brief,
         ..ServerOptions::default()
     };

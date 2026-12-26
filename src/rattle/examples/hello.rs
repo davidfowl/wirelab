@@ -23,6 +23,11 @@ fn main() -> std::io::Result<()> {
         options.max_connections_per_address = limit.parse()
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected an address limit"))?;
     }
+    // The tests fill the listener with as many connections as workers.
+    if let Some(limit) = args.next() {
+        options.max_connections = limit.parse()
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected a connection limit"))?;
+    }
     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
     server.serve_selected(&HeaderSelection::none(), handle)
 }

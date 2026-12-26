@@ -29,32 +29,31 @@ def run(file=None, original=None, replacement=None, failures=()):
                                 capture_output=True, text=True, timeout=20)
         statuses = dict(re.findall(r"test first_byte_tests::(\w+) \.\.\. (ok|FAILED)", result.stdout))
         failed = {name for name, status in statuses.items() if status == "FAILED"}
-        if (len(CASES) != 12 or set(statuses) != CASES or failed != set(failures)
+        if (len(CASES) != 10 or set(statuses) != CASES or failed != set(failures)
                 or result.returncode != (101 if failures else 0)):
             raise AssertionError(result.stdout + result.stderr)
-        print("Detected " + ", ".join(sorted(failed)) if failed else "12 fresh and reused read schedules and 6 readiness checks passed")
+        print("Detected " + ", ".join(sorted(failed)) if failed else "12 fresh and reused read schedules and 4 waiting checks passed")
 
 
 if __name__ == "__main__":
     run()
-    run("lib.rs", "Some(slot) => head.first_byte(slot),",
-        "Some(slot) => { let _ = head.first_byte(slot); Ok::<bool, io::Error>(true) },",
+    run("lib.rs", "Some((slot, _)) => head.first_byte(slot),",
+        "Some((slot, _)) => { let _ = head.first_byte(slot); Ok::<bool, io::Error>(true) },",
         ("eof_ends_session", "read_error_ends_session", "host_timeout_ends_session"))
-    run("phase.rs", "self.read_error = None;", "",
-        ("interrupted_read_preserves_syntax_rejection", "readiness_retries_preserve_budget"))
-    run("phase.rs", "if !retry && error.kind() != io::ErrorKind::Interrupted {", "if !retry {",
+    run("room.rs", "if error.kind() == io::ErrorKind::Interrupted {\n                self.read_error = None;",
+        "if error.kind() == io::ErrorKind::Interrupted {",
+        ("interrupted_read_preserves_syntax_rejection", "a_moved_wait_keeps_its_deadline"))
+    run("room.rs", "if error.kind() == io::ErrorKind::Interrupted {", "if false {",
         ("interrupted_read_retries", "repeated_interrupts_retry",
-         "interrupted_read_preserves_syntax_rejection", "readiness_retries_preserve_budget"))
-    run("phase.rs", "Ok(false) => continue,", "Ok(false) => break Ok(false),",
-        ("readiness_retries_preserve_budget",))
-    run("phase.rs", "self.read_error = Some(error.kind());\n                        break Err(error);",
-        "break Err(error);", ("readiness_error_preserves_unread_bytes",))
+         "interrupted_read_preserves_syntax_rejection", "a_moved_wait_keeps_its_deadline"))
+    run("room.rs", "Some(earlier) => { *budget = earlier; true }", "Some(_) => true,",
+        ("a_moved_wait_keeps_its_deadline",))
+    run("room.rs", "if !self.reader.buffer().is_empty() { return Ok(true); }", "",
+        ("prompt_and_buffered_heads_stay",))
+    run("room.rs", "slot.alone() ||", "", ("parts_before_reading",))
+    run("room.rs", "self.budget.limit <= PROMPT_NANOS", "self.budget.limit < PROMPT_NANOS",
+        ("parts_before_reading",))
+    run("room.rs", "if self.timed_out && !self.expired", "if !self.expired",
+        ("setup_failure_does_not_part",))
     run("phase.rs", "left.min(PROMPT_NANOS)", "left",
-        ("prompt_and_buffered_heads_skip_poll", "readiness_retries_preserve_budget"))
-    run("phase.rs", "self.budget.limit > PROMPT_NANOS", "self.budget.limit >= PROMPT_NANOS",
-        ("short_budgets_poll_before_read",))
-    run("phase.rs", "self.probing && self.timed_out", "self.probing",
-        ("setup_failure_does_not_enter_poll",))
-    run("phase.rs", "self.probing && self.timed_out", "self.timed_out",
-        ("only_the_capped_read_can_retry_would_block",))
-    run("phase.rs", "self.timed_out = false;", "", ("readiness_retries_preserve_budget",))
+        ("prompt_and_buffered_heads_stay", "a_moved_wait_keeps_its_deadline"))
