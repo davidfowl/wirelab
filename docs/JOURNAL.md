@@ -3641,3 +3641,11 @@ always uses one counter and every grant charges it correctly. The
 469-state admission model already assumes a common counter. It can
 check interleavings under that assumption and still miss a host
 wiring the library to a different one.
+
+## 337 · When does a flush finish?
+
+[Issue #217](https://github.com/davidfowl/wirelab/issues/217) asks when the next callback may run after a 103 Early Hints response. The [controlled C# transport](../tests/server/hints/commit/) can suspend either write or either flush before serving a pipelined successor. Across 80 schedules the order of calls looked correct every time, even when a changed writer discarded the flush task.
+
+[Lean](../tests/server/hints/commit/Commit.lean) checked completions too. The unchanged server passed all 16 schedules. Starting the flush early and dropping the flush wait each failed 12 of 16. Making each change only on the second hint failed 8 of 16 and distinguished the two sets of suspension bits. A fully synchronous test would have missed every change.
+
+The prefix theorem covers each callback in any accepted trace. The observer checks two hints with synchronous final writes. It depends on faithful event recording and cannot establish client receipt or correct scheduling on real sockets.
