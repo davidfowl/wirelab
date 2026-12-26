@@ -1,0 +1,41 @@
+// Experimental, one pending dispatch per Wire. Keep the completion
+// source private. The session consumes each turn before requesting another.
+sealed partial class Wire
+{
+    readonly PoolTurn turn = new();
+
+    sealed class PoolTurn : System.Threading.Tasks.Sources.IValueTaskSource
+    {
+        System.Threading.Tasks.Sources.ManualResetValueTaskSourceCore<bool> source;
+        int active;
+
+        internal ValueTask Next()
+        {
+            if (Interlocked.Exchange(ref active, 1) != 0)
+                throw new InvalidOperationException("Overlapping dispatch");
+            source.Reset();
+            return new ValueTask(this, source.Version);
+        }
+
+        public System.Threading.Tasks.Sources.ValueTaskSourceStatus GetStatus(short token)
+            => source.GetStatus(token);
+
+        public void OnCompleted(Action<object?> continuation, object? state, short token,
+            System.Threading.Tasks.Sources.ValueTaskSourceOnCompletedFlags flags)
+        {
+            // Register before posting. An early completion must not let
+            // the socket thread take an already-complete fast path.
+            source.OnCompleted(continuation, state, token, flags);
+            if (!ThreadPool.QueueUserWorkItem(static item => item.source.SetResult(true),
+                                             this, preferLocal: false))
+                throw new InvalidOperationException("Failed to post dispatch");
+        }
+
+        public void GetResult(short token)
+        {
+            source.GetResult(token);
+            if (Interlocked.Exchange(ref active, 0) != 1)
+                throw new InvalidOperationException("Duplicate dispatch");
+        }
+    }
+}

@@ -1,0 +1,61 @@
+sealed partial class Wire
+{
+    // Test the same nested type without sockets. The only addition to
+    // PoolTurn exposes its current short token to this enclosing class.
+    static async Task Exercise(bool altered)
+    {
+        if (Thread.CurrentThread.IsThreadPoolThread)
+            throw new InvalidOperationException("Expected dedicated caller");
+        var item = new PoolTurn();
+        var first = item.Next();
+        if (first.IsCompleted)
+        {
+            await first;
+            if (!altered || Thread.CurrentThread.IsThreadPoolThread)
+                throw new InvalidOperationException("Unexpected fast path");
+            Console.WriteLine("caught completion before registration");
+            return;
+        }
+        if (altered) throw new InvalidOperationException("Control did not take the fast path");
+        bool refused = false;
+        try { _ = item.Next(); }
+        catch (InvalidOperationException) { refused = true; }
+        if (!refused) throw new InvalidOperationException("Accepted overlapping dispatch");
+        short prior = item.Revision;
+        await first;
+        if (!Thread.CurrentThread.IsThreadPoolThread)
+            throw new InvalidOperationException("Did not leave caller");
+
+        // Adjacent tokens must differ, including at wrap. Never keep a
+        // token across a full cycle or permit overlapping legitimate users.
+        for (int i = 0; i < 65536; i++)
+        {
+            var next = item.Next();
+            if (next.IsCompleted || prior == item.Revision)
+                throw new InvalidOperationException("Invalid reset");
+            if (i == 0)
+            {
+                refused = false;
+                try { item.GetResult(prior); }
+                catch (InvalidOperationException) { refused = true; }
+                if (!refused) throw new InvalidOperationException("Accepted stale result");
+            }
+            prior = item.Revision;
+            await next;
+            if (!Thread.CurrentThread.IsThreadPoolThread)
+                throw new InvalidOperationException("Unexpected resume");
+        }
+        Console.WriteLine("65537 turns, overlap and stale result rejected");
+    }
+
+    static void Main(string[] args)
+    {
+        var items = new PoolTurn[1000];
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < items.Length; i++) items[i] = new PoolTurn();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        GC.KeepAlive(items);
+        Console.WriteLine($"{bytes} bytes for {items.Length} completion sources");
+        Exercise(args is ["altered"]).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
+    }
+}
