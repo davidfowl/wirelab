@@ -137,7 +137,7 @@ priv fn admit_endpoint(selection: Option<HeaderSelection>, mut req: Incoming) ->
     if plan.max_body_bytes < req.max_body { req.max_body = plan.max_body_bytes }
     if req.length > req.max_body { return 413 }
     if plan.multiplicity != .Repeated {
-        let count = req.request.headers.len()
+        let count = if key.extra is .Single(slot) { slot.count } else { 0 }
         if count > 1 || (count == 0 && plan.multiplicity == .Required) { return 400 }
     }
     if !try_request_slot(plan.slots) { return 503 }

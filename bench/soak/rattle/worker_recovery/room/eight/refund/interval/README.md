@@ -63,7 +63,8 @@ the same 324 replies per start and 32 MiB restored in each period.
 Use the original growth and peak plans. Keep results separate by pin.
 
 The [first capture](current/) and [reverse capture](current-review/)
-both exited 1 on the new ordinary listener. Reviewer handoff_model
+both exited 1 on the ordinary fc62fa15 listener. These results predate
+the [field storage change](https://github.com/davidfowl/wirelab/issues/315). Reviewer handoff_model
 used the same native binary and a separate archive of 8d6f1797.
 All 1,296 replies passed. Three starts exceeded 10% growth. One also
 exceeded startup plus 36 MiB. None exceeded startup plus 64 MiB.
