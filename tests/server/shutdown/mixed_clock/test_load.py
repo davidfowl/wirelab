@@ -29,3 +29,27 @@ class BuildLoad(TestCase):
             active["after"]["rattle"] = active["before"]["rattle"]
             with self.assertRaisesRegex(ValueError, "build progress"):
                 validate(rows, summary)
+
+    def ordinary_episode(self):
+        path = Path(__file__).with_name("build_load.jsonl")
+        *rows, summary = map(json.loads, path.read_text().splitlines())
+        return rows, summary
+
+    def test_same_thread_across_both_reads(self):
+        for counter in (1, 2):
+            rows, summary = self.ordinary_episode()
+            client = rows[0]["client"]
+            client["2"][1][counter] = client["3"][0][counter] + 1
+            with self.assertRaisesRegex(ValueError, "backwards schedstat"):
+                validate(rows, summary)
+
+    def test_both_reads_share_the_portable_start(self):
+        for traced in (False, True):
+            rows, summary = self.ordinary_episode()
+            row = next(r for r in rows if r["traced"] is traced and r["phase"] == "during")
+            eof = row["verdict"]["reader_eof_ms"]
+            # Preserve the order and thresholds but claim the second
+            # socket reached EOF at the time of the third.
+            eof[1] = eof[2]
+            with self.assertRaisesRegex(ValueError, "common stop"):
+                validate(rows, summary)

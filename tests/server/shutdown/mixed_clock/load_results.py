@@ -1,8 +1,8 @@
 """Check each whole build episode before comparing the two observer configurations."""
+import argparse
 import json
 from pathlib import Path
 from statistics import median
-import sys
 
 from .replay import BODY, check, ordered, require
 
@@ -37,15 +37,32 @@ def validate(rows, summary):
             ordered(row["begin"], row["start"], row["lines"][-1][1], row["end"])
         if i:
             ordered(rows[i - 1]["end"], row["begin"])
+        require(set(row["client"]) == {"2", "3"}, "unexpected client samples")
+        # The portable observer takes a single start sample immediately
+        # before signal(). Trace marks that call. Plain has only the first
+        # schedstat sample as an upper bound on the start.
+        lo = row["begin"]
+        hi = row["start"] if row["traced"] else row["client"]["2"][0][0]
+        cpu = queued = 0
         last = row["begin"]
-        for peer in ("2", "3"):
+        for peer, elapsed in (("2", eof2), ("3", eof3)):
             a, b = row["client"][peer]
             ordered(last, a[0], b[0], row["end"])
-            require(0 <= a[1] <= b[1] and 0 <= a[2] <= b[2], "backwards schedstat counters")
+            require(cpu <= a[1] <= b[1] and queued <= a[2] <= b[2], "backwards schedstat counters")
+            cpu, queued = b[1:]
+            earliest = a[0]
             if row["traced"]:
                 read = row["reads"][peer]
                 ordered(read["resume"], a[0], read["first"], read["eof"], b[0],
                         row["lines"][int(peer) - 1][1])
+                earliest = read["eof"]
+            # read_writer samples after EOF, before the closing schedstat.
+            # Intersect possible starts, allowing 0.1 ms display rounding
+            # and one nanosecond of floating point conversion error.
+            offset = round(elapsed * 1_000_000)
+            lo = max(lo, earliest - offset - 50_001)
+            hi = min(hi, b[0] - offset + 50_001)
+            require(lo <= hi, "EOF samples have no common stop origin")
             last = b[0]
 
 
@@ -69,5 +86,32 @@ def show(rows):
                   *(f"{median(xs):.1f} ({min(xs):.1f}-{max(xs):.1f})" for xs in zip(*metrics)))
 
 
+def show_writers(rows):
+    print("phase pair adapter writer | client CPU, queued, EOF | "
+          "server transport, returning, observed, printing | report received (ms)")
+    for row in rows:
+        for writer in (2, 3):
+            a, b = row["client"][str(writer)]
+            client = [(b[k] - a[k]) / 1e6 for k in (1, 2)]
+            client.append(row["verdict"]["reader_eof_ms"][writer - 1])
+            stamps = []
+            if row["traced"]:
+                host = row["writers"][writer - 1]
+                stamps = [host[k] for k in ("transport", "returning", "observed", "printing")]
+                stamps.append(row["lines"][writer - 1][1])
+            print(row["phase"], row["pair"], "trace" if stamps else "plain", writer,
+                  *(f"{ms:.1f}" for ms in client),
+                  *(f"{(t - row['start']) / 1e6:.1f}" for t in stamps))
+
+
 if __name__ == "__main__":
-    show([row for path in sys.argv[1:] for row in load(path)])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--writers", action="store_true", help="separate each resumed read and write")
+    parser.add_argument("paths", nargs="+", type=Path)
+    args = parser.parse_args()
+    if args.writers:
+        for path in args.paths:
+            print(path.name)
+            show_writers(load(path))
+    else:
+        show([row for path in args.paths for row in load(path)])
