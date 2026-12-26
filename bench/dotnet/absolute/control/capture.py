@@ -69,8 +69,11 @@ def run(work, out):
     stock, variant = prepare(work)
     for app in (stock, variant):
         prior.invoke(app, "check")
-    if out is None:
-        return
+    if out is not None:
+        measure(stock, variant, out)
+
+
+def measure(stock, variant, out):
     affinity = sorted(os.sched_getaffinity(0))
     if len(affinity) != 1:
         raise ValueError("select one available CPU with taskset")

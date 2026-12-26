@@ -3300,3 +3300,18 @@ live token at exactly 150 ms counts as a timeout. A foreign token still
 counts as application failure. Ignoring identity passed the first ten
 cases and failed four of the last six. The samples are separate reads.
 The model assumes a pending write eventually finishes.
+
+## 314 · Does the slowdown survive reusing the same assemblies?
+
+We ran [the same two libraries](../bench/dotnet/absolute/repetitions)
+through 64 fresh processes and four BenchmarkDotNet jobs. The earlier
+long-target slowdown missed the investigation threshold in both new
+runs. The first paired CPU median rose 0.2%, the second fell 12.0%.
+Even two launches of the identical library differed substantially.
+The original crossing remains in the record.
+
+The allocation result repeated across all 16 absolute URI pairs and
+both BenchmarkDotNet comparisons. The candidate saved 64 bytes per
+request on that input. Timing changed direction between BenchmarkDotNet
+pairs. We kept the production implementation. Replacing a whole run's
+candidate hash passes the single-run check but now fails joint replay.
