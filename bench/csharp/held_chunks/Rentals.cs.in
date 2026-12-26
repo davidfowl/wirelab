@@ -1,0 +1,87 @@
+using System.Buffers;
+using System.Diagnostics.Tracing;
+
+// One isolated wave. Pool events carry hash codes, not object references.
+// Reject ambiguous live IDs and distinguish successive leases of a reused array.
+sealed class Rentals : EventListener
+{
+    const int Threshold = 65536;
+    static readonly int BytePool = ArrayPool<byte>.Shared.GetHashCode();
+    readonly Dictionary<int, (int Size, long Generation)> live = [];
+    readonly Dictionary<int, long> held = [];
+    long rented, returned;
+    string? error;
+
+    public long Rented { get { lock (live) return rented; } }
+    public long Returned { get { lock (live) return returned; } }
+    public int Live { get { lock (live) return live.Count; } }
+
+    protected override void OnEventSourceCreated(EventSource source)
+    {
+        if (source.Name == "System.Buffers.ArrayPoolEventSource")
+            EnableEvents(source, EventLevel.Verbose);
+    }
+
+    protected override void OnEventWritten(EventWrittenEventArgs e)
+    {
+        if (e.EventId == 0)
+        {
+            lock (live) error ??= e.Message ?? "ArrayPool event source error";
+            return;
+        }
+        if (e.EventName is not ("BufferRented" or "BufferReturned")) return;
+        if (e.Payload is not { Count: >= 3 } fields || fields[0] is not int id ||
+            fields[1] is not int size || fields[2] is not int pool)
+        {
+            lock (live) error ??= "Unexpected ArrayPool event payload";
+            return;
+        }
+        if (pool != BytePool || size < Threshold) return;
+        lock (live)
+        {
+            if (e.EventName == "BufferRented")
+            {
+                rented += size;
+                // Cumulative rented bytes strictly increase on each observed rent.
+                if (!live.TryAdd(id, (size, rented))) error ??= $"Duplicate live ID {id}";
+            }
+            else
+            {
+                returned += size;
+                if (!live.Remove(id, out var lease) || lease.Size != size)
+                    error ??= $"Unmatched return {id} ({size} bytes)";
+            }
+        }
+    }
+
+    public void CheckHeld(IEnumerable<byte[]> arrays)
+    {
+        var expected = arrays.ToArray();
+        lock (live)
+        {
+            if (error != null) throw new InvalidDataException(error);
+            var seen = new HashSet<int>();
+            foreach (var array in expected)
+            {
+                int id = array.GetHashCode();
+                if (!seen.Add(id) || !live.TryGetValue(id, out var lease) || lease.Size != array.Length)
+                    throw new InvalidDataException($"Expected one live rental {id} ({array.Length} bytes)");
+                if (!held.TryAdd(id, lease.Generation) && held[id] != lease.Generation)
+                    throw new InvalidDataException($"Rental {id} returned and reused while held");
+            }
+            if (seen.Count != live.Count)
+                throw new InvalidDataException($"Expected {seen.Count} rentals, observed {live.Count}");
+        }
+    }
+
+    public void CheckReleased()
+    {
+        lock (live)
+        {
+            if (error != null) throw new InvalidDataException(error);
+            if (live.Count != 0 || rented != returned)
+                throw new InvalidDataException($"Still live: {live.Count}, rented {rented}, returned {returned}");
+            held.Clear();
+        }
+    }
+}

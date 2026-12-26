@@ -1,0 +1,15 @@
+{
+  "sdk": "11.0.101",
+  "stock": {
+    "Http11.dll": "ee98aab5d46ee240f5a354f5ef1435717f8918a6005c450d7c894321f648fc2b",
+    "AllocationProbe.dll": "ed504dd8251882ff0976567dcb41d761f570746c907fda12679414fdb1a082c0"
+  },
+  "aligned": {
+    "Http11.dll": "b933033a89d352a052ae668bf47fd8a7990ecde9217baa41987e6ce5954d5619",
+    "AllocationProbe.dll": "c1ab08a965e6b182b144ba5869598bb90a7bb424a06edd53996dcfc2fdc10ede"
+  },
+  "early": {
+    "Http11.dll": "3176f970e39accab9f3feefde41c277b111cb12adc9b1cf2aa49cd69f657c3c4",
+    "AllocationProbe.dll": "ed504dd8251882ff0976567dcb41d761f570746c907fda12679414fdb1a082c0"
+  }
+}
