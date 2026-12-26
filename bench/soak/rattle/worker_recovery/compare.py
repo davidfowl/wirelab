@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import csv
 from pathlib import Path
+import resource
 import time
 
 from bench.soak import run
@@ -65,6 +66,13 @@ def check_work(name, row):
         raise ValueError("incorrect workload counts")
 
 
+def child_cpu_us():
+    # This serial driver launches exactly one child per trial. Include
+    # connection cleanup that continues after the client wave has ended.
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return round((usage.ru_utime + usage.ru_stime) * 1_000_000)
+
+
 def compare(builds, output):
     output.mkdir()
     original = run.SERVERS["Rattle"]
@@ -80,7 +88,7 @@ def compare(builds, output):
         with (output / "samples.csv").open("x") as samples, (output / "attempts.csv").open("x") as attempts:
             writer = None
             summary = csv.writer(attempts, lineterminator="\n")
-            summary.writerow(("work", "start", "build", "sha256", "periods", "misses"))
+            summary.writerow(("work", "start", "build", "sha256", "periods", "misses", "process_cpu_us"))
             for work, (factory, periods, seconds) in WORKLOADS.items():
                 for start, build in enumerate(ORDER):
                     run.SERVERS["Rattle"] = [str(builds[build])]
@@ -97,11 +105,13 @@ def compare(builds, output):
                         samples.flush()
                         check_work(work, row)
 
+                    before = child_cpu_us()
                     rows, misses = run.soak("Rattle", periods, seconds, record, resources=True,
                                             traffic_factory=factory)
+                    total = child_cpu_us() - before
                     if run.require_native() != digests[build]:
                         raise ValueError("executable changed during trial")
-                    summary.writerow((work, start, build, digests[build], len(rows), len(misses)))
+                    summary.writerow((work, start, build, digests[build], len(rows), len(misses), total))
                     attempts.flush()
                     print(work, start, build, misses, flush=True)
                     failed |= bool(misses)
