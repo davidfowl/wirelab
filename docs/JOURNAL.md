@@ -3273,3 +3273,16 @@ registration. Counting the two separately exposed a check that accepted
 bounds on possible initial and nested counts. A second control adds an
 inline read. That cannot explain the extra registration on a line that
 never suspended. All four saved captures passed the stronger replay.
+
+## 312 · A live token can accompany a timeout
+
+A .NET response producer can throw with the server token before its timer
+fires. The server's clock check can throw with the same token. Previously
+a later stop during cleanup could turn either outcome into cancellation.
+
+[Sixteen schedules](../tests/server/abandoned_write#what-if-the-exception-carries-the-live-server-token)
+now distinguish the token and elapsed time before cleanup. A matching
+live token at exactly 150 ms counts as a timeout. A foreign token still
+counts as application failure. Ignoring identity passed the first ten
+cases and failed four of the last six. The samples are separate reads.
+The model assumes a pending write eventually finishes.
