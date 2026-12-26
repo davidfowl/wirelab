@@ -129,6 +129,15 @@ long refused = metrics[ExchangeOutcome.Overloaded];
 
 Each exchange counts once, for its first cause. An exchange starts when the server reads its first byte, so idle connections never count. An `IOException` from application code counts against the application unless a transport operation had already failed. Peers waiting for a free connection slot are in the kernel backlog and are not counted as overload. A graceful stop that ends as `Drained` can still have failed exchanges in these counts.
 
+For an ordinary exception from a committed non-duplex producer, CONNECT
+or Upgrade callback, the server [samples the cause before cleanup](../../../tests/server/late_throws).
+An observed host stop takes precedence. If the timer fired or the elapsed
+budget reached its limit, the outcome is `ResponseTimeout` for the producer
+or `HandoffTimeout` for the switch. Otherwise it is `ApplicationFailed`.
+The budget includes writing the head and, for a switch, flushing it.
+A producer whose token is still live when it throws retains the listener's
+[staged TCP close](../../../spec/PRODUCER-CLOSE.md) even when the counter reports a timeout.
+
 For a committed, non-duplex streaming response, a producer can throw
 `OperationCanceledException` carrying the response token even when that
 token is still live. If the token is live at the exception filter, the server checks

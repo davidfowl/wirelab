@@ -27,6 +27,27 @@ the decision and publishes one count after cleanup. The callback failure
 is terminal, so no reset of that decision for a later request is needed.
 The connection now carries a host token and an optional outcome.
 
+## Why keep the exception marker?
+
+The first change passed the scripted checks below and still changed
+[TCP teardown](../../../spec/PRODUCER-CLOSE.md#can-a-timeout-still-require-a-drain).
+Reviewer `observer_review` noticed that the listener used the counter
+to decide whether to drain. A clock can reach expiry before the timer runs.
+In that case the exception still needs the application marker even
+though the counter says `ResponseTimeout`.
+
+We extended [the loopback test](../../library/csharp/ProducerCloseChecks.cs)
+to advance the clock to the deadline with timers held, after a second GET
+was sent. On [b86cb46](https://github.com/davidfowl/wirelab/commit/b86cb46)
+the client got a reset. With the [marker preserved](https://github.com/davidfowl/wirelab/commit/9258506)
+four runs passed all eight cases. The listener sent EOF after the first
+chunk. The borrowed stream retained its unread GET. Neither ran the next
+handler. Reviewer `observer_review` independently reproduced the reset
+and the pass by changing only Http11.dll under the same test driver.
+These are observations on Linux loopback.
+
+## What does the fix cost?
+
 There is a measured allocation cost. Using the [generated chunk
 driver](../../../bench/dotnet/chunk_reserve) with 16 requests per
 connection, both parent runs allocated 695.5 B/request and both changed
@@ -62,6 +83,8 @@ python "$d/proof.py" "$out/observed.csv"
 dotnet "$d/drain/bin/Release/net11.0/Drain.dll"
 python "$d/controls.py"
 python "$d/model.py"
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close
 ```
 
 [Probe](Program.cs) crosses producer, CONNECT and Upgrade with two
@@ -99,16 +122,22 @@ later causes preserves the first recorded one and that a live token
 alone is insufficient. [Replay](proof.py) checks each observed row
 against that specification. It trusts the driver, clock, exception
 filters and runtime. The proof does not decode the compiled callback.
+`route` proves the listener decision for an ordinary throw. At the
+same deadline `counterAlone` gives two schedules with identical counts
+and different required close paths.
 
 [TLC](Timer.tla) explores one producer or handoff with three clock
 positions, optional timer delivery, an optional host stop, one catch,
 cleanup and a second settlement attempt. Weak fairness applies to the
 worker only. The timer may stay silent. [The runner](model.py) visited
-158 distinct states, 318 generated, with no deadlock, invariant failure
+182 distinct states, 358 generated, with no deadlock, invariant failure
 or unfinished fair execution. The token-only trace advances before the
 catch and misses expiry. The delayed-sample trace catches first, then
 advances during cleanup and loses the application failure. Both traces
 are checked on both paths and exercised by the two drivers above.
+The extra producer control removes the live-token marker. The trace
+`Advance → Catch → Finish` still satisfies first cause and count, but
+violates `CloseRoute` at expiry. It corresponds to the loopback regression.
 
 ## Results by server
 
@@ -130,17 +159,30 @@ python -m tests.server.late_throws.native rattle
 * **.NET 11** at c209b40 passed 138 observations and six cleanup cases.
   Swapping in the a51d85a library missed 36 deadlines with the expanded
   probe. Both single-CPU runs of the original 68 metrics schedules and
-  the two-CPU control passed with the fix.
+  the two-CPU control passed with the fix. Reviewer `observer_review`
+  independently swapped the 0196780 library into the b86cb46 drivers.
+  The earlier library missed 36 of 138 callbacks and three of six cleanup
+  cases. The same schedules passed after the drain correction at 9258506.
 * **Blood** at 9c97f98 passed both failure schedules and all 54
   outcome schedules. Removing the elapsed check in
   [failure](../../../src/blood/outcomes.blood) changed both timeout
   counts to ApplicationFailed. No Blood implementation change was needed.
-* **Native Rattle** checks elapsed time in
+* **Native Rattle** checked elapsed time in
   [the producer](../../../src/rattle/src/lib.rs) and
-  [the switch](../../../src/rattle/src/server_handoff.rs). Source review
-  alone leaves this result open. The native build and the two removed
-  checks still need execution with the pinned compiler. The driver
-  requires both executables to match their Bazel verdicts.
+  [the switch](../../../src/rattle/src/server_handoff.rs). Both late
+  failures counted as phase timeouts. Removing both guards changed
+  both counts to `ApplicationFailed`. The current executable matched
+  the saved verdict after checking all 60 source hashes. For the control
+  we replayed the [audited Bazel actions](../../../evidence/check-rattle-plan.py)
+  with the pinned native compiler and cached dependencies. Both binaries
+  matched their verdict files byte for byte. This was a cached build.
+  The command above requests a fresh Bazel output directory for each build.
+
+| Native Rattle artifact | SHA-256 |
+|---|---|
+| Compiler | `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0` |
+| Original adapter | `4259cee002431a51dc39fe756fc5f213d9397148d6c2f835b0fa641a5eea8961` |
+| Without both elapsed checks | `e17d677d6bd0e74f961d7b7abc37128d587f33b5158d9ad183b360e67315d4d1` |
 
 The cross-language release gate remains open. The test only covers
 ordinary callback failures on these two native paths.
