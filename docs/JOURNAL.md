@@ -4855,3 +4855,18 @@ send. TLC showed why using send completion as the lower bound would
 also be wrong. Replay now uses the client timestamp before the send
 call and tests both event orders. How long a client can count on an
 idle connection remains an open policy decision.
+
+## 437 · Returning memory made the relative growth check harder to pass
+
+[Two short native Rattle runs](../bench/soak/rattle/worker_recovery/live_buffer/body_size/workers/maps/)
+matched a prediction of 2,052 KiB more virtual space per worker that
+had handled a request. After all 64 ordinary workers saw traffic,
+resident memory rose another 20–100 KiB without any increase in that
+group's virtual size. The group includes both stacks and allocator
+mappings. The measurements cannot separate their contributions.
+
+All 12 small starts and all four large starts with release after
+replies exceeded the original 10% growth limit. The other eight
+large starts passed with 32,800 KiB more resident in a separate
+group at the first reading. All 7,776 checked replies passed.
+Keep the cold and absolute limits. The ordinary server is unchanged.
