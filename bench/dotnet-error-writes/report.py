@@ -30,10 +30,12 @@ def samples(rows):
 def short(root):
     builds(root)
     launches = []
+    processes = []
     for index, key in enumerate(("stock", "utf8", "utf8", "stock"), 1):
         stem = f"{index}-{key}"
         data = json.loads((root / f"{stem}.json").read_text())
         direct = samples(map(json.loads, (root / f"{stem}.jsonl").read_text().splitlines()))
+        processes.append(direct)
         rows = {}
         for case in data["Benchmarks"]:
             name = case["Parameters"].removeprefix("Scenario=")
@@ -49,6 +51,11 @@ def short(root):
     print("BDN bytes and raw elapsed median (us), stock/utf8 then utf8/stock")
     for name in CASES:
         print(name, *[f"{r[name][0]} / {r[name][1]:.3f}" for r in launches])
+    print("Separate process samples, CPU us / elapsed us / thread B per connection")
+    for name in CASES:
+        print(name, *[f"{p[name][0]:.3f} / {p[name][1]:.3f} / {p[name][2]:.2f}" for p in processes])
+    print("Process peaks in MiB", *(round(max(r[3] for r in p.values()), 2) for p in processes))
+    return [[row[name][0] for name in CASES] for row in launches]
 
 
 def repeat(root):
@@ -81,5 +88,10 @@ def repeat(root):
 
 if __name__ == "__main__":
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "results"
-    short(folder)
-    repeat(folder / "cpu")
+    original = short(folder)
+    if len(sys.argv) == 1 or (folder / "cpu").is_dir():
+        repeat(folder / "cpu")
+    if len(sys.argv) == 1 or (folder / "release").is_dir():
+        print("Shipping writer against restored string calls")
+        if short(folder / "release") != original:
+            raise ValueError("recorded allocation counts differ from the private comparison")

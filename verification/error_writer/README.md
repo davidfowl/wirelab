@@ -1,8 +1,8 @@
-[Error response measurements](../README.md) / [#166](https://github.com/davidfowl/http11/issues/166)
+[Error response measurements](../../bench/dotnet-error-writes) / [#166](https://github.com/davidfowl/http11/issues/166)
 
 # Can the compiled writer change an error response?
 
-The [private writer](../ErrorWriter.cs.in) saves 504–592 managed bytes on the measured error paths. That change also invalidated an existing proof connection. The shipping reader expects a string concatenation at the point where the private build calls `WriteError(Int32)`. The two builds need different instruction checks.
+The [server](../../src/csharp/ResponseBuffer.cs) writes an error directly to the connection buffer. It saved 504–592 managed bytes per measured failure. Its first implementation broke the connection between the compiled handler and Lean. The reader expected a string concatenation. [#166](https://github.com/davidfowl/http11/issues/166) checked the replacement in a temporary build. [#176](https://github.com/davidfowl/http11/issues/176) moved the checks to the actual Release assemblies.
 
 Start with this exchange. Each line ends in CRLF except the single body byte.
 
@@ -14,7 +14,7 @@ Content-Length: 2
 x
 ```
 
-The peer ends its write side. The server has received only one of the two promised bytes. If the server has yet to commit a final response, the local [incomplete message policy](../../../spec/STREAMING.md) selects a 400. After commitment a second status line would corrupt the response. [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) permits an error on an incomplete request. The choice to return an empty 400 here belongs to the project.
+The peer ends its write side. The server has received only one of the two promised bytes. If the server has yet to commit a final response, the local [incomplete message policy](../../spec/STREAMING.md) selects a 400. After commitment a second status line would corrupt the response. [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) permits an error on an incomplete request. The choice to return an empty 400 here belongs to the project.
 
 ```mermaid
 flowchart TD
@@ -35,15 +35,15 @@ A second exchange sends an unsupported expectation and a zero-length body. This 
 
 | Evidence | Scope |
 |---|---|
-| [Session reader](session.py) | Matches the actual Release state machine's exception regions and typed locals. Checks the synchronous completion branch, saved awaiter, state dispatch, restoration and GetResult of the write. |
-| [Private adaptation](check.py) | In a temporary copy of [EOFIL](../../../lean/EOFIL.lean), replaces only the old call sequence at the end of the expected outer pattern. Keeps the status selection, branch skips, both filters and proper-prefix theorem. The unchanged [HeadEOF](../../../lean/HeadEOF.lean) also runs on both private assemblies. |
+| [Session reader](../eof_path.py) | Matches the actual Release state machine's exception regions and typed locals. Checks the synchronous completion branch, saved awaiter, state dispatch, restoration and GetResult of the write. |
+| [Release check](../../evidence/check-error-writer.py) | Builds Direct.dll and Http11.dll and extracts instructions from each. [EOFIL](../../lean/EOFIL.lean) checks both filters, the skips, the status choice and the call. [HeadEOF](../../lean/HeadEOF.lean) checks all three head-read sites. |
 | [Metadata reader](Reader.cs) | Resolves typed methods, fields, literals and token identities separately from each assembly. Reads the full stored UTF-8 literals, including their trailing NUL. Its output supplies the actual instruction bytes and operands to Lean. |
-| [WriterIL](WriterIL.lean) | Matches the helper bodies, including the close flag, mutable buffer address, decimal and date formats, field bytes, length, Count, final slice and original transport token. Each literal extent excludes its NUL. |
+| [WriterIL](../../lean/WriterIL.lean) | Matches the helper bodies, including the close flag, mutable buffer address, decimal and date formats, field bytes, length, Count, final slice and original transport token. Each literal extent excludes its NUL. |
 | [Loopback](wire.py) | Checks the actual Direct.dll replies through EOF. Each wire case runs fresh and after a 200. The Date must round-trip as a 29-byte IMF-fixdate. The bytes before and after it must match exactly. |
 
 `WriterIL.rejection` starts at the status supplied to the exception constructor. It checks that the getter returns the value stored by that constructor. It says nothing about which condition should throw that exception. `WriterIL.early` and `late` distinguish a missing reply from a required silent close. `WriterIL.cut` applies the existing chunk proof to every proper prefix of a complete encoding accepted by its model, for any segmentation satisfying the theorem's premises. The fixed-body example above exercises the same final writer over TCP.
 
-The decoder recognizes a specific .NET 11 Release instruction sequence. Lean reasons about the corresponding operations under an explicit interpretation. We trust the metadata readers, exception and async runtime contracts, ownership of the input, the behavior of Reset and Reserve, the pool, the formatters and the stream. The proof treats Date bytes as a parameter. It assumes the rejection field remains unchanged between construction and use. It does not verify the GC, successful delivery or every caller. The 505 and application-failure paths retain their [separate transport checks](../Exchange.cs).
+The decoder recognizes a specific .NET 11 Release instruction sequence. Lean reasons about the corresponding operations under an explicit interpretation. We trust the metadata readers, exception and async runtime contracts, ownership of the input, the behavior of Reset and Reserve, the pool, the formatters and the stream. The proof treats Date bytes as a parameter. It assumes the rejection field remains unchanged between construction and use. It does not verify the GC, successful delivery or every caller. The 505 and application-failure paths retain their [separate transport checks](../../bench/dotnet-error-writes/Exchange.cs).
 
 ## Try to break the connection
 
@@ -65,17 +65,17 @@ At [46a7c49](https://github.com/davidfowl/http11/commit/46a7c49) the same plus-o
 
 ## Reproduce
 
-Use the repository SDK and Lean 4.19.0 on Linux. Run from the repository root. The two commands have different expected outcomes for the private DLL.
+Run from the repository root with the pinned .NET SDK and Lean 4.19.0 on Linux.
 
 ```sh
 source env.sh
-folder=bench/dotnet-error-writes
-python "$folder/run.py" --proof --controls
-python tools/netns.py python -u "$folder/proof/check.py" --jobs 2
+python tools/netns.py python -u evidence/check-error-writer.py --jobs 2
+python bench/dotnet-error-writes/run.py --proof --controls
+dotnet run --project bench/dotnet-error-writes/transport -c Release
 ```
 
-The first command preserves the historical failure of the stock reader on the new call and the existing three transport controls. The second checks both private DLLs, then runs the five altered Direct builds. Use `--jobs 1` for serial builds. If the host denies namespace creation, coordinate exclusive use of port 18094 and omit the launcher. All loopback runs acquire the shared test lock. The runner prints each assembly hash. Build paths can affect the public library hash.
+The first command checks both Release DLLs and five altered Direct builds. Use `--jobs 1` for serial builds. If the host denies namespace creation, coordinate exclusive use of port 18094 and omit the launcher. All loopback runs acquire the shared test lock. The second command tests both writers on the public API, checks that the historical string build fails the current reader and runs three controls for reset, HEAD and buffer ownership. The last command exercises all seven cases with inline completion, delayed success, I/O failure and cancellation using the public library.
 
-The private reader can reject a correct replacement if compiler output changes. Investigate the new instructions and rerun the controls before extending it. The shipping writer and its proof reader are unchanged.
+The decoder can reject a correct replacement if compiler output changes. Investigate the new instructions and rerun the controls before extending it. The runner prints each assembly hash. Build paths can affect the public library hash.
 
 Reviewer `err_lifetime` independently reproduced 46a7c49 from a fresh checkout with .NET SDK 11.0.101 and Lean 4.19.0. Both private Release assemblies passed all three modules. All five altered builds failed at their intended checks. The 20 loopback connections exercised Direct.dll only. The discarded task was checked statically.
