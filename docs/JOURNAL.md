@@ -3649,3 +3649,15 @@ wiring the library to a different one.
 [Lean](../tests/server/hints/commit/Commit.lean) checked completions too. The unchanged server passed all 16 schedules. Starting the flush early and dropping the flush wait each failed 12 of 16. Making each change only on the second hint failed 8 of 16 and distinguished the two sets of suspension bits. A fully synchronous test would have missed every change.
 
 The prefix theorem covers each callback in any accepted trace. The observer checks two hints with synchronous final writes. It depends on faithful event recording and cannot establish client receipt or correct scheduling on real sockets.
+
+## 338 · How many hints fit after a 100?
+
+[The Rattle loop proof](../tests/server/hints/rattle_model) counts slots
+in two directions. Both give the same trace for finite lists. A grant
+and the callbacks together fit the validated limit. At zero, natural
+subtraction would hide the problem. A separate example shows why the
+positive limit matters.
+
+The original source check missed four changes outside the loop. It now
+checks the corresponding assumptions. Resetting the budget in the final
+writer still passes this proof. The compatibility test catches it.
