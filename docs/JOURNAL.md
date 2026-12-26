@@ -3793,3 +3793,13 @@ Replaying [the first hosted soak](https://github.com/davidfowl/wirelab/actions/r
 For [#175](https://github.com/davidfowl/wirelab/issues/175), [Duplex::parallel](../src/rattle/src/duplex.rs) keeps the connection worker reading and gives one scoped writer a duplicate TCP socket. With two blocked writers, the Linux listener went from four threads and four descriptors to six and ten, then back to four and four. The serial API pays neither extra cost.
 
 An early end to the upload must wake a blocked writer. A failed writer must also wake a blocked reader. [Changing shutdown to one direction at a time](../tests/server/duplex_progress/rattle_controls.py) in rustc builds showed why we test both. The [15-state TLC model](../tests/server/duplex_progress/model/Join.tla) checks that both callbacks return before completion and the first failure survives. Progress assumes weak fairness of the combined work step and callbacks that return. Lean checks the completion rule. The mapping from socket outcomes to that rule and the actual wakeups still depend on the implementation and OS.
+
+## 357 · Did the listener wait, or did the worker finish first?
+
+[The C# startup experiment](../tests/server/shutdown/slot_start/) queued a GET before launch and forced a slot to fail. The stock loop could return while an earlier accept was pending, or wait on the remaining accepts, depending on where setup failed. Two temporary gates kept the GET available for a replacement listener. Neither ships yet.
+
+We then removed the cleanup wait only when one worker had started. Reviewer `recheck231` ran the original inline cases three times at `c28503a`. All passed. The worker could finish before the listener returned by chance. In [TLC](../tests/server/shutdown/slot_start/Startup.tla), requiring only completed workers allowed that ordering in the changed model. Requiring a join caught it.
+
+The new check pauses one worker just before exit. At `55ad384` the same reviewer reproduced all four early returns in the changed build. The queued GET still got exactly one correct reply in every case. That reply tells us which generation served the request. It cannot tell us when the previous generation released its tasks.
+
+In the [timing rerun](../tests/server/shutdown/slot_start/recheck.jsonl) both gates reached the last handler sooner with 128 queued clients, yet the front client read its reply later. Keep both clocks when choosing a launch policy for [#10](https://github.com/davidfowl/wirelab/issues/10).

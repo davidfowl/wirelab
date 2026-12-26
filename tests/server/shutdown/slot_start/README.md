@@ -137,7 +137,7 @@ The [cost probe](Cost.cs.in) runs without these hooks. The repository's
 [binary and routing check](../../../library/separation.py) separately
 compares the standalone fixture and ordinary consumer.
 
-## Startup cost on 5a8eb65
+## Startup cost
 
 Each capture runs stock, inline and async, then reverses that order.
 Each process tests 3 and 128 slots with zero, one and a full queue of
@@ -160,8 +160,23 @@ because clients stay connected until every reply arrives. A handler can
 run before the listener call returns, so return time cannot measure
 readiness. Join time includes client half-close and graceful stop.
 
-The single-client delay repeated. Full-queue results varied substantially
-on a shared build host. CPU and allocations include loopback clients,
+The [first](results.jsonl) and [repeat](repeat.jsonl) captures on
+`5a8eb65` both showed a single-client delay with either gate. The
+[recheck](recheck.jsonl) with library sources at `38687bf`, .NET SDK
+11.0.101 and `DOTNET_PROCESSOR_COUNT=2` changed that picture. It used
+the same warmups, cycles and ordering. Times below are in microseconds
+for 128 slots. CPU and allocation figures cover a full 128-client cycle.
+
+| Launch | One GET | Full | CPU ms | Managed MB |
+|---|---:|---:|---:|---:|
+| Stock | 433–458 | 477–742 | 127.0–188.0 | 3.08–3.09 |
+| Inline | 239–473 | 994–1168 | 50.5–105.2 | 3.08–3.08 |
+| Async | 616–650 | 1133–1702 | 88.6–101.5 | 3.06–3.09 |
+
+The two inline medians for one GET landed on opposite sides of stock.
+For a full queue, both gates reached the last handler sooner in both
+passes, yet the first queued client read its reply later. These measure
+different events. The host was shared. CPU and allocations include loopback clients,
 setup and teardown. In empty runs a stop can precede gated accepts,
 so lower allocations there can reflect less work. These results do
 not establish steady-state throughput or a preferred implementation.
@@ -186,6 +201,7 @@ python -B -m "$m.run" Live
 python -B -m "$m.run" Join
 python -B -m "$m.report"
 python -B -m "$m.report" "$d/repeat.jsonl"
+python -B -m "$m.report" "$d/recheck.jsonl"
 out=$(mktemp -d)
 python -B -m "$m.run" Cost >"$out/cost.jsonl"
 python -B -m "$m.report" "$out/cost.jsonl"
