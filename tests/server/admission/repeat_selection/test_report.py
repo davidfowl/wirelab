@@ -81,6 +81,50 @@ class Replay(TestCase):
             accept[0] = release[0] - 1
             self.reject(row)
 
+    def test_waiter_exchange(self):
+        for name in ("idle", "read", "resume"):
+            for row in runs():
+                row["events"].remove(events(row, name, peer="waiter")[0])
+                self.reject(row)
+        for row in runs():
+            events(row, "read", peer="waiter")[0][4] = 0
+            self.reject(row)
+
+    def test_waiter_shutdown_prefix(self):
+        # The process can stop as soon as the queued client verifies its
+        # response. It cannot release that slot before responding.
+        for row in runs():
+            response, = events(row, "respond", peer="waiter")
+            row["events"].append([response[0] - 1, 0, row["waiter"]["port"], "release", 0, 0])
+            self.reject(row)
+
+    def test_wrong_owner(self):
+        for row in runs():
+            startup = next(e for e in row["events"] if e[3] == "accept")
+            rogue = events(row, "candidate")[0].copy()
+            rogue[2] = startup[2]
+            row["events"].append(rogue)
+            self.reject(row)
+
+    def test_startup_overlap(self):
+        for row in runs():
+            release = next(e for e in row["events"] if e[3] == "release")
+            release[0] = events(row, "accept")[0][0] + 1
+            self.reject(row)
+
+    def test_bad_clocks(self):
+        for row in runs():
+            row["client"]["sends"][0] = -1
+            self.reject(row)
+
+    def test_bad_port(self):
+        for row in runs():
+            for event in row["events"]:
+                if event[2] == row["client"]["port"]:
+                    event[2] = 65536
+            row["client"]["port"] = 65536
+            self.reject(row)
+
     def test_eof_before_close(self):
         for row in runs():
             close, = events(row, "close")

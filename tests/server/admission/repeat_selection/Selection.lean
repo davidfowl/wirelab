@@ -63,8 +63,21 @@ theorem distinctAges (old scan fresh later : Nat) (readerFirst : Bool)
   · omega
   · simp at valid
 
--- Observing even the terminal claim as well as shutdown cannot identify
--- the first decision. Both scans are exactly at their own age floor.
+-- For every admitted tuple of clock samples, observing the terminal
+-- claim and shutdown cannot determine which first decision occurred.
+-- This is a statement about the model's projections, not a claim that
+-- a scheduler can realize both orders at the same absolute times.
+theorem indistinguishable (old scan fresh later : Nat) (readerFirst : Bool)
+    (valid : (run old scan fresh later readerFirst).isSome) :
+    run old scan fresh later true = some (false, true, .shutdown) ∧
+    run old scan fresh later false = some (true, true, .shutdown) := by
+  unfold run at valid
+  split at valid
+  · rename_i h
+    exact ⟨(accepted old scan fresh later true).mpr h, (accepted old scan fresh later false).mpr h⟩
+  · simp at valid
+
+-- Both scans are exactly at their own age floor.
 theorem ambiguous :
     run 0 100 110 210 true = some (false, true, .shutdown) ∧
     run 0 100 110 210 false = some (true, true, .shutdown) := by decide
@@ -73,5 +86,8 @@ theorem ambiguous :
 theorem tooYoung :
     0 + 100 ≤ 209 ∧ run 0 100 110 209 false = none ∧
     run 0 99 110 210 true = none := by decide
+
+#print axioms indistinguishable
+#print axioms distinctAges
 
 end RepeatSelection

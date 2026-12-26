@@ -51,6 +51,12 @@ were 166, 167, 167 and 126 ticks. Second ages were 101, 100, 197 and
 assembly hashes changed between temporary builds. This reproduces
 the event orders without establishing byte-identical builds.
 
+The [integration run](integration.jsonl) on `d5ba063` produced the
+same two histories. The four first ages were 182, 139, 114 and 155
+ticks. The second ages were 200, 265, 190 and 105. The queued clients
+verified replies in 280–609 ms. As in the first two builds, all four
+deliberately late attempts observed EOF.
+
 ## What does replay establish?
 
 [Pairing](pairs.py) assumes a single serial watcher and one connection
@@ -65,11 +71,22 @@ and no slot reuse by the incumbent. A partial idle read could lead to a
 valid response through unlogged later reads. That schedule falls outside
 this control. It does not infer a decision from a client pause.
 
+The listener has just one slot. The startup check must release it before
+the original connection is accepted. The queued connection must then
+record its own idle mark, whole GET read, resume and response. Removing
+the queued read used to pass replay. So did moving startup release past
+the next acceptance. Replay now rejects both changes. The test process
+can stop partway through the queued client's teardown, and its reply
+verification can precede the server's post-write log entry.
+
 [Lean](Selection.lean) models both orders with a successful intervening
 reply. It proves the resulting decisions and final state under the two
 age checks and shows how checking only the old stamp can hide a 99-tick
 second wait. [Replay](report.py) evaluates the model on each recorded
-pair of marks and scans against both observed decisions. The model
+pair of marks and scans against both observed decisions. For every
+admissible tuple of ticks, `indistinguishable` shows that both first
+decisions yield the same terminal claim and shutdown in this model.
+That does not imply both schedules can run at identical wall times. The model
 assumes the full listener, waiter, availability checks, positive read
 and final cancellation. It trusts the event hooks, Python join and
 mapping to the compiled server. It gives no scheduling or latency bound.
@@ -87,6 +104,7 @@ lean "$d/Selection.lean"
 python -B -m unittest "$m.test_report"
 python -B -m "$m.report" "$d/runs.jsonl"
 python -B -m "$m.report" "$d/repeat.jsonl"
+python -B -m "$m.report" "$d/integration.jsonl"
 out=$(mktemp -d)
 python -B -m "$m.run" "$out/capture"
 python -B -m "$m.report" "$out/capture/runs.jsonl"
