@@ -11,6 +11,9 @@ for the charged capacity once. Fixed uploads have a known length.
 Chunked uploads reserve the whole decoded limit. A streaming handler
 has a zero-byte grant. No scheduler, application or allocator changes.
 
+[Follow-up](../fixed_length/) waits for the first fixed-length byte,
+keeps incremental chunked growth and repeats with the sampler off.
+
 ## Decision
 
 Keep the patch experimental. Four full-size trials passed the 10%
