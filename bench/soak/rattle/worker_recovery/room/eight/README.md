@@ -105,3 +105,41 @@ remaining interval. Check the median against that interval and the
 maximum against the largest, allowing 5 µs for decimal rounding.
 A plausible one-nanosecond change still passes. The timestamps bound
 these durations without reconstructing individual GETs.
+
+## Independent repeat
+
+Reviewer independent_wave used a separate archive at 78674e97 on the
+same host with both verified executables. [All 6,480 replies](review/)
+passed and 180 waves restored credit. Both series exited 1. Network
+namespaces were unavailable. Each ran alone on ephemeral loopback ports.
+Offline checks shared the host. The largest repeat sampling gap was
+125.9 ms rounded up.
+
+Cells show ordinary / capped measurements. Each full row covers four
+starts per build across both socket settings, each tiny row two starts
+per build. Peak misses use the eight-worker plan. Server CPU covers
+the whole process divided by counted replies. Driver wait sums Linux
+runnable delay in the active windows, separately from driver CPU in
+the raw samples. GET p99 is the worst of the period maxima.
+
+| Series | Upload | Growth misses | Peak misses | Highest KiB | Server µs/reply | GET p99 ms | Driver wait ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Fixed | 4 / 3 | 2 / 0 | 45,536 / 34,276 | 6,319 / 5,262 | 31.24 / 25.93 | 312 / 151 |
+| First | Chunked | 3 / 4 | 3 / 1 | 46,956 / 56,168 | 3,946 / 5,398 | 19.46 / 24.77 | 692 / 444 |
+| First | One byte | 0 / 0 | 0 / 0 | 1,468 / 1,472 | 419 / 305 | 4.09 / 3.85 | 75 / 122 |
+| Repeat | Fixed | 3 / 0 | 0 / 0 | 37,844 / 34,272 | 4,031 / 4,121 | 9.92 / 23.24 | 106 / 134 |
+| Repeat | Chunked | 3 / 2 | 2 / 0 | 40,288 / 37,256 | 5,366 / 5,039 | 9.22 / 113.73 | 268 / 436 |
+| Repeat | One byte | 0 / 0 | 0 / 0 | 1,472 / 1,472 | 226 / 208 | 4.50 / 6.89 | 6 / 6 |
+
+**Keep the cap experimental.** Across both series it reduced peak
+RSS in 12 of 16 full pairs but missed growth nine times. In the repeat
+every capped fixed start passed and each capped chunked pair had a
+higher GET p99. CPU direction reversed by series for both full sizes.
+The one-byte control held the same credit yet stayed under 1.5 MiB.
+The shared host and different probe order preclude a speed comparison
+with other worker counts.
+
+Next distinguish memory held by active collections from pages retained
+after they finish. Measure allocation and return per worker without
+stopping all handlers. Keep the [busy worker investigation](https://github.com/davidfowl/wirelab/issues/291)
+and overnight qualification separate.
