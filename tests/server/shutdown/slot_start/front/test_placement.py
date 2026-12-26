@@ -182,3 +182,28 @@ class Registration(TestCase):
         data[3]["slots"] = 3
         with self.assertRaises(ValueError):
             savings(data)
+
+    def test_launcher_groups(self):
+        from collections import Counter
+        import json
+        from pathlib import Path
+        from .registration import GROUPS, samples
+
+        totals = {key: Counter() for key in ("front", "reply", "last")}
+        for name in ("first", "repeat"):
+            path = Path(__file__).parent / "groups" / (name + ".jsonl")
+            data = list(map(json.loads, path.read_text().splitlines()))
+            groups = list(samples(data, GROUPS))
+            for row, times in groups:
+                expected = 41728 if row["arm"] == "groups" else 41104
+                self.assertEqual({t["bytes"] for t in times}, {expected})
+            for queued, _, key, counts in compare(groups):
+                if queued == 128 and key in totals:
+                    totals[key].update(counts)
+            with self.assertRaisesRegex(ValueError, "wrong comparison group"):
+                list(samples(data))
+        # "later" counts times when both copies of the shipping build
+        # were slower than the candidate by more than their own spread.
+        self.assertEqual(totals["front"], {"later": 7, "earlier": 2, "unclear": 15})
+        self.assertEqual(totals["reply"], {"later": 3, "earlier": 5, "unclear": 16})
+        self.assertEqual(totals["last"], {"later": 3, "earlier": 4, "unclear": 17})
