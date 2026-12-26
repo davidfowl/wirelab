@@ -77,6 +77,11 @@ def listeners(work, candidate="wave"):
             ('"new Task[settings.MaxConnections]", "new Task[settings.MaxConnections + 1]"',
              '"new ValueTask[settings.MaxConnections]", "new ValueTask[settings.MaxConnections + 1]"')
         ])
+    if candidate == "first":
+        instrument(work / "tests/server/admission/startup/run.py", [
+            ('("ready.SetResult(true);", "SlotTrace.Publish(); ready.SetResult(true);")',
+             '("first.SetResult(true);", "SlotTrace.Publish(); first.SetResult(true);")')
+        ])
     if candidate in ("signal", "groups"):
         # Move the existing observation hook to the same point immediately
         # before the first decision. Check the same schedules and predicates.
@@ -94,6 +99,7 @@ def listeners(work, candidate="wave"):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--first", action="store_true", help="check inline first accept")
     mode.add_argument("--groups", action="store_true", help="check launcher-owned groups of eight")
     mode.add_argument("--lift", action="store_true", help="check explicit worker arguments")
     mode.add_argument("--signal", action="store_true", help="check the per-slot gate")
@@ -101,6 +107,10 @@ if __name__ == "__main__":
     mode.add_argument("--stop", action="store_true", help="only replay the stopFirst counterexample")
     args = cli.parse_args()
     with TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=2) as pool:
+        if args.first:
+            launch(Path(tmp), "first")
+            listeners(Path(tmp), "first")
+            sys.exit(0)
         if args.groups:
             jobs = [pool.submit(f, Path(tmp), "groups") for f in (launch, listeners)]
             for job in jobs:

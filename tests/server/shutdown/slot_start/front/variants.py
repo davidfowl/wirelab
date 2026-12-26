@@ -47,6 +47,23 @@ def configure(src, arm, measure):
             (publish, "first.SetResult(true); " + publish),
         ])
         publish = "first.SetResult(true); " + publish
+    elif arm == "first":
+        # Worker zero may take one socket on the launcher's stack. Both
+        # decisions still belong to the launcher. Defer all application
+        # work, including a host timer on a failed accept.
+        instrument(server, [
+            (GATE, GATE + "\n        var first = new TaskCompletionSource<bool>();"),
+            ("if (!await ready.Task)", "if (!await (index == 0 ? first.Task : ready.Task))"),
+            ("ready.SetResult(false);", "first.SetResult(false); ready.SetResult(false);"),
+            (publish, "first.SetResult(true); " + publish),
+            ("while (!accepting.IsCancellationRequested)", """bool defer = index == 0;
+            while (!accepting.IsCancellationRequested)"""),
+            ("try { await Task.Delay(settings.AcceptRetryDelay,", """if (defer) { defer = false; await Task.Yield(); }
+                    try { await Task.Delay(settings.AcceptRetryDelay,"""),
+            ("using var socket = accepted;", """using var socket = accepted;
+                if (defer) { defer = false; await Task.Yield(); }"""),
+        ])
+        publish = "first.SetResult(true); " + publish
     elif arm == "groups":
         # The launcher owns every decision. A blocked handler in one
         # group cannot prevent publication to a subsequent group.
