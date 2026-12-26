@@ -42,13 +42,30 @@ def read(peer):
         return reply.status, reply.read(), reply.getheader(MARKER)
 
 
-def check_origin(engine, port, index, fields, first, last, expect_note):
-    # Only issue GET after reading the PUT response. One socket, no automatic retries.
+def check_origin(engine, port, index, case, fields, first, last, expect_note):
+    # RFC 9112 §7.1.1 allows this extension. Project request policy is
+    # narrower. Choose the expected outcome before reading any response.
+    refused = engine in LIBRARIES and case == "extension"
+    address = ("127.0.0.1", port)
     item = f"/item{index} HTTP/1.1\r\nHost: example.org\r\n".encode("ascii")
-    with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
+    with socket.create_connection(address, TIMEOUT) as peer:
         peer.sendall(b"PUT " + item + fields + b"\r\n" + first)
         if last:
             peer.sendall(last)
+        if refused:
+            with peer.makefile("rb") as reader:
+                fields = read_head(reader, 400)
+                assert fields.get_all("Content-Length") == ["0"], fields
+                assert "Transfer-Encoding" not in fields and MARKER not in fields
+                assert fields.get_all("Connection") == ["close"], fields
+                assert reader.read(1) == b"", "expected EOF after extension refusal"
+            # The original connection is gone. Probe the same key on a new
+            # connection to distinguish refusal from storing and then failing.
+            with socket.create_connection(address, TIMEOUT) as probe, probe.makefile("rb") as reader:
+                probe.sendall(b"GET " + item + b"Connection: close\r\n\r\n")
+                assert receive(reader, 404, b"") == []
+                assert reader.read(1) == b""
+            return False
         status, _, observed = read(peer)
         assert status == 201, status
         if engine != "nginx":
@@ -57,6 +74,7 @@ def check_origin(engine, port, index, fields, first, last, expect_note):
         peer.sendall(b"GET " + item + b"Connection: close\r\n\r\n")
         result = read(peer)[:2]
         assert result == (200, PAYLOAD), result
+        return True
 
 
 def read_head(reader, status, *, last_field=None):
@@ -420,9 +438,10 @@ def main():
         for engine, command in commands.items():
             port = PORTS[engine]
             with server(command, port):
+                stored = 0
                 for index, (case, *parts) in enumerate(cases):
                     try:
-                        check_origin(engine, port, index, *parts)
+                        stored += check_origin(engine, port, index, case, *parts)
                     except Exception as error:
                         raise RuntimeError(f"{engine} failed {case}") from error
                 check_pipeline(engine, port)
@@ -448,7 +467,12 @@ def main():
                 replay_fields(engine, links, TIMEOUT)
                 replay_sections(engine, sections, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
-            print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
+            if engine in LIBRARIES:
+                assert stored == len(cases) - 1
+                print(engine, "1 extension PUT 400 then EOF, fresh GET 404", flush=True)
+            else:
+                assert stored == len(cases)
+            print(engine, stored, "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 
 
 if __name__ == "__main__":
