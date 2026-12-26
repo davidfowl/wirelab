@@ -5273,3 +5273,18 @@ of four pairs against cleanup disabled and raised CPU in three.
 Two fixed starts both passed the 10% check at 1,524 and 26,120 KiB.
 Keep absolute readings beside growth. The ordinary server missed
 growth on seven of eight starts. Keep #257 open.
+
+## 466 · Does giving back the input array move the cost to the next GET?
+
+[Waiting for socket readiness](../bench/csharp/idle_buffers/input/)
+let eight .NET connections hold zero input arrays between requests.
+With just the first byte of the next request each needed one again.
+Even a cancelled wait needs a replacement because the worker can
+still read queued bytes before retirement.
+
+With 1,000 open sockets, the candidate used less proportional memory
+than both controls in twelve steady comparisons and six bursts. In the
+bursts, paired median PSS fell 13.7% after the replies, while CPU per
+GET rose 6.8%. The identical controls varied too much to establish
+CPU parity. Keep the current reader. Record client scheduling separately
+and check completion percentiles against the bounds in Burst.lean.
