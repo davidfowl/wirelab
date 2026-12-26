@@ -1,0 +1,4 @@
+ordinary [4259840, 4194304, 0, 0, 0, 65536, 4259840]
+early refusal replaced by Continue
+lost both returns missing
+transient [4259840, 4194304, 0, 0, 0, 65536, 4259840]

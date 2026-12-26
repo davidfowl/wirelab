@@ -5484,3 +5484,41 @@ Reuse of a completion source lowered allocations against the earlier
 session yield in all 16 pairs. Both alternatives still allocated more
 than stock. Reuse beat both defaults on p99 in eight of 16 rounds.
 Keep the default runtime dispatch and the new backpressure test.
+
+## 478 · Can body credit recover while memory stays resident?
+
+Yes. In [two captures](../bench/soak/rattle/worker_recovery/room/eight/refund/parked/)
+one Rattle worker served an independent GET while two unfinished uploads
+held the entire body budget. All three servers refused one more byte
+before Continue and restored each charge in either completion order.
+A controlled release immediately followed by reacquisition escaped
+the external samples. The checks cannot exclude a transient accounting
+error between GETs.
+
+The same native Rattle binary restored all 32 MiB of credit at every
+quiet sample in the separate eight-worker regression. All 1,296 replies
+passed. Quiet RSS grew 26.5–63.8% over the four starts. Only one peak
+exceeded the smaller plan, by 76 KiB. Keep the 10% threshold. To explain
+the retained pages we still need to identify which workers allocate
+and release each buffer as requests suspend and resume.
+
+## 479 · Where does a producer catch a failed write?
+
+[One earlier experiment](../bench/csharp/threadpool/latency/reuse/)
+checked the thread after a successful write. What happens if the
+peer disconnects while the write is suspended? In the
+[exception experiment](../bench/csharp/threadpool/latency/reuse/exits/),
+that check never ran. With a single inline socket thread, blocking
+in the catch held up all eight independent GETs. The default runtime
+served all eight. A disposable inline build that also checked before
+rethrowing served all eight in both runs.
+
+TLC allowed the same stall after application cancellation. All 24
+observed cancellations resumed on workers. We kept that trace in the
+model and recorded the limit on what the experiment established.
+
+The server also kept the exchange open when graceful stop arrived
+during the pause. After release each disconnect counted once as a
+transport failure and each application cancellation once as an
+application failure. Neither became a successful response or a host
+cancellation. The shipping defaults remain unchanged.

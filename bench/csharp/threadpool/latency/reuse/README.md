@@ -56,6 +56,10 @@ producer resumed off the pool again. The async wait allowed 8/8 replies
 and the synchronous wait allowed 0/8. This distinguishes the return
 check from moving the handler earlier or changing its queueing mechanism.
 
+What if the write throws? The [exception and shutdown checks](exits/)
+found that a disconnect could put the producer’s catch block back on
+the inline loop. The successful-return check never ran on that path.
+
 ## What does reuse cost?
 
 The early yield uses Task.Yield. The alternative puts one private
