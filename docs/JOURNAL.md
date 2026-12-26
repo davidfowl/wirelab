@@ -4062,13 +4062,27 @@ failed when Linux reported a lower VmHWM. Their original verdicts stand.
 The collector now preserves every reading and checks a separate running
 maximum. An earlier excess still fails even if later readings fall.
 
-## 385 · Can a client say goodbye?
+## 385 · Does a buffer that fits the grant bound resident memory?
+
+[Lean and 16 native Rattle trials](../bench/soak/rattle/worker_recovery/burst/)
+separate three questions. Given a sufficient initial capacity, the modeled
+vector never grows. All 44 measured periods returned the full upload budget.
+Yet ten trials exceeded the 10% quiet RSS growth limit.
+
+With the grant all four full-size trials passed, starting from higher
+first quiet readings. One baseline finished 2,740 KiB lower and still
+failed. Both builds missed on one-byte chunked uploads. Mixed traffic
+ended with less resident memory on the candidate but higher worst-period
+GET p99 in both pairs. Keep the ordinary server unchanged and
+[#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 386 · Can a client say goodbye?
 
 Our clients own the `Connection` field, so a caller could not send `Connection: close` and the server waited for its idle limit ([#226](https://github.com/davidfowl/wirelab/issues/226)). Each request now has a close option. The library writes the field, reads the final response, ends the connection and refuses another send, even if the response says `keep-alive`.
 
 A pipeline takes the option on its last request only. The [test](../tests/library/client_close.py) uses a peer that never closes first, because a peer that closes would hide a client that does not. Fourteen altered builds fail it.
 
-## 386 · What if the wait before a retry fails?
+## 387 · What if the wait before a retry fails?
 
 A C# connection slot that cannot accept waits a moment and tries again. The wait is a timer from the host's clock, and nothing caught an error from it. The slot ended and the listener went on with one fewer ([#240](https://github.com/davidfowl/wirelab/issues/240)). The watch that frees idle connections had the same gap. We found the first by reading, and the second by looking for more of the same.
 
