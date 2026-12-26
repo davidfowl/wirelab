@@ -60,7 +60,11 @@ def bounds(row):
     h = decisions.record(r["host"], "stop", HOST)
     writing, printed = h["writing"], h["printed"]
     received, returned = r["received"], r["returned"]
-    ordered(row["clock"]["arm"], *(h[k] for k in HOST), row["end"])
+    # RunSlots joins the active slots. ProduceAsync drains a busy write
+    # before disposing the response buffer and returning to its slot.
+    ordered(row["clock"]["armed"], *(h[k] for k in HOST), row["end"])
+    ordered(max(w["returning"] for w in row["writers"]), h["listener"])
+    ordered(max(c["disposed"] for c in row["completion"].values()), h["listener"])
     ordered(max(w["printed"] for w in row["writers"]), h["joined"])
     ordered(writing, received, returned)
     before, after = r["before"], r["after"]
@@ -76,7 +80,9 @@ def bounds(row):
         require(type(before[i]) is int and type(after[i]) is int
                 and earlier[i] <= before[i] <= after[i], "reversed client counters")
     cpu, wait = (after[i] - before[i] for i in (1, 2))
-    require(cpu + wait <= row["end"] - row["begin"], "impossible client charge")
+    first = row["client"]["2"][0]
+    require(sum(after[i] - first[i] for i in (1, 2)) <= row["end"] - row["begin"],
+            "impossible client charge")
     start = round(row["portable"]["2"]["origin"] * SECOND)
     limit = start + 2 * SECOND
     if row["stop_delay"] == "host":
@@ -97,11 +103,17 @@ def replay(data, controls=False):
         rows = data
         require([r["stop_delay"] for r in rows] == list(CONTROLS), "control order")
         hashes(rows[0]["binaries"], {"checks", "library"})
+        masks = rows[0]["masks"]
+        require(masks.keys() == {"client", "server"} and all(len(v) == 1 and type(v[0]) is int
+                and v[0] >= 0 for v in masks.values()) and masks["client"] != masks["server"],
+                "control CPUs")
         previous = 0
         for row in rows:
             require(row["binaries"] == rows[0]["binaries"], "control binary changed")
             require(row["masks"] == rows[0]["masks"] and row["before"] == row["after"] == {},
                     "control placement")
+            require(all(clock["before"] == clock["after"] == {} for key, clock
+                        in row["portable"].items() if key != "1"), "build in control")
             ordered(previous + 1, row["begin"], row["start"], row["end"])
             previous = row["end"]
             schedules(row)

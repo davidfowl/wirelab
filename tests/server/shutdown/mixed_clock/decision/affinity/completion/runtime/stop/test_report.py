@@ -48,3 +48,23 @@ class StopReport(TestCase):
         _, original, _ = bounds(self.reader)
         report["received"] += 1
         self.assertEqual(bounds(self.reader)[1], original)
+
+    def test_shared_control_cpu(self):
+        for row in self.rows:
+            row["masks"]["server"] = row["masks"]["client"]
+        with self.assertRaisesRegex(ValueError, "control CPUs"):
+            replay(self.rows, controls=True)
+
+    def test_lost_join(self):
+        report = self.host["stop_report"]
+        _, tail = report["host"].split(" joined=")
+        report["host"] = f'stop listener={self.host["clock"]["armed"]} joined={tail}'
+        with self.assertRaises(ValueError):
+            bounds(self.host)
+
+    def test_cannot_charge_whole_episode_twice(self):
+        first = self.host["client"]["2"][0]
+        last = self.host["stop_report"]["after"]
+        last[1] = first[1] + self.host["end"] - self.host["begin"] - (last[2] - first[2]) + 1
+        with self.assertRaisesRegex(ValueError, "client charge"):
+            bounds(self.host)
