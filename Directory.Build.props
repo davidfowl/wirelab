@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Every .NET application here uses server GC, like Kestrel does by default. See bench/csharp/collector. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+</Project>

@@ -4665,3 +4665,67 @@ writer reports were already queued at the sample. One took a further
 10.4 ms to observe. The longest gap from the final write check to the
 application observing success came after the compilers exited in each
 series. The original second-writer mismatch remains unexplained.
+
+## 423 · Blood can hand back the queue and finish a partial GET
+
+A worker waiting for an accept needs a different wake from a worker
+waiting for the rest of a request. In [eight paired handovers](../tests/server/shutdown/handover/blood/)
+the replacement answered a queued GET before the first client finished
+its head. Direct stop left that client without a reply in every pair.
+With preparation the old server answered exactly once in every pair.
+A reviewer interrupted both waits in a disposable native build and
+the first reply disappeared again.
+
+The [accept model](../tests/server/shutdown/handover/blood/model/)
+also caught a worker registering too late to receive the last wake.
+The model assumes the poller retains a wake until the worker waits.
+Separate [full-listener trials](../tests/server/shutdown/handover/blood/admission.csv)
+lost reused GETs on both builds without any shutdown. Keep
+[#300](https://github.com/davidfowl/wirelab/issues/300) open.
+
+## 424 · Earlier acceptance still left the front GET waiting
+
+[Two .NET launch series](../tests/server/shutdown/slot_start/front/first_accept/handoff/)
+traced the slot serving the front GET. In 1,153 of 1,200 candidate
+launches the yield took more than half the interval from acceptance
+to session entry. With 128 prequeued requests the candidate accepted
+earlier in 11 of 24 comparisons. The client got its reply earlier in
+none, later in ten and within the control spread in fourteen.
+
+Removing the yield put the handler or retry timer on the launcher's
+stack in the forced schedules. Keep the shipping gate.
+
+## 425 · The idle worker and the client run on different schedules
+
+In [five failed Blood trials](../tests/server/admission/handover/clock/),
+three reused GETs went unanswered. Five peers saw EOF before sending.
+All eight workers released their slots before the clients woke. In one
+case the worker finished its last empty read before even the intended
+wake time. Client scheduling alone cannot explain the result.
+
+Lean checked both idle decisions for each peer. A longer wait after a
+handover would have ruled out all 16 decisions at those times. In the
+native experiment it also pushed a new client's wait from about 150 ms
+to over a second twice. We kept the current server and both failures
+in the [release decision](READINESS.md#why-each-server-is-still-experimental).
+
+## 426 · Blood made fewer calls than nginx on reused GETs
+
+[Server traces](../bench/blood/syscalls/) counted fewer calls in all
+27 Blood/nginx comparisons despite higher Blood CPU in the earlier
+scale trials. Blood made one send per response at both sizes. With
+100 open connections the Blood/Rattle order reversed in an independent
+capture. Keep the CPU question open in [#297](https://github.com/davidfowl/wirelab/issues/297).
+The traces cannot price a wait or see the work of copying a body.
+
+## 427 · Our Kestrel comparison ran two different garbage collectors
+
+Kestrel's project type turns on server GC and ours did not, so
+[every .NET application here now uses it](../bench/csharp/collector).
+It took 12% to 17% less memory with four connections and about 13%
+more with 1,000 open. CPU did not clearly change.
+
+The first attempt ran three comparisons at once and nearly tripled
+the CPU per request, so we threw it away. The second hinted at 19%
+more CPU with 1,000 connections, but two copies of the same setup
+differed by 11%. Ten quieter rounds put the difference at 2%.

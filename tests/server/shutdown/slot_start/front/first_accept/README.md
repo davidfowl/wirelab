@@ -52,6 +52,9 @@ for acceptance to session. In each series, all 300 candidate attempts
 per queue size preceded the return from publishing both decisions.
 Another thread can win that race too. These timestamps alone cannot
 tell which thread ran or isolate the cost of yielding.
+A [follow-up on the actual front slot](handoff/) found the yield
+interval took most of that time in 1,153 of 1,200 candidate launches.
+The earlier accept still gave no repeatable improvement in client receipt.
 
 ### Who was waiting?
 
