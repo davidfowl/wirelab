@@ -3739,3 +3739,11 @@ The budget is local policy. RFC 9112 §9.2 keeps the 103 associated with the cur
 We tried giving recently active peers on a full listener an extra 200 ms for the first 500 ms of observed pressure. With a reply every 150 ms, that [experimental policy](../tests/server/admission/pressure_window/) admitted a waiter at 600 ms. With a reply every 75 ms through tick 600, the grace period expired at the same instant but the last idle mark was only 75 ms old. The ordinary 100 ms floor still applied. Lean predicted eligibility at 700 ms. The scripted .NET listener admitted the waiter then.
 
 We also checked the recorded timestamps for eight retirements after the last response. Their ages met the policy. None could tell us whether a later GET would have survived, because there was no later attempt. The next capture verified all 167,936 incumbent replies but left one stock retirement unmatched. We kept the incomplete verdict and left the shipping watcher unchanged.
+
+## 349 · Did the first idle claim end the connection?
+
+A watcher selects an idle connection. The worker reads another GET and answers it. The watcher selects the same connection again, and this time the worker stops reading. Did the first claim succeed?
+
+[We forced both orders](../tests/server/admission/repeat_selection/) on one .NET slot. The first swap either failed against a new idle timestamp or succeeded while the worker already held the GET bytes. Both yielded two verified replies, EOF on a deliberately late third GET and a reply for the queued client. Lean proves the final outcome alone cannot distinguish those first decisions in the model.
+
+The observer used to accept a missing read for the queued client. It now checks which connection owned the slot, starting with the readiness check. The three builds reproduced both histories, but the older #220 loss still lacks the worker log needed to identify its history.
