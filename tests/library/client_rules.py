@@ -116,7 +116,8 @@ def exercise(command, case, step):
     with socket.create_server(("127.0.0.1", 0)) as listener:
         listener.settimeout(TIMEOUT)
         port = listener.getsockname()[1]
-        words = [word for exchange in exchanges for word in (exchange.method, exchange.target)]
+        # In "sections" mode the client numbers the targets itself.
+        words = [word for exchange in exchanges for word in (exchange.method, exchange.target)[:1 if mode == "sections" else 2]]
         with subprocess.Popen([*command, str(port), mode, *words], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
             try:
                 with listener.accept()[0] as peer:

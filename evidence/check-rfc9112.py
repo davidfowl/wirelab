@@ -29,7 +29,7 @@ SERVERS = {f"tests/library/{name}.py" for name in (
     "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py",
     "tests/server/duplex/blood/run.py"}
 KIT = {f"conformance/{name}.py" for name in "run source download pipeline forward tunnel handoff".split()}
-CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_reuse clients".split()} | KIT
+CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_shared client_framing client_reuse clients".split()} | KIT
 # How verify.sh runs a file whose module name it does not spell out.
 RUN_BY = {"tests/server/upgrade/Loopback.cs": "dotnet run --project tests/server/upgrade",
           **{path: "conformance/suite.py conformance/project.json --require client" for path in KIT},
@@ -38,6 +38,23 @@ WORD = re.compile(r"\b(MUST NOT|MUST|SHOULD NOT|SHOULD|NOT RECOMMENDED|RECOMMEND
 LINK = re.compile(r"\[((?:\\.|[^\]\\])+)\]\(([^)\s]+)\)")
 # The roles our clients play. A client over TLS is the proxy's business.
 OURS = re.compile(r"(Client|User agent|Recipient of a response|Sender of a request)(?! over TLS)")
+# A sentence that names any sender or recipient binds a client too, so it needs a client row.
+SHARED = re.compile(r"\b(?:senders?|recipients?|implementations?)\b|server or client|SHOULD be treated as an error", re.I)
+# These cannot bind our clients. Each has a part of the sentence and the reason.
+SERVER_ONLY = {
+    "Although the request-line grammar rule": "only a server reads a request line",
+    "Recipients of an invalid request-line": "only a server reads a request line",
+    "A recipient SHOULD NOT attempt to autocorrect": "only a server reads a request line",
+    "is applied to a response's content": "only a server writes a response",
+    "A recipient that parses a timestamp value": "the clients hand every date to the caller as bytes",
+    "Recipients of a timestamp value in rfc850-date": "the clients hand every date to the caller as bytes",
+    "contains one or more timestamps defined as HTTP-date": "the clients write no date",
+    "additional whitespace in an HTTP-date": "the clients write no date",
+    "A sender that generates a Date header field": "the clients write no date",
+    "A sender MUST NOT generate a trailer field unless": "the clients cannot send trailers",
+    "one or more trailer fields in a message SHOULD": "the clients cannot send trailers",
+    "101 (Switching Protocols) response MUST send": "only a server writes a response",
+}
 # The sections the table covers: RFC 9112 2 to 9 and 11, and the parts of RFC 9110 named in #126.
 SCOPE = {"9112": r"([2-9]|11)(\.|$)", "9110": r"(2\.5|[567]|8\.6|9\.3\.[26]|10\.1\.1|15\.2|15\.6\.6)(\.|$)"}
 
@@ -165,6 +182,13 @@ def check(text, verify, coverage):
     # A client row may repeat a sentence about any sender or recipient that the servers answer differently.
     seen = Counter((row.table == "client", row.section, row.sentence) for row in listed)
     assert max(seen.values()) == 1, f"listed twice: {seen.most_common(1)}"
+    shared = [(row.section, plain(row.sentence)) for row in listed if row.table == "server" and SHARED.search(plain(row.sentence))]
+    answered = {(row.section, plain(row.sentence)) for row in listed if row.table == "client"}
+    unused = [part for part in SERVER_ONLY if sum(part in sentence for _, sentence in shared) != 1]
+    assert not unused, f"not one shared sentence each: {unused}"
+    for entry in shared:
+        excused = any(part in entry[1] for part in SERVER_ONLY)
+        assert (entry in answered) != excused, f"RFC {entry[0]}, {entry[1][:60]!r}: a shared rule needs a client row or a reason, not both"
     # The gaps that rfc9112.py records and the gaps of the table are the same gaps.
     gaps = importlib.import_module("tests.library.rfc9112")
     recorded = {row[1]: row[-1] for row in gaps.GAPS}
@@ -234,6 +258,8 @@ def controls(text, verify, coverage):
     client = [line for line in lines[lines.index("## Requirements on a client\n"):] if " | public | " in line][0]
     refuse("a client row held only by a server test", text.replace(client, re.sub(
         r"\| public \| .* \|$", "| public | [an empty Host](../tests/library/rfc9112.py) |", client.rstrip("\n")) + "\n"))
+    twin = next(line for line in lines[lines.index("## Requirements on a client\n"):] if "A recipient MUST parse an HTTP message" in line)
+    refuse("a shared rule with no client row", text.replace(twin, ""))
     refuse("a client row moved to the other roles", text.replace(client, "").replace(
         "## Permissions and rules", re.sub(r" \| [^|]* \| public \| .* \|$", " | Client |", client.rstrip("\n")) + "\n\n## Permissions and rules"))
     refuse("a leftover merge conflict", "<" * 7 + " HEAD\n" + text)

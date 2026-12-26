@@ -37,6 +37,12 @@ if (args is ["--reuse", var reusePort, var reuseKind])
     return;
 }
 
+if (args is ["--fields", var fieldsPort])
+{
+    await PipelineChecks.Fields(int.Parse(fieldsPort));
+    return;
+}
+
 if (args is ["--pipeline-write"])
 {
     await PipelineWriteChecks.Observe();

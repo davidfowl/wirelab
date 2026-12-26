@@ -153,6 +153,7 @@ if [[ ${1:-native} == native ]]; then
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
   python -u -m tests.library.client_rules
+  python -u -m tests.library.client_shared
   python -u evidence/check-client-rules.py
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_framing

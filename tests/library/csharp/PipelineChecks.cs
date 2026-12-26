@@ -103,6 +103,23 @@ static class PipelineChecks
         catch (IOException) { Console.WriteLine($"refused {(client.CanSend ? 1 : 0)}"); }
     }
 
+    // Fields that would break the head are refused before a byte is sent. A sound one then goes out.
+    public static async Task Fields(int port)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}");
+        static ClientRequest With(string name, string value) => new("GET", "/1") { Headers = { new(name, value) } };
+        foreach (var bad in new[] { With("X-A", "a\r\nb"), With("X-A", "a\rb"), With("X-A", "a\nb"), With("X-A", "a\r\n b"), With("X-A", "a\0b"),
+            With("X A", "1"), With("X-A\r\n", "1"), With("", "1"), With("Transfer-Encoding", "1"), With("Content-Length", "1") })
+        {
+            try { await client.SendAsync(bad); }
+            catch (Exception e) when (e is System.IO.InvalidDataException or ArgumentException) { if (client.CanSend) continue; }
+            throw new Exception("Accepted a bad field");
+        }
+        Console.WriteLine((await client.SendAsync(With("X-A", "one\ttwo"))).StatusCode);
+    }
+
     public static async Task Observe(int port, string mode)
     {
         using var socket = new TcpClient();

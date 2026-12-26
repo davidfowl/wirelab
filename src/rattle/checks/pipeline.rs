@@ -53,6 +53,25 @@ pub fn reuse(port: &str, kind: &str) -> io::Result<()> {
     Ok(())
 }
 
+// Fields that would break the head are refused before a byte is sent. A sound one then goes out.
+pub fn fields(port: &str) -> io::Result<()> {
+    let authority = format!("127.0.0.1:{port}");
+    let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, ClientOptions::default())?;
+    let with = |name: &str, value: &[u8]| {
+        let mut request = ClientRequest::new("GET", "/1");
+        request.headers.push((name.to_owned(), value.to_vec()));
+        request
+    };
+    for value in ["a\r\nb", "a\rb", "a\nb", "a\r\n b", "a\0b"] {
+        assert!(client.send(&with("X-A", value.as_bytes())).is_err() && client.can_send());
+    }
+    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length"] {
+        assert!(client.send(&with(name, b"1")).is_err() && client.can_send());
+    }
+    println!("{}", client.send(&with("X-A", b"one\ttwo"))?.status);
+    Ok(())
+}
+
 pub fn observe(port: &str, mode: &str) -> io::Result<()> {
     let authority = format!("127.0.0.1:{port}");
     let options = ClientOptions { max_interim: 1, max_pipeline_requests: 3, ..ClientOptions::default() };
