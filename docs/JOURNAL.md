@@ -3477,3 +3477,18 @@ the send still fits. That build recorded no worker timestamps.
 The other regular loss had a worker log. The worker recorded retirement
 16.270 ms before the next attempt. All 16 waiters completed. With two lost
 GETs and 42 never attempted, busy-client progress remains open.
+
+## 327 · The right timeout counter still produced a reset
+
+A producer threw at the write deadline while its timer was waiting to
+run. The old .NET server counted an application failure. Checking elapsed
+time fixed that count in [138 callback schedules](../tests/server/late_throws).
+Six more schedules checked that waiting for pending I/O preserved the first
+cause. All passed, yet the listener could now skip its TCP drain.
+
+The [queued successor test](../spec/PRODUCER-CLOSE.md#can-a-timeout-still-require-a-drain)
+exposed what the stream tests missed. The client got a reset after the
+first chunk. Keeping the original exception marker restored EOF while
+preserving the timeout count. Lean shows why the counter alone cannot
+choose the close path. We added that decision to the TLA+ model and the
+live regression to the listener checks. The 100 ms test budget stayed fixed.
