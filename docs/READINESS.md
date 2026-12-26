@@ -59,6 +59,14 @@ passed when comparing the maxima of the two six-round halves at +2.5%.
 RSS rose every round. Keep the early increase and absolute peak alongside
 the longer trend. A short run cannot establish a leak or stable memory.
 
+**Can the server with the higher memory reading pass?** In two
+[matched starts](../bench/soak/rattle/worker_recovery/allocation/bounded/#why-can-a-higher-final-reading-pass),
+the same experimental Rattle build processed the same nine waves of
+uploads. One grew from 36,292 to 37,644 KiB and passed. The other grew
+from 23,940 to 33,544 KiB and missed. The second process ended 4,100 KiB
+lower. Keep the relative limit to catch growth, the absolute peak to
+size the deployment and the raw readings to tell those outcomes apart.
+
 **Can a warmup make the same server look ready?** In [four native Rattle
 pairs](../bench/soak/rattle/worker_recovery/workers/), sending 130 setup
 queries on fresh connections instead of two persistent connections

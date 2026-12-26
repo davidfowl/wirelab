@@ -90,7 +90,8 @@ def replay(attempts, samples, *, order=ORDER, work_plan=WORK, sampled=True, chec
         results.append(verify(samples[offset:end], trial, work_plan=work_plan, sampled=sampled,
                               check_counts=check_counts))
         offset = end
-    require(offset == len(samples) and len(set(hashes.values())) == 2, "coverage or identity")
+    require(offset == len(samples) and len(set(hashes.values())) == len(set(order)) >= 2,
+            "coverage or identity")
     return results
 
 
