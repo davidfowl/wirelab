@@ -3623,3 +3623,21 @@ An independent native replay passed with the corrected expectations.
 The reviewer checked the cached executable against its verdict. The
 token theorem assumes the scanner receives the codings. It cannot decide
 which fields a reader passes on. No parser changed.
+
+## 336 · Two groups can each share the wrong budget
+
+We ran [one shared upload workload](../tests/server/admission/budget_adapter)
+on C#, Blood and native Rattle. Each passed all nine checks, including
+400 uploads across two listeners and two hosted connections. The 18
+dedicated C# checks passed too.
+
+In a temporary .NET adapter we gave the two listeners one counter and
+the two hosts another. Both pairs passed in isolation. Then a listener
+granted two of four bytes. A host granted a further three. It should
+have refused before sending 100 Continue.
+
+Lean shows why the mixed pair completes the check if each endpoint
+always uses one counter and every grant charges it correctly. The
+469-state admission model already assumes a common counter. It can
+check interleavings under that assumption and still miss a host
+wiring the library to a different one.
