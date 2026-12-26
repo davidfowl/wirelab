@@ -172,6 +172,7 @@ public sealed class HttpResponseBody
     internal async ValueTask ProduceAsync(HttpResponse response, Wire wire,
         CancellationTokenSource lifetime, HttpRequestBody? input = null)
     {
+        bool producerCancelled = false;
         try
         {
             deadline.Check();
@@ -190,6 +191,14 @@ public sealed class HttpResponseBody
                 wire.PendingApplication = null;
             }
             deadline.Check();
+        }
+        catch (OperationCanceledException error) when (input == null &&
+            error.CancellationToken != deadline.Token && !deadline.Token.IsCancellationRequested)
+        {
+            // Preserve producer cancellation across cleanup without replacing
+            // the exception observed by the owner of a borrowed stream.
+            producerCancelled = true;
+            throw;
         }
         catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && broken))
         {
@@ -226,8 +235,14 @@ public sealed class HttpResponseBody
             {
                 if (drain != null) await drain;
                 buffer.Dispose();
+                if (producerCancelled) wire.Settle(ExchangeOutcome.ApplicationFailed);
             }
         }
+        // A normal producer return with a write still in flight broke the
+        // contract before the drain. A later transport failure cannot change
+        // that outcome. Earlier exceptions propagate through the finally.
+        if (pending != null)
+            throw new ApplicationFailure("Response producer abandoned a write");
         if (failed || remaining > 0)
             throw broken ? new IOException("Incomplete streaming response") : new ApplicationFailure("Incomplete streaming response");
     }

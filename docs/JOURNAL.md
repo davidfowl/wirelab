@@ -3126,7 +3126,23 @@ its callback. Keeping two callbacks outstanding until the listener call
 returned exposed the third. With two workers the host recovered the queued
 third request intact. These finite schedules give no wall-clock bound.
 
-## 302 · What had to change before we could ship the byte writer?
+## 302 · Which failure happened first during the last write?
+
+A .NET producer can return with a transport write still holding its buffer.
+[Thirteen schedules](../tests/server/abandoned_write) separated the
+abandonment from a later broken connection, timeout or stop. The writer now
+preserves application failure across the join and leaves prior cancellation
+and awaited failures on their original paths. Counting before cleanup
+failed four cases. Four real TCP probes saw one handler and a partial body.
+
+The compiled proof covers the normal exit. Throwing with a live server
+token still needs [#168](https://github.com/davidfowl/http11/issues/168).
+An unrelated busy-client run at 3478cda lost follow-up 39 on client 13 after
+a 629.42 ms pause. The .NET repeat completed with a longest pause of
+102.21 ms. Neither run locates a worker decision. Native Rattle checks
+still await the compiler.
+
+## 303 · What had to change before we could ship the byte writer?
 
 A staged 200 can still turn into a 500. The [writer](../src/csharp/ResponseBuffer.cs)
 must discard the staged bytes first. Once the stream has a slice it must
