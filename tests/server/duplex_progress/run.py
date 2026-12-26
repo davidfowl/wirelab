@@ -32,7 +32,7 @@ def main():
         serial_control(args.server, "write-first", "upload")
         with serving([args.server, "uncancelled"]) as (_, address):
             overlap(address, "uncancelled")
-            print("Original write still pending three seconds after upload EOF", flush=True)
+            print("Original write still pending at the three-second observer check", flush=True)
     for mode in ("overlap", "blocked", "shutdown", "incomplete"):
         if mode == "shutdown":
             trial(args.server, held=1)

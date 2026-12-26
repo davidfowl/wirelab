@@ -37,3 +37,22 @@ This checks a local completion policy for one successful HTTP/1.1 exchange.
 The model assumes reliable delivery and ignores headers, transport timing,
 timeouts, cancellation and EOF. Its units have no fixed byte size. The
 result establishes neither a real socket window nor a runtime deadline.
+
+## Who owns the payload after upload EOF?
+
+[Lease.tla](Lease.tla) starts with one blocked write. The upload ends
+early. The peer waits for a visible rejection before it reads again.
+[Lease.cs](../Lease.cs) holds that write across cancellation, then lets
+it succeed. The signal asks the transport to stop. Only write completion
+returns the buffer, and only then may the server publish rejection.
+
+The same command checks four schedules. With cancellation, TLC checks
+six states through release, rejection and the peer's next read. Omitting
+the signal deadlocks. A transport that still needs a peer read after the
+signal also deadlocks. Publishing on the signal violates `Ownership`
+while the transport still holds the buffer.
+
+Progress assumes weak fairness of peer and server work and of transport
+release. The transport must be able to complete after cancellation without
+another peer read. The C# test supplies this step explicitly. This model
+does not require a particular write result or bound the delay.

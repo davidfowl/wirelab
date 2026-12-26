@@ -51,7 +51,7 @@ has 30 seconds. The driver checks the raw bytes, EOF and host counters.
 | shutdown | Pause a two-byte echo after the first byte. Complete another echo and request stop. | Grace expires after 250 ms, one cancellation and no terminal zero for the paused client |
 | incomplete | After the first x, half-close the upload. Wait for rejection before reading the response again. | One rejected exchange, a prefix of the chunk and EOF |
 
-The [TLA+ model and five controls](model/) show how the write-first error
+The [bounded queue model and five controls](model/) show how the write-first error
 can disappear when either queue grows. The .NET `--controls` option also
 runs real read-first and write-first producers. A startup failure, a bad
 head or a timeout in the wrong operation fails the check. Socket buffer
@@ -65,7 +65,9 @@ At [efbe8af](https://github.com/davidfowl/wirelab/commit/efbe8affd2ba6cfe5e678dd
 exchange outcome before reading again. After three seconds the observer
 on a **second connection** returned 500. The original producer is retained
 as the third control. Its observer checks that the drain saw EOF, the
-write is still pending and no outcome has been counted.
+write is still pending and no outcome has been counted. This interval
+starts in the observer handler. The test does not put a hard time bound
+on the period from the TCP half-close to the server outcome.
 
 An application can pass its own cancellation token to
 [`WriteAsync`](../../../src/csharp/HttpResponseBody.cs). The producer
@@ -79,7 +81,27 @@ The [controlled stream](Lease.cs) holds a borrowed payload across EOF and
 ignores cancellation. It checks that the exchange stays open until the
 transport returns, records one rejection and emits no trailing CRLF or
 terminal zero. This tests cooperation and lifetime separately. A transport
-that never returns can still prevent completion.
+that never returns can still prevent completion. The [lease model](model/Lease.tla)
+shows the separate roles of cancellation, completion and publication.
+
+## Which token owns the timeout?
+
+The [first overload](https://github.com/davidfowl/wirelab/commit/8a2255aa715d8a1ce8ca8918c91eba86529e6a25)
+passed the TCP and lease checks. It also used the combined token for the
+elapsed-time exception. At the exact deadline with the timer callback
+still pending, that exception looked like a producer cancelling its own
+operation. The counter recorded an application failure.
+
+The [clock check](WriteClock.cs) advances time one tick before, exactly
+to and one tick past the limit, both before a fixed-length write and
+inside the transport. Only the first offset should complete. The writer
+uses the original token when its clock expires and passes the combined
+token to the transport. Elapsed time can therefore end a write before
+the first byte or after the transport accepted it.
+
+The [allocation probe](allocations/) tracks the cost for a caller that
+does not provide a token. Consume each returned `ValueTask` once. The
+server can then reuse its suspended state for the next write.
 
 [RFC 9112 §7.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1) defines
 the last chunk and [§8](https://www.rfc-editor.org/rfc/rfc9112#section-8)

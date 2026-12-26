@@ -11,17 +11,15 @@ HERE = Path(__file__).resolve().parent
 JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 
-def check(jar, mode, up=1, down=1, expected=None, witness=None):
-    config = (HERE / "Overlap.cfg").read_text().replace('"duplex"', f'"{mode}"')
-    config = config.replace("Up = 1", f"Up = {up}").replace("Down = 1", f"Down = {down}")
+def run(jar, model, config, label, expected, witness):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        (root / "Overlap.tla").write_bytes((HERE / "Overlap.tla").read_bytes())
-        (root / "Overlap.cfg").write_text(config)
+        (root / f"{model}.tla").write_bytes((HERE / f"{model}.tla").read_bytes())
+        (root / f"{model}.cfg").write_text(config)
         result = subprocess.run(
             ["java", "-Xmx128m", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC",
              f"-Djava.io.tmpdir={root}", "-cp", jar, "tlc2.TLC", "-workers", "1",
-             "-seed", "1", "Overlap"],
+             "-seed", "1", model],
             cwd=root, text=True, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
     output = result.stdout
@@ -29,11 +27,32 @@ def check(jar, mode, up=1, down=1, expected=None, witness=None):
         raise RuntimeError(output)
     if expected:
         final = output.rsplit("State ", 1)[-1]
-        counts = {name: int(value) for name, value in re.findall(r"(\w+) = (\d+)", final)}
-        if not witness(counts["sent"], counts["drained"], counts["written"], counts["received"]):
+        state = dict(re.findall(r"(\w+) = (\w+)", final))
+        if not witness(state):
             raise RuntimeError("Unexpected counterexample\n" + final)
     stats = next(line for line in reversed(output.splitlines()) if "distinct states found" in line)
-    print(f"{mode} up={up} down={down}: {expected or 'passed'}. {stats}", flush=True)
+    print(f"{label}: {expected or 'passed'}. {stats}", flush=True)
+
+
+def check(jar, mode, up=1, down=1, expected=None, witness=None):
+    config = (HERE / "Overlap.cfg").read_text().replace('"duplex"', f'"{mode}"')
+    config = config.replace("Up = 1", f"Up = {up}").replace("Down = 1", f"Down = {down}")
+
+    def counters(state):
+        return witness(*(int(state[name]) for name in ("sent", "drained", "written", "received")))
+
+    run(jar, "Overlap", config, f"{mode} up={up} down={down}", expected, counters)
+
+
+def lease(jar, mode, expected=None):
+    config = (HERE / "Lease.cfg").read_text().replace('"cancel"', f'"{mode}"')
+
+    def blocked(state):
+        return (state["eof"] == state["held"] == "TRUE" and state["reading"] == "FALSE"
+                and state["signalled"] == ("FALSE" if mode == "noCancel" else "TRUE")
+                and state["rejected"] == ("TRUE" if mode == "early" else "FALSE"))
+
+    run(jar, "Lease", config, f"lease {mode}", expected, blocked)
 
 
 def main():
@@ -52,6 +71,11 @@ def main():
     check(jar, "writeFirst", down=2)
     check(jar, "early", expected="Invariant Boundary is violated",
           witness=lambda sent, drained, written, received: drained < 3 and written == 4)
+
+    lease(jar, "cancel")
+    lease(jar, "noCancel", "Deadlock reached")
+    lease(jar, "stuck", "Deadlock reached")
+    lease(jar, "early", "Invariant Ownership is violated")
 
 
 if __name__ == "__main__":

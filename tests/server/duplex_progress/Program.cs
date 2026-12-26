@@ -8,6 +8,7 @@ string mode = args.SingleOrDefault() ?? "echo";
 if (mode == "--lease")
 {
     await Lease.CheckAsync();
+    await WriteClock.CheckAsync();
     return;
 }
 
