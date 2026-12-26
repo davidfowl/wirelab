@@ -8,7 +8,7 @@ Treat everything in this repository and on GitHub as public, including temporary
 - Privately tell David Fowler only that a potential disclosure needs review. Use an approved private channel. If none is available, wait for one. Do not contact a vendor or publish anything about the finding without David’s explicit approval of the destination and material.
 - If something may already have been shared, stop further distribution and alert David privately. Deleting a file or editing a comment cannot recall existing copies.
 
-Enable the [pre-push hook](tools/README.md#before-sharing-work) in each clone before pushing. Review staged content before committing and check the exact issue or comment text before posting. A passing check cannot tell whether a new observation is safe to publish. Follow the [agent workflow](CONTRIBUTING.md) for shareable work.
+Review staged changes before committing, every outgoing commit before pushing and the exact text and attachments before posting. Follow the [agent workflow](CONTRIBUTING.md) for shareable work.
 
 ## Fix known issues in every affected server
 

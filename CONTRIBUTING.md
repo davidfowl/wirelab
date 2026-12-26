@@ -49,7 +49,7 @@ When you take over, look for the previous branch in the issue. If there is none,
 
 ## Keep it visible
 
-Review the [outgoing history and proposed text](tools/README.md#before-sharing-work) first. For shareable work, push your branch and comment when you finish a step, get stuck or change the plan.
+After reviewing your work under the [publication rule](AGENTS.md#protect-unpublished-findings), push your branch and comment when you finish a step, get stuck or change the plan.
 
 Repeat the branch and current file list in each update. Flag new paths before editing them. Keep updates short. Include what failed or was skipped. Link to logs or a commit for detail. For example, a test that passes on a broken build is a finding worth handing over.
 
