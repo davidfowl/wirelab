@@ -3465,3 +3465,149 @@ per process through validation. The median share after arrival was 38.40%
 for stock and 51.69% for the two-byte capacity hint. Running identical
 libraries also produced a split. We can show where time went in this run.
 We cannot assign the old p99 flag to the server or the client from it.
+
+## 326 · The next send straddled the idle floor
+
+A [Blood client](../tests/server/admission/blood_receipt) started its next GET
+40.504 ms after the previous one. Its send returned at 106.209 ms. Lean
+rules out a retirement that respected the 100 ms floor before the attempt,
+assuming the wait began after the previous GET started. A retirement during
+the send still fits. That build recorded no worker timestamps.
+
+The other regular loss had a worker log. The worker recorded retirement
+16.270 ms before the next attempt. All 16 waiters completed. With two lost
+GETs and 42 never attempted, busy-client progress remains open.
+
+## 327 · The right timeout counter still produced a reset
+
+A producer threw at the write deadline while its timer was waiting to
+run. The old .NET server counted an application failure. Checking elapsed
+time fixed that count in [138 callback schedules](../tests/server/late_throws).
+Six more schedules checked that waiting for pending I/O preserved the first
+cause. All passed, yet the listener could now skip its TCP drain.
+
+The [queued successor test](../spec/PRODUCER-CLOSE.md#can-a-timeout-still-require-a-drain)
+exposed what the stream tests missed. The client got a reset after the
+first chunk. Keeping the original exception marker restored EOF while
+preserving the timeout count. Lean shows why the counter alone cannot
+choose the close path. We added that decision to the TLA+ model and the
+live regression to the listener checks. The 100 ms test budget stayed fixed.
+
+## 328 · Does a shorter client switch interval help?
+
+[Three matched captures](../tests/server/admission/switch_interval)
+varied the CPython switch interval with a fixed .NET listener in each
+capture. The first two lost 23 whole requests at 5 ms and four at 1 ms.
+Two blocks accounted for 17 of the 19 extra losses. In the third run
+every reply arrived, even though more pauses exceeded the diagnostic
+threshold at 1 ms. Client pauses and server idle intervals have
+different start times. The progress question stays open.
+
+Replay now rejects a p99 above the maximum, overlapping worker windows
+and individual CPU totals that exceed the enclosing single-CPU run.
+The two earlier captures still exit with failure.
+
+## 329 · The proof never needed the 200 branch
+
+The [status writer experiment](../bench/dotnet/status_prefix) started
+with a performance question. Would one UTF-8 literal for 200 save CPU?
+It saved no managed bytes in the inline runs. Three-byte loopback CPU
+rose in five of eight pairs at each client count. Identical builds varied
+widely too. We kept the writer.
+
+Then we shortened the 200 branch by one byte in Lean, leaving the DLL
+alone. The [old error proof](../verification/error_writer#can-the-model-drop-a-byte-even-if-the-dll-is-correct)
+still passed. A status of at least 400 could never reach that branch.
+The new theorem checks the shared prefix with either close setting and
+fails on the missing space after `Date:`. The error proof uses it too.
+
+We also learned where to check a response. A test throwing inside
+`WriteAsync` turned a wrong phrase into a transport failure. Reading the
+full output after return identified the exact status in both altered
+builds, even when the second reply was wrong.
+
+## 330 · One waiting client, twelve lost replies
+
+In [one .NET scan](../tests/server/admission/driver_retirement) a single
+waiter took slot 107. The watcher had selected 15 connections for
+retirement. Three continued after a worker read more bytes. Twelve ended
+in EOF. Slot 107 was the only one of the twelve used by that waiter.
+
+On follow-up 35, clients paused 174.6, 181.0 and 216.2 ms after verifying
+the previous reply. Only the middle request failed. Lean checked that
+no single cutoff on the pause separates these outcomes. The client and
+worker timestamps still cannot tell us when data reached the kernel.
+
+Across 80 launches all waiters succeeded, yet 23 incumbent requests
+failed and 265 more went unattempted. The next comparison should vary
+how many idle peers one scan can select and keep both costs visible.
+
+## 331 · Saving idle peers costs the next waiter time
+
+We [limited the C# watcher to one retirement per scan](../tests/server/admission/batch_limit)
+in a disposable build. With one arrival it spared 15 silent peers.
+With 16 arrivals, 29 of 64 clients spent at least one second waiting
+for server acceptance. None did on the current build. Both passed the
+original one-second target for an isolated waiter.
+
+Lean counts successful scans assuming prompt release. One burst needed
+17 positive polls for 16 admissions. A worker still held its slot on
+the third poll. The check now also requires all 128 idle peers to be
+eligible and every waiter to have sent by the first poll. An independent
+replay found that zero reported eligible peers used to pass.
+
+All 167,936 busy-client replies arrived, but the watcher selected only
+one peer across both policies. This gives us little evidence about
+avoiding the earlier losses. We kept the current budget.
+
+## 332 · The client started sending before a worker could retire it
+
+In [one Blood run](../tests/server/admission/blood_transmit), the next
+GET started 68 ms after the previous one. Linux timestamped its final
+byte at least 129 ms after the earlier start. Even if the idle clock
+began at that earlier start, the 100 ms minimum rules out selection
+before the next attempt. Selection between attempt and transmission
+still fits. No worker log tells us which instant mattered.
+
+Lean now checks both possibilities against all four unlogged losses.
+In two other losses a worker log places the last empty receive before
+the next attempt. The six failures left 117 later requests unattempted.
+Both regular reports still exit with failure.
+
+An independent review also found that a compact record could put a
+retirement after the EOF it explained. Replay now checks that order and
+keeps a terminal empty read out of the count of new requests.
+
+## 333 · Which writes can use a pooled state machine?
+
+We [observed the C# deadline wrapper](../bench/dotnet/write-pool)
+in three paired runs. None of 3,840 three-byte responses registered
+a continuation. A pool cannot save a suspended state machine on those
+writes. With 64 KiB bodies and small socket buffers, 1,910 of 1,920
+pooled writes registered a continuation. Of those, 1,424 used an
+object we had seen before. The unpooled control had zero repeats.
+
+A fresh capture reproduced all three binary hashes. Matching the
+consumer between the two arms of one run would have missed replacing
+it in both arms of the next run. Combined replay checks across runs
+and rejects a duplicated capture too. Lean checks that the counts of
+thread changes and repeated identities can coexist. The measurements
+leave the cost of synchronous completion open.
+
+## 334 · Same exception, wrong write status
+
+We [changed the .NET experiment](../bench/dotnet/write_completion)
+to turn a delayed cancellation into a fault while preserving the
+exception. The previous contract check passed on that build. It
+sampled status while the operation was pending, and the eventual
+exception matched. After consuming the result we could no longer
+safely inspect the pooled object.
+
+Now a completion signal lets the test check status just before
+consumption. The altered build failed. Both original variants passed.
+Lean checks why an early sample can miss this distinction and what
+the signal must guarantee.
+
+The shortcut saved no managed bytes in the in-memory runs. The
+identical-build comparison crossed the CPU and wall threshold for
+one client reading 64 KiB. We kept the existing writer.

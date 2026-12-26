@@ -5,6 +5,8 @@ title: ""
 labels: unexpected-finding
 ---
 
+> Stop before entering any details if this could be an unpublished security finding. Follow the [private handoff rule](https://github.com/davidfowl/wirelab/blob/main/AGENTS.md#protect-unpublished-findings).
+
 Part of #PARENT. Found while working on #SOURCE.
 
 **Observation**

@@ -45,6 +45,40 @@ A second exchange sends an unsupported expectation and a zero-length body. This 
 
 The decoder recognizes a specific .NET 11 Release instruction sequence. Lean reasons about the corresponding operations under an explicit interpretation. We trust the metadata readers, exception and async runtime contracts, ownership of the input, the behavior of Reset and Reserve, the pool, the formatters and the stream. The proof treats Date bytes as a parameter. It assumes the rejection field remains unchanged between construction and use. It does not verify the GC, successful delivery or every caller. The 505 and application-failure paths retain their [separate transport checks](../../bench/dotnet-error-writes/Exchange.cs).
 
+## What about 200 OK?
+
+The same `ResponseBuffer.Start` appends the first bytes of a normal final
+response. [WriterIL.startEncoded](../../lean/WriterIL.lean) checks the
+recognized method against a separate description of the status line,
+Date field and optional close field. For 200 the description fixes the
+whole prefix as one literal. For any other final status it requires the
+space after the digits even with no reason phrase (RFC 9112 §4). Both
+values of the close flag are covered. The error theorem uses this result
+before adding its length and terminator.
+
+This assumes the decimal formatter agrees with the model on valid status
+codes, the supplied Date bytes come from the formatter and the buffer
+appends succeed. The proof starts at the shared helper. The choice of
+arguments by the [normal caller](../../src/csharp/Application.cs) and
+the remaining fields are separate obligations. The [public API
+experiment](../../bench/dotnet/status_prefix) exercises those calls
+on empty responses from 200 through 599.
+
+### Can the model drop a byte even if the DLL is correct?
+
+Yes. In a disposable checkout, change `okData.take 11` to
+`okData.take 10` in `lean/WriterIL.lean` and run
+`python -B evidence/check-error-writer.py`. This drops the space after
+`Date:` only in the interpretation of the 200 branch. The DLL and the
+instruction checks still say 11.
+
+We checked both versions against the same extracted Http11.dll data.
+The [old theorem](https://github.com/davidfowl/wirelab/blob/ed1ef59/lean/WriterIL.lean#L92-L110)
+still passed with the shortened slice. Its premise required a status of
+at least 400. The new `startEncoded` failed at 200. This control changes
+the interpretation of a correct build. Changing the actual writer is
+a separate test.
+
 ## Try to break the connection
 
 The runner rebuilds each control separately. A compilation error or failure at a different check does not count as a successful control.

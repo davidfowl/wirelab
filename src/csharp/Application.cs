@@ -32,7 +32,7 @@ sealed partial class Wire
         using var lifetime = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
         using var cancelled = cancellation.UnsafeRegister(
             static state => ((CancellationTokenSource)state!).Cancel(), lifetime);
-        using var connection = new Wire(stream, lifetime.Token, settings, draining) { idleSlot = slot };
+        using var connection = new Wire(stream, lifetime.Token, settings, draining) { idleSlot = slot, hostCancellation = cancellation };
         try
         {
             await connection.Session(lifetime, createApplication);
@@ -47,7 +47,9 @@ sealed partial class Wire
             // #53, RFC 9112 §§8 and 9.6. A failed producer leaves an incomplete
             // response. End HTTP here so the listener can send FIN and discard
             // late input. A throw would skip that drain and can reset the peer.
-            bool producerFailed = outcome == ExchangeOutcome.ApplicationFailed &&
+            // #193. Even when elapsed time changes the counter, a producer
+            // throw with a live token still takes the normal half-close path.
+            bool producerFailed = (outcome == ExchangeOutcome.ApplicationFailed || ex is ApplicationFailure) &&
                 connection.phase is ExchangeOutcome.ResponseTimeout or ExchangeOutcome.BodyTimeout or ExchangeOutcome.HandlerTimeout;
             if (slot != null && (producerFailed || ex is HttpRequestBody.ReadFailure)) return;
             if (ex is not EndOfStreamException) throw;
@@ -168,7 +170,6 @@ sealed partial class Wire
                 // A second HTTP status would corrupt the new protocol.
                 allowErrorResponse = false;
                 phase = ExchangeOutcome.HandoffTimeout;
-                lifetime.CancelAfter(options.HandoffTimeout);
                 await RunHandoffAsync(handoff.Handler, lifetime);
                 Settle(ExchangeOutcome.Completed);
                 return false;

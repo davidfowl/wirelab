@@ -54,7 +54,7 @@ def cpu_us():
     return round((usage.ru_utime + usage.ru_stime) * 1e6)
 
 
-def launch(app, cpu, trace, path):
+def launch(app, cpu, trace, path, driver=idle_slots.busy):
     command = ["taskset", "-c", str(cpu), app, str(live.PORT)]
     with port_lock(live.PORT), path.open("xb") as log:
         before = cpu_us()
@@ -80,8 +80,8 @@ def launch(app, cpu, trace, path):
                 start = time.process_time_ns()
                 trace["start_ns"] = time.monotonic_ns()
                 try:
-                    idle_slots.busy(live.PORT, SLOTS, trace=trace, split=trace["split"],
-                                    before_send=hold_first() if trace["hold_ms"] else None)
+                    driver(live.PORT, SLOTS, trace=trace, split=trace["split"],
+                           before_send=hold_first() if trace["hold_ms"] else None)
                 except (AssertionError, OSError) as error:
                     if "first" not in trace and "error" not in trace.get("waiter", {}):
                         raise
@@ -104,7 +104,7 @@ def launch(app, cpu, trace, path):
     trace["events"] = path.read_text().splitlines()
 
 
-def capture(output, cpus, revision):
+def capture(output, cpus, revision, *, cases=schedule, driver=idle_slots.busy):
     client, other = cpus
     original = os.sched_getaffinity(0)
     if client == other or not {client, other} <= original:
@@ -123,11 +123,11 @@ def capture(output, cpus, revision):
             print(json.dumps(header), file=out, flush=True)
             try:
                 os.sched_setaffinity(0, {client})
-                for i, trace in enumerate(schedule(), 1):
+                for i, trace in enumerate(cases(), 1):
                     print(i, trace, flush=True)
                     app = observed if trace["logged"] else ordinary
                     try:
-                        launch(app, other if trace["apart"] else client, trace, work / str(i))
+                        launch(app, other if trace["apart"] else client, trace, work / str(i), driver)
                     except BaseException as error:
                         trace["aborted"] = repr(error)
                         raise

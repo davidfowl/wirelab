@@ -22,6 +22,8 @@
 
 **The bar is no known bugs.** Bug free is the aspiration. The bar we can check is that every bug we know of has a test that fails on the broken build, and a fix. That covers the published CVEs that apply, every disagreement the fuzzer or a reference server's tests show, and every open finding in the tracker.
 
+For every publicly documented bug, record a separate result for C#, Blood and native Rattle. An affected implementation needs the failing regression, fix revision and passing native rerun. A server that already handles the case needs a passing regression and a control showing it detects the mistake. Explain why any excluded case cannot apply. Unknown applicability, a missing check or an unresolved defect blocks release. Follow the [publication rule](../AGENTS.md#protect-unpublished-findings) when handling confidential blockers.
+
 **There are two outputs.** One is the servers. The other is the infrastructure around them: the [conformance kit](../conformance), the proofs and the models. That infrastructure should be better than what exists for HTTP/1.1 today and usable on any server, including the ones we study.
 
 **HTTPS is out of scope for now.** A proxy in front terminates TLS. The owner decided this on 25 December.

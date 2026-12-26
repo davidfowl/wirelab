@@ -1,0 +1,221 @@
+using System.Threading.Tasks.Sources;
+using Http11;
+
+internal static class Contract
+{
+    const long Origin = 12345;
+    const int Limit = 100;
+    static readonly byte[] Payload = [1, 2, 3];
+
+    sealed class Clock : TimeProvider
+    {
+        public int Elapsed { get; set; }
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Origin + Elapsed;
+    }
+
+    sealed class Sink(CancellationToken expected, Func<ValueTask> write) : Stream
+    {
+        public int Calls { get; private set; }
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
+        {
+            if (++Calls != 1 || token != expected || !bytes.Span.SequenceEqual(Payload))
+                throw new InvalidDataException("Unexpected stream write");
+            return write();
+        }
+    }
+
+    sealed class Completion : IValueTaskSource
+    {
+        ManualResetValueTaskSourceCore<bool> core = new() { RunContinuationsAsynchronously = true };
+        public int Reads { get; private set; }
+        public ValueTask Operation => new(this, core.Version);
+        public void Finish(Exception? error)
+        {
+            if (error == null) core.SetResult(true);
+            else core.SetException(error);
+        }
+
+        public Action? OnFirstStatus { get; set; }
+
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            var snapshot = core.GetStatus(token);
+            if (OnFirstStatus is { } finish)
+            {
+                if (snapshot != ValueTaskSourceStatus.Pending)
+                    throw new InvalidDataException("Expected an initially pending write");
+                OnFirstStatus = null;
+                // Return the earlier snapshot even though the operation now
+                // completes before another check or continuation registration.
+                finish();
+            }
+            return snapshot;
+        }
+
+        public void OnCompleted(Action<object?> continuation, object? state, short token,
+                                ValueTaskSourceOnCompletedFlags flags) =>
+            core.OnCompleted(continuation, state, token, flags);
+        public void GetResult(short token)
+        {
+            if (++Reads != 1) throw new InvalidDataException("Repeated GetResult");
+            core.GetResult(token);
+        }
+    }
+
+    static ResponseDeadline Deadline(CancellationToken token, Clock clock) =>
+        new(token, Origin, TimeSpan.FromTicks(Limit), clock);
+
+    static async Task Check(bool pending, int finish, bool cancel = false, Exception? error = null,
+                            bool race = false)
+    {
+        using var lifetime = new CancellationTokenSource();
+        var clock = new Clock { Elapsed = 1 };
+        var deadline = Deadline(lifetime.Token, clock);
+        var source = new Completion();
+        void Finish()
+        {
+            clock.Elapsed = finish;
+            if (cancel && !pending) lifetime.Cancel();
+            source.Finish(error);
+        }
+        if (race) source.OnFirstStatus = Finish;
+        using var sink = new Sink(lifetime.Token, () =>
+        {
+            if (!pending) Finish();
+            return source.Operation;
+        });
+
+        var operation = deadline.WriteAsync(sink, Payload);
+        var awaiter = operation.GetAwaiter();
+        if (sink.Calls != 1 || (!race && operation.IsCompleted == pending))
+            throw new InvalidDataException("Wrong completion timing");
+        // Register before releasing a held write. The signal never consumes
+        // the source. Inspect its final status while the lease is still ours.
+        TaskCompletionSource? ready = null;
+        if (!awaiter.IsCompleted)
+        {
+            ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            awaiter.OnCompleted(ready.SetResult);
+        }
+        if (race)
+        {
+            // Either synchronous completion or suspension is legal here.
+            if (source.OnFirstStatus != null)
+                throw new InvalidDataException("Missing pending snapshot");
+        }
+        else if (pending)
+        {
+            if (cancel)
+            {
+                lifetime.Cancel();
+                if (operation.IsCompleted || source.Reads != 0)
+                    throw new InvalidDataException("Cancellation released a pending write");
+            }
+            if (source.Reads != 0) throw new InvalidDataException("Premature GetResult");
+            Finish();
+        }
+        if (ready != null) await ready.Task;
+        bool canceled = error is OperationCanceledException || (error == null && (finish >= Limit || cancel));
+        bool wrongStatus = !awaiter.IsCompleted || operation.IsCanceled != canceled ||
+                           operation.IsFaulted != (error != null && !canceled);
+        Exception? actual = null;
+        try { awaiter.GetResult(); }
+        catch (Exception ex) { actual = ex; }
+        if (source.Reads == 0) throw new InvalidDataException("Skipped GetResult");
+        if (source.Reads != 1) throw new InvalidDataException("Repeated GetResult");
+        if (error != null)
+        {
+            if (!ReferenceEquals(error, actual)) throw new InvalidDataException("Changed stream failure", actual);
+        }
+        else if (finish >= Limit || cancel)
+        {
+            if (actual is not OperationCanceledException ex || ex.CancellationToken != lifetime.Token)
+                throw new InvalidDataException("Missing trailing check", actual);
+        }
+        else if (actual != null) throw new InvalidDataException("Unexpected write failure", actual);
+        if (wrongStatus) throw new InvalidDataException("Wrong completed operation status");
+    }
+
+    static async Task Before(int elapsed, bool cancel)
+    {
+        using var lifetime = new CancellationTokenSource();
+        if (cancel) lifetime.Cancel();
+        var deadline = Deadline(lifetime.Token, new Clock { Elapsed = elapsed });
+        using var sink = new Sink(lifetime.Token, () => ValueTask.CompletedTask);
+        var operation = deadline.WriteAsync(sink, Payload);
+        if (!operation.IsCanceled || operation.IsFaulted)
+            throw new InvalidDataException("Wrong leading cancellation status");
+        try { await operation; }
+        catch (OperationCanceledException ex) when (ex.CancellationToken == lifetime.Token && sink.Calls == 0)
+        {
+            return;
+        }
+        throw new InvalidDataException("Missing leading check");
+    }
+
+    static async Task SynchronousThrow(Exception error)
+    {
+        using var sink = new Sink(default, () => throw error);
+        // Even a direct throw must return an operation. A transport can
+        // cancel using a token other than the one passed by the caller.
+        var operation = Deadline(default, new Clock()).WriteAsync(sink, Payload);
+        bool canceled = error is OperationCanceledException;
+        if (!operation.IsCompleted || operation.IsCanceled != canceled || operation.IsFaulted == canceled)
+            throw new InvalidDataException("Wrong direct exception status");
+        try { await operation; }
+        catch (Exception ex) when (ReferenceEquals(ex, error)) { return; }
+        throw new InvalidDataException("Lost synchronous exception");
+    }
+
+    static async Task Context()
+    {
+        var local = new AsyncLocal<int> { Value = 1 };
+        using var sink = new Sink(default, () =>
+        {
+            local.Value = 2;
+            return ValueTask.CompletedTask;
+        });
+        var operation = Deadline(default, new Clock()).WriteAsync(sink, Payload);
+        bool restored = local.Value == 1;
+        await operation;
+        if (sink.Calls != 1 || !restored || local.Value != 1)
+            throw new InvalidDataException("Context not restored");
+    }
+
+    public static async Task Main()
+    {
+        using var other = new CancellationTokenSource();
+        other.Cancel();
+        await Before(Limit, false);
+        foreach (bool pending in new[] { false, true })
+        {
+            await Check(pending, Limit - 1);
+            await Check(pending, Limit);
+            await Check(pending, Limit + 1);
+            await Check(pending, Limit - 1, cancel: true);
+            await Check(pending, Limit, error: new IOException("Failed at equality"));
+            await Check(pending, Limit - 1, error: new OperationCanceledException(other.Token));
+        }
+        await Check(true, Limit - 1, race: true);
+        await Check(true, Limit, race: true);
+        await Check(true, Limit - 1, cancel: true, error: new IOException("Failed after cancellation"));
+        await Before(Limit + 1, false);
+        await Before(Limit - 1, true);
+        await SynchronousThrow(new IOException("Stream threw before returning a ValueTask"));
+        await SynchronousThrow(new OperationCanceledException(other.Token));
+        await Context();
+        Console.WriteLine("ResponseDeadline contract passed");
+    }
+}
