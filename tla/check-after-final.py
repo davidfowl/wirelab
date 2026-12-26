@@ -17,7 +17,7 @@ for fault,expect in [('none','No error has been found'),('suppress','Deadlock re
         cfg=(root/'AfterFinal.cfg').read_text().replace('"none"',f'"{fault}"')
         (work/'AfterFinal.cfg').write_text(cfg)
         print('Model source AfterFinal',hashlib.sha256(model.read_bytes()).hexdigest()+'\n'+cfg,flush=True)
-        p=subprocess.run(['java','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
+        p=subprocess.run(['java',f'-Djava.io.tmpdir={tmp}','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
                           '-dump','paths','-workers','1','-seed','1','AfterFinal'],cwd=tmp,
                          stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=90)
         print(p.stdout,flush=True)
@@ -25,7 +25,7 @@ for fault,expect in [('none','No error has been found'),('suppress','Deadlock re
         def decode(section):
             return {k:v.strip('"') for k,v in re.findall(r'(\w+) = (.+)',section)}
         if fault=='none':
-            subprocess.run(['java','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
+            subprocess.run(['java',f'-Djava.io.tmpdir={tmp}','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
                             '-dump','dot','trial','-workers','1','-seed','1','AfterFinal'],cwd=tmp,
                            stdout=subprocess.PIPE,check=True,timeout=90)
             graph(work,root)

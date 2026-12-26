@@ -18,7 +18,7 @@ def run(fault,expected,limit=3):
         cfg=(root/'SourceEnd.cfg').read_text().replace('"none"',f'"{fault}"').replace('Limit = 3',f'Limit = {limit}')
         (folder/'SourceEnd.cfg').write_text(cfg)
         print('SourceEnd',hashlib.sha256(model.read_bytes()).hexdigest(),cfg,flush=True)
-        proc=subprocess.run(['java','-Xmx192m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
+        proc=subprocess.run(['java',f'-Djava.io.tmpdir={tmp}','-Xmx192m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
             '-workers','1','-seed','1','-dump','paths','SourceEnd'],cwd=tmp,
             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=90)
         out=proc.stdout

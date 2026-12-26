@@ -19,7 +19,7 @@ def explore(policy, check):
         shutil.copy(HERE / "Overlap.tla", tmp)
         Path(tmp, "Overlap.cfg").write_text(
             f'SPECIFICATION Spec\nCONSTANT Policy = "{policy}"\nINVARIANT Accounting\n' + check + "\n")
-        p = subprocess.run(["java", "-Xmx256m", "-cp", str(JAR), "tlc2.TLC", "-workers", "1",
+        p = subprocess.run(["java", f"-Djava.io.tmpdir={tmp}", "-Xmx256m", "-cp", str(JAR), "tlc2.TLC", "-workers", "1",
                             "-fp", "0", "Overlap"], cwd=tmp, text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=60)
     output = p.stdout

@@ -18,7 +18,7 @@ def run(module, config):
         Path(folder, f"{module}.cfg").write_text(config)
         # Keep TLC deadlock checking on. Only terminal states may self-loop.
         result = subprocess.run(
-            ["java", "-Xmx512m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={folder}", "-Xmx512m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-fp", "0", module], cwd=folder,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
     return result.returncode, result.stdout

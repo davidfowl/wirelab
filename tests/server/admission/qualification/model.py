@@ -36,7 +36,7 @@ PROPERTY Recovery
         shutil.copy(HERE / "Ledger.tla", work)
         (work / "Ledger.cfg").write_text(config)
         result = subprocess.run(
-            ["java", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={work}", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-fp", "0", "Ledger"], cwd=work, timeout=90,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     output = result.stdout

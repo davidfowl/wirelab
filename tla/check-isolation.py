@@ -21,7 +21,7 @@ def check(fault, *, model="Isolation", omit=None, expected="No error has been fo
             cfg = cfg.replace(" " + omit, "")
         (work / f"{model}.cfg").write_text(cfg)
         result = subprocess.run(
-            ["java", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={work}", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-seed", "1", model],
             cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         if expected not in result.stdout or (result.returncode == 0) != (expected == "No error has been found"):

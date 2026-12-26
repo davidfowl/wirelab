@@ -20,7 +20,7 @@ def check(fault, expected=None, *, drop_publication=False):
         work = Path(folder)
         (work / "UploadUpgrade.tla").write_bytes((ROOT / "tla/UploadUpgrade.tla").read_bytes())
         (work / "UploadUpgrade.cfg").write_text(config)
-        run = subprocess.run(["java", "-Xmx128m", "-cp", JAR, "tlc2.TLC", "-workers", "1",
+        run = subprocess.run(["java", f"-Djava.io.tmpdir={work}", "-Xmx128m", "-cp", JAR, "tlc2.TLC", "-workers", "1",
                               "-seed", "1", "UploadUpgrade"], cwd=work, timeout=90, text=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if (run.returncode == 0) != (expected is None) or (expected or "No error has been found") not in run.stdout:
