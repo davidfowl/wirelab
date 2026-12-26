@@ -1,0 +1,34 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1146,5 +1146,5 @@
+             let mut trailers = Vec::new();
+             if buffer {
+-                if !input.collect_into(&mut body, &mut trailers) {
++                if !input.collect_into(&mut body, &mut trailers, bytes) {
+                     if let Some(failure) = input.read_failure() {
+                         exchange.outcome = failure;
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -90,5 +90,20 @@
+-    pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields) -> bool {
++    pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields,
++                               charged: usize) -> bool {
++        // #257. RFC 9112 §§6.3 and 7.1. Only fixed framing tells us the
++        // final length. The chunked charge is an upper bound, even for
++        // a single byte. Stop doubling at that bound (Growth.lean).
++        let fixed = self.length.is_some();
+         while !self.is_complete() {
+-            if self.step(usize::MAX, |part| body.extend_from_slice(part)).is_err() { return false; }
++            if self.step(usize::MAX, |part| {
++                let len = body.len();
++                let capacity = body.capacity();
++                if part.len() > capacity - len {
++                    let target = if fixed { charged } else {
++                        capacity.saturating_mul(2).max(8).max(len + part.len()).min(charged)
++                    };
++                    body.reserve_exact(target - len);
++                }
++                body.extend_from_slice(part);
++            }).is_err() { return false; }
+         }
+         if let Some(fields) = &mut self.trailers { std::mem::swap(fields, trailers); }

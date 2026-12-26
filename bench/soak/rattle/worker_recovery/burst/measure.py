@@ -80,7 +80,7 @@ def compare(builds, output, *, order=ORDER, observe=Observe, work=WORK, prepare=
                 routes.main()
             else:
                 preflight(name)
-        if len(set(hashes.values())) != 2:
+        if set(hashes) != set(order) or len(set(hashes.values())) != len(hashes) or len(hashes) < 2:
             raise ValueError("expected distinct binaries")
         with (output / "samples.csv").open("x") as stream, (output / "attempts.csv").open("x") as log:
             writer = None

@@ -4276,7 +4276,28 @@ survive every split. The admission counter tells us whether a new
 request can start. To find out what memory the process still holds,
 we need a third observation from the operating system.
 
-## 400 · Does the client hang up?
+## 400 · Can a server use more memory and still pass?
+
+Two starts of the same native Rattle build each served nine waves
+of eight 4 MiB requests on persistent connections. The one that
+passed the growth limit ended 4,100 KiB **higher** than the one
+that failed. Its [first quiet reading](../bench/soak/rattle/worker_recovery/allocation/bounded/#why-can-a-higher-final-reading-pass)
+was already 12,352 KiB higher. The original 10% check stays. So do
+all three quiet readings and the absolute peak.
+
+We also found a way to make a [Lean prediction](../bench/soak/rattle/worker_recovery/allocation/bounded/Growth.lean)
+observable. A nine-byte body can use nine slots or sixteen depending
+on the slices the decoder supplies. Both answers satisfy the general
+bound. Send nine one-byte chunks and the new collector must grow
+from eight to sixteen. The [replay](../bench/soak/rattle/worker_recovery/allocation/bounded/capacity.py)
+checks the exact prediction against the native adapter. A deliberate
+change to nine passes the bound and fails that check.
+
+This connects the model to a specific server behavior. An allocator
+can still keep memory after the last vector is gone. The release
+decision depends on what the process holds after repeated work.
+
+## 401 · Does the client hang up?
 
 We gave every rule for a client in the two HTTP/1.1 RFCs [a row of its own](../evidence/RFC9112.md): what C#, Blood and Rattle do, and the test that shows it. Six rows said that a client closes a connection it will not use again. A reviewer compared them with the code. The Blood client refused a second send but left the socket open until its caller closed it, and no cited test could tell ([#261](https://github.com/davidfowl/wirelab/issues/261)).
 

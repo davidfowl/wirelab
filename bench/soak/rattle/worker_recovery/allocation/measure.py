@@ -84,11 +84,10 @@ class ExtraClock(ClientClock):
             row.update(prefix_bytes=0, free_during=0, paused_kib=0, after_kib=0, wave_peak_kib=row["rss_kib"])
 
 
-def main(baseline, first, output, extra=False):
+def measure(builds, order, output, extra):
     payloads()
-    builds = {"baseline": baseline, "first": first}
     if extra:
-        return compare(builds, output, order=ORDER, work=EXTRA, observe=ExtraClock)
+        return compare(builds, output, order=order, work=EXTRA, observe=ExtraClock)
     with ExitStack() as files:
         writer = stream = None
 
@@ -101,8 +100,12 @@ def main(baseline, first, output, extra=False):
             writer.writerow(row)
             stream.flush()
 
-        return compare(builds, output, order=ORDER, work=PLAN, observe=Sample, check_counts=check_counts,
+        return compare(builds, output, order=order, work=PLAN, observe=Sample, check_counts=check_counts,
                        prepare=lambda *args: prepare(*args, emit))
+
+
+def main(baseline, first, output, extra=False):
+    return measure({"baseline": baseline, "first": first}, ORDER, output, extra)
 
 
 if __name__ == "__main__":
