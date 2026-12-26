@@ -161,9 +161,14 @@ def observe_signal(src, arm):
     if arm == "signal":
         alter_signal(src)
     gate = "slot.Ready" if arm == "signal" else "ready.Task"
+    # #274 checks drain separately while accept cancellation is in flight.
+    # Force the same single late attempt past both gates in this control.
+    late = '(index == 0 && SignalLog.Mode == "late")'
     instrument(src / "Server.cs", [
         ("while (!accepting.IsCancellationRequested)",
-         'while (!accepting.IsCancellationRequested || (index == 0 && SignalLog.Mode == "late"))'),
+         f"while (!accepting.IsCancellationRequested || {late})"),
+        ("if (draining.IsCancellationRequested) return;",
+         f"if (draining.IsCancellationRequested && !{late}) return;"),
         (f"if (!await {gate}) return;", f"""bool decision = await {gate};
             SignalLog.Results[index] = decision;
             if (!decision) return;"""),

@@ -191,6 +191,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
   dotnet run --project tests/server/shutdown/handover -c Release
+  python -u -m tests.server.shutdown.handover.process
   python -u -m tests.server.shutdown.slot_start.run Start
   python -u -m tests.server.shutdown.slot_start.run Live
   python -u -m tests.server.shutdown.slot_start.run Join

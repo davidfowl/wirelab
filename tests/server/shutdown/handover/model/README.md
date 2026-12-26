@@ -35,7 +35,7 @@ preparation timer callback (`Deliver`) closes admission. Both ways
 start one grace timer. A timer reaching zero makes its callback eligible.
 Other actions can still run before delivery.
 
-| TLC 2.19, one worker | Generated states | Distinct states |
+| TLC 2.19, one handover | Generated states | Distinct states |
 | --- | ---: | ---: |
 | Preparation or direct stop, including early stop | 1,489 | 491 |
 | Only the preparation timer can start drain | 1,316 | 491 |

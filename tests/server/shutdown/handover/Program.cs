@@ -4,6 +4,12 @@ using System.Net.Sockets;
 using System.Text;
 using Http11;
 
+if (args is [var descriptor, "o" or "n"])
+{
+    await Sockets.Child(int.Parse(descriptor), args[1]);
+    return;
+}
+
 await Timing.CheckAsync();
 await Sockets.SilentPeer();
 await Sockets.SpareSlot();
@@ -18,7 +24,7 @@ if (args is ["--measure"] or ["--measure", "--hold-open"])
     await Sockets.Compare(args.Length == 2);
 else if (args.Length != 0) throw new ArgumentException("Expected --measure [--hold-open]");
 
-static class Sockets
+static partial class Sockets
 {
     static readonly TimeSpan Watchdog = TimeSpan.FromSeconds(15);
     static readonly TimeSpan Preparation = TimeSpan.FromSeconds(5);
@@ -89,10 +95,9 @@ static class Sockets
         return true;
     }
 
-    static Task<ShutdownResult> Start(TcpListener listener, bool streaming, RequestHandler handler,
+    static Task<ShutdownResult> Start(Socket socket, bool streaming, RequestHandler handler,
         CancellationTokenSource? prepare, CancellationTokenSource stop, TimeSpan interval)
     {
-        var socket = listener.Server;
         if (streaming)
         {
             StreamingRequestHandler stream = (request, _, token) => handler(request, token);
@@ -168,7 +173,7 @@ static class Sockets
         peer.Dispose();
         await Drained(old);
         if (calls != 1 || !listener.Pending()) throw new InvalidDataException("A took the next client");
-        var replacement = Start(listener, false, (_, _) => ValueTask.FromResult(HttpResponse.Text("B")),
+        var replacement = Start(listener.Server, false, (_, _) => ValueTask.FromResult(HttpResponse.Text("B")),
             null, stopB, Preparation);
         if (!await Reply(queued, "B")) throw new InvalidDataException("Queue was not preserved");
         queued.Dispose();
@@ -186,7 +191,7 @@ static class Sockets
         using var stopA = new CancellationTokenSource();
         using var stopB = new CancellationTokenSource();
         int oldCalls = 0, newCalls = 0;
-        var old = Start(listener, streaming, (req, _) =>
+        var old = Start(listener.Server, streaming, (req, _) =>
         {
             Interlocked.Increment(ref oldCalls);
             return ValueTask.FromResult(HttpResponse.Text(req.Path == "/a" ? "A" : "?"));
@@ -195,7 +200,7 @@ static class Sockets
         using var b = await Queue(listener, Next);
         if (prepare) pause.Cancel();
         else stopA.Cancel();
-        var replacement = Start(listener, streaming, (req, _) =>
+        var replacement = Start(listener.Server, streaming, (req, _) =>
         {
             Interlocked.Increment(ref newCalls);
             return ValueTask.FromResult(HttpResponse.Text(req.Path == "/b" ? "B" : "?"));
@@ -220,7 +225,7 @@ static class Sockets
         var inside = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int calls = 0;
-        var serving = Start(listener, streaming, async (req, token) =>
+        var serving = Start(listener.Server, streaming, async (req, token) =>
         {
             Interlocked.Increment(ref calls);
             inside.TrySetResult();
@@ -253,7 +258,7 @@ static class Sockets
                 using var pause = new CancellationTokenSource();
                 using var stop = new CancellationTokenSource();
                 int calls = 0;
-                var serving = Start(listener, false, (req, _) =>
+                var serving = Start(listener.Server, false, (req, _) =>
                 {
                     Interlocked.Increment(ref calls);
                     return ValueTask.FromResult(HttpResponse.Text(req.Path == "/a" ? "A" : "?"));
