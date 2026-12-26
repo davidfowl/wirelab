@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using Http11;
 
@@ -5,6 +6,7 @@ const int Width = 8;
 Console.WriteLine("shape,payload,cancel,caller_bytes,held_pool_bytes,rented_bytes,early_returns,final_returns,successors");
 try
 {
+    CheckObserver();
     foreach (var shape in new[] { "chunk", "fixed", "borrow" })
     foreach (int length in new[] { 65528, 65529, 65530, 65531 })
     foreach (bool cancel in new[] { true, false })
@@ -14,6 +16,21 @@ catch (InvalidDataException ex)
 {
     Console.Error.WriteLine(ex.Message);
     Environment.ExitCode = 2;
+}
+
+// A return after the last sample but before completion preserves both
+// snapshots and the final balance. The return event must still reject it.
+static void CheckObserver()
+{
+    using var pool = new Rentals();
+    var pending = new TaskCompletionSource();
+    var rental = ArrayPool<byte>.Shared.Rent(65536);
+    pool.CheckHeld([(rental, pending.Task)]);
+    ArrayPool<byte>.Shared.Return(rental, clearArray: true);
+    pending.SetResult();
+    try { pool.CheckReleased(); }
+    catch (InvalidDataException ex) when (ex.Message.EndsWith("returned before write completion")) { return; }
+    throw new InvalidDataException("Missed a premature return after the last sample");
 }
 
 static async Task Wave(string shape, int length, bool cancel)
@@ -61,7 +78,7 @@ static async Task Wave(string shape, int length, bool cancel)
     {
         if (tasks.Any(t => t.IsCompleted) || successors != 0)
             throw new InvalidDataException("Response or successor completed before release");
-        pool.CheckHeld(generated ? pending : []);
+        pool.CheckHeld(generated ? pending.Zip(peers, (a, p) => (a, p.PayloadWrite)) : []);
         if (pending.Distinct(ReferenceEqualityComparer.Instance).Count() != Width)
             throw new InvalidDataException("Overlapping payload storage");
     }

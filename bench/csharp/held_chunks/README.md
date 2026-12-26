@@ -1,0 +1,106 @@
+# When does one extra payload byte double the held buffer?
+
+Eight .NET 11 writers generate one chunk each. At **65,528 payload bytes**
+they hold 512 KiB of large pooled buffers together. At **65,529** they hold
+1 MiB. The four hex digits and two CRLF pairs add eight bytes to each
+payload. The last byte crosses the 64 KiB bucket boundary.
+
+[Stock capture](fixture/stock.csv) · [Private reservation change](fixture/aligned.csv) · [Build hashes](fixture/builds.json) · [Early return](fixture/early.txt)
+
+## Which bytes were still held?
+
+Counts below are KiB across eight simultaneous payload writes. Only
+shared byte-pool rentals of at least 64 KiB enter the three pool columns.
+Rented bytes count each lease, even when the same array is rented again.
+The cancellation and completion runs gave identical storage counts.
+
+| Payload bytes each | Stock rented | Stock returned before hold | Stock held | Private variant rented and held |
+| ---: | ---: | ---: | ---: | ---: |
+| 65,528 | 512 | 0 | 512 | 512 |
+| 65,529 | 1,536 | 512 | 1,024 | 1,024 |
+| 65,530 | 1,536 | 512 | 1,024 | 1,024 |
+| 65,531 | 1,024 | 0 | 1,024 | 1,024 |
+
+[The generated path](../../../src/csharp/HttpResponseBody.cs) writes
+the size line, fills the payload and appends CRLF. At the middle two
+sizes, [Reserve](../../../src/csharp/ResponseBuffer.cs) rents 64 KiB for
+the size line plus payload. Appending the final CRLF forces a larger
+rental and copies that prefix. At 65,531 the payload already forces
+the larger rental.
+
+In a temporary build the payload reservation also makes room for the
+last CRLF. The writer still sees exactly the requested span. This saves
+512 KiB of rental traffic at the two middle sizes. **No held capacity
+was saved.** The experiment does not measure allocation rate, CPU, process
+RSS or kernel memory. The production library is unchanged.
+
+Two controls separate framing from caller storage.
+
+* Fixed-length generated responses rented and held 512 KiB across the
+  eight writers at every size.
+* Borrowed chunked responses passed eight distinct, exact-size application
+  arrays to the transport, totaling 524,224–524,248 bytes. The prefix and
+  suffix travel separately. No large shared byte rental was observed.
+  Smaller framing, response head and input buffers fall outside the count.
+
+## Which operation owns a buffer?
+
+[The driver](Program.cs.in) runs the public ServeConnectionAsync API on
+eight independent caller-owned streams. Each has a GET and a pipelined
+successor. [The transport](HeldStream.cs.in) suspends the write containing
+the payload, verifies the bytes in place and checks them again at release.
+Generated chunks arrive in one write. Borrowed payloads follow a separate
+size line. The sample requires eight incomplete sessions, distinct backing
+arrays, and no successor dispatch.
+
+In each cancellation wave, cancelling the host signals all eight writes.
+The transport deliberately retains the memory until released. The driver
+checks the leases again, then releases the writes and requires cancellation
+without a completed payload, terminal chunk or second response. Each
+following wave uses fresh connections. It must succeed with complete
+framing and eight verified successor replies. All observed large rentals
+were balanced after each wave. Across the two builds this covers 384
+payload writes and 192 successful successors.
+
+[The observer](Rentals.cs.in) compares pending array identities with the
+outstanding pool events, tagging each rental with a generation. A private
+control returns the buffer immediately after starting the write. The
+observer rejected this build at the first hold.
+
+Reviewer replay151 reproduced both CSVs and all six assembly hashes at
+c070582. A return between the final content check and write completion
+escaped those snapshots. The observer now records the transport task for
+each sampled lease and checks completion when the pool reports a return.
+An additional control returns a rental after the last sample while that
+task is still pending. Its final balance is zero and the check rejects it.
+
+The event source uses
+hash codes. We reject duplicate live IDs and unmatched returns, assume no
+undetected collisions or unrelated large byte-pool activity, and rely on
+runtime event ordering. The probe itself retains array references. Pool
+return does not imply collection or lower RSS.
+
+## Reproduce #178
+
+Run from the repository root with the pinned SDK and Lean.
+
+```sh
+source env.sh
+d=bench/csharp/held_chunks
+python "$d/run.py" --keep "$(mktemp -d)/waves"
+python "$d/run.py" --replay "$d/fixture"
+python -m unittest bench.csharp.held_chunks.test_run
+```
+
+[The runner](run.py) builds disposable copies of the library and driver
+for each treatment. Replay checks the schedule, successor counts and
+build metadata including the digest of each capture, then asks [Lean](ChunkCapacity.lean) to check each row
+against the modeled capacities. A control that treats returned bytes as
+still live fails even when the sums balance. Hashes identify the builds
+recorded by the driver. Replay alone cannot authenticate a capture.
+
+The proof covers exactly these four sizes, fresh writers and the observed
+power-of-two pool buckets. ArrayPool may supply a larger block. The model
+does not verify the compiled allocator, runtime cancellation scheduling
+or transport. This experiment isolates storage during suspension. See
+[occupancy](../../occupancy) for separate TCP queue and progress measurements.

@@ -8,7 +8,7 @@ sealed class Rentals : EventListener
     const int Threshold = 65536;
     static readonly int BytePool = ArrayPool<byte>.Shared.GetHashCode();
     readonly Dictionary<int, (int Size, long Generation)> live = [];
-    readonly Dictionary<int, long> held = [];
+    readonly Dictionary<int, (long Generation, Task Write)> held = [];
     long rented, returned;
     string? error;
 
@@ -47,6 +47,8 @@ sealed class Rentals : EventListener
             }
             else
             {
+                if (held.Remove(id, out var observed) && !observed.Write.IsCompleted)
+                    error ??= $"Rental {id} returned before write completion";
                 returned += size;
                 if (!live.Remove(id, out var lease) || lease.Size != size)
                     error ??= $"Unmatched return {id} ({size} bytes)";
@@ -54,19 +56,20 @@ sealed class Rentals : EventListener
         }
     }
 
-    public void CheckHeld(IEnumerable<byte[]> arrays)
+    public void CheckHeld(IEnumerable<(byte[] Array, Task Write)> arrays)
     {
         var expected = arrays.ToArray();
         lock (live)
         {
             if (error != null) throw new InvalidDataException(error);
             var seen = new HashSet<int>();
-            foreach (var array in expected)
+            foreach (var (array, write) in expected)
             {
                 int id = array.GetHashCode();
                 if (!seen.Add(id) || !live.TryGetValue(id, out var lease) || lease.Size != array.Length)
                     throw new InvalidDataException($"Expected one live rental {id} ({array.Length} bytes)");
-                if (!held.TryAdd(id, lease.Generation) && held[id] != lease.Generation)
+                if (write.IsCompleted || (!held.TryAdd(id, (lease.Generation, write)) &&
+                    held[id] != (lease.Generation, write)))
                     throw new InvalidDataException($"Rental {id} returned and reused while held");
             }
             if (seen.Count != live.Count)

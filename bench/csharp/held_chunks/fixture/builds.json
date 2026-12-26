@@ -2,14 +2,17 @@
   "sdk": "11.0.101",
   "stock": {
     "Http11.dll": "ee98aab5d46ee240f5a354f5ef1435717f8918a6005c450d7c894321f648fc2b",
-    "AllocationProbe.dll": "ed504dd8251882ff0976567dcb41d761f570746c907fda12679414fdb1a082c0"
+    "AllocationProbe.dll": "1eb07ef8cdeeeacd75a0c7e7607e177ce7569bbea88f37a6e84638c357404b16",
+    "capture": "11e9f44e02e682f76d7e2c50df33254e070f5a7af786d93a727349a7eca99c4c"
   },
   "aligned": {
     "Http11.dll": "b933033a89d352a052ae668bf47fd8a7990ecde9217baa41987e6ce5954d5619",
-    "AllocationProbe.dll": "c1ab08a965e6b182b144ba5869598bb90a7bb424a06edd53996dcfc2fdc10ede"
+    "AllocationProbe.dll": "ad0939eb56073e2d39742216b0d9510e3320c49b6f2f1084a78d09aa11200949",
+    "capture": "0517f6eb07dae7d0ad6ea1cea5563619f1ae2b65ec9deae700406285cf312727"
   },
   "early": {
     "Http11.dll": "3176f970e39accab9f3feefde41c277b111cb12adc9b1cf2aa49cd69f657c3c4",
-    "AllocationProbe.dll": "ed504dd8251882ff0976567dcb41d761f570746c907fda12679414fdb1a082c0"
+    "AllocationProbe.dll": "1eb07ef8cdeeeacd75a0c7e7607e177ce7569bbea88f37a6e84638c357404b16",
+    "capture": "53b15049819b677a4a531f91d0b9d1e791b49632514a9cb0c90ed67f28fc0340"
   }
 }

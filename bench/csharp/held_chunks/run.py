@@ -61,8 +61,15 @@ def capture(work, mode, folder):
         raise RuntimeError(result.stdout + result.stderr)
     else:
         (folder / f"{mode}.csv").write_text(result.stdout)
-    return {name: hashlib.sha256((output / name).read_bytes()).hexdigest()
-            for name in ("Http11.dll", "AllocationProbe.dll")}
+    record = {name: hashlib.sha256((output / name).read_bytes()).hexdigest()
+              for name in ("Http11.dll", "AllocationProbe.dll")}
+    record["capture"] = digest(folder, mode)
+    return record
+
+
+def digest(folder, mode):
+    name = "early.txt" if mode == "early" else f"{mode}.csv"
+    return hashlib.sha256((folder / name).read_bytes()).hexdigest()
 
 
 def statements(data, aligned):
@@ -93,9 +100,13 @@ def replay(folder):
                 raise ValueError(f"Missing digest for {mode}/{name}")
     if len({info[m]["Http11.dll"] for m in modes}) != len(modes):
         raise ValueError("Expected three different library builds")
-    if not re.fullmatch(r"Expected one live rental [0-9]+ \(65536 bytes\)\n",
-                        (folder / "early.txt").read_text()):
+    error = re.fullmatch(r"Expected one live rental ([0-9]{1,10}) \(65536 bytes\)\n",
+                         (folder / "early.txt").read_text())
+    if not error or int(error[1]) > 2147483647:
         raise ValueError("Missing negative control")
+    for mode in modes:
+        if info[mode]["capture"] != digest(folder, mode):
+            raise ValueError(f"Capture mismatch for {mode}")
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         proof = (HERE / "ChunkCapacity.lean").read_text()
@@ -103,8 +114,15 @@ def replay(folder):
             data = (folder / f"{mode}.csv").read_text()
             proof += "\n" + "\n".join(statements(data, mode == "aligned")) + "\n"
         (work / "Observed.lean").write_text(proof)
-        subprocess.run(["lean", "Observed.lean"], cwd=work, check=True, timeout=120,
-                       env=dict(os.environ, LEAN_PATH=str(work)))
+        result = subprocess.run(["lean", "Observed.lean"], cwd=work, timeout=120,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                env=dict(os.environ, LEAN_PATH=str(work)))
+        if result.returncode:
+            print(result.stdout)
+            result.check_returncode()
+        if "sorryAx" in result.stdout:
+            raise ValueError("Unchecked proof")
+        print(result.stdout, end="")
     print("48 waves checked, early return caught")
 
 
