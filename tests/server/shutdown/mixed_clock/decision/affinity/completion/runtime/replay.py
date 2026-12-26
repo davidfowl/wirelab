@@ -9,7 +9,7 @@ import subprocess
 from .. import replay as parent
 from ....replay import classify
 from ..replay import ordered, require
-from .capture import DELAYS, FIELDS, POINTS
+from .capture import DELAYS, FIELDS, POINTS, SCHEDULER
 
 HERE = Path(__file__).parent
 
@@ -19,7 +19,8 @@ def interval(first, last, start, end, reset, cases):
     if first["worker"] != last["worker"]:
         require(not reset, "thread changed inside reset")
         return dict(wall=duration, cpu=None)
-    delta, charged, wait = (last[k] - first[k] for k in ("cpu", "charged", "wait"))
+    delta = last["cpu"] - first["cpu"]
+    charged, wait = (last[k] - first[k] if k in first else None for k in ("charged", "wait"))
     require(0 <= delta <= last["end"] - first["begin"], "impossible CPU interval")
     if reset:
         # Samples surround the reset. Some of their CPU can be outside it.
@@ -39,6 +40,11 @@ def check(row, cases):
     results = {}
     detailed = "cpuBegin" in row["runtime"]["2"]["check"]
     fields = set(FIELDS if detailed else FIELDS[:-2])
+    mode = row.get("worker_clock", "both")
+    require(mode in ("cpu", "both"), "unknown clock")
+    if mode == "cpu":
+        require(detailed, "missing narrow CPU bracket")
+        fields -= SCHEDULER
     for key in ("2", "3"):
         trace = row["runtime"][key]
         d = row["decision" if key == "2" else "third"]
@@ -76,7 +82,7 @@ def check(row, cases):
         # Adjacent pairs alone could use the same middle bracket twice.
         for (sa, a), (sb, b) in combinations(samples, 2):
             ordered(sa["end"], sb["begin"])
-            require(all(a[k] <= b[k] for k in ("cpu", "charged", "wait", "slices")),
+            require(all(a[k] <= b[k] for k in (SCHEDULER & fields) | {"cpu"}),
                     "thread counter reversed")
             require(b["cpu"] - a["cpu"] <= b["end"] - a["begin"], "impossible thread CPU")
     return results
@@ -95,6 +101,7 @@ def replay(data, controls=False):
         rows = data[:-1]
         require(all(r["delay"] == "none" for r in rows), "forced native trial")
         parent.replay(data)
+    require(len({r.get("worker_clock", "both") for r in rows}) == 1, "mixed clock modes")
     return clocks(rows, controls)
 
 
@@ -116,7 +123,8 @@ def show(rows, results):
     def fmt(part):
         if part["cpu"] is None:
             return f"{part['wall']/1e6:.3f} changed thread"
-        return " ".join(f"{n/1e6:.3f}" for n in (part["wall"], *part["cpu"], part["wait"], part["charged"]))
+        return " ".join("-" if n is None else f"{n/1e6:.3f}"
+                        for n in (part["wall"], *part["cpu"], part["wait"], part["charged"]))
 
     print("stop phase writer | before and inside reset (wall, CPU low/high, wait, charge ms) | client wait ms")
     for i, (row, pairs) in enumerate(zip(rows, results), 1):

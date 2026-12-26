@@ -17,6 +17,17 @@ control should require 20 ms of CPU. Preserve the unforced verdict
 even if a clock is inconclusive. Do not infer time blocked, a GC pause
 or the source of the historical mismatch from missing CPU alone.
 
+## What if reading the scheduler changes the observation?
+
+Use one instrumented .NET build in two modes. Keep the thread CPU call,
+its narrow bracket and every portable check. In CPU-only mode skip
+the scheduler file entirely. Omit its counters from the trace. A missing
+wait must never be read as a zero wait. Expect shorter probe intervals
+if the file reads account for the difference. Compare elapsed time in
+the probe separately from time in the reset, client runnable delay
+and compiler advances. Keep each order failure and each inconclusive
+overlap even when the other mode passes. Neither mode is uninstrumented.
+
 ## One different failure before compilation
 
 In [stop 2 of the fresh repeat](repeat.jsonl#L2), the client finished
